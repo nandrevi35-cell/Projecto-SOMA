@@ -1,0 +1,1251 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
+
+@Injectable()
+export class ChargesService {
+    constructor(private db: DatabaseService) { }
+
+    async migrateVoucherUrl() {
+        console.log('Running Migration: Adding voucher_url to charges table...');
+        try {
+            await this.db.query('ALTER TABLE charges ADD COLUMN IF NOT EXISTS voucher_url TEXT;');
+            return { success: true, message: 'Migration applied: voucher_url column added.' };
+        } catch (err) {
+            console.error('Migration failed:', err);
+            return { success: false, error: err.message };
+        }
+    }
+
+    async createBulkCharges(charges: any[]) {
+        if (!charges.length) return { created: 0, charges: [] };
+
+        const client = await this.db.getClient();
+        try {
+
+            await client.query('BEGIN');
+
+            console.log(`Starting Smart Bulk Charge Generation for ${charges.length} items...`);
+
+            // Use INSERT ... ON CONFLICT to avoid duplicates and preserve PAID charges
+            // We use DO UPDATE SET only if the status is 'pending'
+
+            const results = [];
+            for (const c of charges) {
+                const query = `
+                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, created_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+                    ON CONFLICT (group_id, user_id, period, type) 
+                    DO UPDATE SET 
+                        amount = EXCLUDED.amount, 
+                        due_date = EXCLUDED.due_date,
+                        updated_at = NOW()
+                    WHERE charges.status = 'pending'
+                    RETURNING *;
+                `;
+                const res = await client.query(query, [
+                    c.group_id,
+                    c.user_id,
+                    c.type || 'fee',
+                    c.amount,
+                    c.due_date,
+                    c.period,
+                    c.status || 'pending'
+                ]);
+                if (res.rows[0]) {
+                    results.push(res.rows[0]);
+                }
+            }
+
+            await client.query('COMMIT');
+            console.log(`Smart Bulk Generation Complete. ${results.length} charges processed (new or updated).`);
+
+            return { created: results.length, charges: results };
+
+        } catch (error) {
+            await client.query('ROLLBACK');
+            console.error('Error in smart bulk charges creation:', error);
+            throw error;
+        }
+    }
+
+    async deleteMonthlyCharges(groupId: string, period: string) {
+        console.log(`Deleting charges for group ${groupId} and period ${period}`);
+        const result = await this.db.query(
+            'DELETE FROM charges WHERE group_id = $1 AND period = $2',
+            [groupId, period]
+        );
+        return { deleted: (result as any).rowCount };
+    }
+
+    async getGroupChargesByPeriod(groupId: string, period: string) {
+        const result = await this.db.query(
+            `SELECT c.*, 
+                    u.first_name, 
+                    u.middle_name as second_name,
+                    u.second_name as last_name, 
+                    u.second_last_name, 
+                    u.telefono, 
+                    u.cedula as user_identificacion
+             FROM charges c
+             JOIN users u ON c.user_id = u.id
+             WHERE c.group_id = $1 AND c.period = $2`,
+            [groupId, period]
+        );
+        return result.rows;
+    }
+
+    async getChargesByGroup(groupId: string) {
+        const result = await this.db.query(
+            `SELECT c.*, 
+                    u.first_name, 
+                    u.middle_name as second_name,
+                    u.second_name as last_name, 
+                    u.second_last_name, 
+                    u.telefono
+             FROM charges c
+             LEFT JOIN users u ON c.user_id = u.id
+             WHERE c.group_id = $1
+             ORDER BY c.due_date DESC, u.second_name, u.first_name`,
+            [groupId]
+        );
+        return result.rows;
+    }
+
+    async getChargesByUser(userId: string) {
+        const result = await this.db.query(
+            `SELECT c.*, g.name as group_name
+             FROM charges c
+             LEFT JOIN savings_groups g ON c.group_id = g.id
+             WHERE c.user_id = $1
+             ORDER BY c.due_date DESC`,
+            [userId]
+        );
+        return result.rows;
+    }
+
+    async getChargesByUserInGroup(userId: string, groupId: string) {
+        const result = await this.db.query(
+            `SELECT c.*, g.name as group_name
+             FROM charges c
+             LEFT JOIN savings_groups g ON c.group_id = g.id
+             WHERE c.user_id = $1 AND c.group_id = $2
+             ORDER BY c.due_date DESC`,
+            [userId, groupId]
+        );
+        return result.rows;
+    }
+
+    async migrateToMultiVouchers() {
+        console.log('Migrating existing charges to multi-voucher system...');
+        const charges = await this.db.query('SELECT id, voucher_url, paid_amount, notes, paid_at FROM charges WHERE voucher_url IS NOT NULL');
+        let count = 0;
+        for (const row of charges.rows) {
+            const exists = await this.db.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1', [row.id]);
+            if (exists.rows.length === 0) {
+                const amount = Number(row.paid_amount || 0);
+                const vRes = await this.db.query(
+                    'INSERT INTO vouchers (url, amount, notes, created_at) VALUES ($1, $2, $3, $4) RETURNING id',
+                    [row.voucher_url, amount, row.notes, row.paid_at || new Date()]
+                );
+                const voucherId = vRes.rows[0].id;
+                await this.db.query(
+                    'INSERT INTO voucher_allocations (voucher_id, charge_id, amount) VALUES ($1, $2, $3)',
+                    [voucherId, row.id, amount]
+                );
+                count++;
+            }
+        }
+        return { migrated: count };
+    }
+
+    async updateChargeStatus(chargeId: string, status: string, paidAmount?: number, fineAmount?: number, voucherUrl?: string, notes?: string, paidAt?: string) {
+        const currentChargeRes = await this.db.query('SELECT amount, paid_amount, fine_amount FROM charges WHERE id = $1', [chargeId]);
+        if (currentChargeRes.rows.length === 0) return { error: 'Charge not found' };
+
+        const current = currentChargeRes.rows[0];
+        const totalToPay = Number(current.amount);
+        const previouslyPaid = Number(current.paid_amount || 0);
+
+        let newStatus = status;
+        let finalPaidAmount = previouslyPaid;
+
+        if (paidAmount !== undefined) {
+            finalPaidAmount = previouslyPaid + Number(paidAmount);
+            if (finalPaidAmount >= totalToPay) {
+                newStatus = 'paid';
+            } else if (finalPaidAmount > 0) {
+                newStatus = 'partial';
+            }
+        }
+
+        if (voucherUrl && paidAmount !== undefined && Number(paidAmount) > 0) {
+            let voucherId;
+            let voucherDate = paidAt ? new Date(paidAt) : new Date();
+            let transactionId = null;
+
+            if (notes && notes.startsWith('{')) {
+                try {
+                    const parsed = JSON.parse(notes);
+                    if (parsed.recordedAt) voucherDate = new Date(parsed.recordedAt);
+                    if (parsed.transactionId) transactionId = parsed.transactionId;
+                } catch (e) { }
+            }
+
+            const vRes = await this.db.query(
+                `INSERT INTO vouchers (url, amount, notes, date, created_at) 
+                 VALUES ('', $1, $2, $3, NOW()) 
+                 RETURNING id`,
+                [paidAmount, notes, voucherDate]
+            );
+            voucherId = vRes.rows[0].id;
+
+            await this.db.query(
+                'INSERT INTO voucher_allocations (voucher_id, charge_id, amount) VALUES ($1, $2, $3)',
+                [voucherId, chargeId, paidAmount]
+            );
+        }
+
+        let query = `UPDATE charges SET status = $1, updated_at = NOW()`;
+        const params: any[] = [newStatus, chargeId];
+
+        if (newStatus === 'paid') {
+            if (paidAt) {
+                query += `, paid_at = $${params.length + 1}`;
+                params.push(paidAt);
+            } else {
+                query += `, paid_at = NOW()`;
+            }
+        }
+
+        if (paidAmount !== undefined) {
+            query += `, paid_amount = $${params.length + 1}`;
+            params.push(finalPaidAmount);
+        }
+
+        if (fineAmount !== undefined) {
+            query += `, fine_amount = $${params.length + 1}`;
+            params.push(fineAmount);
+        }
+
+        if (voucherUrl !== undefined) {
+            query += `, voucher_url = $${params.length + 1}`;
+            params.push(voucherUrl);
+        }
+
+        if (notes !== undefined) {
+            query += `, notes = $${params.length + 1}`;
+            params.push(notes);
+        }
+
+        query += ` WHERE id = $2 RETURNING *`;
+        const result = await this.db.query(query, params);
+        const updatedCharge = result.rows[0];
+
+        // Auto-complete loan: if this was a loan_payment and it's now paid, check if all cuotas are done
+        if (updatedCharge && updatedCharge.type === 'loan_payment' && updatedCharge.status === 'paid') {
+            try {
+                // Extract loan ID from notes (format: "Préstamo <uuid> — Cuota X/Y")
+                const loanIdMatch = updatedCharge.notes?.match(/Préstamo\s+([a-f0-9-]+)/i);
+                if (loanIdMatch) {
+                    const loanId = loanIdMatch[1];
+                    // Count total and paid cuotas for this loan
+                    const cuotaStats = await this.db.query(
+                        `SELECT 
+                        COUNT(*) as total,
+                        COUNT(*) FILTER (WHERE status = 'paid') as paid
+                     FROM charges 
+                     WHERE type = 'loan_payment' AND notes ILIKE $1`,
+                        [`%${loanId}%`]
+                    );
+                    const { total, paid } = cuotaStats.rows[0];
+                    if (Number(total) > 0 && Number(paid) === Number(total)) {
+                        await this.db.query(
+                            `UPDATE loans SET status = 'paid', updated_at = NOW() WHERE id = $1 AND status != 'paid'`,
+                            [loanId]
+                        );
+                        console.log(`[AUTO-COMPLETE] Loan ${loanId} marked as paid (${paid}/${total} cuotas)`);
+                    }
+                }
+            } catch (err) {
+                console.error('[AUTO-COMPLETE] Error checking loan completion:', err);
+            }
+        }
+
+        return updatedCharge;
+    }
+
+    async getVouchersByCharge(chargeId: string) {
+        const query = `
+            SELECT v.*, va.amount as allocated_amount, va.id as allocation_id
+            FROM vouchers v
+            JOIN voucher_allocations va ON v.id = va.voucher_id
+            WHERE va.charge_id = $1
+            ORDER BY v.created_at DESC
+        `;
+        const result = await this.db.query(query, [chargeId]);
+        return result.rows;
+    }
+
+    async deleteVoucherAllocation(allocationId: string) {
+        const allocRes = await this.db.query('SELECT * FROM voucher_allocations WHERE id = $1', [allocationId]);
+        if (allocRes.rows.length === 0) return { error: 'Allocation not found' };
+
+        const alloc = allocRes.rows[0];
+        const chargeId = alloc.charge_id;
+        const amountToRemove = Number(alloc.amount);
+
+        await this.db.query('DELETE FROM voucher_allocations WHERE id = $1', [allocationId]);
+
+        const chargeRes = await this.db.query('SELECT amount, paid_amount FROM charges WHERE id = $1', [chargeId]);
+        const charge = chargeRes.rows[0];
+        const totalAmount = Number(charge.amount);
+        const currentPaid = Number(charge.paid_amount || 0);
+        const newPaid = Math.max(0, currentPaid - amountToRemove);
+
+        let newStatus = 'pending';
+        if (newPaid >= totalAmount) newStatus = 'paid';
+        else if (newPaid > 0) newStatus = 'partial';
+
+        await this.db.query(
+            `UPDATE charges SET 
+                paid_amount = $1, 
+                status = $2, 
+                paid_at = CASE WHEN $2 = 'paid' THEN paid_at ELSE NULL END,
+                updated_at = NOW()
+             WHERE id = $3`,
+            [newPaid, newStatus, chargeId]
+        );
+
+        const nextAlloc = await this.db.query(
+            'SELECT v.url FROM vouchers v JOIN voucher_allocations va ON v.id = va.voucher_id WHERE va.charge_id = $1 ORDER BY v.created_at DESC LIMIT 1',
+            [chargeId]
+        );
+        const nextUrl = nextAlloc.rows[0]?.url || null;
+        await this.db.query('UPDATE charges SET voucher_url = $1 WHERE id = $2', [nextUrl, chargeId]);
+
+        return { success: true, newPaid, newStatus };
+    }
+
+    async updateDueDateByPeriod(groupId: string, period: string, dueDate: string, types?: string[]) {
+        console.log(`Updating due date for group ${groupId}, period ${period} to ${dueDate} (Types: ${types?.join(', ') || 'ALL'})`);
+
+        let query = 'UPDATE charges SET due_date = $1, updated_at = NOW() WHERE group_id = $2 AND period = $3';
+        const params: any[] = [dueDate, groupId, period];
+
+        if (types && types.length > 0) {
+            query += ' AND type = ANY($4)';
+            params.push(types);
+        }
+
+        query += ' RETURNING *';
+
+        const result = await this.db.query(query, params);
+        return { updated: (result as any).rowCount };
+    }
+
+    async deleteCharge(chargeId: string) {
+        await this.db.query('DELETE FROM charges WHERE id = $1', [chargeId]);
+        return { success: true };
+    }
+
+    async deleteVoucher(voucherUrl: string) {
+        const query = `
+            UPDATE charges 
+            SET status = 'pending', 
+                paid_at = NULL, 
+                paid_amount = NULL, 
+                fine_amount = 0, 
+                voucher_url = NULL,
+                notes = NULL
+            WHERE voucher_url = $1
+            RETURNING *;
+        `;
+        const result = await this.db.query(query, [voucherUrl]);
+        console.log(`Reverted ${result.rowCount} charges for voucher: ${voucherUrl}`);
+        return { reverted: result.rowCount, charges: result.rows };
+    }
+
+    async findVoucherById(id: string) {
+        const voucherRes = await this.db.query('SELECT * FROM vouchers WHERE id = $1', [id]);
+        if (voucherRes.rows.length === 0) return null;
+
+        const voucher = voucherRes.rows[0];
+        const allocations = await this.db.query('SELECT * FROM voucher_allocations WHERE voucher_id = $1', [id]);
+        voucher.allocations = allocations.rows;
+
+        return voucher;
+    }
+
+    async findChargeById(id: string) {
+        const res = await this.db.query('SELECT * FROM charges WHERE id = $1', [id]);
+        return res.rows[0] || null;
+    }
+
+    async deleteVoucherById(id: string): Promise<{ success: boolean }> {
+        console.log(`[ChargesService] Attempting to delete voucher: ${id}`);
+        const voucher = await this.findVoucherById(id);
+        if (!voucher) {
+            console.error(`[ChargesService] Voucher not found: ${id}`);
+            throw new NotFoundException('Voucher not found');
+        }
+
+        console.log(`[ChargesService] Reverting ${voucher.allocations?.length || 0} allocations for voucher ${id}`);
+
+        // Revert associated charges
+        if (voucher.allocations && voucher.allocations.length > 0) {
+            for (const allocation of voucher.allocations) {
+                const charge = await this.findChargeById(allocation.charge_id);
+                if (!charge) {
+                    console.warn(`[ChargesService] Charge ${allocation.charge_id} not found during voucher deletion`);
+                    continue;
+                }
+
+                const currentPaidAmount = parseFloat(charge.paid_amount || '0');
+                const allocAmount = parseFloat(allocation.amount || '0');
+                const newPaidAmount = Math.max(0, currentPaidAmount - allocAmount);
+
+                let newStatus = 'pending';
+                if (newPaidAmount > 0) {
+                    const totalAmount = parseFloat(charge.amount || '0');
+                    newStatus = newPaidAmount >= totalAmount ? 'paid' : 'partial';
+                }
+
+                console.log(`[ChargesService] Reverting charge ${charge.id}: ${currentPaidAmount} -> ${newPaidAmount} (Status: ${newStatus})`);
+
+                await this.db.query(
+                    `UPDATE charges SET 
+                        paid_amount = $1, 
+                        status = $2, 
+                        paid_at = CASE WHEN $1::numeric = 0 THEN NULL ELSE paid_at END,
+                        voucher_url = CASE WHEN $1::numeric = 0 THEN NULL ELSE voucher_url END,
+                        updated_at = NOW() 
+                    WHERE id = $3`,
+                    [newPaidAmount.toFixed(2), newStatus, charge.id]
+                );
+            }
+        }
+
+        // 2. Delete associated allocations first (to avoid foreign key constraint violation)
+        console.log(`[ChargesService] Deleting allocations for voucher ${id}`);
+        await this.db.query('DELETE FROM voucher_allocations WHERE voucher_id = $1', [id]);
+
+        console.log(`[ChargesService] Deleting voucher ${id} from database`);
+        await this.db.query('DELETE FROM vouchers WHERE id = $1', [id]);
+        console.log(`[ChargesService] Voucher ${id} deleted successfully`);
+        return { success: true };
+    }
+
+    async revertVoucherByChargeId(chargeId: string) {
+        const allocRes = await this.db.query(
+            'SELECT id, voucher_id FROM voucher_allocations WHERE charge_id = $1 ORDER BY id DESC LIMIT 1',
+            [chargeId]
+        );
+
+        if (allocRes.rows.length > 0) {
+            const voucherId = allocRes.rows[0].voucher_id;
+            return await this.deleteVoucherById(voucherId);
+        }
+
+        const chargeRes = await this.db.query('SELECT voucher_url FROM charges WHERE id = $1', [chargeId]);
+        if (chargeRes.rows.length === 0) return { error: 'Charge not found' };
+
+        const voucherUrl = chargeRes.rows[0].voucher_url;
+
+        if (voucherUrl === 'processed-metadata-only') {
+            const query = `
+                UPDATE charges 
+                SET status = 'pending', 
+                    paid_at = NULL, 
+                    paid_amount = NULL, 
+                    fine_amount = 0, 
+                    voucher_url = NULL,
+                    notes = NULL
+                WHERE id = $1
+                RETURNING *;
+            `;
+            const result = await this.db.query(query, [chargeId]);
+            return { reverted: result.rowCount, charges: result.rows };
+        }
+
+        if (voucherUrl) {
+            const query = `
+                UPDATE charges 
+                SET status = 'pending', 
+                    paid_at = NULL, 
+                    paid_amount = NULL, 
+                    fine_amount = 0, 
+                    voucher_url = NULL,
+                    notes = NULL
+                WHERE voucher_url = $1
+                RETURNING *;
+            `;
+            const result = await this.db.query(query, [voucherUrl]);
+            return { reverted: result.rowCount, charges: result.rows };
+        } else {
+            const query = `
+                UPDATE charges 
+                SET status = 'pending', 
+                    paid_at = NULL, 
+                    paid_amount = NULL, 
+                    fine_amount = 0, 
+                    voucher_url = NULL,
+                    notes = NULL
+                WHERE id = $1
+                RETURNING *;
+            `;
+            const result = await this.db.query(query, [chargeId]);
+            return { reverted: result.rowCount, charges: result.rows };
+        }
+    }
+
+    async processBatchPayment(dto: {
+        charges: { id: string, amount: number, fine?: number }[],
+        voucherUrl: string,
+        notes: string,
+        paidAt: string,
+        transactionId?: string,
+        originName?: string,
+        originAccount?: string,
+        destinationName?: string,
+        destinationAccount?: string,
+        bankName?: string,
+        rawText?: string,
+        groupId?: string
+    }) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            const voucherDate = dto.paidAt ? new Date(dto.paidAt) : new Date();
+
+            const vRes = await client.query(
+                `INSERT INTO vouchers (
+                    url, amount, notes, date, 
+                    transaction_id, origin_name, origin_account, 
+                    destination_name, destination_account, bank_name, raw_text,
+                    group_id,
+                    created_at
+                ) 
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW()) 
+                 RETURNING id`,
+                [
+                    dto.voucherUrl || '',
+                    dto.charges.reduce((sum, c) => sum + Number(c.amount), 0),
+                    dto.notes,
+                    voucherDate,
+                    dto.transactionId || null,
+                    dto.originName || null,
+                    dto.originAccount || null,
+                    dto.destinationName || null,
+                    dto.destinationAccount || null,
+                    dto.bankName || null,
+                    dto.rawText || null,
+                    dto.groupId || null
+                ]
+            );
+            const voucherId = vRes.rows[0].id;
+
+            for (const item of dto.charges) {
+                const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1', [item.id]);
+                if (chargeRes.rows.length === 0) continue;
+
+                const charge = chargeRes.rows[0];
+                const totalToPay = Number(charge.amount);
+                const previouslyPaid = Number(charge.paid_amount || 0);
+                const paymentAmount = Number(item.amount);
+
+                const finalPaidAmount = previouslyPaid + paymentAmount;
+
+                let newStatus = 'partial';
+                if (finalPaidAmount >= totalToPay) {
+                    newStatus = 'paid';
+                }
+
+                await client.query(
+                    'INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount) VALUES ($1, $2, $3, $4)',
+                    [voucherId, item.id, paymentAmount, item.fine || 0]
+                );
+
+                let updateQuery = `
+                    UPDATE charges 
+                    SET status = $1, 
+                        paid_amount = $2, 
+                        fine_amount = $3,
+                        updated_at = NOW()
+                `;
+                const params: any[] = [newStatus, finalPaidAmount, item.fine || 0];
+
+                if (newStatus === 'paid') {
+                    updateQuery += `, paid_at = $${params.length + 1}`;
+                    params.push(voucherDate);
+                }
+
+                updateQuery += ` WHERE id = $${params.length + 1}`;
+                params.push(item.id);
+
+                await client.query(updateQuery, params);
+            }
+
+            await client.query('COMMIT');
+            return { success: true, voucherId, count: dto.charges.length };
+
+        } catch (error) {
+            await client.query('ROLLBACK');
+            console.error('Batch payment processing failed:', error);
+            throw error;
+        }
+    }
+
+    async getVouchersByGroup(groupId: string) {
+        const query = `
+            SELECT 
+                v.*,
+                (
+                    SELECT json_agg(
+                        json_build_object(
+                            'id', va.id,
+                            'amount', va.amount,
+                            'fine_amount', COALESCE(va.fine_amount, 0),
+                            'charge_id', c.id,
+                            'charge_type', c.type,
+                            'period', c.period,
+                            'member_name', TRIM(CONCAT(u.first_name, ' ', u.middle_name, ' ', u.second_name, ' ', u.second_last_name))
+                        )
+                    )
+                    FROM voucher_allocations va
+                    JOIN charges c ON va.charge_id = c.id
+                    JOIN users u ON c.user_id = u.id
+                    WHERE va.voucher_id = v.id
+                ) as allocations,
+                (SELECT COUNT(*) FROM voucher_allocations va WHERE va.voucher_id = v.id) as charge_count
+            FROM vouchers v
+            WHERE v.id IN (
+                SELECT DISTINCT va.voucher_id 
+                FROM voucher_allocations va
+                JOIN charges c ON va.charge_id = c.id
+                WHERE c.group_id = $1
+            )
+            ORDER BY v.date DESC, v.created_at DESC
+        `;
+
+        const result = await this.db.query(query, [groupId]);
+        return result.rows;
+    }
+
+    async getMonthlyCollections(groupId: string, month: string) {
+        const [year, m] = month.split('-').map(Number);
+        const startDate = new Date(year, m - 1, 1);
+        const endDate = new Date(year, m, 0, 23, 59, 59, 999);
+
+        const query = `
+            WITH loan_splits AS (
+                SELECT
+                    va.id as va_id,
+                    va.amount as va_amount,
+                    va.fine_amount,
+                    c.type,
+                    c.amount as charge_amount,
+                    l.amount as loan_amount,
+                    l.interest_rate,
+                    l.term_months,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN
+                        (l.amount::numeric / l.term_months)
+                    ELSE 0 END as capital_per_month,
+                    CASE WHEN l.id IS NOT NULL THEN
+                        (l.amount::numeric * l.interest_rate / 100)
+                    ELSE 0 END as interest_per_month
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                LEFT JOIN loans l ON c.type = 'loan_payment'
+                    AND l.user_id = c.user_id
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1
+                  AND v.date >= $2
+                  AND v.date <= $3
+            )
+            SELECT
+                CASE
+                    WHEN type = 'loan_payment' THEN 'loan_capital'
+                    ELSE type
+                END as type,
+                COALESCE(SUM(
+                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                    ELSE va_amount - COALESCE(fine_amount, 0) END
+                ), 0) as total_paid,
+                COALESCE(SUM(fine_amount), 0) as total_fines,
+                COUNT(*) as payment_count
+            FROM loan_splits
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT
+                'loan_interest' as type,
+                COALESCE(SUM(
+                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                    ELSE 0 END
+                ), 0) as total_paid,
+                0 as total_fines,
+                COUNT(*) as payment_count
+            FROM loan_splits
+            WHERE type = 'loan_payment'
+        `;
+
+        const result = await this.db.query(query, [groupId, startDate, endDate]);
+        return result.rows.filter(r => Number(r.total_paid) !== 0 || Number(r.total_fines) !== 0);
+    }
+
+    async getGlobalCollections(groupId: string) {
+        const query = `
+            WITH loan_splits AS (
+                SELECT
+                    va.id as va_id,
+                    va.amount as va_amount,
+                    va.fine_amount,
+                    c.type,
+                    c.amount as charge_amount,
+                    l.amount as loan_amount,
+                    l.interest_rate,
+                    l.term_months,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN
+                        (l.amount::numeric / l.term_months)
+                    ELSE 0 END as capital_per_month,
+                    CASE WHEN l.id IS NOT NULL THEN
+                        (l.amount::numeric * l.interest_rate / 100)
+                    ELSE 0 END as interest_per_month
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                LEFT JOIN loans l ON c.type = 'loan_payment'
+                    AND l.user_id = c.user_id
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1
+            )
+            SELECT
+                CASE
+                    WHEN type = 'loan_payment' THEN 'loan_capital'
+                    ELSE type
+                END as type,
+                COALESCE(SUM(
+                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                    ELSE va_amount - COALESCE(fine_amount, 0) END
+                ), 0) as total_paid,
+                COALESCE(SUM(fine_amount), 0) as total_fines,
+                COUNT(*) as payment_count
+            FROM loan_splits
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT
+                'loan_interest' as type,
+                COALESCE(SUM(
+                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                    ELSE 0 END
+                ), 0) as total_paid,
+                0 as total_fines,
+                COUNT(*) as payment_count
+            FROM loan_splits
+            WHERE type = 'loan_payment'
+        `;
+
+        const result = await this.db.query(query, [groupId]);
+        return result.rows.filter(r => Number(r.total_paid) !== 0 || Number(r.total_fines) !== 0);
+    }
+
+    async getMonthlyMetrics(groupId: string, month: string) {
+        const [year, m] = month.split('-').map(Number);
+        const startDate = new Date(year, m - 1, 1);
+        const endDate = new Date(year, m, 0, 23, 59, 59, 999);
+
+        // 1. Projected = (Total billed up to this month) - (Total collected before this month)
+        // This makes unpaid amounts "roll forward" to the next month
+        const billedToDateQuery = `
+            WITH loan_data AS (
+                SELECT 
+                    c.type,
+                    c.amount as charge_amount,
+                    l.amount as loan_amount,
+                    l.interest_rate,
+                    l.term_months,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
+                        (l.amount::numeric / l.term_months) 
+                    ELSE 0 END as capital_per_month,
+                    CASE WHEN l.id IS NOT NULL THEN 
+                        (l.amount::numeric * l.interest_rate / 100) 
+                    ELSE 0 END as interest_per_month
+                FROM charges c
+                LEFT JOIN loans l ON c.type = 'loan_payment' 
+                    AND l.user_id = c.user_id 
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1 AND c.period <= $2
+            )
+            SELECT 
+                CASE 
+                    WHEN type = 'loan_payment' THEN 'loan_capital' 
+                    ELSE type 
+                END as type,
+                SUM(
+                    CASE 
+                        WHEN type = 'loan_payment' THEN capital_per_month
+                        ELSE charge_amount
+                    END
+                ) as total_billed
+            FROM loan_data
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT 
+                'loan_interest' as type,
+                SUM(interest_per_month) as total_billed
+            FROM loan_data
+            WHERE type = 'loan_payment'
+        `;
+
+        // Total collected BEFORE this month (so it's subtracted from billed_to_date)
+        const collectedPriorQuery = `
+            WITH loan_splits AS (
+                SELECT 
+                    va.id as va_id,
+                    va.amount as va_amount,
+                    va.fine_amount,
+                    c.type,
+                    l.amount as loan_amount,
+                    l.interest_rate,
+                    l.term_months,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
+                        (l.amount::numeric / l.term_months) 
+                    ELSE 0 END as capital_per_month,
+                    CASE WHEN l.id IS NOT NULL THEN 
+                        (l.amount::numeric * l.interest_rate / 100) 
+                    ELSE 0 END as interest_per_month
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                LEFT JOIN loans l ON c.type = 'loan_payment' 
+                    AND l.user_id = c.user_id 
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1
+                  AND v.date < $2
+            )
+            SELECT 
+                CASE 
+                    WHEN type = 'loan_payment' THEN 'loan_capital' 
+                    ELSE type 
+                END as type,
+                COALESCE(SUM(
+                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                    ELSE va_amount - COALESCE(fine_amount, 0) END
+                ), 0) as total_collected_prior
+            FROM loan_splits
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT 
+                'loan_interest' as type,
+                COALESCE(SUM(
+                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                    ELSE 0 END
+                ), 0) as total_collected_prior
+            FROM loan_splits
+            WHERE type = 'loan_payment'
+        `;
+
+        // 2. Collected — based on VOUCHER DATE (what WAS actually collected in this month)
+        // This matches getMonthlyCollections exactly: filter by v.date range
+        const collectedQuery = `
+            WITH loan_splits AS (
+                SELECT 
+                    va.id as va_id,
+                    va.amount as va_amount,
+                    va.fine_amount,
+                    c.type,
+                    l.amount as loan_amount,
+                    l.interest_rate,
+                    l.term_months,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
+                        (l.amount::numeric / l.term_months) 
+                    ELSE 0 END as capital_per_month,
+                    CASE WHEN l.id IS NOT NULL THEN 
+                        (l.amount::numeric * l.interest_rate / 100) 
+                    ELSE 0 END as interest_per_month
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                LEFT JOIN loans l ON c.type = 'loan_payment' 
+                    AND l.user_id = c.user_id 
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1
+                  AND v.date >= $2
+                  AND v.date <= $3
+            )
+            SELECT 
+                CASE 
+                    WHEN type = 'loan_payment' THEN 'loan_capital' 
+                    ELSE type 
+                END as type,
+                COALESCE(SUM(
+                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                    ELSE va_amount - COALESCE(fine_amount, 0) END
+                ), 0) as total_collected,
+                COALESCE(SUM(fine_amount), 0) as total_fines
+            FROM loan_splits
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT 
+                'loan_interest' as type,
+                COALESCE(SUM(
+                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                    ELSE 0 END
+                ), 0) as total_collected,
+                0 as total_fines
+            FROM loan_splits
+            WHERE type = 'loan_payment'
+        `;
+
+        // 3. Global Cash Flow up to end of this month
+        // Inflows: All voucher payments (excluding adminFee since that's an expense)
+        const globalCollectedQuery = `
+            SELECT COALESCE(SUM(va.amount), 0) as total_collected_all_time
+            FROM voucher_allocations va
+            JOIN vouchers v ON va.voucher_id = v.id
+            JOIN charges c ON va.charge_id = c.id
+            WHERE c.group_id = $1 AND c.type != 'adminFee'
+              AND v.date <= $2
+        `;
+
+        // Outflows: All loans disbursed (ALL statuses — the money left regardless)
+        const globalDisbursedQuery = `
+            SELECT COALESCE(SUM(amount), 0) as total_disbursed_all_time
+            FROM loans
+            WHERE group_id = $1 AND created_at <= $2
+        `;
+
+        // Loans disbursed THIS month specifically
+        const monthlyDisbursedQuery = `
+            SELECT COALESCE(SUM(amount), 0) as monthly_disbursed
+            FROM loans
+            WHERE group_id = $1 AND created_at >= $2 AND created_at <= $3
+        `;
+
+        // Total invested in extra activities (outflow)
+        const totalInvestedQuery = `
+            SELECT COALESCE(SUM(investment_cost), 0) as total_invested
+            FROM extra_activities
+            WHERE group_id = $1 AND created_at <= $2
+        `;
+
+        // Remaining balance on active/approved loans (for reference)
+        const globalRemainingQuery = `
+            SELECT COALESCE(SUM(
+                l.amount - COALESCE(paid_capital.total_capital_paid, 0)
+            ), 0) as remaining_balance
+            FROM loans l
+            LEFT JOIN LATERAL (
+                SELECT SUM(
+                    CASE 
+                        WHEN l.term_months > 0 AND (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100) > 0
+                        THEN (va.amount - COALESCE(va.fine_amount, 0)) * (l.amount::numeric / l.term_months) / (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100)
+                        ELSE va.amount - COALESCE(va.fine_amount, 0)
+                    END
+                ) as total_capital_paid
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                WHERE c.type = 'loan_payment'
+                  AND c.user_id = l.user_id
+                  AND c.notes LIKE '%' || l.id::text || '%'
+                  AND v.date <= $2
+            ) paid_capital ON true
+            WHERE l.group_id = $1 
+              AND l.created_at <= $2
+              AND l.status IN('approved', 'active', 'completed', 'paid')
+        `;
+
+        // 5. Yearly breakdown — all collected per type for the YEAR of this month
+        const yearStart = new Date(year, 0, 1);
+        const yearEnd = new Date(year, 11, 31, 23, 59, 59, 999);
+        const yearlyBreakdownQuery = `
+            WITH loan_splits AS (
+                SELECT 
+                    va.amount as va_amount,
+                    va.fine_amount,
+                    c.type,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
+                        (l.amount::numeric / l.term_months) 
+                    ELSE 0 END as capital_per_month,
+                    CASE WHEN l.id IS NOT NULL THEN 
+                        (l.amount::numeric * l.interest_rate / 100) 
+                    ELSE 0 END as interest_per_month
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                LEFT JOIN loans l ON c.type = 'loan_payment' 
+                    AND l.user_id = c.user_id 
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1
+                  AND v.date >= $2 AND v.date <= $3
+            )
+            SELECT 
+                CASE 
+                    WHEN type = 'loan_payment' THEN 'loan_capital' 
+                    ELSE type 
+                END as type,
+                COALESCE(SUM(
+                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                    ELSE va_amount - COALESCE(fine_amount, 0) END
+                ), 0) as total,
+                COALESCE(SUM(fine_amount), 0) as total_fines
+            FROM loan_splits
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT 
+                'loan_interest' as type,
+                COALESCE(SUM(
+                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                    ELSE 0 END
+                ), 0) as total,
+                0 as total_fines
+            FROM loan_splits
+            WHERE type = 'loan_payment'
+        `;
+
+        // 6. Yearly BILLED — what was expected for the whole year (charges created)
+        const yearlyBilledQuery = `
+            WITH loan_data AS (
+                SELECT 
+                    c.type,
+                    c.amount as charge_amount,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
+                        (l.amount::numeric / l.term_months) 
+                    ELSE 0 END as capital_per_month,
+                    CASE WHEN l.id IS NOT NULL THEN 
+                        (l.amount::numeric * l.interest_rate / 100) 
+                    ELSE 0 END as interest_per_month
+                FROM charges c
+                LEFT JOIN loans l ON c.type = 'loan_payment' 
+                    AND l.user_id = c.user_id 
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1 AND c.period >= $2 AND c.period <= $3
+            )
+            SELECT 
+                CASE WHEN type = 'loan_payment' THEN 'loan_interest' ELSE type END as type,
+                SUM(
+                    CASE 
+                        WHEN type = 'loan_payment' THEN interest_per_month
+                        ELSE charge_amount
+                    END
+                ) as total_billed
+            FROM loan_data
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_interest' ELSE type END
+        `;
+
+        const yearStartMonth = `${year}-01`;
+        const yearEndMonth = `${year}-12`;
+
+        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes] = await Promise.all([
+            this.db.query(billedToDateQuery, [groupId, month]),
+            this.db.query(collectedPriorQuery, [groupId, startDate]),
+            this.db.query(collectedQuery, [groupId, startDate, endDate]),
+            this.db.query(globalCollectedQuery, [groupId, endDate]),
+            this.db.query(globalDisbursedQuery, [groupId, endDate]),
+            this.db.query(monthlyDisbursedQuery, [groupId, startDate, endDate]),
+            this.db.query(globalRemainingQuery, [groupId, endDate]),
+            this.db.query(yearlyBreakdownQuery, [groupId, yearStart, yearEnd]),
+            this.db.query(yearlyBilledQuery, [groupId, yearStartMonth, yearEndMonth]),
+            this.db.query(totalInvestedQuery, [groupId, endDate])
+        ]);
+
+        // Build projected = billed_to_date - collected_prior (per type)
+        const billedMap: Record<string, number> = {};
+        for (const row of billedRes.rows) {
+            billedMap[row.type] = Number(row.total_billed || 0);
+        }
+        const priorMap: Record<string, number> = {};
+        for (const row of priorRes.rows) {
+            priorMap[row.type] = Number(row.total_collected_prior || 0);
+        }
+        // Compute projected for each type that has been billed
+        const allTypes = new Set([...Object.keys(billedMap), ...Object.keys(priorMap)]);
+        const projected = Array.from(allTypes).map(type => ({
+            type,
+            total_projected: String(Math.max(0, (billedMap[type] || 0) - (priorMap[type] || 0)))
+        }));
+
+        const collected = collectedRes.rows;
+
+        const totalCollectedAllTime = Number(globalCollRes.rows[0].total_collected_all_time || 0);
+        const totalDisbursedAllTime = Number(globalDisbursedRes.rows[0].total_disbursed_all_time || 0);
+        const monthlyDisbursed = Number(monthlyDisbursedRes.rows[0].monthly_disbursed || 0);
+        const remainingBalance = Number(globalRemainingRes.rows[0].remaining_balance || 0);
+        const totalInvested = Number(totalInvestedRes.rows[0].total_invested || 0);
+        const availableLiquidity = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
+
+        return {
+            projected,
+            collected,
+            global: {
+                availableLiquidity,
+                totalCollectedAllTime,
+                totalDisbursedAllTime,
+                totalInvested,
+                monthlyDisbursed,
+                remainingBalance,
+            },
+            yearlyBreakdown: yearlyRes.rows,
+            yearlyBilled: yearlyBilledRes.rows,
+        };
+    }
+
+    async getInterestDistribution(groupId: string, year: number) {
+        const yearStart = new Date(year, 0, 1);
+        const yearEnd = new Date(year, 11, 31, 23, 59, 59, 999);
+
+        // 1. Get all group members with full name
+        const membersQuery = `
+            SELECT u.id,
+                   TRIM(CONCAT(u.first_name, ' ', COALESCE(u.middle_name, ''), ' ', u.second_name, ' ', COALESCE(u.second_last_name, ''))) as full_name
+            FROM group_members gm
+            JOIN users u ON gm.user_id = u.id
+            WHERE gm.group_id = $1 AND u.is_active = true
+            ORDER BY u.first_name, u.second_name
+        `;
+
+        // 2. Interest generated per member (from their loans — payments received during the year)
+        //    "Interest generated by member X" = interest portion of all payments on X's loans
+        const interestQuery = `
+            WITH loan_payments AS (
+                SELECT 
+                    l.user_id,
+                    va.amount as va_amount,
+                    va.fine_amount,
+                    CASE WHEN l.term_months > 0 THEN (l.amount::numeric / l.term_months) ELSE 0 END as capital_per_month,
+                    (l.amount::numeric * l.interest_rate / 100) as interest_per_month
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                JOIN loans l ON c.type = 'loan_payment'
+                    AND l.user_id = c.user_id
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE c.group_id = $1
+                  AND v.date >= $2 AND v.date <= $3
+            )
+            SELECT 
+                user_id,
+                COALESCE(SUM(
+                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                    ELSE 0 END
+                ), 0) as interest_generated
+            FROM loan_payments
+            GROUP BY user_id
+        `;
+
+        const [membersRes, interestRes] = await Promise.all([
+            this.db.query(membersQuery, [groupId]),
+            this.db.query(interestQuery, [groupId, yearStart, yearEnd])
+        ]);
+
+        const members = membersRes.rows;
+        const interestMap: Record<string, number> = {};
+        for (const row of interestRes.rows) {
+            interestMap[row.user_id] = Number(row.interest_generated || 0);
+        }
+
+        const totalMembers = members.length;
+        const totalInterest = Object.values(interestMap).reduce((a, b) => a + b, 0);
+
+        // Art. 21: Base share = Total interest / Active members
+        const baseShare = totalMembers > 0 ? totalInterest / totalMembers : 0;
+        // Art. 22: Threshold = 65% of base share
+        const threshold = baseShare * 0.65;
+
+        // Build per-member distribution
+        const distribution = members.map((m: any) => {
+            const generated = interestMap[m.id] || 0;
+            const reachesThreshold = generated >= threshold;
+            return {
+                userId: m.id,
+                fullName: m.full_name,
+                interestGenerated: generated,
+                reachesThreshold,
+                // Placeholder for final payout
+                payout: 0,
+            };
+        });
+
+        // Art. 23 + 24: Calculate payouts
+        const bonus = baseShare * 0.10; // 10% of base share
+        let nonQualifiersPool = 0;
+        const qualifyingMembers: typeof distribution = [];
+
+        for (const m of distribution) {
+            if (!m.reachesThreshold) {
+                // Art. 23: Gets their generated interest + 10% bonus
+                m.payout = m.interestGenerated + bonus;
+                nonQualifiersPool += m.payout;
+            } else {
+                qualifyingMembers.push(m);
+            }
+        }
+
+        // Art. 24 + 25: Remaining interest split EQUALLY among qualifiers
+        if (qualifyingMembers.length > 0) {
+            const remainingPool = totalInterest - nonQualifiersPool;
+            const payoutPerQualifier = Math.floor((remainingPool / qualifyingMembers.length) * 100) / 100;
+
+            let totalDistributedToQualifiers = 0;
+            for (let i = 0; i < qualifyingMembers.length; i++) {
+                const m = qualifyingMembers[i];
+                if (i === qualifyingMembers.length - 1) {
+                    // Last qualifier gets the remainder to handle rounding exactly
+                    m.payout = Math.round((remainingPool - totalDistributedToQualifiers) * 100) / 100;
+                } else {
+                    m.payout = payoutPerQualifier;
+                    totalDistributedToQualifiers += m.payout;
+                }
+            }
+        }
+
+        // Round all values for final output consistency
+        for (const m of distribution) {
+            m.payout = Math.round(m.payout * 100) / 100;
+            m.interestGenerated = Math.round(m.interestGenerated * 100) / 100;
+        }
+
+        return {
+            year,
+            totalInterest: Math.round(totalInterest * 100) / 100,
+            totalMembers,
+            baseShare: Math.round(baseShare * 100) / 100,
+            threshold: Math.round(threshold * 100) / 100,
+            distribution: distribution.sort((a: any, b: any) => b.interestGenerated - a.interestGenerated),
+        };
+    }
+}
+

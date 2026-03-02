@@ -1,0 +1,262 @@
+# 🖥️ Guía de Gestión del Servidor SOMA
+
+## Información del Servidor
+| Campo | Valor |
+|-------|-------|
+| **IP Local** | `192.168.0.178` |
+| **Usuario** | `nixjo` |
+| **Contraseña sudo** | `josue123` |
+| **Sistema** | Ubuntu 20.04 LTS |
+
+---
+
+## 🔑 Credenciales de Servicios
+
+### PostgreSQL
+| Campo | Valor |
+|-------|-------|
+| Host | `localhost` o `192.168.0.178` |
+| Puerto | `5432` |
+| Usuario | `nixjosue` |
+| Contraseña | `black-duty` |
+| Base de datos SOMA | `SOMAdb` |
+| Base de datos Evolution | `evolution_db` |
+
+### n8n (Automatización)
+| Campo | Valor |
+|-------|-------|
+| URL | http://192.168.0.178:5678 |
+| Usuario | `nixjosue` |
+| Contraseña | `black-duty` |
+
+### pgAdmin (Admin de DB)
+| Campo | Valor |
+|-------|-------|
+| URL | http://192.168.0.178:5050 |
+| Email | `nandrevi35@gmail.com` |
+| Contraseña | `black-duty` |
+
+### Evolution API (WhatsApp)
+| Campo | Valor |
+|-------|-------|
+| URL | http://192.168.0.178:8080 |
+| API Key | `black-duty` |
+| Instancia | `SOMA` |
+
+### SOMA (App Next.js)
+| Campo | Valor |
+|-------|-------|
+| URL | http://192.168.0.178:3000 |
+| Admin Usuario | `AdministracionSOMA` |
+| Admin Contraseña | `black-dutySOMA` |
+| Acceso Admin | 5 clics en logo en `/login` |
+
+---
+
+## 📡 Conexión SSH
+
+```bash
+# Conectar al servidor
+ssh nixjo@192.168.0.178
+
+# Copiar archivos al servidor
+rsync -avz --exclude 'node_modules' --exclude '.next' \
+  ~/Escritorio/Project\ SOMA/ nixjo@192.168.0.178:/opt/soma/
+```
+rsync -avz --delete   --exclude 'node_modules'   --exclude '.next'   --exclude '.git'   --exclude 'ServicioDB/n8n_data'   ~/Escritorio/Project\ SOMA/   nixjo@192.168.0.178:/opt/soma/
+
+---
+
+## 🖥️ Pantalla del Servidor
+
+```bash
+# Apagar pantalla (monitor) sin afectar servicios
+sudo vbetool dpms off
+
+# Encender pantalla
+sudo vbetool dpms on
+
+# Alternativa: setterm
+setterm --blank 1          # Apagar en 1 minuto
+setterm --blank 0          # Nunca apagar
+setterm --powerdown 1      # Apagar energía en 1 min
+
+# Configurar apagado automático de pantalla
+sudo nano /etc/default/console-setup
+# Agregar: BLANK_TIME=1 (minutos)
+```
+echo 0 | sudo tee /sys/class/backlight/intel_backlight/brightness
+
+echo 400 | sudo tee /sys/class/backlight/intel_backlight/brightness
+---
+
+## 📦 Docker - Comandos Esenciales
+
+```bash
+# Ver contenedores corriendo
+docker ps
+
+# Ver todos los contenedores (incluso detenidos)
+docker ps -a
+
+# Reiniciar un servicio
+docker restart evolution_postgres
+docker restart evolution_n8n
+docker restart evolution_api
+
+# Ver logs de un contenedor
+docker logs evolution_n8n --tail 50 -f
+
+# Levantar todos los servicios
+cd /opt/soma/ServicioDB
+docker compose up -d
+
+# Detener todos los servicios
+docker compose down
+
+# Reconstruir después de cambios
+docker compose up -d --build
+```
+
+---
+
+## 🔄 tmux - Sesiones Persistentes
+
+```bash
+# Ver sesiones activas
+tmux ls
+
+# Crear nueva sesión
+tmux new -s nombre_proyecto
+
+# Reconectar a sesión existente
+tmux attach -t soma
+
+# Desconectarse (dejar corriendo)
+# Presionar: Ctrl+B, luego D
+
+# Cambiar entre ventanas (dentro de tmux)
+# Ctrl+B, N = siguiente
+# Ctrl+B, P = anterior
+# Ctrl+B, C = nueva ventana
+
+# Cerrar sesión (detiene procesos)
+exit
+```
+
+---
+
+## 🚀 SOMA - App Next.js
+
+```bash
+# Modo desarrollo (cambios en tiempo real)
+cd /opt/soma
+npm run dev
+
+# Modo producción (más rápido)
+npm run build
+npm start
+
+# Usar PM2 (producción 24/7)
+pm2 start npm --name "soma" -- start
+pm2 save
+pm2 startup  # Auto-inicio al reiniciar
+
+# Ver estado PM2
+pm2 status
+pm2 logs soma
+pm2 restart soma
+pm2 stop soma
+```
+
+---
+
+## 🗄️ Base de Datos PostgreSQL
+
+```bash
+# Conectar a PostgreSQL
+docker exec -it evolution_postgres psql -U nixjosue -d SOMAdb
+
+# Comandos SQL útiles dentro de psql:
+\l              # Listar bases de datos
+\dt             # Listar tablas
+\d users        # Describir tabla users
+SELECT * FROM users;
+\q              # Salir
+
+# Backup de base de datos
+docker exec evolution_postgres pg_dump -U nixjosue SOMAdb > backup.sql
+
+# Restaurar base de datos
+docker exec -i evolution_postgres psql -U nixjosue -d SOMAdb < backup.sql
+```
+
+---
+
+## 🔧 Mantenimiento del Sistema
+
+```bash
+# Actualizar sistema
+sudo apt update && sudo apt upgrade -y
+
+# Ver uso de disco
+df -h
+
+# Ver uso de memoria
+free -h
+
+# Ver procesos
+htop
+
+# Reiniciar servidor (cuidado!)
+sudo reboot
+
+# Apagar servidor (cuidado!)
+sudo shutdown -h now
+```
+
+---
+
+## 🌐 URLs de Servicios
+
+| Servicio | URL |
+|----------|-----|
+| SOMA | http://192.168.0.178:3000 |
+| n8n | http://192.168.0.178:5678 |
+| pgAdmin | http://192.168.0.178:5050 |
+| Evolution API | http://192.168.0.178:8080 |
+| Evolution Manager | http://192.168.0.178:3001 |
+
+---
+
+## ⚡ Flujo de Desarrollo Rápido
+
+```bash
+# 1. Editar código en esta PC (VS Code/Gemini)
+
+# 2. Sincronizar al servidor
+rsync -avz --exclude 'node_modules' --exclude '.next' \
+  ~/Escritorio/Project\ SOMA/ nixjo@192.168.0.178:/opt/soma/
+
+# 3. El npm run dev (en tmux) detecta cambios automáticamente
+```
+
+---
+
+## 🆘 Solución de Problemas
+
+```bash
+# Si Docker no responde
+sudo systemctl restart docker
+
+# Si la app no conecta a DB
+docker ps  # Verificar que evolution_postgres esté corriendo
+
+# Si olvidaste la sesión tmux
+tmux ls    # Ver sesiones
+tmux attach -t soma
+
+# Ver si algo usa un puerto
+sudo lsof -i :3000
+sudo lsof -i :5432
+```
