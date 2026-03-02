@@ -1,0 +1,250 @@
+import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
+
+@Injectable()
+export class LoansService {
+    constructor(private db: DatabaseService) { }
+
+    async createLoan(dto: { groupId: string, userId: string, amount: number, interestRate: number, termMonths: number, notes?: string, simulatedDate?: string }) {
+        const client = await this.db.getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            // Use simulated date if provided, otherwise fall back to NOW()
+            const baseDate = dto.simulatedDate ? new Date(dto.simulatedDate) : new Date();
+
+            // 1. Create Loan (Active by default) — use simulated date for created_at
+            const loanQuery = `
+                INSERT INTO loans (group_id, user_id, amount, original_amount, interest_rate, term_months, status, notes, created_at)
+                VALUES ($1, $2, $3, $3, $4, $5, 'active', $6, $7)
+                RETURNING id, created_at
+            `;
+            const loanRes = await client.query(loanQuery, [dto.groupId, dto.userId, dto.amount, dto.interestRate, dto.termMonths || 1, dto.notes || '', baseDate]);
+            const loanId = loanRes.rows[0].id;
+
+            // 2. Generate Installment Charges (Cuotas)
+            // Logic: Payments start next month from the simulated date
+            // Amount = (Principal / Term) + (Principal * Rate / 100) -> Flat Rate per month
+            const principalPerMonth = dto.amount / dto.termMonths;
+            const interestPerMonth = dto.amount * (dto.interestRate / 100);
+            const totalMonthlyPayment = principalPerMonth + interestPerMonth;
+
+            for (let i = 1; i <= dto.termMonths; i++) {
+                const paymentDate = new Date(baseDate);
+                paymentDate.setMonth(paymentDate.getMonth() + i); // Next month from simulated date
+
+                const year = paymentDate.getFullYear();
+                const month = String(paymentDate.getMonth() + 1).padStart(2, '0');
+                const period = `${year}-${month}`;
+
+                // Set due date to 15th of that month, end of day to avoid timezone shift issues
+                const dueDate = new Date(year, paymentDate.getMonth(), 15);
+                dueDate.setHours(23, 59, 59, 999);
+
+                const chargeQuery = `
+                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
+                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6)
+                    ON CONFLICT (group_id, user_id, period, type) 
+                    DO UPDATE SET amount = charges.amount + EXCLUDED.amount, 
+                                  notes = charges.notes || ' | ' || EXCLUDED.notes,
+                                  updated_at = NOW()
+                `;
+
+                await client.query(chargeQuery, [
+                    dto.groupId,
+                    dto.userId,
+                    totalMonthlyPayment.toFixed(2),
+                    dueDate,
+                    period,
+                    `Cuota ${i}/${dto.termMonths} - Préstamo ${loanId}`
+                ]);
+            }
+
+            await client.query('COMMIT');
+            return { success: true, loanId };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    async getLoansByGroup(groupId: string) {
+        const query = `
+            SELECT l.*, 
+                   TRIM(CONCAT(u.first_name, ' ', u.middle_name, ' ', u.second_name, ' ', u.second_last_name)) as member_name
+            FROM loans l
+            JOIN users u ON l.user_id = u.id
+            WHERE l.group_id = $1
+            ORDER BY l.created_at DESC
+        `;
+        const res = await this.db.query(query, [groupId]);
+        return res.rows;
+    }
+
+    async updateLoanStatus(loanId: string, status: 'approved' | 'active' | 'rejected' | 'paid') {
+        const query = `
+            UPDATE loans 
+            SET status = $1, updated_at = NOW() 
+            WHERE id = $2 
+            RETURNING id
+        `;
+        const res = await this.db.query(query, [status, loanId]);
+        return { success: res.rows.length > 0 };
+    }
+
+    async deleteLoan(loanId: string) {
+        const client = await this.db.getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            // 1. Delete associated loan_payment charges (identified by notes containing loanId)
+            await client.query(
+                `DELETE FROM charges WHERE type = 'loan_payment' AND notes LIKE $1`,
+                [`%${loanId}%`]
+            );
+
+            // 2. Delete the loan itself
+            const res = await client.query(
+                `DELETE FROM loans WHERE id = $1 RETURNING id`,
+                [loanId]
+            );
+
+            await client.query('COMMIT');
+            return { success: res.rows.length > 0 };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    async getLiquidity(groupId: string) {
+        // Must match the same logic as getMonthlyMetrics in charges.service.ts
+        // Available = Total collected (via voucher_allocations, excl adminFee) - Total loans ever disbursed
+        const chargesQuery = `
+            SELECT COALESCE(SUM(va.amount), 0) as total_collected
+            FROM voucher_allocations va
+            JOIN vouchers v ON va.voucher_id = v.id
+            JOIN charges c ON va.charge_id = c.id
+            WHERE c.group_id = $1 AND c.type != 'adminFee'
+        `;
+
+        const loansQuery = `
+            SELECT COALESCE(SUM(amount), 0) as total_lent
+            FROM loans
+            WHERE group_id = $1
+        `;
+
+        const [chargesRes, loansRes] = await Promise.all([
+            this.db.query(chargesQuery, [groupId]),
+            this.db.query(loansQuery, [groupId])
+        ]);
+
+        const totalCollected = Number(chargesRes.rows[0].total_collected || 0);
+        const totalLent = Number(loansRes.rows[0].total_lent || 0);
+
+        return {
+            totalPaid: totalCollected,
+            totalApproved: totalLent,
+            availableLiquidity: Math.max(0, totalCollected - totalLent)
+        };
+    }
+
+    async restructureLoan(id: string, newTermMonths: number) {
+        // Calculate implementation...
+        const client = await this.db.getPool().connect(); // Use pool connection for transaction
+        try {
+            await client.query('BEGIN');
+
+            const loanRes = await client.query('SELECT * FROM loans WHERE id = $1', [id]);
+            if (loanRes.rows.length === 0) throw new Error('Loan not found');
+            const loan = loanRes.rows[0];
+
+            // 1. Calculate progress
+            // We count fully PAID installments related to this loan
+            const paidChargesRes = await client.query(
+                `SELECT COUNT(*) as count FROM charges WHERE type = 'loan_payment' AND notes ILIKE $1 AND status = 'paid'`,
+                [`%${id}%`]
+            );
+            const monthsPaid = parseInt(paidChargesRes.rows[0].count);
+
+            if (newTermMonths <= monthsPaid) {
+                throw new Error('New term cannot be less than or equal to already paid months.');
+            }
+
+            // 2. Financials
+            // Current flat rate logic:
+            // Principal/Month = OriginalAmount / OriginalTerm
+            // Interest/Month = OriginalAmount * (Rate/100)
+            const originalPrincipalPerMonth = parseFloat(loan.original_amount) / parseInt(loan.term_months);
+            const principalPaid = originalPrincipalPerMonth * monthsPaid;
+            const remainingPrincipal = parseFloat(loan.original_amount) - principalPaid;
+
+            // 3. Update Loan Term
+            await client.query('UPDATE loans SET term_months = $1, updated_at = NOW() WHERE id = $2', [newTermMonths, id]);
+
+            // 4. Delete future pending charges
+            await client.query(
+                `DELETE FROM charges WHERE type = 'loan_payment' AND notes ILIKE $1 AND status = 'pending'`,
+                [`%${id}%`]
+            );
+
+            // 5. Generate New Schedule
+            // New Principal/Month = RemainingPrincipal / (NewTerm - MonthsPaid)
+            // New Interest/Month = RemainingPrincipal * (Rate/100) -> Standard re-amortization typically charges interest on remaining balance
+
+            const remainingMonths = newTermMonths - monthsPaid;
+            const newPrincipalPerMonth = remainingPrincipal / remainingMonths;
+            // Flat Rate: Interest is always calculated on the ORIGINAL amount, not the remaining balance.
+            const newInterestPerMonth = parseFloat(loan.original_amount) * (parseFloat(loan.interest_rate) / 100);
+            const newTotalMonthlyPayment = newPrincipalPerMonth + newInterestPerMonth;
+
+            // Start date logic:
+            // If loan started at S, and we paid M months. Next payment is M+1 months from S.
+            const loanDate = new Date(loan.created_at);
+
+            for (let i = 1; i <= remainingMonths; i++) {
+                const instalmentNumber = monthsPaid + i;
+                const paymentDate = new Date(loanDate);
+                paymentDate.setMonth(paymentDate.getMonth() + instalmentNumber);
+
+                const year = paymentDate.getFullYear();
+                const month = String(paymentDate.getMonth() + 1).padStart(2, '0');
+                const period = `${year}-${month}`;
+
+                const dueDate = new Date(year, paymentDate.getMonth(), 15);
+                dueDate.setHours(23, 59, 59, 999);
+
+                const chargeQuery = `
+                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
+                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6)
+                    ON CONFLICT (group_id, user_id, period, type) 
+                    DO UPDATE SET amount = charges.amount + EXCLUDED.amount, 
+                                  notes = charges.notes || ' | ' || EXCLUDED.notes,
+                                  updated_at = NOW()
+                `;
+
+                await client.query(chargeQuery, [
+                    loan.group_id,
+                    loan.user_id,
+                    newTotalMonthlyPayment.toFixed(2),
+                    dueDate,
+                    period,
+                    `Cuota ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`
+                ]);
+            }
+
+            await client.query('COMMIT');
+            return { success: true, message: 'Loan restructured successfully' };
+
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+}

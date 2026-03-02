@@ -1,0 +1,17 @@
+import { Module } from '@nestjs/common'; // Triggering restart for migrations
+import { AppController } from './app.controller';
+import { AppService } from './app.service';
+import { AuthModule } from './auth/auth.module';
+import { TimeModule } from './time/time.module';
+import { GroupsModule } from './groups/groups.module';
+import { ChargesModule } from './charges/charges.module';
+import { HumanizationModule } from './humanization/humanization.module';
+import { LoansModule } from './loans/loans.module';
+import { ExtraActivitiesModule } from './extra-activities/extra-activities.module';
+
+@Module({
+  imports: [TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule],
+  controllers: [AppController],
+  providers: [AppService],
+})
+export class AppModule { }

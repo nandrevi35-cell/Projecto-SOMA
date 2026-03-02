@@ -1,0 +1,792 @@
+'use client';
+
+import React, { useState, useMemo, useCallback } from 'react';
+import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Fee, Member } from '@/app/admin/groups/[slug]/types';
+import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig } from '@/utils/financialUtils';
+
+interface ExtractedReceiptData {
+    transactionId: string;
+    amount: number | undefined;
+    date: string;
+    originName: string;
+    originAccount: string;
+    destinationName: string;
+    destinationAccount: string;
+    bankName: string;
+    rawText: string;
+}
+
+interface MemberPaymentPanelProps {
+    isOpen: boolean;
+    onClose: () => void;
+    receiptData: ExtractedReceiptData | null;
+    fees: Fee[];
+    members: Member[];
+    groupConfig: any;
+    currentTime: Date;
+    currentPeriod: string;
+    onPaymentComplete?: () => void;
+    groupId?: string;
+    receiptImage?: string | null;
+    loans?: any[];
+}
+
+interface PaymentAllocation {
+    feeId: string;
+    amount: number;
+    maxAmount: number;
+}
+
+export default function MemberPaymentPanel({
+    isOpen,
+    onClose,
+    receiptData,
+    fees,
+    members,
+    groupConfig,
+    currentTime,
+    currentPeriod,
+    onPaymentComplete,
+    groupId,
+    receiptImage,
+    loans = [],
+}: MemberPaymentPanelProps) {
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+    const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(new Set());
+    const [allocations, setAllocations] = useState<Record<string, PaymentAllocation>>({});
+    const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
+    const [editAmount, setEditAmount] = useState('');
+
+    const receiptAmount = receiptData?.amount || 0;
+
+    // Fine calculation logic moved to src/utils/financialUtils.ts
+
+    // Get the correct base amount for fine calculation
+    // For loan_payment: use only the interest portion, not the full installment
+    const getFineBaseAmount = (fee: Fee): number => {
+        if (fee.type === 'loan_payment') {
+            const loanIdMatch = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/i);
+            const loanId = loanIdMatch?.[1];
+            const loan = loanId
+                ? loans.find((l: any) => l.id === loanId)
+                : loans.find((l: any) => l.user_id === fee.user_id && (l.status === 'active' || l.status === 'approved'));
+            if (loan) {
+                return Number(loan.amount) * (Number(loan.interest_rate) / 100);
+            }
+        }
+        return Number(fee.amount);
+    };
+
+    // === Helpers ===
+    const getMemberFullName = (member: Member | undefined) => {
+        if (!member) return 'Desconocido';
+        return `${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+    };
+
+    const getMemberShortName = (member: Member | undefined) => {
+        if (!member) return '??';
+        return `${member.first_name || ''} ${member.last_name || ''}`.trim();
+    };
+
+    const getMemberInitials = (member: Member | undefined) => {
+        if (!member) return '??';
+        return `${(member.last_name || '?')[0]}${(member.first_name || '?')[0]}`.toUpperCase();
+    };
+
+    const getTypeLabel = (type: string) => {
+        const labels: Record<string, string> = {
+            'monthly': 'Aporte', 'fee': 'Aporte', 'Aporte': 'Aporte', 'Cuota': 'Aporte',
+            'agasajo': 'Agasajo', 'Agasajo': 'Agasajo',
+            'adminFee': 'Gestión', 'admin': 'Gestión', 'Gestión': 'Gestión',
+            'loan_payment': 'Préstamo',
+        };
+        return labels[type] || type;
+    };
+
+    const getTypeSortOrder = (type: string): number => {
+        const label = getTypeLabel(type);
+        const order: Record<string, number> = { 'Agasajo': 0, 'Aporte': 1, 'Gestión': 2, 'Préstamo': 3 };
+        return order[label] ?? 3;
+    };
+
+    const formatPeriodLabel = (period: string) => {
+        const [year, month] = period.split('-');
+        const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        return `${months[parseInt(month) - 1]} ${year}`;
+    };
+
+    // === Members sorted by last name ===
+    const sortedMembers = useMemo(() => {
+        const normalize = (s: string | undefined) => (s || '').trim().toLowerCase();
+        return [...members].sort((a, b) => {
+            const keyA = `${normalize(a.last_name)}|${normalize(a.second_last_name)}|${normalize(a.first_name)}`;
+            const keyB = `${normalize(b.last_name)}|${normalize(b.second_last_name)}|${normalize(b.first_name)}`;
+            if (keyA < keyB) return -1;
+            if (keyA > keyB) return 1;
+            return 0;
+        });
+    }, [members]);
+
+    // === Family info ===
+    const getFamilyInfo = (member: Member) => {
+        const isHead = members.some(m => m.family_head_id === member.id);
+        const dependents = members.filter(m => m.family_head_id === member.id);
+        const head = member.family_head_id ? members.find(m => m.id === member.family_head_id) : null;
+        const hasFamily = isHead || !!member.family_head_id;
+        return { isHead, dependents, head, hasFamily };
+    };
+
+    const getFamilyMembers = (memberId: string): Member[] => {
+        const member = members.find(m => m.id === memberId);
+        if (!member) return [];
+        const { isHead, dependents, head } = getFamilyInfo(member);
+        if (isHead) return [member, ...dependents];
+        if (head) {
+            const allDependents = members.filter(m => m.family_head_id === head.id);
+            return [head, ...allDependents];
+        }
+        return [member];
+    };
+
+    // === Get charges grouped by period with agasajo carry-forward ===
+    const getChargesByPeriod = (memberIds: string[]) => {
+        const pendingFees = fees.filter(f =>
+            memberIds.includes(f.user_id) && f.status !== 'paid'
+        );
+
+        // Separate agasajos from regular charges
+        const regularCharges: Fee[] = [];
+        const agasajoCharges: Fee[] = [];
+
+        pendingFees.forEach(fee => {
+            if (fee.type === 'agasajo' || fee.type === 'Agasajo') {
+                agasajoCharges.push(fee);
+            } else {
+                regularCharges.push(fee);
+            }
+        });
+
+        // Build grouped charges by period
+        const grouped: Record<string, { fee: Fee; member: Member | undefined; pending: number; fine: number; totalWithFine: number; }[]> = {};
+
+        const addChargeToGroup = (fee: Fee, period: string, precalculatedFine?: number) => {
+            if (!grouped[period]) grouped[period] = [];
+            const pending = Number(fee.amount) - Number(fee.paid_amount || 0);
+            let fine = precalculatedFine !== undefined ? precalculatedFine : 0;
+            if (precalculatedFine === undefined && checkOverdue(fee, currentTime) && fee.type !== 'adminFee') {
+                const fineBase = getFineBaseAmount(fee);
+                fine = calculateFine(fineBase, new Date(fee.due_date), fee.type, groupConfig, currentTime);
+            }
+            grouped[period].push({
+                fee,
+                member: members.find(m => m.id === fee.user_id),
+                pending,
+                fine,
+                totalWithFine: pending + fine,
+            });
+        };
+
+        // Add regular charges to their native periods
+        regularCharges.forEach(fee => addChargeToGroup(fee, fee.period));
+
+        // Agasajo carry-forward logic — matching moving debt methodology
+        const periodAgasajoMap: Record<string, Record<string, Fee[]>> = {};
+
+        agasajoCharges.forEach(fee => {
+            const currentTimeMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+            let targetPeriod: string | null = null;
+
+            if (fee.period <= currentTimeMonthKey) {
+                if (currentPeriod === currentTimeMonthKey) {
+                    targetPeriod = currentPeriod;
+                }
+            } else {
+                targetPeriod = fee.period;
+            }
+
+            if (targetPeriod) {
+                if (!periodAgasajoMap[targetPeriod]) periodAgasajoMap[targetPeriod] = {};
+                if (!periodAgasajoMap[targetPeriod][fee.user_id]) periodAgasajoMap[targetPeriod][fee.user_id] = [];
+                periodAgasajoMap[targetPeriod][fee.user_id].push(fee);
+            }
+        });
+
+        // Add aggregated agasajos
+        Object.entries(periodAgasajoMap).forEach(([period, userMap]) => {
+            Object.entries(userMap).forEach(([userId, userFees]) => {
+                if (userFees.length === 1) {
+                    addChargeToGroup(userFees[0], period);
+                } else if (userFees.length > 1) {
+                    const totalAmount = userFees.reduce((sum, f) => sum + Number(f.amount), 0);
+                    const totalPaid = userFees.reduce((sum, f) => sum + Number(f.paid_amount || 0), 0);
+
+                    let totalFine = 0;
+                    userFees.forEach(f => {
+                        if (checkOverdue(f, currentTime)) {
+                            const fineBase = getFineBaseAmount(f);
+                            totalFine += calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
+                        }
+                    });
+
+                    // Create virtual fee
+                    const virtualFee: Fee = {
+                        ...userFees[0],
+                        id: `sum-agasajo-${userId}`,
+                        amount: totalAmount,
+                        paid_amount: totalPaid,
+                        notes: `Acumulado de ${userFees.length} Agasajos`
+                    } as any;
+                    addChargeToGroup(virtualFee, period, totalFine);
+                }
+            });
+        });
+
+        // Sort charges within each period by type then member name
+        Object.keys(grouped).forEach(period => {
+            grouped[period].sort((a, b) => {
+                const typeA = getTypeSortOrder(a.fee.type);
+                const typeB = getTypeSortOrder(b.fee.type);
+                if (typeA !== typeB) return typeA - typeB;
+                const nameA = getMemberShortName(a.member).toLowerCase();
+                const nameB = getMemberShortName(b.member).toLowerCase();
+                if (nameA < nameB) return -1;
+                if (nameA > nameB) return 1;
+                return 0;
+            });
+        });
+
+        return Object.keys(grouped)
+            .sort()
+            .map(period => ({
+                period,
+                charges: grouped[period],
+                total: grouped[period].reduce((sum, c) => sum + c.totalWithFine, 0),
+            }));
+    };
+
+    // === Search filter ===
+    const filteredMembers = useMemo(() => {
+        if (!searchQuery) return sortedMembers;
+        const q = searchQuery.toLowerCase();
+        return sortedMembers.filter(m => getMemberFullName(m).toLowerCase().includes(q));
+    }, [sortedMembers, searchQuery]);
+
+    // === Selected member data ===
+    const selectedData = useMemo(() => {
+        if (!selectedMemberId) return null;
+        const familyMembers = getFamilyMembers(selectedMemberId);
+        const memberIds = familyMembers.map(m => m.id);
+        const periodGroups = getChargesByPeriod(memberIds);
+        return { familyMembers, periodGroups };
+    }, [selectedMemberId, fees, members, currentTime, currentPeriod]);
+
+    // === Auto-expand ===
+    useMemo(() => {
+        if (!selectedData) return;
+        const autoExpand = new Set<string>();
+        selectedData.periodGroups.forEach(pg => {
+            if (pg.period <= currentPeriod) autoExpand.add(pg.period);
+        });
+        setExpandedPeriods(autoExpand);
+        setAllocations({});
+        setEditingFeeId(null);
+    }, [selectedMemberId, selectedData?.periodGroups.length]);
+
+    // === Allocation tracking ===
+    const totalAllocated = useMemo(() => {
+        return Object.values(allocations).reduce((sum, a) => sum + a.amount, 0);
+    }, [allocations]);
+
+    const remaining = receiptAmount - totalAllocated;
+
+    const toggleAllocation = useCallback((feeId: string, maxAmount: number) => {
+        setAllocations(prev => {
+            const next = { ...prev };
+            if (next[feeId]) {
+                delete next[feeId];
+            } else {
+                const currentAllocated = Object.values(next).reduce((sum, a) => sum + a.amount, 0);
+                const available = receiptAmount - currentAllocated;
+                const toPay = Math.min(maxAmount, Math.max(0, available));
+                next[feeId] = { feeId, amount: toPay, maxAmount };
+            }
+            return next;
+        });
+        setEditingFeeId(null);
+    }, [receiptAmount]);
+
+    const startEdit = (feeId: string) => {
+        setEditingFeeId(feeId);
+        setEditAmount(allocations[feeId]?.amount.toFixed(2) || '0.00');
+    };
+
+    const confirmEdit = (feeId: string) => {
+        const val = parseFloat(editAmount);
+        if (!isNaN(val) && val >= 0) {
+            setAllocations(prev => {
+                const alloc = prev[feeId];
+                if (!alloc) return prev;
+                const otherAllocated = Object.entries(prev)
+                    .filter(([k]) => k !== feeId)
+                    .reduce((sum, [, a]) => sum + a.amount, 0);
+                const maxBudget = receiptAmount - otherAllocated;
+                const clamped = Math.min(val, alloc.maxAmount, Math.max(0, maxBudget));
+                return { ...prev, [feeId]: { ...alloc, amount: clamped } };
+            });
+        }
+        setEditingFeeId(null);
+    };
+
+    const togglePeriod = (period: string) => {
+        setExpandedPeriods(prev => {
+            const next = new Set(prev);
+            if (next.has(period)) next.delete(period);
+            else next.add(period);
+            return next;
+        });
+    };
+
+    const handleClose = () => {
+        setSearchQuery('');
+        setSelectedMemberId(null);
+        setExpandedPeriods(new Set());
+        setAllocations({});
+        setEditingFeeId(null);
+        onClose();
+    };
+
+    if (!isOpen || !receiptData) return null;
+
+    return (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={handleClose}>
+            <div
+                className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+                onClick={e => e.stopPropagation()}
+            >
+                {/* Header */}
+                <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white">
+                    <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-3">
+                            {selectedMemberId && (
+                                <button
+                                    onClick={() => { setSelectedMemberId(null); setAllocations({}); setEditingFeeId(null); }}
+                                    className="p-2 hover:bg-white rounded-lg transition-colors"
+                                >
+                                    <ArrowLeft className="w-5 h-5 text-slate-500" />
+                                </button>
+                            )}
+                            <h2 className="text-xl font-black text-slate-900">
+                                {selectedMemberId ? 'Deudas Pendientes' : 'Seleccionar Miembro'}
+                            </h2>
+                        </div>
+                        <button onClick={handleClose} className="p-2 hover:bg-white rounded-xl transition-colors">
+                            <X className="w-5 h-5 text-slate-400" />
+                        </button>
+                    </div>
+
+                    {/* Receipt mini-summary */}
+                    <div className="flex items-center gap-5 bg-white rounded-xl px-5 py-3 border border-emerald-100">
+                        <div>
+                            <span className="text-xs text-slate-400 font-bold">Comprobante</span>
+                            <p className="text-slate-800 font-black text-base">{receiptData.transactionId || '—'}</p>
+                        </div>
+                        <div className="w-px h-10 bg-slate-100" />
+                        <div>
+                            <span className="text-xs text-slate-400 font-bold">Monto</span>
+                            <p className="text-emerald-700 font-black text-base">${receiptData.amount?.toFixed(2) || '—'}</p>
+                        </div>
+                        <div className="w-px h-10 bg-slate-100" />
+                        <div className="flex-1 min-w-0">
+                            <span className="text-xs text-slate-400 font-bold">Origen</span>
+                            <p className="text-slate-700 font-bold text-base truncate">{receiptData.originName || '—'}</p>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Body */}
+                <div className="flex-1 overflow-y-auto">
+                    {!selectedMemberId ? (
+                        /* === ALL MEMBERS LIST === */
+                        <div>
+                            <div className="p-5 border-b border-slate-50">
+                                <div className="relative">
+                                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-300" />
+                                    <input
+                                        type="text"
+                                        placeholder="Buscar miembro..."
+                                        value={searchQuery}
+                                        onChange={e => setSearchQuery(e.target.value)}
+                                        className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-base font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-300 placeholder:text-slate-300"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="divide-y divide-slate-50">
+                                {filteredMembers.map(member => {
+                                    const { hasFamily, dependents, head } = getFamilyInfo(member);
+                                    return (
+                                        <button
+                                            key={member.id}
+                                            onClick={() => setSelectedMemberId(member.id)}
+                                            className="w-full px-6 py-4 flex items-center gap-4 hover:bg-emerald-50/40 transition-all text-left group"
+                                        >
+                                            <div className="relative flex-shrink-0">
+                                                <div className="w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center text-sm font-black text-slate-500 group-hover:bg-emerald-100 group-hover:text-emerald-700 transition-colors">
+                                                    {getMemberInitials(member)}
+                                                </div>
+                                                {hasFamily && (
+                                                    <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-blue-500 rounded-full flex items-center justify-center">
+                                                        <Users className="w-2.5 h-2.5 text-white" />
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-base font-bold text-slate-800 truncate">
+                                                    {getMemberFullName(member)}
+                                                </p>
+                                                {hasFamily && (
+                                                    <p className="text-xs text-blue-500 font-bold mt-0.5">
+                                                        {dependents.length > 0
+                                                            ? `👑 Cabeza · ${dependents.length} vinculado${dependents.length > 1 ? 's' : ''}`
+                                                            : `👤 Vinculado a ${getMemberShortName(head ?? undefined)}`
+                                                        }
+                                                    </p>
+                                                )}
+                                            </div>
+                                            <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-500 transition-colors flex-shrink-0" />
+                                        </button>
+                                    );
+                                })}
+                                {filteredMembers.length === 0 && (
+                                    <div className="py-16 text-center">
+                                        <p className="text-base text-slate-400 font-medium">No se encontraron miembros</p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    ) : selectedData && (
+                        /* === CHARGES DETAIL VIEW === */
+                        <div className="p-5 space-y-4">
+                            {/* Family group */}
+                            {selectedData.familyMembers.length > 1 && (
+                                <div className="bg-blue-50 border border-blue-100 rounded-xl px-5 py-4">
+                                    <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-2.5">Grupo Familiar</p>
+                                    <div className="flex flex-wrap gap-2">
+                                        {selectedData.familyMembers.map(m => (
+                                            <div key={m.id} className="flex items-center gap-2 bg-white rounded-lg px-3 py-1.5 border border-blue-100">
+                                                <div className="w-6 h-6 rounded bg-blue-100 flex items-center justify-center text-[9px] font-black text-blue-600">
+                                                    {getMemberInitials(m)}
+                                                </div>
+                                                <span className="text-sm font-bold text-blue-800">{getMemberShortName(m)}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Allocation tracker */}
+                            {Object.keys(allocations).length > 0 && (
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl px-5 py-3">
+                                    <div className="flex items-center justify-between mb-2">
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Distribución del Capital</span>
+                                        <span className="text-[10px] font-bold text-slate-400">
+                                            {Object.keys(allocations).length} cargo{Object.keys(allocations).length > 1 ? 's' : ''}
+                                        </span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mb-2">
+                                        <div
+                                            className={`h-full rounded-full transition-all duration-300 ${totalAllocated > receiptAmount ? 'bg-rose-400' : 'bg-emerald-500'}`}
+                                            style={{ width: `${Math.min(100, (totalAllocated / receiptAmount) * 100)}%` }}
+                                        />
+                                    </div>
+                                    <div className="flex justify-between text-xs">
+                                        <div>
+                                            <span className="text-slate-400 font-medium">Asignado: </span>
+                                            <span className="text-slate-700 font-black">${totalAllocated.toFixed(2)}</span>
+                                        </div>
+                                        <div>
+                                            <span className="text-slate-400 font-medium">Restante: </span>
+                                            <span className={`font-black ${remaining > 0 ? 'text-emerald-600' : remaining === 0 ? 'text-slate-500' : 'text-rose-500'}`}>
+                                                ${remaining.toFixed(2)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Collapsible month sections */}
+                            {selectedData.periodGroups.map(({ period, charges, total }) => {
+                                const isExpanded = expandedPeriods.has(period);
+                                const isCurrent = period === currentPeriod;
+                                const isPast = period < currentPeriod;
+                                const periodAllocated = charges.reduce((sum, c) => sum + (allocations[c.fee.id]?.amount || 0), 0);
+
+                                return (
+                                    <div key={period} className="border border-slate-200 rounded-xl overflow-hidden">
+                                        <button
+                                            onClick={() => togglePeriod(period)}
+                                            className={`w-full px-5 py-3.5 flex items-center justify-between transition-colors ${isExpanded ? 'bg-slate-50' : 'bg-white hover:bg-slate-50'}`}
+                                        >
+                                            <div className="flex items-center gap-2.5">
+                                                <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isExpanded ? '' : '-rotate-90'}`} />
+                                                <Calendar className="w-4 h-4 text-slate-400" />
+                                                <span className="text-base font-bold text-slate-700">{formatPeriodLabel(period)}</span>
+                                                {isCurrent && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-black">ACTUAL</span>}
+                                                {isPast && <span className="text-[10px] bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-black">VENCIDO</span>}
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                {periodAllocated > 0 && (
+                                                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">-${periodAllocated.toFixed(2)}</span>
+                                                )}
+                                                <span className="text-base font-black text-slate-700">${total.toFixed(2)}</span>
+                                            </div>
+                                        </button>
+
+                                        {isExpanded && (
+                                            <div className="border-t border-slate-100 divide-y divide-slate-50">
+                                                {charges.map((charge) => {
+                                                    const isSelected = !!allocations[charge.fee.id];
+                                                    const isEditing = editingFeeId === charge.fee.id;
+                                                    const allocAmount = allocations[charge.fee.id]?.amount || 0;
+                                                    const canSelect = isSelected || remaining > 0;
+
+                                                    return (
+                                                        <div
+                                                            key={charge.fee.id}
+                                                            className={`px-5 py-3 flex items-center gap-3 transition-all ${isSelected ? 'bg-emerald-50/60 cursor-pointer' : !canSelect ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-50/80 cursor-pointer'}`}
+                                                        >
+                                                            <button
+                                                                onClick={() => { if (!canSelect) return; toggleAllocation(charge.fee.id, charge.totalWithFine); }}
+                                                                disabled={!canSelect}
+                                                                className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center flex-shrink-0 transition-all ${isSelected
+                                                                    ? 'bg-emerald-500 border-emerald-500'
+                                                                    : !canSelect ? 'border-slate-200 bg-slate-100 cursor-not-allowed' : 'border-slate-200 hover:border-emerald-300'
+                                                                    }`}
+                                                            >
+                                                                {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
+                                                            </button>
+
+                                                            <div className="flex-1 min-w-0" onClick={() => { if (!canSelect) return; toggleAllocation(charge.fee.id, charge.totalWithFine); }}>
+                                                                <div className="flex items-center gap-2.5">
+                                                                    <span className="text-sm font-bold text-slate-700">{getTypeLabel(charge.fee.type)}</span>
+                                                                    {selectedData.familyMembers.length > 1 && (
+                                                                        <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded font-bold truncate">
+                                                                            {getMemberShortName(charge.member)}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                {charge.fine > 0 && (
+                                                                    <p className="text-xs font-bold text-rose-500 mt-0.5">+${charge.fine.toFixed(2)} multa</p>
+                                                                )}
+                                                            </div>
+
+                                                            <div className="text-right flex-shrink-0 flex items-center gap-2">
+                                                                {isSelected && !isEditing ? (
+                                                                    <>
+                                                                        <div>
+                                                                            <p className={`text-sm font-black ${allocAmount < charge.totalWithFine ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                                                                ${allocAmount.toFixed(2)}
+                                                                            </p>
+                                                                            {allocAmount < charge.totalWithFine && (
+                                                                                <p className="text-[10px] text-slate-400 font-medium line-through">${charge.totalWithFine.toFixed(2)}</p>
+                                                                            )}
+                                                                        </div>
+                                                                        <button
+                                                                            onClick={(e) => { e.stopPropagation(); startEdit(charge.fee.id); }}
+                                                                            className="p-1.5 hover:bg-emerald-100 rounded-lg transition-colors"
+                                                                            title="Editar monto"
+                                                                        >
+                                                                            <Pencil className="w-3.5 h-3.5 text-emerald-600" />
+                                                                        </button>
+                                                                    </>
+                                                                ) : isEditing ? (
+                                                                    <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+                                                                        <span className="text-sm font-bold text-slate-400">$</span>
+                                                                        <input
+                                                                            type="number"
+                                                                            value={editAmount}
+                                                                            onChange={e => setEditAmount(e.target.value)}
+                                                                            onKeyDown={e => { if (e.key === 'Enter') confirmEdit(charge.fee.id); if (e.key === 'Escape') setEditingFeeId(null); }}
+                                                                            className="w-20 px-2 py-1 text-sm font-bold text-right border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                                                            autoFocus
+                                                                            min="0"
+                                                                            max={charge.totalWithFine}
+                                                                            step="0.01"
+                                                                        />
+                                                                        <button
+                                                                            onClick={() => confirmEdit(charge.fee.id)}
+                                                                            className="p-1.5 bg-emerald-500 hover:bg-emerald-600 rounded-lg transition-colors"
+                                                                        >
+                                                                            <Check className="w-3.5 h-3.5 text-white" />
+                                                                        </button>
+                                                                    </div>
+                                                                ) : (
+                                                                    <div>
+                                                                        <p className="text-sm font-black text-slate-800">${charge.pending.toFixed(2)}</p>
+                                                                        {charge.fine > 0 && (
+                                                                            <p className="text-[10px] text-rose-500 font-bold">+${charge.fine.toFixed(2)}</p>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+
+                            {/* No charges */}
+                            {selectedData.periodGroups.length === 0 && (
+                                <div className="py-16 text-center">
+                                    <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-3" />
+                                    <p className="text-base font-bold text-slate-600">Sin deudas pendientes</p>
+                                    <p className="text-sm text-slate-400 font-medium mt-1">Este miembro está al día</p>
+                                </div>
+                            )}
+
+                            {/* Grand total */}
+                            {selectedData.periodGroups.length > 0 && (() => {
+                                const grandTotal = selectedData.periodGroups.reduce((sum, pg) => sum + pg.total, 0);
+                                return (
+                                    <div className="bg-slate-800 rounded-xl px-6 py-4 flex items-center justify-between">
+                                        <p className="text-sm text-slate-400 font-bold uppercase tracking-widest">Deuda Total</p>
+                                        <p className="text-2xl font-black text-white">${grandTotal.toFixed(2)}</p>
+                                    </div>
+                                );
+                            })()}
+                        </div>
+                    )}
+                </div>
+
+                {/* Footer */}
+                {selectedMemberId && selectedData && Object.keys(allocations).length > 0 && (
+                    <div className="p-6 border-t border-slate-100 bg-slate-50/50">
+                        <button
+                            onClick={async () => {
+                                if (!groupId) {
+                                    toast.error('Error de configuración: falta ID del grupo');
+                                    return;
+                                }
+                                setIsSubmitting(true);
+                                try {
+                                    const payload = {
+                                        charges: Object.values(allocations).flatMap(alloc => {
+                                            if (alloc.feeId.startsWith('sum-agasajo-')) {
+                                                const userId = alloc.feeId.replace('sum-agasajo-', '');
+                                                const pendingAgasajos = fees.filter(f => f.user_id === userId && (f.type === 'agasajo' || f.type === 'Agasajo') && f.status !== 'paid');
+
+                                                return pendingAgasajos.map(f => {
+                                                    const unpaid = Number(f.amount) - Number(f.paid_amount || 0);
+                                                    const fine = (f.type !== 'adminFee')
+                                                        ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, groupConfig, currentTime)
+                                                        : 0;
+                                                    return {
+                                                        id: f.id,
+                                                        amount: unpaid + fine,
+                                                        fine: fine
+                                                    };
+                                                });
+                                            }
+
+                                            const originalFee = fees.find(f => f.id === alloc.feeId);
+                                            // Calculate fine portion if strictly needed or just send amount
+                                            // For now we send full payment amount, backend splits it? 
+                                            // Backend: finalPaidAmount = previouslyPaid + paymentAmount
+                                            // Backend takes 'fine' from payload item if present.
+                                            // Let's calculate fine for this allocation if relevant.
+                                            // Actually, the allocation amount includes fine if we designed it that way?
+                                            // The UI shows: pending + fine.
+                                            // If user allocates X, it goes to fine first then capital? 
+                                            // Current backend logic: "item.fine || 0" is used to update fine_amount column (absolute value).
+                                            // But we are sending PAYMENT amount. 
+                                            // The backend updates paid_amount by += paymentAmount.
+
+                                            // Important: We need to send fine if it's being paid?
+                                            // The backend logic says: if fineAmount is passed, it UPDATES fine_amount column.
+                                            // It doesn't seem to have logic "pay off fine first". 
+                                            // It just creates allocation.
+
+                                            // Let's send the fine amount calculated in UI so backend updates the record correctly used for next display?
+                                            // Re-reading backend logic: 
+                                            // params.push(item.fine || 0) -> updates fine_amount column.
+
+                                            const fine = (originalFee?.type !== 'adminFee')
+                                                ? calculateFine(
+                                                    getFineBaseAmount(originalFee || { amount: 0, type: 'fee' } as any),
+                                                    new Date(originalFee?.due_date || new Date()),
+                                                    originalFee?.type || 'fee',
+                                                    groupConfig,
+                                                    currentTime
+                                                )
+                                                : 0;
+
+                                            return [{
+                                                id: alloc.feeId,
+                                                amount: alloc.amount,
+                                                fine: fine
+                                            }];
+                                        }),
+                                        voucherUrl: receiptImage || '', // Use the base64 image if available
+                                        notes: JSON.stringify({
+                                            recordedAt: currentTime.toISOString(),
+                                            method: 'manual_allocation'
+                                        }),
+                                        paidAt: currentTime.toISOString(),
+                                        // OCR Fields
+                                        transactionId: receiptData?.transactionId,
+                                        originName: receiptData?.originName,
+                                        originAccount: receiptData?.originAccount,
+                                        destinationName: receiptData?.destinationName,
+                                        destinationAccount: receiptData?.destinationAccount,
+                                        bankName: receiptData?.bankName,
+                                        rawText: receiptData?.rawText,
+                                        groupId: groupId
+                                    };
+
+                                    const res = await fetch('/api/admin/charges/batch-pay', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify(payload)
+                                    });
+
+                                    if (!res.ok) throw new Error('Error al procesar el pago');
+
+                                    toast.success('Pago registrado exitosamente');
+                                    if (onPaymentComplete) onPaymentComplete();
+                                    handleClose();
+
+                                } catch (error) {
+                                    console.error('Payment error:', error);
+                                    toast.error('Error al registrar el pago');
+                                } finally {
+                                    setIsSubmitting(false);
+                                }
+                            }}
+                            disabled={totalAllocated <= 0 || isSubmitting}
+                            className="w-full py-4 bg-emerald-600 text-white font-black uppercase tracking-widest text-base rounded-2xl hover:bg-emerald-700 transition-all active:scale-[0.98] shadow-lg shadow-emerald-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            {isSubmitting ? (
+                                <>
+                                    <Loader2 className="w-5 h-5 animate-spin" />
+                                    Procesando...
+                                </>
+                            ) : (
+                                <>
+                                    <DollarSign className="w-5 h-5" />
+                                    Pagar ${totalAllocated.toFixed(2)}
+                                </>
+                            )}
+                        </button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
