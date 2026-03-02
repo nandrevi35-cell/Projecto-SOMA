@@ -1,0 +1,317 @@
+{
+    "name": "My workflow",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "SOMA",
+                "options": {}
+            },
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2,
+            "position": [
+                -1136,
+                128
+            ],
+            "id": "bafc450d-d9fd-474d-ab93-2110245d262c",
+            "webhookId": "d5753f9c-6785-4f2b-aab1-fe3df98c3b6f"
+        },
+        {
+            "parameters": {
+                "mode": "runOnceForEachItem",
+                "jsCode": "const body = $input.item.json.body || $input.item.json;\nlet data = body.data || body;\nif (Array.isArray(data)) data = data[0];\n\nconst msg = data.message?.conversation || data.message?.extendedTextMessage?.text || data.content || '';\nconst regex = /Mi c[eé]dula es[:\\s]*(\\d{10})/i;\nconst match = msg.match(regex);\n\nif (match && match[1]) {\n  const sender = data.key?.remoteJid || data.from || '';\n  return { json: { cedula: match[1], sender: sender.replace('@s.whatsapp.net', '') } };\n}\nreturn null;"
+            },
+            "name": "Extraer Cedula",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                -912,
+                128
+            ],
+            "id": "4a5a1afe-d14b-4760-89f8-79de926a11d2"
+        },
+        {
+            "parameters": {
+                "operation": "executeQuery",
+                "query": "=SELECT id, first_name, second_name, whatsapp_verified FROM users WHERE cedula = '{{ $json.cedula }}'",
+                "options": {}
+            },
+            "name": "Consultar Usuario",
+            "type": "n8n-nodes-base.postgres",
+            "typeVersion": 2.5,
+            "position": [
+                -688,
+                128
+            ],
+            "alwaysOutputData": true,
+            "id": "62f2f325-43e6-49ab-8293-800c0a5c1fe8",
+            "credentials": {
+                "postgres": {
+                    "id": "UNqdO5VQo6014V9u",
+                    "name": "Postgres account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "options": {
+                        "caseSensitive": true,
+                        "leftValue": "",
+                        "typeValidation": "strict"
+                    },
+                    "conditions": [
+                        {
+                            "id": "c1",
+                            "leftValue": "={{ $json.id }}",
+                            "rightValue": "",
+                            "operator": {
+                                "type": "string",
+                                "operation": "exists"
+                            }
+                        }
+                    ],
+                    "combinator": "and"
+                },
+                "options": {}
+            },
+            "name": "Usuario Existe?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                -480,
+                128
+            ],
+            "id": "1000fbac-6846-41c3-b7e6-55b4e25e170f"
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "options": {
+                        "caseSensitive": true,
+                        "leftValue": "",
+                        "typeValidation": "strict"
+                    },
+                    "conditions": [
+                        {
+                            "id": "c2",
+                            "leftValue": "={{ $json.whatsapp_verified }}",
+                            "rightValue": true,
+                            "operator": {
+                                "type": "boolean",
+                                "operation": "equals"
+                            }
+                        }
+                    ],
+                    "combinator": "and"
+                },
+                "options": {}
+            },
+            "name": "Ya Verificado?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                -256,
+                32
+            ],
+            "id": "afa88ffb-3c51-4895-9240-bee978a4214e"
+        },
+        {
+            "parameters": {
+                "operation": "executeQuery",
+                "query": "=UPDATE users SET whatsapp_verified = true, updated_at = NOW() WHERE cedula = '{{ $('Extraer Cedula').item.json.cedula }}' RETURNING id, first_name, second_name",
+                "options": {}
+            },
+            "name": "Verificar Usuario",
+            "type": "n8n-nodes-base.postgres",
+            "typeVersion": 2.5,
+            "position": [
+                -32,
+                128
+            ],
+            "id": "180183e2-2990-4271-810d-153eda9ddc1b",
+            "credentials": {
+                "postgres": {
+                    "id": "UNqdO5VQo6014V9u",
+                    "name": "Postgres account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://evolution_api:8080/message/sendText/SOMA",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "apikey",
+                            "value": "black-duty"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "specifyBody": "json",
+                "jsonBody": "={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"✅ ¡Identidad Validada, {{ $json.first_name }}{{ $json.second_name ? ' ' + $json.second_name : '' }}!\\n\\nTu cuenta ahora espera aprobación del administrador.\"\n}",
+                "options": {}
+            },
+            "name": "Responder Nuevo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [
+                192,
+                128
+            ],
+            "id": "ae31f582-cea4-4821-bc8c-89b7523e3f2c"
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://evolution_api:8080/message/sendText/SOMA",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "apikey",
+                            "value": "black-duty"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "specifyBody": "json",
+                "jsonBody": "={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"ℹ️ Tu WhatsApp ya fue verificado anteriormente.\\n\\nSolo espera que un administrador apruebe tu cuenta.\"\n}",
+                "options": {}
+            },
+            "name": "Responder Ya Verificado",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [
+                -32,
+                -80
+            ],
+            "id": "16c8eae1-b918-4b85-8f06-42478d96d4fb"
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://evolution_api:8080/message/sendText/SOMA",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "apikey",
+                            "value": "black-duty"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "specifyBody": "json",
+                "jsonBody": "={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"❌ No encontramos una cuenta con esa cédula.\\n\\nRegístrate primero en la web.\"\n}",
+                "options": {}
+            },
+            "name": "Responder No Existe",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [
+                -256,
+                240
+            ],
+            "id": "7b169b83-dfa2-4e8f-83e4-d684de7bb71b"
+        }
+    ],
+    "pinData": {},
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Extraer Cedula",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extraer Cedula": {
+            "main": [
+                [
+                    {
+                        "node": "Consultar Usuario",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Consultar Usuario": {
+            "main": [
+                [
+                    {
+                        "node": "Usuario Existe?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Usuario Existe?": {
+            "main": [
+                [
+                    {
+                        "node": "Ya Verificado?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Responder No Existe",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Ya Verificado?": {
+            "main": [
+                [
+                    {
+                        "node": "Responder Ya Verificado",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Verificar Usuario",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Verificar Usuario": {
+            "main": [
+                [
+                    {
+                        "node": "Responder Nuevo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "active": true,
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "versionId": "f1cd08bc-f72b-46ff-88a8-d32488a4e8b8",
+    "meta": {
+        "templateCredsSetupCompleted": true,
+        "instanceId": "63923d3b1546553500603716177216e4b1a3a07d9da84952714f5fdc971a4c87"
+    },
+    "id": "iRDPfCwytdD8sFgc",
+    "tags": []
+}

@@ -1,0 +1,388 @@
+import { Injectable, BadRequestException } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
+import { TimeService } from '../time/time.service';
+
+@Injectable()
+export class GroupsService {
+    constructor(
+        private db: DatabaseService,
+        private timeService: TimeService
+    ) { }
+
+    private slugify(text: string): string {
+        return text
+            .toString()
+            .toLowerCase()
+            .trim()
+            .replace(/\s+/g, '-')        // Replace spaces with -
+            .replace(/[^\w\-]+/g, '')    // Remove all non-word chars
+            .replace(/\-\-+/g, '-')      // Replace multiple - with single -
+            .replace(/^-+/, '')          // Trim - from start
+            .replace(/-+$/, '');         // Trim - from end
+    }
+
+    async createGroup(name: string, memberIds: string[], icon?: string) {
+        if (!name) throw new BadRequestException('El nombre del grupo es obligatorio');
+
+        try {
+            console.log(`SERVICE createGroup - Name: ${name}, Icon: ${icon}, Members: ${memberIds?.length}`);
+
+            // Generate basic slug
+            let baseSlug = this.slugify(name);
+            let slug = baseSlug;
+
+            // Ensure uniqueness (simple check, append timestamp if exists - basic collision handling)
+            // A better approach would be to check DB, but for now let's just use timestamp if needed or append random chars if collision is likely. 
+            // Actually, let's just append a short random string to guarantee uniqueness easily for now, or check via loop.
+            // Let's do a simple append of 4 chars to ensure robustness without complex loop logic in this step.
+            const uniqueSuffix = Math.random().toString(36).substring(2, 6);
+            slug = `${baseSlug}-${uniqueSuffix}`;
+
+            // 1. Create Group
+            const groupRes = await this.db.query(
+                'INSERT INTO savings_groups (name, icon, slug) VALUES ($1, $2, $3) RETURNING *',
+                [name, icon || 'PiggyBank', slug]
+            );
+            const group = groupRes.rows[0];
+            console.log('Group created:', group.id, 'Slug:', group.slug);
+
+            // 2. Add Members
+            if (memberIds && memberIds.length > 0) {
+                console.log('Adding members...');
+                await this.addMembers(group.id, memberIds);
+                console.log('Members added.');
+            }
+
+            return { success: true, group };
+        } catch (error) {
+            console.error('SERVER ERROR creating group:', error);
+            throw new BadRequestException('Error al crear el grupo: ' + error.message);
+        }
+    }
+
+    async addMembers(slugOrId: string, memberIds: string[]) {
+        if (!memberIds || memberIds.length === 0) return { count: 0 };
+
+        // Resolve Group ID if slug is passed
+        let groupId = slugOrId;
+        // Simple check if it's a UUID (length 36, contains dashes)
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) {
+                throw new BadRequestException('Grupo no encontrado para añadir miembros');
+            }
+            groupId = groupRes.rows[0].id;
+        }
+
+        const values: string[] = [];
+        const params: any[] = [groupId];
+
+        memberIds.forEach((uid, index) => {
+            params.push(uid);
+            // ($1, $2), ($1, $3), ...
+            values.push(`($1, $${index + 2})`);
+        });
+
+        const query = `
+            INSERT INTO group_members (group_id, user_id) 
+            VALUES ${values.join(', ')}
+            ON CONFLICT DO NOTHING
+        `;
+
+        await this.db.query(query, params);
+        return { success: true };
+    }
+
+    async getAllGroups() {
+        // Get groups with member count and list of members
+        const query = `
+            SELECT 
+                g.id, 
+                g.name, 
+                g.icon,
+                g.slug,
+                g.created_at,
+                COALESCE(
+                    json_agg(
+                        json_build_object(
+                            'id', u.id,
+                            'first_name', u.first_name,
+                            'last_name', u.second_name
+                        )
+                    ) FILTER (WHERE u.id IS NOT NULL), 
+                    '[]'
+                ) as members,
+                COUNT(gm.user_id)::int as member_count
+            FROM savings_groups g
+            LEFT JOIN group_members gm ON g.id = gm.group_id
+            LEFT JOIN users u ON gm.user_id = u.id
+            GROUP BY g.id
+            ORDER BY g.created_at DESC
+        `;
+        const result = await this.db.query(query);
+        return result.rows;
+    }
+
+    async getGroup(slugOrId: string) {
+        // Allow querying by slug or ID for backward compat if needed, but primarily slug.
+        // If it looks like a UUID, checking both OR prioritizing UUID might be tricky if slugs can look like UUIDs (unlikely).
+        // Let's prioritize Slug search, if not found, maybe ID? 
+        // For now, Strict Slug based on route param.
+
+        const query = `
+            SELECT 
+                g.id, 
+                g.name, 
+                g.icon,
+                g.slug,
+                g.slug,
+                g.created_at,
+                g.modules_config,
+                COALESCE(
+                    json_agg(
+                        json_build_object(
+                            'id', u.id,
+                            'first_name', u.first_name,
+                            'middle_name', u.middle_name,
+                            'last_name', u.second_name,
+                            'second_last_name', u.second_last_name,
+                            'cedula', u.cedula,
+                            'email', u.email,
+                            'telefono', u.telefono,
+                            'whatsapp_verified', u.whatsapp_verified,
+                            'is_active', u.is_active,
+                            'fecha_nacimiento', u.fecha_nacimiento,
+                            'created_at', u.created_at,
+                            'family_head_id', gm.family_head_id,
+                            'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END
+                        ) ORDER BY u.second_name ASC
+                    ) FILTER (WHERE u.id IS NOT NULL), 
+                    '[]'
+                ) as members,
+                COUNT(gm.user_id)::int as member_count
+            FROM savings_groups g
+            LEFT JOIN group_members gm ON g.id = gm.group_id
+            LEFT JOIN users u ON gm.user_id = u.id
+            LEFT JOIN users u_head ON gm.family_head_id = u_head.id
+            WHERE g.slug = $1 OR g.id::text = $1
+            GROUP BY g.id
+        `;
+        const result = await this.db.query(query, [slugOrId]);
+        return result.rows[0];
+    }
+
+    async removeMember(groupId: string, userId: string) {
+        await this.db.query(
+            'DELETE FROM group_members WHERE group_id = $1 AND user_id = $2',
+            [groupId, userId]
+        );
+        return { success: true };
+    }
+
+    async deleteGroup(id: string) {
+        if (!id) throw new BadRequestException('ID de grupo requerido');
+
+        try {
+            // Delete group (Cascade will remove members)
+            await this.db.query('DELETE FROM savings_groups WHERE id = $1', [id]);
+            return { success: true };
+        } catch (error) {
+            console.error('SERVER ERROR deleting group:', error);
+            throw new BadRequestException('Error al eliminar el grupo');
+        }
+    }
+    async getUserGroups(userId: string) {
+        const query = `
+            SELECT 
+                g.id, 
+                g.name, 
+                g.icon, 
+                g.slug,
+                g.created_at,
+                (SELECT COUNT(*) FROM group_members WHERE group_id = g.id)::int as member_count
+            FROM savings_groups g
+            JOIN group_members gm ON g.id = gm.group_id
+            WHERE gm.user_id = $1
+            ORDER BY g.created_at DESC
+        `;
+        const result = await this.db.query(query, [userId]);
+        return result.rows;
+    }
+    async updateGroupConfig(slugOrId: string, config: any) {
+        if (!slugOrId) throw new BadRequestException('ID de grupo requerido');
+
+        let groupId = slugOrId;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
+            groupId = groupRes.rows[0].id;
+        }
+
+        try {
+            await this.db.query(
+                `UPDATE savings_groups SET modules_config = $1 WHERE id = $2`,
+                [config, groupId]
+            );
+            return { success: true };
+        } catch (error) {
+            console.error('Error updating group config:', error);
+            throw new BadRequestException('Error al actualizar configuración');
+        }
+    }
+
+    async assignFamilyHead(slugOrId: string, userId: string, headId: string | null) {
+        if (!slugOrId || !userId) throw new BadRequestException('Datos incompletos');
+        if (userId === headId) throw new BadRequestException('No puedes asignarte a ti mismo como cabeza.');
+
+        let groupId = slugOrId;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
+            groupId = groupRes.rows[0].id;
+        }
+
+        try {
+            await this.db.query(
+                `UPDATE group_members SET family_head_id = $1 WHERE group_id = $2 AND user_id = $3`,
+                [headId, groupId, userId]
+            );
+            return { success: true };
+        } catch (error) {
+            console.error('Error assigning family head:', error);
+            throw new BadRequestException('Error al asignar cabeza de familia');
+        }
+    }
+
+    async generateFees(slugOrId: string, data: { year: number, months: string[], members: string[], baseAmount: number, adminFee: number, agasajoAmount: number, dueDateDay: number }) {
+        let groupId = slugOrId;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
+            groupId = groupRes.rows[0].id;
+        }
+
+        const { year, months, members, baseAmount, adminFee, agasajoAmount, dueDateDay } = data;
+
+        try {
+            await this.db.query('BEGIN');
+
+            for (const monthName of months) {
+                // Convert month name to index (Enero -> 0, etc) or use a map if necessary.
+                // Assuming frontend sends month names? Or dates? 
+                // Let's check frontend payload. 
+                // Standardizing: Frontend likely sends full month names. 
+                // Map: 'Enero' -> 0, 'Febrero' -> 1...
+                const monthMap: { [key: string]: number } = {
+                    'Enero': 0, 'Febrero': 1, 'Marzo': 2, 'Abril': 3, 'Mayo': 4, 'Junio': 5,
+                    'Julio': 6, 'Agosto': 7, 'Septiembre': 8, 'Octubre': 9, 'Noviembre': 10, 'Diciembre': 11
+                };
+
+                // Handle case where month might be "Enero De 2026"
+                const cleanMonthName = monthName.split(' ')[0];
+                const monthIndex = monthMap[cleanMonthName];
+
+                if (monthIndex === undefined) continue;
+
+                const period = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+                // Correctly handle date overflow (e.g., Feb 30 -> Mar 2) if using direct sets, but we just need a valid date.
+                // Using day 1 for due date calculation base is safer, then set day.
+                // If dueDateDay is 30 and it's Feb, Date object auto-adjusts. Let's clamp or allowing auto-adjust? 
+                // Users usually prefer "End of month" if day doesn't exist.
+                const dueDate = new Date(year, monthIndex, dueDateDay);
+                // Simple verify: if month changed, set to last day of previous month meant (which is correct month)
+                if (dueDate.getMonth() !== monthIndex) {
+                    // e.g. set to Feb 30 -> becomes Mar 2. We want Feb 28/29.
+                    dueDate.setDate(0);
+                }
+                const dueDateStr = dueDate.toISOString().split('T')[0] + ' 23:59:59';
+
+                for (const memberId of members) {
+                    // Check existing fees to avoid dups? Unique constraint (group, user, period, type) should handle it or conflict.
+                    // We'll use ON CONFLICT DO NOTHING to avoid errors if re-generating.
+
+                    // 1. Fee
+                    if (baseAmount > 0) {
+                        await this.db.query(
+                            `INSERT INTO charges (group_id, user_id, type, amount, period, due_date, status)
+                              VALUES ($1, $2, 'fee', $3, $4, $5, 'pending')
+                              ON CONFLICT (group_id, user_id, period, type) DO NOTHING`,
+                            [groupId, memberId, baseAmount, period, dueDateStr]
+                        );
+                    }
+
+                    // 2. Admin Fee
+                    if (adminFee > 0) {
+                        await this.db.query(
+                            `INSERT INTO charges (group_id, user_id, type, amount, period, due_date, status)
+                              VALUES ($1, $2, 'adminFee', $3, $4, $5, 'pending')
+                              ON CONFLICT (group_id, user_id, period, type) DO NOTHING`,
+                            [groupId, memberId, adminFee, period, dueDateStr]
+                        );
+                    }
+
+                    // 3. Agasajo
+                    if (agasajoAmount > 0) {
+                        await this.db.query(
+                            `INSERT INTO charges (group_id, user_id, type, amount, period, due_date, status)
+                              VALUES ($1, $2, 'agasajo', $3, $4, $5, 'pending')
+                              ON CONFLICT (group_id, user_id, period, type) DO NOTHING`,
+                            [groupId, memberId, agasajoAmount, period, dueDateStr]
+                        );
+                    }
+                }
+            }
+
+            await this.db.query('COMMIT');
+            return { success: true, message: 'Cuotas generadas correctamente' };
+        } catch (error) {
+            await this.db.query('ROLLBACK');
+            console.error('Error generating fees:', error);
+            throw new BadRequestException('Error al generar cuotas');
+        }
+    }
+
+    async getGroupFees(slugOrId: string) {
+        let groupId = slugOrId;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
+            groupId = groupRes.rows[0].id;
+        }
+
+        // We need to inject ChargesService or replicate the query. 
+        // Circular dependency risk if we inject ChargesService.
+        // Best to duplicate the query or move query to a shared location.
+        // For speed, I'll replicate the query here, ensuring voucher_url is included.
+        const result = await this.db.query(
+            `SELECT c.*, 
+                    u.first_name, 
+                    u.middle_name as second_name,
+                    u.second_name as last_name, 
+                    u.second_last_name, 
+                    u.telefono,
+                    (SELECT json_agg(json_build_object(
+                        'id', v.id, 
+                        'url', v.url, 
+                        'amount', va.amount, 
+                        'allocation_id', va.id,
+                        'date', v.date,
+                        'notes', v.notes
+                     )) 
+                     FROM vouchers v 
+                     JOIN voucher_allocations va ON v.id = va.voucher_id 
+                     WHERE va.charge_id = c.id) as vouchers
+             FROM charges c
+             LEFT JOIN users u ON c.user_id = u.id
+             WHERE c.group_id = $1
+             ORDER BY c.due_date DESC, u.second_name, u.first_name`,
+            [groupId]
+        );
+        return { fees: result.rows };
+    }
+}

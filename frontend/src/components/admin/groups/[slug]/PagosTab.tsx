@@ -1,0 +1,537 @@
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, Receipt, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle } from 'lucide-react';
+import { Fee, Member } from '@/app/admin/groups/[slug]/types';
+import FineExplanationModal from './FineExplanationModal';
+import ReceiptOCRModal from './ReceiptOCRModal';
+import MemberPaymentPanel from './MemberPaymentPanel';
+import VoucherHistoryModal from './VoucherHistoryModal';
+
+interface PagosTabProps {
+    fees: Fee[];
+    members: Member[];
+    groupConfig: any;
+    currentTime: Date;
+    groupId?: string;
+    fetchFees?: () => void;
+    loans?: any[];
+    selectedMonthDate: Date;
+    navigateMonth: (direction: 'prev' | 'next') => void;
+    getAvatarColor: (first: string, last: string) => string;
+    setFineExplanation: (exp: any) => void;
+}
+
+export default function PagosTab({
+    fees,
+    members,
+    groupConfig,
+    currentTime,
+    groupId,
+    fetchFees,
+    loans = [],
+    selectedMonthDate,
+    navigateMonth,
+    getAvatarColor,
+    setFineExplanation,
+}: PagosTabProps) {
+    const [searchQuery, setSearchQuery] = useState('');
+    const [showReceiptModal, setShowReceiptModal] = useState(false);
+    const [showMemberPanel, setShowMemberPanel] = useState(false);
+    const [receiptData, setReceiptData] = useState<any>(null);
+    const [receiptImage, setReceiptImage] = useState<string | null>(null);
+    const [voucherRefreshTrigger, setVoucherRefreshTrigger] = useState(0);
+    const [showHistoryModal, setShowHistoryModal] = useState(false);
+    // Local fine explanation for this tab's own modal
+    const [localFineExplanation, setLocalFineExplanation] = useState<any>(null);
+    // Monthly collection summary from voucher data
+    const [monthlySummary, setMonthlySummary] = useState({ cuotas: 0, gestion: 0, agasajo: 0, capital: 0, interes: 0, multas: 0 });
+    const [collectionsRefresh, setCollectionsRefresh] = useState(0);
+
+    const handlePaymentComplete = () => {
+        if (fetchFees) fetchFees();
+        setVoucherRefreshTrigger(prev => prev + 1);
+        setCollectionsRefresh(prev => prev + 1);
+        setReceiptData(null);
+        setReceiptImage(null);
+    };
+
+    // Helpers
+    const getMemberFullName = (member: Member | undefined) => {
+        if (!member) return 'Desconocido';
+        return `${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+    };
+
+    const getTypeLabel = (type: string) => {
+        switch (type) {
+            case 'Cuota': case 'fee': return 'Aporte';
+            case 'Agasajo': case 'agasajo': return 'Agasajo';
+            case 'adminFee': case 'admin_fee': case 'Gestión': return 'Gestión';
+            case 'loan_payment': return 'Préstamo';
+            default: return type;
+        }
+    };
+
+
+
+    // Build unified pending rows from sortedMembers charges (already precomputed by useGroupPageLogic)
+    const pendingRows = useMemo(() => {
+        const selectedMonthString = `${selectedMonthDate.getFullYear()}-${String(selectedMonthDate.getMonth() + 1).padStart(2, '0')}`;
+        const seenChargeIds = new Set<string>();
+
+        const rows: {
+            memberId: string;
+            memberName: string;
+            firstName: string;
+            lastName: string;
+            type: string;
+            typeLabel: string;
+            pending: number;
+            fine: number;
+            totalPending: number;
+            status: string;
+            dueDate: string;
+            daysOverdue: number;
+            isCarry: boolean;
+            chargeId: string;
+        }[] = [];
+
+        // Collect ALL charges from members (sortedMembers already includes fee, agasajo, adminFee, and loan_payment)
+        members.forEach((m: any) => {
+            const charges = m.charges || {};
+            Object.values(charges).forEach((charge: any) => {
+                if (charge.status === 'paid') return;
+
+                // Deduplicate by charge ID
+                if (seenChargeIds.has(charge.id)) return;
+                seenChargeIds.add(charge.id);
+
+                const amount = Number(charge.amount);
+                const paidAmount = Number(charge.paid_amount || 0);
+                const pending = Math.max(0, amount - paidAmount);
+                const fine = Number(charge.fine || 0);
+
+                if (pending + fine <= 0) return;
+
+                const isAgasajoCarry = (charge.type === 'agasajo' || charge.type === 'Agasajo') && charge.period && charge.period < selectedMonthString;
+
+                rows.push({
+                    memberId: m.user_id || m.id,
+                    memberName: getMemberFullName(m),
+                    firstName: m.first_name || '',
+                    lastName: m.last_name || '',
+                    type: charge.type,
+                    typeLabel: getTypeLabel(charge.type),
+                    pending,
+                    fine,
+                    totalPending: pending + fine,
+                    status: charge.status,
+                    dueDate: charge.due_date || '',
+                    daysOverdue: charge.daysOverdue || 0,
+                    isCarry: isAgasajoCarry,
+                    chargeId: charge.id,
+                });
+            });
+        });
+
+        // Filter by search
+        const lowerQuery = searchQuery.toLowerCase();
+        const filtered = searchQuery
+            ? rows.filter(r => r.memberName.toLowerCase().includes(lowerQuery))
+            : rows;
+
+        // Sort: group by member name, then by type order
+        const typeOrder: Record<string, number> = {
+            'fee': 0, 'Cuota': 0,
+            'agasajo': 1, 'Agasajo': 1,
+            'adminFee': 2, 'admin_fee': 2, 'Gestión': 2,
+            'loan_payment': 3,
+        };
+
+        filtered.sort((a, b) => {
+            const nameCompare = a.memberName.localeCompare(b.memberName);
+            if (nameCompare !== 0) return nameCompare;
+            return (typeOrder[a.type] ?? 99) - (typeOrder[b.type] ?? 99);
+        });
+
+        return filtered;
+    }, [members, searchQuery, selectedMonthDate]);
+
+    // Group rows by member for rowSpan rendering
+    const groupedByMember = useMemo(() => {
+        const groups: { memberId: string; memberName: string; firstName: string; lastName: string; rows: typeof pendingRows }[] = [];
+        let currentGroup: typeof groups[0] | null = null;
+
+        pendingRows.forEach(row => {
+            if (!currentGroup || currentGroup.memberId !== row.memberId) {
+                currentGroup = {
+                    memberId: row.memberId,
+                    memberName: row.memberName,
+                    firstName: row.firstName,
+                    lastName: row.lastName,
+                    rows: [],
+                };
+                groups.push(currentGroup);
+            }
+            currentGroup.rows.push(row);
+        });
+
+        return groups;
+    }, [pendingRows]);
+
+    // Fetch monthly collections from voucher data (real payment dates)
+    const selectedMonthString = `${selectedMonthDate.getFullYear()}-${String(selectedMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+    useEffect(() => {
+        if (!groupId) return;
+        const fetchCollections = async () => {
+            try {
+                const res = await fetch(`/api/admin/charges/group/${groupId}/collections/${selectedMonthString}`);
+                if (!res.ok) return;
+                const rows: { type: string; total_paid: string; total_fines: string; payment_count: string }[] = await res.json();
+
+                const summary = { cuotas: 0, gestion: 0, agasajo: 0, capital: 0, interes: 0, multas: 0 };
+
+                rows.forEach(row => {
+                    const paid = Number(row.total_paid || 0);
+                    const fines = Number(row.total_fines || 0);
+
+                    switch (row.type) {
+                        case 'fee': case 'Cuota':
+                            summary.cuotas += paid;
+                            break;
+                        case 'adminFee': case 'admin_fee':
+                            summary.gestion += paid;
+                            break;
+                        case 'agasajo': case 'Agasajo':
+                            summary.agasajo += paid;
+                            break;
+                        case 'loan_capital':
+                            summary.capital += paid;
+                            break;
+                        case 'loan_interest':
+                            summary.interes += paid;
+                            break;
+                    }
+                    if (fines > 0) summary.multas += fines;
+                });
+
+                setMonthlySummary(summary);
+            } catch (err) {
+                console.error('Failed to fetch collections:', err);
+            }
+        };
+        fetchCollections();
+    }, [groupId, selectedMonthString, collectionsRefresh]);
+
+    const totalCollected = monthlySummary.cuotas + monthlySummary.gestion + monthlySummary.agasajo + monthlySummary.capital + monthlySummary.interes + monthlySummary.multas;
+
+    return (
+        <div className="space-y-6">
+            {/* Header Actions - Matching AportesTab/LoansTab */}
+            <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6 mb-8 w-full">
+                <div className="flex flex-col gap-4 w-full xl:w-auto">
+                    <div>
+                        <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
+                            <CreditCard className="w-8 h-8 text-emerald-600" />
+                            Gestión de Pagos
+                        </h2>
+                        <p className="text-slate-500 font-medium mt-1">Visualiza los valores pendientes de aportes y préstamos del mes seleccionado</p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4">
+                        <div className="relative group w-full sm:w-80">
+                            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-emerald-500 transition-colors" />
+                            <input
+                                type="text"
+                                placeholder="Buscar por nombre o teléfono..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                className="w-full pl-12 pr-6 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all shadow-sm"
+                            />
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <button
+                                onClick={() => setShowHistoryModal(true)}
+                                className="flex items-center gap-2 bg-white text-slate-700 hover:text-slate-900 border border-slate-200 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-slate-300 transition-all active:scale-95"
+                            >
+                                <FileText className="w-5 h-5 text-slate-400" />
+                                Historial
+                            </button>
+                            <button
+                                onClick={() => setShowReceiptModal(true)}
+                                className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-6 py-3 rounded-2xl font-black shadow-xl shadow-slate-900/20 transition-all hover:scale-[1.02] active:scale-95"
+                            >
+                                <Receipt className="w-5 h-5" />
+                                Realizar Pago
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Monthly Collection Summary Cards */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <TrendingUp className="w-5 h-5 text-emerald-600" />
+                        <h3 className="text-sm font-black text-slate-700 uppercase tracking-wider">Recaudación del Mes</h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-400">Total:</span>
+                        <span className="text-lg font-black text-emerald-700">${totalCollected.toFixed(2)}</span>
+                    </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-x divide-slate-100">
+                    {[
+                        { label: 'Cuotas', value: monthlySummary.cuotas, icon: DollarSign, color: 'emerald' },
+                        { label: 'Gestión', value: monthlySummary.gestion, icon: Briefcase, color: 'slate' },
+                        { label: 'Agasajo', value: monthlySummary.agasajo, icon: Gift, color: 'violet' },
+                        { label: 'Capital', value: monthlySummary.capital, icon: Landmark, color: 'blue' },
+                        { label: 'Interés', value: monthlySummary.interes, icon: Percent, color: 'amber' },
+                        { label: 'Multas', value: monthlySummary.multas, icon: AlertTriangle, color: 'rose' },
+                    ].map((item) => {
+                        const Icon = item.icon;
+                        const colorMap: Record<string, { bg: string; icon: string; text: string; label: string }> = {
+                            emerald: { bg: 'bg-emerald-50', icon: 'text-emerald-500', text: 'text-emerald-700', label: 'text-emerald-600' },
+                            slate: { bg: 'bg-slate-50', icon: 'text-slate-400', text: 'text-slate-700', label: 'text-slate-500' },
+                            violet: { bg: 'bg-violet-50', icon: 'text-violet-500', text: 'text-violet-700', label: 'text-violet-600' },
+                            blue: { bg: 'bg-blue-50', icon: 'text-blue-500', text: 'text-blue-700', label: 'text-blue-600' },
+                            amber: { bg: 'bg-amber-50', icon: 'text-amber-500', text: 'text-amber-700', label: 'text-amber-600' },
+                            rose: { bg: 'bg-rose-50', icon: 'text-rose-500', text: 'text-rose-700', label: 'text-rose-600' },
+                        };
+                        const colors = colorMap[item.color];
+                        return (
+                            <div key={item.label} className="p-4 flex flex-col items-center gap-2 hover:bg-slate-50/50 transition-colors">
+                                <div className={`w-9 h-9 rounded-xl ${colors.bg} flex items-center justify-center`}>
+                                    <Icon className={`w-4.5 h-4.5 ${colors.icon}`} />
+                                </div>
+                                <div className="text-center">
+                                    <p className={`text-lg font-black tracking-tight ${colors.text}`}>
+                                        ${item.value.toFixed(2)}
+                                    </p>
+                                    <p className={`text-[10px] font-bold uppercase tracking-widest ${colors.label}`}>
+                                        {item.label}
+                                    </p>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* Main Table */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                    <button
+                        onClick={() => navigateMonth('prev')}
+                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800"
+                    >
+                        <ArrowLeft className="w-5 h-5" />
+                    </button>
+
+                    <div className="flex flex-col items-center">
+                        <h3 className="text-lg font-bold text-slate-800 gap-2 flex items-center capitalize">
+                            <Calendar className="w-5 h-5 text-emerald-600" />
+                            {selectedMonthDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })}
+                        </h3>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                        <button
+                            onClick={() => fetchFees && fetchFees()}
+                            className="p-2 hover:bg-white hover:shadow-sm rounded-lg transition-all text-slate-400 hover:text-emerald-600 group"
+                            title="Refrescar datos"
+                        >
+                            <TrendingUp className="w-5 h-5 group-active:rotate-180 transition-transform" />
+                        </button>
+                        <button
+                            onClick={() => navigateMonth('next')}
+                            className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800"
+                        >
+                            <ArrowLeft className="w-5 h-5 rotate-180" />
+                        </button>
+                    </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                        <thead>
+                            <tr className="bg-slate-50/50 border-y border-slate-100">
+                                <th className="py-5 px-8 text-[11px] w-[35%] font-black text-slate-400 uppercase tracking-widest">Miembro</th>
+                                <th className="py-5 px-6 text-[11px] w-[20%] font-black text-slate-400 uppercase tracking-widest text-center">Concepto</th>
+                                <th className="py-5 px-8 text-[11px] w-[25%] font-black text-slate-400 uppercase tracking-widest text-center">Pendiente</th>
+                                <th className="py-5 px-6 text-[11px] w-[20%] font-black text-slate-400 uppercase tracking-widest text-center">Estado de Pago</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-50">
+                            {groupedByMember.length === 0 ? (
+                                <tr>
+                                    <td colSpan={4} className="py-24 text-center">
+                                        <div className="flex flex-col items-center opacity-30">
+                                            <Wallet className="w-16 h-16 mb-4" />
+                                            <p className="text-xl font-bold">Sin pagos pendientes</p>
+                                            <p className="text-sm font-medium">Todos los miembros están al día este mes.</p>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ) : (
+                                groupedByMember.map((group) => (
+                                    <React.Fragment key={group.memberId}>
+                                        {group.rows.map((row, idx) => {
+                                            const isFirst = idx === 0;
+                                            const avatarColor = getAvatarColor(group.firstName, group.lastName);
+
+                                            // Status: overdue, partial, pending
+                                            const isOverdue = row.status === 'overdue' || (row.daysOverdue > 0);
+                                            const isPartial = row.status === 'partial';
+
+                                            return (
+                                                <tr
+                                                    key={`${group.memberId}-${row.chargeId}`}
+                                                    className={`hover:bg-slate-50/80 transition-all cursor-default group/row ${isFirst ? 'border-t border-slate-100' : 'border-t border-slate-50'}`}
+                                                >
+                                                    {isFirst && (
+                                                        <td className="py-6 px-8" rowSpan={group.rows.length}>
+                                                            <div className="flex items-center gap-4">
+                                                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm shadow-sm border-2 border-white shrink-0 ${avatarColor}`}>
+                                                                    {group.firstName[0]}{group.lastName[0]}
+                                                                </div>
+                                                                <div>
+                                                                    <div className="font-bold text-slate-900 group-hover/row:text-emerald-600 transition-colors">
+                                                                        {group.memberName}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                    )}
+
+                                                    {/* Concept */}
+                                                    <td className="py-5 px-6 text-center group/fee">
+                                                        <div className="flex flex-col items-center">
+                                                            <span className="text-sm font-black text-slate-700">
+                                                                {row.typeLabel}
+                                                            </span>
+                                                            {row.isCarry && (
+                                                                <div className="mt-1 bg-amber-50 text-amber-600 text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter border border-amber-100">
+                                                                    Acumulado
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </td>
+
+                                                    {/* Total Pending */}
+                                                    <td className="py-5 px-8 text-center align-middle bg-slate-50/30">
+                                                        <div className="flex flex-col items-center">
+                                                            <span className="text-xl font-black tracking-tighter text-slate-900">
+                                                                ${row.totalPending.toFixed(2)}
+                                                            </span>
+                                                            {row.fine > 0 && (
+                                                                <button
+                                                                    onClick={() => {
+                                                                        // Map charge type to groupConfig key
+                                                                        const configKeyMap: Record<string, string> = {
+                                                                            'fee': 'fees', 'Cuota': 'fees',
+                                                                            'agasajo': 'agasajo', 'Agasajo': 'agasajo',
+                                                                            'adminFee': 'adminFee', 'admin_fee': 'adminFee',
+                                                                            'loan_payment': 'loans',
+                                                                        };
+                                                                        const configKey = configKeyMap[row.type] || 'fees';
+                                                                        setLocalFineExplanation({
+                                                                            show: true,
+                                                                            chargeType: row.typeLabel,
+                                                                            amount: row.pending,
+                                                                            fullAmount: row.pending,
+                                                                            dueDate: row.dueDate,
+                                                                            daysOverdue: row.daysOverdue,
+                                                                            fineType: groupConfig[configKey]?.fineType || 'none',
+                                                                            fineAmount: row.fine,
+                                                                            memberName: row.memberName,
+                                                                        });
+                                                                    }}
+                                                                    className="text-[10px] font-bold text-rose-500 mt-0.5 whitespace-nowrap hover:underline cursor-pointer"
+                                                                >
+                                                                    +${row.fine.toFixed(2)} multa
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </td>
+
+                                                    {/* Status */}
+                                                    <td className="py-5 px-6 text-center align-middle">
+                                                        {isOverdue ? (
+                                                            <div className="mx-auto w-fit px-4 py-1.5 rounded-xl flex items-center gap-2 shadow-sm border bg-rose-50 text-rose-700 border-rose-100">
+                                                                <div className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                                                                <span className="text-xs font-black uppercase tracking-wider">Vencido</span>
+                                                            </div>
+                                                        ) : isPartial ? (
+                                                            <div className="mx-auto w-fit px-4 py-1.5 rounded-xl flex items-center gap-2 shadow-sm border bg-amber-50 text-amber-700 border-amber-100">
+                                                                <div className="w-2 h-2 rounded-full bg-amber-500" />
+                                                                <span className="text-xs font-black uppercase tracking-wider">Parcial</span>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="mx-auto w-fit px-4 py-1.5 rounded-xl flex items-center gap-2 shadow-sm border bg-amber-50 text-amber-700 border-amber-100">
+                                                                <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                                                                <span className="text-xs font-black uppercase tracking-wider">Pendiente</span>
+                                                            </div>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </React.Fragment>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {/* Modals */}
+            <FineExplanationModal
+                fineExplanation={localFineExplanation}
+                onClose={() => setLocalFineExplanation(null)}
+                groupConfig={groupConfig}
+            />
+
+            <ReceiptOCRModal
+                isOpen={showReceiptModal}
+                onClose={() => setShowReceiptModal(false)}
+                onDataExtracted={(data, imageFile) => {
+                    setReceiptData(data);
+                    if (imageFile) {
+                        const reader = new FileReader();
+                        reader.onloadend = () => setReceiptImage(reader.result as string);
+                        reader.readAsDataURL(imageFile);
+                    } else {
+                        setReceiptImage(null);
+                    }
+                    setShowMemberPanel(true);
+                }}
+            />
+
+            <MemberPaymentPanel
+                isOpen={showMemberPanel}
+                onClose={() => setShowMemberPanel(false)}
+                receiptData={receiptData}
+                fees={fees}
+                members={members}
+                groupConfig={groupConfig}
+                currentTime={currentTime}
+                currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
+                onPaymentComplete={handlePaymentComplete}
+                groupId={groupId}
+                receiptImage={receiptImage}
+                loans={loans}
+            />
+
+            {groupId && (
+                <VoucherHistoryModal
+                    isOpen={showHistoryModal}
+                    onClose={() => setShowHistoryModal(false)}
+                    groupId={groupId}
+                    refreshTrigger={voucherRefreshTrigger}
+                    currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
+                />
+            )}
+        </div>
+    );
+}

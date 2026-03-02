@@ -1,0 +1,362 @@
+import React, { useState, useEffect } from 'react';
+import {
+    Users,
+    LogOut,
+    Clock,
+    ChevronLeft,
+    ChevronRight,
+    Shield,
+    Settings,
+    PiggyBank,
+    Wallet,
+    AlertCircle,
+    Banknote,
+    Receipt,
+    LayoutDashboard,
+    GripVertical,
+    CreditCard,
+    PartyPopper
+} from 'lucide-react';
+// Helper object for dynamic usage
+const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
+import { motion } from 'framer-motion';
+import { useTime } from '@/context/TimeContext';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import TimeConfigModal from './TimeConfigModal';
+import {
+    DndContext,
+    closestCenter,
+    KeyboardSensor,
+    PointerSensor,
+    useSensor,
+    useSensors,
+    DragEndEvent,
+} from '@dnd-kit/core';
+import {
+    arrayMove,
+    SortableContext,
+    sortableKeyboardCoordinates,
+    useSortable,
+    verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+
+interface AdminSidebarProps {
+    collapsed: boolean;
+    setCollapsed: (v: boolean) => void;
+    enabledModules?: string[];
+}
+
+export default function AdminSidebar({ collapsed, setCollapsed, enabledModules = [] }: AdminSidebarProps) {
+    const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
+    const currentTab = searchParams.get('tab') || 'overview';
+    const { currentTime, isSimulated } = useTime();
+    const [showTimeModal, setShowTimeModal] = useState(false);
+
+    const [mounted, setMounted] = useState(false);
+
+    // Detect if we are in a specific group view (e.g. /admin/groups/some-slug)
+    const isGroupView = pathname.startsWith('/admin/groups/') && pathname.split('/').filter(Boolean).length > 2;
+    const currentSlug = isGroupView ? pathname.split('/')[3] : '';
+
+    // Navigation items order state
+    const defaultOrder = ['miembros', 'configuracion', 'resumen', 'aportes', 'pagos', 'prestamos', 'actividad-extra'];
+    const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
+
+    // Load saved order from localStorage
+    useEffect(() => {
+        setMounted(true);
+        if (isGroupView && currentSlug) {
+            const saved = localStorage.getItem(`sidebar-nav-order-${currentSlug}`);
+            if (saved) {
+                try {
+                    const savedOrder = JSON.parse(saved);
+                    // Merge saved order with default order to include any new items
+                    const mergedOrder = [...savedOrder];
+                    defaultOrder.forEach(item => {
+                        if (!mergedOrder.includes(item)) {
+                            mergedOrder.push(item);
+                        }
+                    });
+                    setNavOrder(mergedOrder);
+                    // Save the merged order back to localStorage
+                    localStorage.setItem(`sidebar-nav-order-${currentSlug}`, JSON.stringify(mergedOrder));
+                } catch (e) {
+                    setNavOrder(defaultOrder);
+                }
+            }
+        }
+    }, [currentSlug, isGroupView]);
+
+    // Save order to localStorage
+    const saveNavOrder = (newOrder: string[]) => {
+        setNavOrder(newOrder);
+        if (isGroupView && currentSlug) {
+            localStorage.setItem(`sidebar-nav-order-${currentSlug}`, JSON.stringify(newOrder));
+        }
+    };
+
+    // Drag & drop sensors
+    const sensors = useSensors(
+        useSensor(PointerSensor),
+        useSensor(KeyboardSensor, {
+            coordinateGetter: sortableKeyboardCoordinates,
+        })
+    );
+
+    const handleDragEnd = (event: DragEndEvent) => {
+        const { active, over } = event;
+
+        if (over && active.id !== over.id) {
+            const oldIndex = navOrder.indexOf(active.id as string);
+            const newIndex = navOrder.indexOf(over.id as string);
+            const newOrder = arrayMove(navOrder, oldIndex, newIndex);
+            saveNavOrder(newOrder);
+        }
+    };
+
+    return (
+        <>
+            <TimeConfigModal isOpen={showTimeModal} onClose={() => setShowTimeModal(false)} />
+
+            <motion.div
+                animate={{ width: collapsed ? 80 : 280 }}
+                className="h-screen bg-[#047857] text-white flex flex-col shadow-2xl z-40 fixed left-0 top-0 border-r border-emerald-600/30"
+            >
+                {/* Header / Logo */}
+                <div className="h-20 flex items-center justify-center border-b border-emerald-600/30 relative">
+                    {collapsed ? (
+                        <Shield className="w-8 h-8 text-white" />
+                    ) : (
+                        <div className="flex items-center gap-3">
+                            <div className="bg-white/10 p-1.5 rounded-lg backdrop-blur-sm">
+                                {isGroupView ? (
+                                    <PiggyBank className="w-6 h-6 text-white" />
+                                ) : (
+                                    <Shield className="w-6 h-6 text-white" />
+                                )}
+                            </div>
+                            <div>
+                                <h1 className="font-bold text-lg leading-none tracking-tight">
+                                    {isGroupView ? 'GRUPO' : 'SOMA'} <span className="font-light opacity-80">Admin</span>
+                                </h1>
+                                <p className="text-[10px] text-emerald-200 uppercase tracking-widest font-medium opacity-80 mt-0.5">
+                                    {isGroupView ? 'Vista Detallada' : 'Gestión Global'}
+                                </p>
+                            </div>
+                        </div>
+                    )}
+                    <button
+                        onClick={() => setCollapsed(!collapsed)}
+                        className="absolute -right-3 top-1/2 -translate-y-1/2 bg-white text-emerald-700 p-1 rounded-full shadow-md hover:bg-emerald-50 transition-colors border border-emerald-100"
+                    >
+                        {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
+                    </button>
+                </div>
+
+                {/* Navigation */}
+                <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+                    {isGroupView ? (
+                        <>
+                            {/* GROUP CONTEXT MENU */}
+                            <NavItem
+                                icon={ChevronLeft}
+                                label="Volver a Grupos"
+                                active={false}
+                                collapsed={collapsed}
+                                onClick={() => router.push('/admin/groups')}
+                            />
+
+                            <div className={`my-4 border-t border-emerald-600/30 ${collapsed ? 'mx-2' : ''}`} />
+
+                            {/* Sortable Navigation Items */}
+                            <DndContext
+                                sensors={sensors}
+                                collisionDetection={closestCenter}
+                                onDragEnd={handleDragEnd}
+                            >
+                                <SortableContext
+                                    items={navOrder}
+                                    strategy={verticalListSortingStrategy}
+                                >
+                                    {navOrder.map((itemId) => {
+                                        // Define navigation items
+                                        const navItems: Record<string, { icon: any; label: string; tab: string; condition?: boolean }> = {
+                                            'miembros': { icon: Users, label: 'Miembros', tab: 'overview' },
+                                            'configuracion': { icon: Settings, label: 'Configuración', tab: 'config' },
+                                            'resumen': { icon: LayoutDashboard, label: 'Resumen General', tab: 'summary', condition: enabledModules.length > 0 },
+                                            'aportes': { icon: Wallet, label: 'Aportes', tab: 'aportes', condition: enabledModules.includes('fees') },
+                                            'pagos': { icon: CreditCard, label: 'Pagos', tab: 'pagos', condition: enabledModules.includes('fees') },
+                                            'prestamos': { icon: Banknote, label: 'Préstamos', tab: 'prestamos', condition: enabledModules.includes('loans') },
+                                            'actividad-extra': { icon: PartyPopper, label: 'Actividad Extra', tab: 'actividad-extra', condition: enabledModules.includes('extraActivity') },
+                                        };
+
+                                        const item = navItems[itemId];
+
+                                        // Skip if item doesn't exist or condition is false
+                                        if (!item || (item.condition !== undefined && !item.condition)) {
+                                            return null;
+                                        }
+
+                                        return (
+                                            <SortableNavItem
+                                                key={itemId}
+                                                id={itemId}
+                                                icon={item.icon}
+                                                label={item.label}
+                                                active={currentTab === item.tab}
+                                                collapsed={collapsed}
+                                                onClick={() => router.push(`/admin/groups/${currentSlug}?tab=${item.tab}`)}
+                                            />
+                                        );
+                                    })}
+                                </SortableContext>
+                            </DndContext>
+
+                        </>
+                    ) : (
+                        <>
+                            {/* GLOBAL ADMIN MENU */}
+                            <NavItem
+                                icon={Users}
+                                label="Usuarios"
+                                active={pathname === '/admin'}
+                                collapsed={collapsed}
+                                onClick={() => router.push('/admin')}
+                            />
+                            <NavItem
+                                icon={PiggyBank}
+                                label="Grupos Ahorro"
+                                active={pathname === '/admin/groups'}
+                                collapsed={collapsed}
+                                onClick={() => router.push('/admin/groups')}
+                            />
+                        </>
+                    )}
+
+                    {/* Time Display Widget (Display Only - Click to Configure) */}
+                    <div className={`mt-8 ${collapsed ? 'flex justify-center' : ''}`}>
+                        {!collapsed && (
+                            <div className="text-xs font-bold text-emerald-200 uppercase tracking-wider mb-3 px-3">
+                                Sistema
+                            </div>
+                        )}
+
+                        <button
+                            onClick={() => setShowTimeModal(true)}
+                            className={`w-full bg-emerald-800/40 rounded-xl overflow-hidden border border-emerald-600/30 transition-all hover:bg-emerald-700/50 text-left ${collapsed ? 'w-10 h-10 flex items-center justify-center p-0' : 'p-4'}`}
+                        >
+                            {collapsed ? (
+                                <Clock className="w-5 h-5 text-emerald-200" />
+                            ) : (
+                                <>
+                                    <div className="flex items-center justify-between mb-2">
+                                        <div className="flex items-center gap-2 text-emerald-100 font-medium text-sm">
+                                            <Clock className="w-4 h-4" />
+                                            <span>Reloj Global</span>
+                                        </div>
+                                        {isSimulated && (
+                                            <span className="text-[9px] font-bold bg-amber-500 text-amber-950 px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                                                Simulado
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <div className="text-xl font-mono font-bold text-white mb-1 tracking-tight">
+                                        {mounted ? currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--:--:--'}
+                                    </div>
+                                    <div className="text-[10px] text-emerald-200/80 font-mono">
+                                        {mounted ? currentTime.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '---'}
+                                    </div>
+
+                                    {/* Hint to click */}
+                                    <div className="mt-3 pt-2 border-t border-emerald-600/30 text-[10px] text-emerald-300/60 flex items-center gap-1">
+                                        <Settings className="w-3 h-3" />
+                                        Click para configurar
+                                    </div>
+                                </>
+                            )}
+                        </button>
+                    </div>
+                </nav>
+
+                {/* Footer / Logout */}
+                <div className="p-4 border-t border-emerald-600/30 bg-emerald-800/20">
+                    <button
+                        onClick={() => router.push('/login')}
+                        className={`flex items-center gap-3 w-full text-emerald-100 hover:text-white hover:bg-emerald-700/50 p-2 rounded-lg transition-colors ${collapsed ? 'justify-center' : ''}`}
+                    >
+                        <LogOut className="w-5 h-5" />
+                        {!collapsed && <span className="font-medium text-sm">Cerrar Sesión</span>}
+                    </button>
+                </div>
+            </motion.div>
+        </>
+    );
+}
+
+function NavItem({ icon: Icon, label, active, collapsed, onClick }: { icon: any, label: string, active?: boolean, collapsed: boolean, onClick?: () => void }) {
+    return (
+        <button
+            onClick={onClick}
+            className={`flex items-center gap-3 w-full p-3 rounded-xl transition-all duration-200 ${active ? 'bg-white text-[#047857] shadow-lg font-bold' : 'text-emerald-100 hover:bg-emerald-700/50 hover:text-white'} ${collapsed ? 'justify-center' : ''}`}
+        >
+            <Icon className={`w-5 h-5 ${active ? 'fill-current' : ''}`} />
+            {!collapsed && <span>{label}</span>}
+        </button>
+    );
+}
+
+function SortableNavItem({
+    id,
+    icon: Icon,
+    label,
+    active,
+    collapsed,
+    onClick
+}: {
+    id: string;
+    icon: any;
+    label: string;
+    active?: boolean;
+    collapsed: boolean;
+    onClick?: () => void;
+}) {
+    const {
+        attributes,
+        listeners,
+        setNodeRef,
+        transform,
+        transition,
+        isDragging,
+    } = useSortable({ id });
+
+    const style = {
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.5 : 1,
+    };
+
+    return (
+        <div ref={setNodeRef} style={style} className="relative group">
+            <button
+                onClick={onClick}
+                className={`flex items-center gap-3 w-full p-3 rounded-xl transition-all duration-200 ${active ? 'bg-white text-[#047857] shadow-lg font-bold' : 'text-emerald-100 hover:bg-emerald-700/50 hover:text-white'} ${collapsed ? 'justify-center' : ''}`}
+            >
+                {!collapsed && (
+                    <div
+                        {...attributes}
+                        {...listeners}
+                        className="cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity -ml-1 mr-1"
+                    >
+                        <GripVertical className="w-4 h-4" />
+                    </div>
+                )}
+                <Icon className={`w-5 h-5 ${active ? 'fill-current' : ''}`} />
+                {!collapsed && <span className="flex-1 text-left">{label}</span>}
+            </button>
+        </div>
+    );
+}

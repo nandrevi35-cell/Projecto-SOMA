@@ -1,0 +1,13 @@
+{
+    "Servers": {
+        "1": {
+            "Name": "Evolution Server",
+            "Group": "Servers",
+            "Port": 5432,
+            "Username": "nixjosue",
+            "Host": "evolution-postgres",
+            "SSLMode": "prefer",
+            "MaintenanceDB": "postgres"
+        }
+    }
+}
