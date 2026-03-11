@@ -82,18 +82,22 @@ export default function ExtraActivityTab({
     const [capitalDisponible, setCapitalDisponible] = useState(0);
     const [fineExplanation, setFineExplanation] = useState<any>(null);
 
-    // Fetch capital from same endpoint as Resumen General
+    // Optimized fetchCapital: only triggered when month/year changes
+    const currentMonthKey = useMemo(() => {
+        const now = currentTime || new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    }, [currentTime?.getFullYear(), currentTime?.getMonth()]);
+
     const fetchCapital = useCallback(async () => {
+        if (!groupId) return;
         try {
-            const now = currentTime || new Date();
-            const monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-            const res = await fetch(`/api/admin/charges/group/${groupId}/metrics/${monthStr}`);
+            const res = await fetch(`/api/admin/charges/group/${groupId}/metrics/${currentMonthKey}`);
             if (res.ok) {
                 const data = await res.json();
                 setCapitalDisponible(data?.global?.availableLiquidity ?? 0);
             }
         } catch (e) { console.error('Error fetching capital:', e); }
-    }, [groupId, currentTime]);
+    }, [groupId, currentMonthKey]);
 
     useEffect(() => { fetchCapital(); }, [fetchCapital]);
 
