@@ -5,7 +5,7 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { id } = body;
 
-        const res = await fetch(`http://localhost:5000/auth/admin/approve/${id}`, {
+        const res = await fetch(`http://127.0.0.1:3001/auth/admin/approve/${id}`, {
             method: 'POST',
         });
 

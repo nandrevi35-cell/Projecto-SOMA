@@ -5,7 +5,7 @@ export async function POST(request: Request) {
     try {
         const body = await request.json();
 
-        const res = await fetch('http://localhost:5000/auth/login', {
+        const res = await fetch('http://127.0.0.1:3001/auth/login', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 
             cookieStore.set('soma_session', sessionData, {
                 httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
+                secure: false, // Changed to false for non-SSL environment
                 sameSite: 'lax',
                 path: '/',
                 maxAge: 60 * 60 * 24 // 24 hours (Auto-logout will handle short term idle)

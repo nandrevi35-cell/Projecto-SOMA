@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 export async function GET() {
     try {
         // In a real app, you would check for Admin session/token here
-        const res = await fetch('http://localhost:5000/auth/admin/pending', {
+        const res = await fetch('http://127.0.0.1:3001/auth/admin/pending', {
             cache: 'no-store'
         });
 

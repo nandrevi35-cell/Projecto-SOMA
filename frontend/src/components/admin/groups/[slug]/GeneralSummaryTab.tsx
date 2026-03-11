@@ -175,7 +175,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
                             <Banknote className="w-3.5 h-3.5" /> Disponible en Caja
                         </p>
                         <p className="text-3xl font-black text-white mt-2 tracking-tighter">{isLoading ? '...' : fmt(availableLiquidity)}</p>
-                        <p className="text-[10px] font-medium text-slate-400 mt-1">Balance acumulado hasta {MONTH_NAMES[selectedDate.getMonth()]} {selectedDate.getFullYear()}.</p>
+                        <p className="text-[10px] font-medium text-slate-400 mt-1">Efectivo + Préstamos por cobrar hasta {MONTH_NAMES[selectedDate.getMonth()]} {selectedDate.getFullYear()}.</p>
                     </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
