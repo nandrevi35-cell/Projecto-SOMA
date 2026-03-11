@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
         }
 
         // Forward request to backend
-        const response = await fetch(`http://localhost:5000/auth/check-status/${cedula}`);
+        const response = await fetch(`http://127.0.0.1:3001/auth/check-status/${cedula}`);
         const data = await response.json();
 
         return NextResponse.json(data, { status: response.status });

@@ -5,7 +5,7 @@ export async function POST(request: NextRequest) {
         const body = await request.json();
 
         // Forward request to backend
-        const response = await fetch('http://localhost:5000/auth/register', {
+        const response = await fetch('http://127.0.0.1:3001/auth/register', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
