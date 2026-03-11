@@ -1103,7 +1103,9 @@ export class ChargesService {
         const monthlyDisbursed = Number(monthlyDisbursedRes.rows[0].monthly_disbursed || 0);
         const remainingBalance = Number(globalRemainingRes.rows[0].remaining_balance || 0);
         const totalInvested = Number(totalInvestedRes.rows[0].total_invested || 0);
-        const availableLiquidity = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
+        // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que retorna)
+        const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
+        const availableLiquidity = physicalCash + remainingBalance;
 
         return {
             projected,
