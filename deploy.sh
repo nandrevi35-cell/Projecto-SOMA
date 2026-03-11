@@ -3,8 +3,9 @@
 export GIT_SSH_COMMAND='ssh -i /root/.ssh/soma_deploy_key -o StrictHostKeyChecking=no'
 cd /opt/soma
 
-echo "== [SOMA] Pulling from dev =="
-git pull origin dev
+echo "== [SOMA] Syncing from dev =="
+git fetch origin dev
+git reset --hard origin/dev
 
 echo "== [SOMA] Updating Frontend =="
 cd frontend
