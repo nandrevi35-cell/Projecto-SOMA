@@ -72,8 +72,31 @@ export class LoansService {
 
     async getLoansByGroup(groupId: string) {
         const query = `
-            SELECT l.*, 
-                   TRIM(CONCAT(u.first_name, ' ', u.middle_name, ' ', u.second_name, ' ', u.second_last_name)) as member_name
+            SELECT 
+                -- Si todas las cuotas de este préstamo están pagadas, forzamos status = 'paid'
+                CASE 
+                    WHEN NOT EXISTS (
+                        SELECT 1 
+                        FROM charges c
+                        WHERE c.group_id = l.group_id
+                          AND c.type = 'loan_payment'
+                          AND c.notes ILIKE '%' || l.id || '%'
+                          AND c.status <> 'paid'
+                    ) 
+                    THEN 'paid'
+                    ELSE l.status
+                END AS status,
+                l.id,
+                l.group_id,
+                l.user_id,
+                l.amount,
+                l.original_amount,
+                l.interest_rate,
+                l.term_months,
+                l.notes,
+                l.created_at,
+                l.updated_at,
+                TRIM(CONCAT(u.first_name, ' ', u.middle_name, ' ', u.second_name, ' ', u.second_last_name)) as member_name
             FROM loans l
             JOIN users u ON l.user_id = u.id
             WHERE l.group_id = $1
