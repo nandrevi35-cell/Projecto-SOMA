@@ -599,6 +599,9 @@ export class ChargesService {
     async getVouchersByGroup(groupId: string, period?: string) {
         const hasPeriod = !!period;
 
+        // Optimized query: 
+        // 1. Direct filter by v.group_id (indexed)
+        // 2. Fetch charge details in a single aggregation subquery
         const query = `
             SELECT 
                 v.*,
@@ -621,12 +624,7 @@ export class ChargesService {
                 ) as allocations,
                 (SELECT COUNT(*) FROM voucher_allocations va WHERE va.voucher_id = v.id) as charge_count
             FROM vouchers v
-            WHERE v.id IN (
-                SELECT DISTINCT va.voucher_id 
-                FROM voucher_allocations va
-                JOIN charges c ON va.charge_id = c.id
-                WHERE c.group_id = $1
-            )
+            WHERE v.group_id = $1
             ${hasPeriod ? `AND to_char(v.date, 'YYYY-MM') = $2` : ''}
             ORDER BY v.date DESC, v.created_at DESC
         `;
