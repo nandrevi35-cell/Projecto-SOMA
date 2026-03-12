@@ -66,8 +66,8 @@ export class ChargesController {
     }
 
     @Get('group/:groupId/vouchers')
-    getVouchersByGroup(@Param('groupId') groupId: string) {
-        return this.chargesService.getVouchersByGroup(groupId);
+    getVouchersByGroup(@Param('groupId') groupId: string, @Query('period') period?: string) {
+        return this.chargesService.getVouchersByGroup(groupId, period);
     }
 
     @Get('user/:userId')
