@@ -47,17 +47,28 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
     const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
 
+    // Cache for vouchers by period
+    const vouchersCache = React.useRef<Record<string, Voucher[]>>({});
+
     useEffect(() => {
         if (!groupId) return;
         fetchVouchers(selectedPeriod);
     }, [groupId, refreshTrigger, selectedPeriod]);
 
     const fetchVouchers = async (period: string) => {
+        // If we have data for this period in cache, use it immediately
+        if (vouchersCache.current[period]) {
+            setVouchers(vouchersCache.current[period]);
+            setLoading(false);
+            return;
+        }
+
         setLoading(true);
         try {
             const res = await fetch(`/api/admin/charges/group/${groupId}/vouchers?period=${encodeURIComponent(period)}`);
             if (res.ok) {
                 const data = await res.json();
+                vouchersCache.current[period] = data; // Cache the data
                 setVouchers(data);
             }
         } catch (error) {
@@ -66,6 +77,18 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
             setLoading(false);
         }
     };
+
+    // Keep refreshTrigger functional by clearing cache
+    useEffect(() => {
+        if (refreshTrigger > 0) {
+            vouchersCache.current = {};
+            fetchVouchers(selectedPeriod);
+        }
+    }, [refreshTrigger]);
+
+    const filteredVouchers = React.useMemo(() => {
+        return vouchers.filter(v => getVoucherMonthKey(v) === selectedPeriod);
+    }, [vouchers, selectedPeriod]);
 
     const toggleExpand = (id: string) => {
         setExpandedVoucherId(expandedVoucherId === id ? null : id);
@@ -118,8 +141,6 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
         }
         setSelectedPeriod(format(date, 'yyyy-MM'));
     };
-
-    const filteredVouchers = vouchers.filter(v => getVoucherMonthKey(v) === selectedPeriod);
 
     const handleDelete = async (voucherId: string) => {
         setDeleting(true);
