@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Asegurar que Tailwind escanee todo el código (build en servidor) */
+@source "../components/**/*.{tsx,ts,jsx,js}";
+@source "./**/*.{tsx,ts,jsx,js}";
+@source "../context/**/*.{tsx,ts,jsx,js}";
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
