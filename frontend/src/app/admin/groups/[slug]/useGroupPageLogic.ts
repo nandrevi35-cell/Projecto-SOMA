@@ -821,277 +821,71 @@ export const useGroupPageLogic = () => {
     // Fine Calculation logic moved to src/utils/financialUtils.ts
 
     // Fees By Month Aggregation
-    const feesByMonth = fees.reduce((acc: any, fee: Fee) => {
-        const period = fee.period;
-        const userId = fee.user_id;
+    const feesByMonth = useMemo(() => {
+        return fees.reduce((acc: any, fee: Fee) => {
+            const period = fee.period;
+            const userId = fee.user_id;
 
-        // Agasajo Moving Debt Logic:
-        // If an Agasajo is NOT paid and is from the past, it "moves" to the current simulated month.
-        // We achieve this by overriding the 'period' bucket it falls into.
-        if ((fee.type === 'agasajo' || fee.type === 'Agasajo') && (fee.status === 'pending' || fee.status === 'partial')) {
-            const currentTimeMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
-            if (period < currentTimeMonthKey) {
-                // Determine if we should move it. 
-                // Requirement: unpaid/partial past debts appear in current month.
-                // Action: Change the period key for this iteration.
-                // Note: We do NOT change 'fee.period' permanently, just the bucket key 'period' variable.
-                // Check redundancy: The original 'period' variable is const. We need to use a mutable one or just use the new key for 'acc'.
-            }
-        }
-
-        let targetPeriod = period;
-        if ((fee.type === 'agasajo' || fee.type === 'Agasajo') && (fee.status === 'pending' || fee.status === 'partial')) {
-            const currentTimeMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
-            if (period < currentTimeMonthKey) {
-                targetPeriod = currentTimeMonthKey;
-            }
-        }
-
-        if (!acc[targetPeriod]) {
-            acc[targetPeriod] = {
-                period: targetPeriod,
-                members: {},
-                totalAmount: 0,
-                paidAmount: 0,
-                summary: {
-                    fee: { amount: 0, count: 0 },
-                    agasajo: { amount: 0, count: 0 },
-                    adminFee: { amount: 0, count: 0 },
-                    fine: { amount: 0, count: 0 }
-                }
-            };
-        }
-
-        // Ensure member exists in target period
-        const memberInfo = group?.members?.find((gm: Member) => gm.id === userId) || {} as Member;
-        if (!acc[targetPeriod].members[userId]) {
-            acc[targetPeriod].members[userId] = {
-                id: userId,
-                user_id: userId,
-                cedula: memberInfo.cedula || '',
-                family_head_id: memberInfo.family_head_id,
-                first_name: fee.first_name || memberInfo.first_name || '',
-                middle_name: fee.second_name || memberInfo.middle_name || '',
-                last_name: fee.last_name || memberInfo.last_name || '',
-                second_last_name: fee.second_last_name || memberInfo.second_last_name || '',
-                telefono: fee.telefono || memberInfo.telefono,
-                charges: {},
-                totalAmount: 0,
-                pendingAmount: 0,
-                status: 'paid', // Default to paid, effectively updated below
-                due_date: fee.due_date
-            };
-        }
-
-        const m = acc[targetPeriod].members[userId];
-
-        // NO returning early. We process it into 'm'.
-
-
-        let effectiveStatus = fee.status;
-        // Check overdue for BOTH pending and partial
-        if (fee.status === 'pending' || fee.status === 'partial') {
-            const isOverdue = checkOverdue(fee, currentTime);
-            if (isOverdue) effectiveStatus = 'overdue';
-        }
-
-        let fineAmount = 0;
-        let daysOverdue = 0;
-        if (effectiveStatus === 'overdue' && fee.type !== 'adminFee') {
-            const dueDate = new Date(fee.due_date);
-            daysOverdue = calculateDaysOverdue(dueDate, currentTime);
-
-            // For loan_payment charges, fine is calculated on INTEREST only (not full cuota)
-            if (fee.type === 'loan_payment') {
-                const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
-                const associatedLoan = loanId
-                    ? loans.find((l: any) => l.id === loanId)
-                    : loans.find((l: any) => l.user_id === fee.user_id && (l.status === 'active' || l.status === 'approved'));
-                if (associatedLoan) {
-                    const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
-                    fineAmount = calculateFine(interest, dueDate, fee.type, groupConfig, currentTime);
-                } else {
-                    fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, groupConfig, currentTime);
-                }
-            } else {
-                fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, groupConfig, currentTime);
-            }
-        }
-
-        // Store Agasajos by ID to allow multiple (e.g. Past Debt + Current Month)
-        // Store Fee/AdminFee by type (assuming 1 per month) to maintain compatibility
-        // Use ID for Agasajo and Loans to allow multiple per month.
-        // Use type for 'fee'/'adminFee' to maintain compatibility with direct access (m.charges['fee'])
-        const isSingletonType = ['fee', 'adminFee', 'admin_fee'].includes(fee.type);
-        const chargeKey = isSingletonType ? fee.type : fee.id;
-
-        m.charges[chargeKey] = {
-            id: fee.id,
-            amount: Number(fee.amount),
-            paid_amount: Number(fee.paid_amount || 0),
-            status: effectiveStatus,
-            due_date: fee.due_date,
-            paid_at: fee.paid_at,
-            fine: Number(fee.fine_amount || 0) || fineAmount, // Use stored fine if paid/partial, otherwise use calculated pending fine
-            daysOverdue: daysOverdue,
-            notes: fee.notes,
-            voucher_url: fee.voucher_url,
-            vouchers: fee.vouchers || [],
-            type: fee.type
-        };
-
-        if (effectiveStatus !== 'paid') {
-            const currentDebt = Number(fee.amount) - Number(fee.paid_amount || 0);
-            m.pendingAmount += currentDebt + fineAmount;
-        }
-
-        if (effectiveStatus === 'overdue') m.status = 'overdue';
-        else if (effectiveStatus === 'pending' && m.status !== 'overdue') m.status = 'pending';
-
-        if (fee.type === 'fee' && fee.due_date) m.due_date = fee.due_date;
-
-        acc[targetPeriod].totalAmount += Number(fee.amount);
-
-        // Cumulative Payment Support for Summary
-        const feePaid = Number(fee.paid_amount || (fee.status === 'paid' ? fee.amount : 0));
-        const feeFinePaid = Number(fee.fine_amount || 0);
-        const feeBasePaid = feePaid - feeFinePaid;
-
-        if (feePaid > 0) {
-            acc[targetPeriod].paidAmount += feePaid;
-            if (acc[targetPeriod].summary[fee.type]) {
-                acc[targetPeriod].summary[fee.type].amount += feeBasePaid;
-                // Only count as 'fully paid' if status is 'paid'
-                if (fee.status === 'paid') {
-                    acc[targetPeriod].summary[fee.type].count += 1;
+            let targetPeriod = period;
+            if ((fee.type === 'agasajo' || fee.type === 'Agasajo') && (fee.status === 'pending' || fee.status === 'partial')) {
+                const currentTimeMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+                if (period < currentTimeMonthKey) {
+                    targetPeriod = currentTimeMonthKey;
                 }
             }
-            if (feeFinePaid > 0) {
-                acc[targetPeriod].summary.fine.amount += feeFinePaid;
-                if (fee.status === 'paid') {
-                    acc[targetPeriod].summary.fine.count += 1;
-                }
-            }
-        }
-        return acc;
-    }, {});
 
-
-
-
-
-    // Global Summary
-    const groupGlobalSummary: GroupGlobalSummary = fees.reduce((acc, f) => {
-        const amount = Number(f.amount);
-        const status = f.status === 'paid' ? 'paid' : (new Date(f.due_date) < currentTime ? 'overdue' : 'pending');
-        const paidAmount = Number(f.paid_amount || (f.status === 'paid' ? f.amount : 0));
-        const finePaid = Number(f.fine_amount || 0);
-        const basePaid = paidAmount - finePaid;
-
-        // Money actually collected
-        if (paidAmount > 0) {
-            acc.paid.total += paidAmount;
-            if (f.type === 'fee') { acc.paid.fees.amount += basePaid; if (f.status === 'paid') acc.paid.fees.count += 1; }
-            else if (f.type === 'agasajo') { acc.paid.agasajo.amount += basePaid; if (f.status === 'paid') acc.paid.agasajo.count += 1; }
-            else if (f.type === 'adminFee') { acc.paid.admin.amount += basePaid; if (f.status === 'paid') acc.paid.admin.count += 1; }
-            if (finePaid > 0) { acc.paid.fines.amount += finePaid; if (f.status === 'paid') acc.paid.fines.count += 1; }
-        }
-
-        // Remaining debt
-        if (f.status !== 'paid') {
-            let finePending = 0;
-            if (status === 'overdue' && f.type !== 'adminFee') {
-                if (f.type === 'loan_payment') {
-                    const loanId = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
-                    const associatedLoan = loanId
-                        ? loans.find((l: any) => l.id === loanId)
-                        : loans.find((l: any) => l.user_id === f.user_id && (l.status === 'active' || l.status === 'approved'));
-                    if (associatedLoan) {
-                        const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
-                        finePending = calculateFine(interest, new Date(f.due_date), f.type, groupConfig, currentTime);
-                    } else {
-                        finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
+            if (!acc[targetPeriod]) {
+                acc[targetPeriod] = {
+                    period: targetPeriod,
+                    members: {},
+                    totalAmount: 0,
+                    paidAmount: 0,
+                    summary: {
+                        fee: { amount: 0, count: 0 },
+                        agasajo: { amount: 0, count: 0 },
+                        adminFee: { amount: 0, count: 0 },
+                        fine: { amount: 0, count: 0 }
                     }
-                } else {
-                    finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
-                }
+                };
             }
-            const remainingBase = amount - Number(f.paid_amount || 0);
 
-            acc.pending.total += remainingBase + finePending;
-            if (f.type === 'fee') { acc.pending.fees.amount += remainingBase; acc.pending.fees.count += 1; }
-            else if (f.type === 'agasajo') { acc.pending.agasajo.amount += remainingBase; acc.pending.agasajo.count += 1; }
-            else if (f.type === 'adminFee') { acc.pending.admin.amount += remainingBase; acc.pending.admin.count += 1; }
-            if (finePending > 0) { acc.pending.fines.amount += finePending; acc.pending.fines.count += 1; }
-        }
-
-        return acc;
-    }, {
-        paid: { total: 0, fees: { amount: 0, count: 0 }, agasajo: { amount: 0, count: 0 }, fines: { amount: 0, count: 0 }, admin: { amount: 0, count: 0 } },
-        pending: { total: 0, fees: { amount: 0, count: 0 }, agasajo: { amount: 0, count: 0 }, fines: { amount: 0, count: 0 }, admin: { amount: 0, count: 0 } }
-    });
-
-    // Period Data Logic
-    const currentMonthKey = `${selectedMonthDate.getFullYear()}-${String(selectedMonthDate.getMonth() + 1).padStart(2, '0')}`;
-
-    // Initialize periodData with ALL group members to ensure visibility even if no current charges exist
-    let periodData: any = {
-        members: {},
-        totalAmount: 0,
-        paidAmount: 0,
-        summary: { fee: { amount: 0, count: 0 }, agasajo: { amount: 0, count: 0 }, adminFee: { amount: 0, count: 0 }, fine: { amount: 0, count: 0 } }
-    };
-
-    // Populate with group members first
-    if (group?.members) {
-        group.members.forEach((m: Member) => {
-            periodData.members[m.id] = {
-                ...m,
-                user_id: m.id,
-                charges: {},
-                totalAmount: 0,
-                pendingAmount: 0,
-                status: 'pending'
-            };
-        });
-    }
-
-    // Merge existing month charges
-    if (feesByMonth[currentMonthKey]) {
-        const monthData = feesByMonth[currentMonthKey];
-        periodData.totalAmount = monthData.totalAmount;
-        periodData.paidAmount = monthData.paidAmount;
-        periodData.summary = monthData.summary;
-
-        Object.keys(monthData.members).forEach(uid => {
-            if (periodData.members[uid]) {
-                periodData.members[uid].charges = monthData.members[uid].charges;
-                periodData.members[uid].totalAmount = monthData.members[uid].totalAmount;
-                periodData.members[uid].pendingAmount = monthData.members[uid].pendingAmount;
-                periodData.members[uid].status = monthData.members[uid].status;
-                periodData.members[uid].due_date = monthData.members[uid].due_date;
+            // Ensure member exists in target period
+            const memberInfo = group?.members?.find((gm: Member) => gm.id === userId) || {} as Member;
+            if (!acc[targetPeriod].members[userId]) {
+                acc[targetPeriod].members[userId] = {
+                    id: userId,
+                    user_id: userId,
+                    cedula: memberInfo.cedula || '',
+                    family_head_id: memberInfo.family_head_id,
+                    first_name: fee.first_name || memberInfo.first_name || '',
+                    middle_name: fee.second_name || memberInfo.middle_name || '',
+                    last_name: fee.last_name || memberInfo.last_name || '',
+                    second_last_name: fee.second_last_name || memberInfo.second_last_name || '',
+                    telefono: fee.telefono || memberInfo.telefono,
+                    charges: {},
+                    totalAmount: 0,
+                    pendingAmount: 0,
+                    status: 'paid', // Default to paid, effectively updated below
+                    due_date: fee.due_date
+                };
             }
-        });
-    }
 
-    // Agasajo Carry-Over Logic Removed (Replaced by Reducer Logic)
+            const m = acc[targetPeriod].members[userId];
 
-    // Calculate Global Pending Amount per Member (Total Debt across all months)
-    const memberGlobalPending = fees.reduce((acc, fee) => {
-        if (fee.status !== 'paid') {
-            const amount = Number(fee.amount);
-            const paid = Number(fee.paid_amount || 0);
-            const remaining = amount - paid;
+            let effectiveStatus = fee.status;
+            // Check overdue for BOTH pending and partial
+            if (fee.status === 'pending' || fee.status === 'partial') {
+                const isOverdue = checkOverdue(fee, currentTime);
+                if (isOverdue) effectiveStatus = 'overdue';
+            }
 
-            // Calculate fine if overdue (but NOT for adminFee)
-            let fine = 0;
-            const dueDate = new Date(fee.due_date);
-            // Check overdue for pending AND partial
-            const isOverdue = (fee.status === 'pending' || fee.status === 'partial') && (
-                currentTime > dueDate
-            );
+            let fineAmount = 0;
+            let daysOverdue = 0;
+            if (effectiveStatus === 'overdue' && fee.type !== 'adminFee') {
+                const dueDate = new Date(fee.due_date);
+                daysOverdue = calculateDaysOverdue(dueDate, currentTime);
 
-            if (isOverdue && fee.type !== 'adminFee') {
+                // For loan_payment charges, fine is calculated on INTEREST only (not full cuota)
                 if (fee.type === 'loan_payment') {
                     const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                     const associatedLoan = loanId
@@ -1099,71 +893,263 @@ export const useGroupPageLogic = () => {
                         : loans.find((l: any) => l.user_id === fee.user_id && (l.status === 'active' || l.status === 'approved'));
                     if (associatedLoan) {
                         const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
-                        fine = calculateFine(interest, dueDate, fee.type, groupConfig, currentTime);
+                        fineAmount = calculateFine(interest, dueDate, fee.type, groupConfig, currentTime);
                     } else {
-                        fine = calculateFine(amount, dueDate, fee.type, groupConfig, currentTime);
+                        fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, groupConfig, currentTime);
                     }
                 } else {
-                    fine = calculateFine(amount, dueDate, fee.type, groupConfig, currentTime);
+                    fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, groupConfig, currentTime);
                 }
             }
 
-            if (!acc[fee.user_id]) acc[fee.user_id] = 0;
-            acc[fee.user_id] += remaining + fine;
-        }
-        return acc;
-    }, {} as Record<string, number>);
+            const isSingletonType = ['fee', 'adminFee', 'admin_fee'].includes(fee.type);
+            const chargeKey = isSingletonType ? fee.type : fee.id;
 
-    const sortedMembers = (Object.values(periodData.members) as any[])
-        .map((m: any) => {
-            // Calculate Monthly Pending (Only for current displayed month)
-            const feeCharge = m.charges['fee'];
-            // For Agasajo, filter all charges of that type
-            const agasajoCharges = Object.values(m.charges).filter((c: any) => c.type === 'agasajo' || c.type === 'Agasajo');
-            const adminCharge = m.charges['adminFee'] || m.charges['admin_fee'];
-
-            let monthlyPending = 0;
-
-            if (feeCharge) {
-                monthlyPending += Math.max(0, Number(feeCharge.amount) - Number(feeCharge.paid_amount || 0)) + Number(feeCharge.fine || 0);
-            }
-
-            agasajoCharges.forEach((agasajoCharge: any) => {
-                monthlyPending += Math.max(0, Number(agasajoCharge.amount) - Number(agasajoCharge.paid_amount || 0)) + Number(agasajoCharge.fine || 0);
-            });
-
-            if (adminCharge) {
-                monthlyPending += Math.max(0, Number(adminCharge.amount) - Number(adminCharge.paid_amount || 0)); // No fine for admin
-            }
-
-            const allPaid = monthlyPending <= 0;
-            // Use first agasajo as representative if needed, or fee
-            const mainCharge = feeCharge || agasajoCharges[0] || adminCharge;
-
-            return {
-                ...m,
-                totalGlobalPending: memberGlobalPending[m.user_id] || 0,
-                totalPending: monthlyPending,
-                monthlyPending: monthlyPending,
-                allPaid: allPaid,
-                hasVoucher: !!mainCharge?.voucher_url,
-                voucher_url: mainCharge?.voucher_url,
-                paid_at: mainCharge?.paid_at,
-                chargeIds: Object.values(m.charges).map((c: any) => c.id),
-                vouchers: mainCharge?.vouchers || []
+            m.charges[chargeKey] = {
+                id: fee.id,
+                amount: Number(fee.amount),
+                paid_amount: Number(fee.paid_amount || 0),
+                status: effectiveStatus,
+                due_date: fee.due_date,
+                paid_at: fee.paid_at,
+                fine: Number(fee.fine_amount || 0) || fineAmount,
+                daysOverdue: daysOverdue,
+                notes: fee.notes,
+                voucher_url: fee.voucher_url,
+                vouchers: fee.vouchers || [],
+                type: fee.type
             };
-        })
-        .filter((m: any) => {
-            if (!feeSearchQuery) return true;
-            const fullName = `${m.last_name} ${m.second_last_name} ${m.first_name} ${m.middle_name}`.toLowerCase();
-            const searchTerms = feeSearchQuery.toLowerCase().split(' ').filter(term => term.length > 0);
-            return searchTerms.every(term => fullName.includes(term)) || (m.telefono || '').includes(feeSearchQuery);
-        })
-        .sort((a: any, b: any) => {
-            const nameA = `${a.last_name} ${a.second_last_name} ${a.first_name} ${a.middle_name}`.toLowerCase();
-            const nameB = `${b.last_name} ${b.second_last_name} ${b.first_name} ${b.middle_name}`.toLowerCase();
-            return nameA.localeCompare(nameB);
-        }) as Member[];
+
+            if (effectiveStatus !== 'paid') {
+                const currentDebt = Number(fee.amount) - Number(fee.paid_amount || 0);
+                m.pendingAmount += currentDebt + fineAmount;
+            }
+
+            if (effectiveStatus === 'overdue') m.status = 'overdue';
+            else if (effectiveStatus === 'pending' && m.status !== 'overdue') m.status = 'pending';
+
+            if (fee.type === 'fee' && fee.due_date) m.due_date = fee.due_date;
+
+            acc[targetPeriod].totalAmount += Number(fee.amount);
+
+            // Cumulative Payment Support for Summary
+            const feePaid = Number(fee.paid_amount || (fee.status === 'paid' ? fee.amount : 0));
+            const feeFinePaid = Number(fee.fine_amount || 0);
+            const feeBasePaid = feePaid - feeFinePaid;
+
+            if (feePaid > 0) {
+                acc[targetPeriod].paidAmount += feePaid;
+                if (acc[targetPeriod].summary[fee.type]) {
+                    acc[targetPeriod].summary[fee.type].amount += feeBasePaid;
+                    if (fee.status === 'paid') {
+                        acc[targetPeriod].summary[fee.type].count += 1;
+                    }
+                }
+                if (feeFinePaid > 0) {
+                    acc[targetPeriod].summary.fine.amount += feeFinePaid;
+                    if (fee.status === 'paid') {
+                        acc[targetPeriod].summary.fine.count += 1;
+                    }
+                }
+            }
+            return acc;
+        }, {});
+    }, [fees, currentTime, group?.members, loans, groupConfig]);
+
+
+
+
+
+    // Global Summary
+    const groupGlobalSummary: GroupGlobalSummary = useMemo(() => {
+        return fees.reduce((acc, f) => {
+            const amount = Number(f.amount);
+            const status = f.status === 'paid' ? 'paid' : (new Date(f.due_date) < currentTime ? 'overdue' : 'pending');
+            const paidAmount = Number(f.paid_amount || (f.status === 'paid' ? f.amount : 0));
+            const finePaid = Number(f.fine_amount || 0);
+            const basePaid = paidAmount - finePaid;
+
+            // Money actually collected
+            if (paidAmount > 0) {
+                acc.paid.total += paidAmount;
+                if (f.type === 'fee') { acc.paid.fees.amount += basePaid; if (f.status === 'paid') acc.paid.fees.count += 1; }
+                else if (f.type === 'agasajo') { acc.paid.agasajo.amount += basePaid; if (f.status === 'paid') acc.paid.agasajo.count += 1; }
+                else if (f.type === 'adminFee') { acc.paid.admin.amount += basePaid; if (f.status === 'paid') acc.paid.admin.count += 1; }
+                if (finePaid > 0) { acc.paid.fines.amount += finePaid; if (f.status === 'paid') acc.paid.fines.count += 1; }
+            }
+
+            // Remaining debt
+            if (f.status !== 'paid') {
+                let finePending = 0;
+                if (status === 'overdue' && f.type !== 'adminFee') {
+                    if (f.type === 'loan_payment') {
+                        const loanId = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
+                        const associatedLoan = loanId
+                            ? loans.find((l: any) => l.id === loanId)
+                            : loans.find((l: any) => l.user_id === f.user_id && (l.status === 'active' || l.status === 'approved'));
+                        if (associatedLoan) {
+                            const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
+                            finePending = calculateFine(interest, new Date(f.due_date), f.type, groupConfig, currentTime);
+                        } else {
+                            finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
+                        }
+                    } else {
+                        finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
+                    }
+                }
+                const remainingBase = amount - Number(f.paid_amount || 0);
+
+                acc.pending.total += remainingBase + finePending;
+                if (f.type === 'fee') { acc.pending.fees.amount += remainingBase; acc.pending.fees.count += 1; }
+                else if (f.type === 'agasajo') { acc.pending.agasajo.amount += remainingBase; acc.pending.agasajo.count += 1; }
+                else if (f.type === 'adminFee') { acc.pending.admin.amount += remainingBase; acc.pending.admin.count += 1; }
+                if (finePending > 0) { acc.pending.fines.amount += finePending; acc.pending.fines.count += 1; }
+            }
+
+            return acc;
+        }, {
+            paid: { total: 0, fees: { amount: 0, count: 0 }, agasajo: { amount: 0, count: 0 }, fines: { amount: 0, count: 0 }, admin: { amount: 0, count: 0 } },
+            pending: { total: 0, fees: { amount: 0, count: 0 }, agasajo: { amount: 0, count: 0 }, fines: { amount: 0, count: 0 }, admin: { amount: 0, count: 0 } }
+        });
+    }, [fees, currentTime, loans, groupConfig]);
+
+    // Period Data Logic
+    const currentMonthKey = `${selectedMonthDate.getFullYear()}-${String(selectedMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+    const periodData = useMemo(() => {
+        let data: any = {
+            members: {},
+            totalAmount: 0,
+            paidAmount: 0,
+            summary: { fee: { amount: 0, count: 0 }, agasajo: { amount: 0, count: 0 }, adminFee: { amount: 0, count: 0 }, fine: { amount: 0, count: 0 } }
+        };
+
+        if (group?.members) {
+            group.members.forEach((m: Member) => {
+                data.members[m.id] = {
+                    ...m,
+                    user_id: m.id,
+                    charges: {},
+                    totalAmount: 0,
+                    pendingAmount: 0,
+                    status: 'pending'
+                };
+            });
+        }
+
+        if (feesByMonth[currentMonthKey]) {
+            const monthData = feesByMonth[currentMonthKey];
+            data.totalAmount = monthData.totalAmount;
+            data.paidAmount = monthData.paidAmount;
+            data.summary = monthData.summary;
+
+            Object.keys(monthData.members).forEach(uid => {
+                if (data.members[uid]) {
+                    data.members[uid].charges = monthData.members[uid].charges;
+                    data.members[uid].totalAmount = monthData.members[uid].totalAmount;
+                    data.members[uid].pendingAmount = monthData.members[uid].pendingAmount;
+                    data.members[uid].status = monthData.members[uid].status;
+                    data.members[uid].due_date = monthData.members[uid].due_date;
+                }
+            });
+        }
+        return data;
+    }, [group?.members, feesByMonth, currentMonthKey]);
+
+    // Agasajo Carry-Over Logic Removed (Replaced by Reducer Logic)
+
+    // Calculate Global Pending Amount per Member (Total Debt across all months)
+    const memberGlobalPending = useMemo(() => {
+        return fees.reduce((acc, fee) => {
+            if (fee.status !== 'paid') {
+                const amount = Number(fee.amount);
+                const paid = Number(fee.paid_amount || 0);
+                const remaining = amount - paid;
+
+                // Calculate fine if overdue (but NOT for adminFee)
+                let fine = 0;
+                const dueDate = new Date(fee.due_date);
+                // Check overdue for pending AND partial
+                const isOverdue = (fee.status === 'pending' || fee.status === 'partial') && (
+                    currentTime > dueDate
+                );
+
+                if (isOverdue && fee.type !== 'adminFee') {
+                    if (fee.type === 'loan_payment') {
+                        const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
+                        const associatedLoan = loanId
+                            ? loans.find((l: any) => l.id === loanId)
+                            : loans.find((l: any) => l.user_id === fee.user_id && (l.status === 'active' || l.status === 'approved'));
+                        if (associatedLoan) {
+                            const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
+                            fine = calculateFine(interest, dueDate, fee.type, groupConfig, currentTime);
+                        } else {
+                            fine = calculateFine(amount, dueDate, fee.type, groupConfig, currentTime);
+                        }
+                    } else {
+                        fine = calculateFine(amount, dueDate, fee.type, groupConfig, currentTime);
+                    }
+                }
+
+                if (!acc[fee.user_id]) acc[fee.user_id] = 0;
+                acc[fee.user_id] += remaining + fine;
+            }
+            return acc;
+        }, {} as Record<string, number>);
+    }, [fees, currentTime, loans, groupConfig]);
+
+    const sortedMembers = useMemo(() => {
+        return (Object.values(periodData.members) as any[])
+            .map((m: any) => {
+                // Calculate Monthly Pending (Only for current displayed month)
+                const feeCharge = m.charges['fee'];
+                // For Agasajo, filter all charges of that type
+                const agasajoCharges = Object.values(m.charges).filter((c: any) => c.type === 'agasajo' || c.type === 'Agasajo');
+                const adminCharge = m.charges['adminFee'] || m.charges['admin_fee'];
+
+                let monthlyPending = 0;
+
+                if (feeCharge) {
+                    monthlyPending += Math.max(0, Number(feeCharge.amount) - Number(feeCharge.paid_amount || 0)) + Number(feeCharge.fine || 0);
+                }
+
+                agasajoCharges.forEach((agasajoCharge: any) => {
+                    monthlyPending += Math.max(0, Number(agasajoCharge.amount) - Number(agasajoCharge.paid_amount || 0)) + Number(agasajoCharge.fine || 0);
+                });
+
+                if (adminCharge) {
+                    monthlyPending += Math.max(0, Number(adminCharge.amount) - Number(adminCharge.paid_amount || 0)); // No fine for admin
+                }
+
+                const allPaid = monthlyPending <= 0;
+                // Use first agasajo as representative if needed, or fee
+                const mainCharge = feeCharge || agasajoCharges[0] || adminCharge;
+
+                return {
+                    ...m,
+                    totalGlobalPending: memberGlobalPending[m.user_id] || 0,
+                    totalPending: monthlyPending,
+                    monthlyPending: monthlyPending,
+                    allPaid: allPaid,
+                    hasVoucher: !!mainCharge?.voucher_url,
+                    voucher_url: mainCharge?.voucher_url,
+                    paid_at: mainCharge?.paid_at,
+                    chargeIds: Object.values(m.charges).map((c: any) => c.id),
+                    vouchers: mainCharge?.vouchers || []
+                };
+            })
+            .filter((m: any) => {
+                if (!feeSearchQuery) return true;
+                const fullName = `${m.last_name} ${m.second_last_name} ${m.first_name} ${m.middle_name}`.toLowerCase();
+                const searchTerms = feeSearchQuery.toLowerCase().split(' ').filter(term => term.length > 0);
+                return searchTerms.every(term => fullName.includes(term)) || (m.telefono || '').includes(feeSearchQuery);
+            })
+            .sort((a: any, b: any) => {
+                const nameA = `${a.last_name} ${a.second_last_name} ${a.first_name} ${a.middle_name}`.toLowerCase();
+                const nameB = `${b.last_name} ${b.second_last_name} ${b.first_name} ${b.middle_name}`.toLowerCase();
+                return nameA.localeCompare(nameB);
+            }) as Member[];
+    }, [periodData.members, memberGlobalPending, feeSearchQuery]);
 
     const showAgasajoColumn = groupConfig.agasajo?.enabled && sortedMembers.some((m: any) => Object.values(m.charges).some((c: any) => c.type === 'agasajo' || c.type === 'Agasajo'));
     const showAdminColumn = groupConfig.adminFee?.enabled && sortedMembers.some((m: any) => m.charges['adminFee'] || m.charges['admin_fee']);
