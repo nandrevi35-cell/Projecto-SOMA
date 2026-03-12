@@ -102,7 +102,6 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
     const gestion = { proj: getProjected(['adminFee', 'admin_fee']), coll: getCollected(['adminFee', 'admin_fee']).paid };
 
     const totalFines = (metrics?.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
-    const availableLiquidity = metrics?.global.availableLiquidity || 0;
     const monthlyDisbursed = metrics?.global.monthlyDisbursed || 0;
     const remainingBalance = metrics?.global.remainingBalance || 0;
 
@@ -172,10 +171,10 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
                     <div className="absolute -right-6 -top-6 w-28 h-28 bg-emerald-500/20 blur-3xl rounded-full mix-blend-screen pointer-events-none" />
                     <div className="relative z-10">
                         <p className="text-emerald-400 text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                            <Banknote className="w-3.5 h-3.5" /> Disponible en Caja
+                            <Banknote className="w-3.5 h-3.5" /> Ingresos del Mes
                         </p>
-                        <p className="text-3xl font-black text-white mt-2 tracking-tighter">{isLoading ? '...' : fmt(availableLiquidity)}</p>
-                        <p className="text-[10px] font-medium text-slate-400 mt-1">Efectivo + Préstamos por cobrar hasta {MONTH_NAMES[selectedDate.getMonth()]} {selectedDate.getFullYear()}.</p>
+                        <p className="text-3xl font-black text-white mt-2 tracking-tighter">{isLoading ? '...' : fmt(totalCollectedMonth)}</p>
+                        <p className="text-[10px] font-medium text-slate-400 mt-1">Total recaudado en {MONTH_NAMES[selectedDate.getMonth()]} {selectedDate.getFullYear()} (dinero que entró).</p>
                     </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
