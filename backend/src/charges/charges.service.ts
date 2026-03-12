@@ -596,7 +596,9 @@ export class ChargesService {
         }
     }
 
-    async getVouchersByGroup(groupId: string) {
+    async getVouchersByGroup(groupId: string, period?: string) {
+        const hasPeriod = !!period;
+
         const query = `
             SELECT 
                 v.*,
@@ -625,10 +627,14 @@ export class ChargesService {
                 JOIN charges c ON va.charge_id = c.id
                 WHERE c.group_id = $1
             )
+            ${hasPeriod ? `AND to_char(v.date, 'YYYY-MM') = $2` : ''}
             ORDER BY v.date DESC, v.created_at DESC
         `;
 
-        const result = await this.db.query(query, [groupId]);
+        const params: any[] = [groupId];
+        if (hasPeriod) params.push(period);
+
+        const result = await this.db.query(query, params);
         return result.rows;
     }
 
