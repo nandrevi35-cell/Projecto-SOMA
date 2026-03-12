@@ -55,8 +55,44 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
         fetchVouchers(selectedPeriod);
     }, [groupId, refreshTrigger, selectedPeriod]);
 
+    const getVoucherMonthKey = (voucher: Voucher) => {
+        if (typeof voucher.date === 'string') {
+            return voucher.date.substring(0, 7);
+        }
+        try {
+            const d = new Date(voucher.date);
+            if (!isNaN(d.getTime())) {
+                const year = d.getUTCFullYear();
+                const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+                return `${year}-${month}`;
+            }
+        } catch (e) { }
+        return '';
+    };
+
+    const getTypeLabel = (type: string) => {
+        switch (type?.toLowerCase()) {
+            case 'adminfee': return 'Gestión';
+            case 'fee': return 'Aporte';
+            case 'agasajo': return 'Agasajo';
+            default: return type;
+        }
+    };
+
+    const filteredVouchers = React.useMemo(() => {
+        return vouchers.filter(v => getVoucherMonthKey(v) === selectedPeriod);
+    }, [vouchers, selectedPeriod]);
+
+    const formatDateSafe = (dateStr: string) => {
+        try {
+            const [year, month, day] = dateStr.split('T')[0].split('-').map(Number);
+            return format(new Date(year, month - 1, day), "d MMM yyyy", { locale: es });
+        } catch (e) {
+            return format(new Date(dateStr), "d MMM yyyy", { locale: es });
+        }
+    };
+
     const fetchVouchers = async (period: string) => {
-        // If we have data for this period in cache, use it immediately
         if (vouchersCache.current[period]) {
             setVouchers(vouchersCache.current[period]);
             setLoading(false);
@@ -68,7 +104,7 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
             const res = await fetch(`/api/admin/charges/group/${groupId}/vouchers?period=${encodeURIComponent(period)}`);
             if (res.ok) {
                 const data = await res.json();
-                vouchersCache.current[period] = data; // Cache the data
+                vouchersCache.current[period] = data;
                 setVouchers(data);
             }
         } catch (error) {
@@ -86,51 +122,6 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
         }
     }, [refreshTrigger]);
 
-    const filteredVouchers = React.useMemo(() => {
-        return vouchers.filter(v => getVoucherMonthKey(v) === selectedPeriod);
-    }, [vouchers, selectedPeriod]);
-
-    const toggleExpand = (id: string) => {
-        setExpandedVoucherId(expandedVoucherId === id ? null : id);
-    };
-
-    const getTypeLabel = (type: string) => {
-        switch (type?.toLowerCase()) {
-            case 'adminfee': return 'Gestión';
-            case 'fee': return 'Aporte';
-            case 'agasajo': return 'Agasajo';
-            default: return type;
-        }
-    };
-
-    const getVoucherMonthKey = (voucher: Voucher) => {
-        // PURE DATE APPROACH: 
-        // If voucher.date is "2026-01-01...", we want "2026-01" regardless of local TZ
-        if (typeof voucher.date === 'string') {
-            return voucher.date.substring(0, 7); // "YYYY-MM"
-        }
-        try {
-            const d = new Date(voucher.date);
-            if (!isNaN(d.getTime())) {
-                const year = d.getUTCFullYear();
-                const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-                return `${year}-${month}`;
-            }
-        } catch (e) { }
-        return '';
-    };
-
-    const formatDateSafe = (dateStr: string) => {
-        // To show "1 ene 2026" safely without shift:
-        // Split and create a local date at noon
-        try {
-            const [year, month, day] = dateStr.split('T')[0].split('-').map(Number);
-            return format(new Date(year, month - 1, day), "d MMM yyyy", { locale: es });
-        } catch (e) {
-            return format(new Date(dateStr), "d MMM yyyy", { locale: es });
-        }
-    };
-
     const navigateMonth = (direction: 'prev' | 'next') => {
         const [year, month] = selectedPeriod.split('-').map(Number);
         const date = new Date(year, month - 1);
@@ -140,6 +131,10 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
             date.setMonth(date.getMonth() + 1);
         }
         setSelectedPeriod(format(date, 'yyyy-MM'));
+    };
+
+    const toggleExpand = (id: string) => {
+        setExpandedVoucherId(expandedVoucherId === id ? null : id);
     };
 
     const handleDelete = async (voucherId: string) => {
