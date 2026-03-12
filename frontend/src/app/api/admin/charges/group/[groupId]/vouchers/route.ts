@@ -9,9 +9,11 @@ export async function GET(
 ) {
     try {
         const { groupId } = await params;
+        const period = req.nextUrl.searchParams.get('period');
 
         // Proxy to NestJS backend
-        const res = await fetch(`${BACKEND_URL}/charges/group/${groupId}/vouchers`, {
+        const qs = period ? `?period=${encodeURIComponent(period)}` : '';
+        const res = await fetch(`${BACKEND_URL}/charges/group/${groupId}/vouchers${qs}`, {
             headers: {
                 'Content-Type': 'application/json',
             },

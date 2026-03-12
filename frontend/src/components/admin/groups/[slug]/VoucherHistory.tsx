@@ -49,13 +49,13 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
 
     useEffect(() => {
         if (!groupId) return;
-        fetchVouchers();
-    }, [groupId, refreshTrigger]);
+        fetchVouchers(selectedPeriod);
+    }, [groupId, refreshTrigger, selectedPeriod]);
 
-    const fetchVouchers = async () => {
+    const fetchVouchers = async (period: string) => {
         setLoading(true);
         try {
-            const res = await fetch(`/api/admin/charges/group/${groupId}/vouchers`);
+            const res = await fetch(`/api/admin/charges/group/${groupId}/vouchers?period=${encodeURIComponent(period)}`);
             if (res.ok) {
                 const data = await res.json();
                 setVouchers(data);
@@ -132,7 +132,7 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
 
             toast.success('Comprobante eliminado y pagos revertidos');
             setDeleteConfirmId(null);
-            fetchVouchers();
+            fetchVouchers(selectedPeriod);
         } catch (error) {
             console.error('Error deleting voucher:', error);
             toast.error('Error al eliminar el comprobante');
