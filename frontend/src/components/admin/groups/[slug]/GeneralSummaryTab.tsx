@@ -28,6 +28,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
     const [metrics, setMetrics] = useState<MonthlyMetrics | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [distribution, setDistribution] = useState<any>(null);
+    const [carryoverPrevMonth, setCarryoverPrevMonth] = useState<number | null>(null);
 
     const navigateMonth = (dir: 'prev' | 'next') => {
         setSelectedDate(prev => {
@@ -57,6 +58,55 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
         };
         fetchMetrics();
     }, [groupId, monthString]);
+
+    const computeMonthlyNet = (data: MonthlyMetrics) => {
+        const collectedPaid = (types: string[]) =>
+            types.reduce((acc, t) => acc + Number(data.collected.find(r => r.type === t)?.total_collected || 0), 0);
+
+        const totalFinesLocal = (data.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
+        const adminCollected = collectedPaid(['adminFee', 'admin_fee']);
+        const totalCollectedLocal =
+            collectedPaid(['fee', 'Cuota']) +
+            collectedPaid(['agasajo', 'Agasajo']) +
+            collectedPaid(['loan_capital']) +
+            collectedPaid(['loan_interest']) +
+            adminCollected +
+            totalFinesLocal;
+
+        const disbursed = data.global?.monthlyDisbursed || 0;
+        return totalCollectedLocal - adminCollected - disbursed;
+    };
+
+    // Arrastre: suma neta desde Enero hasta el mes anterior (mismo año)
+    useEffect(() => {
+        if (!groupId) return;
+        let cancelled = false;
+        const year = selectedDate.getFullYear();
+        const currentMonthIdx = selectedDate.getMonth(); // 0-based
+
+        const fetchCarryover = async () => {
+            setCarryoverPrevMonth(null);
+            try {
+                let carry = 0;
+                for (let m = 0; m < currentMonthIdx; m++) {
+                    const ms = `${year}-${String(m + 1).padStart(2, '0')}`;
+                    const res = await fetch(`/api/admin/charges/group/${groupId}/metrics/${ms}`);
+                    if (!res.ok) throw new Error('Failed to fetch carryover metrics');
+                    const data: MonthlyMetrics = await res.json();
+                    carry += computeMonthlyNet(data);
+                }
+                if (!cancelled) setCarryoverPrevMonth(carry);
+            } catch (err) {
+                console.error('Failed to fetch carryover:', err);
+                if (!cancelled) setCarryoverPrevMonth(0);
+            }
+        };
+
+        fetchCarryover();
+        return () => {
+            cancelled = true;
+        };
+    }, [groupId, selectedDate.getFullYear(), selectedDate.getMonth()]);
 
     // Fetch distribution data for the year
     useEffect(() => {
@@ -108,6 +158,8 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj;
     const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + totalFines;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCollectedMonth / totalProjectedMonth) * 100, 100) : 0;
+    const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed;
+    const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
     const CompactMetric = ({ icon: Icon, label, proj, coll, color }: {
         icon: any; label: string; proj: number; coll: number;
@@ -171,10 +223,14 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
                     <div className="absolute -right-6 -top-6 w-28 h-28 bg-emerald-500/20 blur-3xl rounded-full mix-blend-screen pointer-events-none" />
                     <div className="relative z-10">
                         <p className="text-emerald-400 text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                            <Banknote className="w-3.5 h-3.5" /> Ingresos del Mes
+                            <Banknote className="w-3.5 h-3.5" /> Capital Disponible
                         </p>
-                        <p className="text-3xl font-black text-white mt-2 tracking-tighter">{isLoading ? '...' : fmt(totalCollectedMonth)}</p>
-                        <p className="text-[10px] font-medium text-slate-400 mt-1">Total recaudado en {MONTH_NAMES[selectedDate.getMonth()]} {selectedDate.getFullYear()} (dinero que entró).</p>
+                        <p className="text-3xl font-black text-white mt-2 tracking-tighter">
+                            {(isLoading || carryoverPrevMonth === null) ? '...' : fmt(availableCapital)}
+                        </p>
+                        <p className="text-[10px] font-medium text-slate-400 mt-1">
+                            Arrastre: {(carryoverPrevMonth === null) ? '...' : fmt(carryoverPrevMonth)} + (Ingresos {MONTH_NAMES[selectedDate.getMonth()]} − Admin − Préstamos del mes)
+                        </p>
                     </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
