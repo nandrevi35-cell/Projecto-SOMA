@@ -183,7 +183,12 @@ export default function LoansTab({
         const statusOrder: Record<string, number> = { active: 0, approved: 1, pending: 2, paid: 3, rejected: 4 };
 
         const getPendingCuotas = (loan: any) => {
-            const paidCount = fees.filter(f => f.type === 'loan_payment' && f.status === 'paid' && (f.notes?.includes(loan.id) || f.user_id === loan.user_id)).length;
+            // Contar solo cuotas asociadas explícitamente a este préstamo (por ID en notes)
+            const paidCount = fees.filter(f =>
+                f.type === 'loan_payment' &&
+                f.status === 'paid' &&
+                f.notes?.includes(loan.id)
+            ).length;
             return (loan.term_months || 0) - paidCount;
         };
 
@@ -509,7 +514,12 @@ export default function LoansTab({
                     const capitalPerMonth = term > 0 ? amount / term : 0;
                     const interestPerMonth = amount * (rate / 100);
                     const cuotaMensual = capitalPerMonth + interestPerMonth;
-                    const paidCount = fees.filter(f => f.type === 'loan_payment' && f.status === 'paid' && (f.notes?.includes(loan.id) || f.user_id === loan.user_id)).length;
+                    // Solo contar pagos ligados a este préstamo por su ID en notes
+                    const paidCount = fees.filter(f =>
+                        f.type === 'loan_payment' &&
+                        f.status === 'paid' &&
+                        f.notes?.includes(loan.id)
+                    ).length;
                     const progress = term > 0 ? Math.min((paidCount / term) * 100, 100) : 0;
 
                     return (
