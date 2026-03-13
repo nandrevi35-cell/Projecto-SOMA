@@ -89,11 +89,16 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
     const projection = useMemo(() => {
         if (!simulation || !loan) return [];
         const payments = [];
-        const startMonth = new Date(); // Ideally, use last payment date + 1 month, but relying on current time for sim
+        // Use loan creation date as the start point for accurate sequence
+        const baseDate = new Date(loan.created_at);
 
         for (let i = 1; i <= simulation.newRemainingMonths; i++) {
-            const date = new Date(startMonth);
-            date.setMonth(date.getMonth() + i);
+            const date = new Date(baseDate);
+            // The first payment is ALWAYS 1 month after creation
+            // So if totalPaidCount is 0, the first one is creation + 1
+            // If totalPaidCount is N, the next one is creation + N + 1
+            date.setMonth(date.getMonth() + simulation.totalPaidCount + i);
+
             payments.push({
                 num: simulation.totalPaidCount + i,
                 date,
