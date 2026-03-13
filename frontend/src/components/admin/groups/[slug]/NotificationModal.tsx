@@ -130,7 +130,9 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
 
                 // Show due date for mandatory items (Aporte/Préstamo)
                 let dueDateInfo = "";
-                if ((f.type === 'fee' || f.type === 'loan_payment') && f.due_date) {
+                const isMandatory = f.type === 'fee' || f.type === 'Cuota' || f.type === 'loan_payment';
+
+                if (isMandatory && f.due_date) {
                     try {
                         const dateParts = f.due_date.split('T')[0].split('-');
                         if (dateParts.length === 3) {
