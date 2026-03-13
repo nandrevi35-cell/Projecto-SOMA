@@ -126,7 +126,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                 const pending = Number(f.amount) - Number(f.paid_amount || 0);
                 const fine = Number(f.fine_amount || 0);
                 const concept = getTypeLabel(f.type);
-                const period = f.period ? ` (*${f.period}*)` : '';
+                const period = f.period ? ` (${f.period})` : '';
 
                 // Show due date for all items (as requested for maximum clarity)
                 let dueDateInfo = "";
@@ -134,7 +134,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                     try {
                         const dateParts = f.due_date.split('T')[0].split('-');
                         if (dateParts.length === 3) {
-                            dueDateInfo = ` _(Límite: ${dateParts[2]}/${dateParts[1]}/${dateParts[0]})_`;
+                            dueDateInfo = ` *(Límite: ${dateParts[2]}/${dateParts[1]}/${dateParts[0]})*`;
                         }
                     } catch (e) {
                         console.error("Error formatting due_date", e);
