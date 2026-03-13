@@ -142,7 +142,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                 }
 
                 total += pending + fine;
-                debtList += `• ${concept}${period}: $${pending.toFixed(2)}${dueDateInfo}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
+                debtList += `• ${concept}: $${pending.toFixed(2)}${dueDateInfo}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
             });
 
             // PICK FROM MATRIX (using seed)
