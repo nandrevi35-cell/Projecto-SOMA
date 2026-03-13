@@ -37,6 +37,7 @@ export interface Member {
             fine: number;
             fine_type: string;
             type: string;
+            period?: string; // Added period
             voucher_url?: string;
             paid_at?: string;
             notes?: string;
