@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { X, Bell, User, Copy, Check, Send, ExternalLink, Calculator, RefreshCw } from 'lucide-react';
+import { X, Bell, User, Copy, Check, Send, ExternalLink, Calculator, RefreshCw, ChevronLeft, ChevronRight, TrendingUp, Calendar } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 
@@ -22,6 +22,7 @@ const MATRIX = {
         "{intro} {greeting}.\n\n{debt_list}\n\n💰 *Total acumulado: {total}*\n\n{policy}\n\n{instruction}. {closing}",
         "{greeting}. {intro}\n\n{debt_list}\n\n💰 *Total: {total}*\n\n{policy}. {instruction}",
     ],
+    // ... rest of MATRIX (kept as is)
     greetings: [
         "¡Hola {name}! Te saludamos de SOMA 🚀",
         "Hola {name}, esperamos que estés bien. Te escribimos de SOMA 👋",
@@ -89,18 +90,42 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
         for (let i = 0; i <= 15; i++) {
             const d = new Date(start);
             d.setMonth(d.getMonth() + i);
+            const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+            // Format "Marzo De 2026"
+            const label = d.toLocaleString('es-ES', { month: 'long', year: 'numeric' })
+                .replace(/^\w/, c => c.toUpperCase())
+                .replace(' de ', ' De ');
+
+            // Format "15 mar 2026" (using 15th as standard)
+            const dueLabel = `15 ${d.toLocaleString('es-ES', { month: 'short' })} ${d.getFullYear()}`;
+
             months.push({
-                label: d.toLocaleString('es-ES', { month: 'short', year: 'numeric' }),
-                value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+                label,
+                value: val,
+                dueLabel,
                 date: new Date(d)
             });
         }
         return months;
     }, [currentTime]);
 
-    const [selectedMonth, setSelectedMonth] = useState(
-        `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`
-    );
+    const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => {
+        const currentVal = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+        const idx = availableMonths.findIndex(m => m.value === currentVal);
+        return idx !== -1 ? idx : 12; // Default to current or index 12
+    });
+
+    const selectedMonthObj = availableMonths[selectedMonthIndex];
+    const selectedMonth = selectedMonthObj.value;
+
+    const handlePrevMonth = () => {
+        if (selectedMonthIndex > 0) setSelectedMonthIndex(prev => prev - 1);
+    };
+
+    const handleNextMonth = () => {
+        if (selectedMonthIndex < availableMonths.length - 1) setSelectedMonthIndex(prev => prev + 1);
+    };
 
     const getMemberFullName = (m: Member) => {
         return `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
@@ -275,24 +300,43 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                     </div>
                 </div>
 
-                {/* Month Selector */}
-                <div className="px-6 py-3 bg-white border-b border-slate-100 shrink-0">
-                    <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide no-scrollbar">
-                        {availableMonths.map((m) => {
-                            const isActive = selectedMonth === m.value;
-                            return (
-                                <button
-                                    key={m.value}
-                                    onClick={() => setSelectedMonth(m.value)}
-                                    className={`px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${isActive
-                                        ? 'bg-slate-900 border-slate-900 text-white shadow-lg shadow-slate-200 scale-105'
-                                        : 'bg-white border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-600'
-                                        }`}
-                                >
-                                    {m.label}
-                                </button>
-                            );
-                        })}
+                {/* Month Selector Carousel */}
+                <div className="px-6 py-4 bg-white border-b border-slate-100 shrink-0">
+                    <div className="flex items-center justify-between max-w-sm mx-auto relative group">
+                        <button
+                            onClick={handlePrevMonth}
+                            disabled={selectedMonthIndex === 0}
+                            className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-all disabled:opacity-20 active:scale-90"
+                        >
+                            <ChevronLeft className="w-6 h-6" />
+                        </button>
+
+                        <div className="flex flex-col items-center text-center animate-in fade-in slide-in-from-bottom-1 duration-300" key={selectedMonth}>
+                            <div className="flex items-center gap-2.5 text-slate-800">
+                                <div className="p-1.5 bg-emerald-50 rounded-lg">
+                                    <Calendar className="w-4 h-4 text-emerald-600" />
+                                </div>
+                                <span className="text-md font-black tracking-tight leading-none">{selectedMonthObj.label}</span>
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-center">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap bg-slate-50 px-2 py-0.5 rounded-full border border-slate-100">
+                                    Vencimiento: <span className="text-slate-500">{selectedMonthObj.dueLabel}</span>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                            <div className="w-8 h-8 flex items-center justify-center text-slate-200">
+                                <TrendingUp className="w-4 h-4" />
+                            </div>
+                            <button
+                                onClick={handleNextMonth}
+                                disabled={selectedMonthIndex === availableMonths.length - 1}
+                                className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-all disabled:opacity-20 active:scale-90"
+                            >
+                                <ChevronRight className="w-6 h-6" />
+                            </button>
+                        </div>
                     </div>
                 </div>
 
