@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, Query } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 
 @Controller('groups')
@@ -74,5 +74,20 @@ export class GroupsController {
     @Get(':id/fees')
     getGroupFees(@Param('id') slugOrId: string) {
         return this.groupsService.getGroupFees(slugOrId);
+    }
+
+    @Get(':id/liquidity/movements')
+    getLiquidityMovements(@Param('id') id: string, @Query('period') period: string) {
+        return this.groupsService.getLiquidityMovements(id, period);
+    }
+
+    @Post(':id/liquidity/movements')
+    addLiquidityMovement(@Param('id') id: string, @Body() body: any) {
+        return this.groupsService.addLiquidityMovement(id, body);
+    }
+
+    @Delete('liquidity/movements/:id')
+    deleteLiquidityMovement(@Param('id') id: string) {
+        return this.groupsService.deleteLiquidityMovement(id);
     }
 }
