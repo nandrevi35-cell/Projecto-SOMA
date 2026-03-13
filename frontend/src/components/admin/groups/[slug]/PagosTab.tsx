@@ -546,6 +546,8 @@ export default function PagosTab({
                 isOpen={showNotificationModal}
                 onClose={() => setShowNotificationModal(false)}
                 members={members}
+                fees={fees}
+                groupConfig={groupConfig}
                 currentTime={currentTime}
             />
         </div>

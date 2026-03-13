@@ -2,13 +2,15 @@
 
 import React, { useState, useMemo } from 'react';
 import { X, Bell, User, Copy, Check, Send, ExternalLink, Calculator, RefreshCw } from 'lucide-react';
-import { Member } from '@/app/admin/groups/[slug]/types';
+import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 
 interface NotificationModalProps {
     isOpen: boolean;
     onClose: () => void;
     members: Member[];
+    fees: Fee[];
+    groupConfig: any;
     currentTime: Date;
 }
 
@@ -24,21 +26,21 @@ const INTROS = [
     "Te recordamos tus valores pendientes acumulados a la fecha:",
     "Queríamos recordarte que tienes los siguientes valores pendientes por cancelar:",
     "Te compartimos el detalle de tus aportes y pagos que aún se encuentran pendientes:",
-    "Por favor, revisa tus valores pendientes en el sistema para estar al día:",
+    "Por favor, revisa tus valores pendientes para estar al día con el grupo:",
     "Te enviamos el recordatorio de tus pagos acumulados por realizar:",
 ];
 
 const CLOSINGS = [
-    "Por favor, recuerda realizar tu pago y registrarlo en la plataforma. 🙏",
-    "Agradecemos tu compromiso con el grupo. Estaremos atentos a tu registro de pago. ✅",
+    "Por favor, recuerda realizar tu pago y registrarlo con la administración. 🙏",
+    "Agradecemos tu compromiso con el grupo. Estaremos atentos a tu aviso de pago. ✅",
     "Tu puntualidad ayuda a que el grupo siga creciendo. ¡Muchas gracias! 🙌",
-    "Si ya realizaste el pago, no olvides subir tu comprobante a la web. 📱",
+    "No olvides reportar tu transferencia o pago en efectivo a los encargados. 📱",
     "Cualquier duda con los valores, estamos a las órdenes. ¡Saludos! 🤝",
 ];
 
-export default function NotificationModal({ isOpen, onClose, members, currentTime }: NotificationModalProps) {
+export default function NotificationModal({ isOpen, onClose, members, fees, groupConfig, currentTime }: NotificationModalProps) {
     const [copiedId, setCopiedId] = useState<string | null>(null);
-    const [randomSeed, setRandomSeed] = useState(0); // To force re-generation of variability if needed
+    const [randomSeed, setRandomSeed] = useState(0);
 
     const getMemberFullName = (m: Member) => {
         return `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
@@ -55,23 +57,28 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
     };
 
     const membersWithDebts = useMemo(() => {
+        // 1. Group ALL pending fees by user_id
+        const userDebtsMap: Record<string, Fee[]> = {};
+        fees.forEach(f => {
+            if (f.status !== 'paid') {
+                const pending = Number(f.amount) - Number(f.paid_amount || 0);
+                if (pending > 0) {
+                    if (!userDebtsMap[f.user_id]) userDebtsMap[f.user_id] = [];
+                    userDebtsMap[f.user_id].push(f);
+                }
+            }
+        });
+
+        // 2. Map members to their total debts
         return members.map((m, index) => {
-            const charges = Object.values(m.charges || {});
-            // Filter pending charges (including past months)
-            const pendingCharges = charges.filter(c => c.status !== 'paid' && (Number(c.amount) + Number(c.fine || 0) - Number(c.paid_amount || 0)) > 0);
+            const pendingFees = userDebtsMap[m.user_id || m.id] || [];
+            if (pendingFees.length === 0) return null;
 
-            if (pendingCharges.length === 0) return null;
+            // Sort pending fees by period
+            const sortedPending = [...pendingFees].sort((a, b) => (a.period || '').localeCompare(b.period || ''));
 
-            const total = pendingCharges.reduce((acc, c) => {
-                const pending = Number(c.amount) - Number(c.paid_amount || 0);
-                const fine = Number(c.fine || 0);
-                return acc + pending + fine;
-            }, 0);
-
-            // Generate message with variability
+            let total = 0;
             const name = m.first_name || 'Miembro';
-
-            // Deterministic "randomness" based on member index + seed
             const s = index + randomSeed;
             const greeting = GREETINGS[s % GREETINGS.length].replace('{name}', name);
             const intro = INTROS[s % INTROS.length];
@@ -79,15 +86,13 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
 
             let message = `*${greeting}*\n\n${intro}\n\n`;
 
-            // Sort pending charges by period (oldest first)
-            const sortedPending = [...pendingCharges].sort((a, b) => (a.period || '').localeCompare(b.period || ''));
+            sortedPending.forEach(f => {
+                const pending = Number(f.amount) - Number(f.paid_amount || 0);
+                const fine = Number(f.fine_amount || 0);
+                const concept = getTypeLabel(f.type);
+                const period = f.period ? ` (*${f.period}*)` : '';
 
-            sortedPending.forEach(c => {
-                const pending = Number(c.amount) - Number(c.paid_amount || 0);
-                const fine = Number(c.fine || 0);
-                const concept = getTypeLabel(c.type);
-                // ALWAYS include period for clarity (Jan 2026, Feb 2026, etc)
-                const period = c.period ? ` (*${c.period}*)` : '';
+                total += pending + fine;
                 message += `• ${concept}${period}: $${pending.toFixed(2)}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
             });
 
@@ -99,14 +104,13 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                 firstName: m.first_name,
                 total,
                 message,
-                count: pendingCharges.length,
-                phone: m.phone || ''
+                count: pendingFees.length,
+                phone: m.phone || m.telefono || ''
             };
         })
             .filter((m): m is NonNullable<typeof m> => m !== null)
-            // ALPHABETICAL SORTING as requested
             .sort((a, b) => a.name.localeCompare(b.name));
-    }, [members, randomSeed]);
+    }, [members, fees, randomSeed]);
 
     const handleCopy = (id: string, text: string) => {
         navigator.clipboard.writeText(text);
@@ -140,7 +144,7 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                         <div>
                             <h2 className="text-xl font-black text-slate-800 tracking-tight">Notificaciones de Pago</h2>
                             <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-0.5">
-                                {membersWithDebts.length} socios pendientes • Orden Alfabético
+                                {membersWithDebts.length} socios pendientes • Detalle histórico
                             </p>
                         </div>
                     </div>
@@ -148,7 +152,6 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                         <button
                             onClick={shuffleMessages}
                             className="p-2 bg-white rounded-xl text-slate-400 hover:text-emerald-600 hover:shadow-sm border border-slate-200 transition-all flex items-center gap-2 text-xs font-bold"
-                            title="Variar mensajes"
                         >
                             <RefreshCw className="w-4 h-4" />
                             Variar
@@ -168,7 +171,7 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                         <div className="py-20 text-center text-slate-400">
                             <Calculator className="w-16 h-16 mx-auto mb-4 opacity-20" />
                             <p className="text-lg font-bold">¡Todos al día!</p>
-                            <p className="text-sm font-medium">No hay miembros con deudas pendientes actualmente.</p>
+                            <p className="text-sm font-medium">No hay deudas pendientes registradas en el sistema.</p>
                         </div>
                     ) : (
                         membersWithDebts.map((member) => (
@@ -189,8 +192,8 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                                         <button
                                             onClick={() => handleCopy(member.id, member.message)}
                                             className={`p-2 rounded-xl transition-all flex items-center gap-2 text-xs font-bold ${copiedId === member.id
-                                                    ? 'bg-emerald-50 text-emerald-600'
-                                                    : 'bg-slate-50 text-slate-400 hover:text-slate-600 hover:bg-slate-100 shadow-sm'
+                                                ? 'bg-emerald-50 text-emerald-600'
+                                                : 'bg-slate-50 text-slate-400 hover:text-slate-600 hover:bg-slate-100 shadow-sm'
                                                 }`}
                                         >
                                             {copiedId === member.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
@@ -220,7 +223,7 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                 {/* Footer */}
                 <div className="p-6 bg-white border-t border-slate-100 flex items-center justify-between shrink-0">
                     <p className="text-xs text-slate-400 font-medium max-w-[60%]">
-                        Los mensajes incluyen aportes detallados con su respectivo mes y deuda histórica.
+                        Los mensajes detallan cada aporte con su periodo correspondiente.
                     </p>
                     <button
                         onClick={onClose}
