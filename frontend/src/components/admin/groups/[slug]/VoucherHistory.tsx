@@ -17,7 +17,6 @@ interface VoucherAllocation {
 
 interface Voucher {
     id: string;
-    url: string;
     amount: number;
     notes: string;
     date: string;
@@ -28,6 +27,8 @@ interface Voucher {
     destination_name?: string;
     destination_account?: string;
     bank_name?: string;
+    has_url?: boolean;
+    url?: string; // Optional full URL for lazy loading
     raw_text?: string;
     allocations: VoucherAllocation[];
     charge_count: number;
@@ -137,6 +138,39 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
         setExpandedVoucherId(expandedVoucherId === id ? null : id);
     };
 
+    const [loadingImageId, setLoadingImageId] = useState<string | null>(null);
+
+    const handleViewImage = async (voucher: Voucher) => {
+        if (voucher.url) {
+            // If already loaded, just open it (assuming we might add a modal or something)
+            window.open('', '_blank')?.document.write(`<img src="${voucher.url}" style="max-width: 100%;" />`);
+            return;
+        }
+
+        setLoadingImageId(voucher.id);
+        try {
+            const res = await fetch(`/api/admin/charges/vouchers/${voucher.id}/url`);
+            if (res.ok) {
+                const data = await res.json();
+                if (data.url) {
+                    // Cache the URL in the local state for this specific voucher instance
+                    setVouchers(prev => prev.map(v => v.id === voucher.id ? { ...v, url: data.url } : v));
+                    // Also update cache
+                    if (vouchersCache.current[selectedPeriod]) {
+                        vouchersCache.current[selectedPeriod] = vouchersCache.current[selectedPeriod].map((v: any) =>
+                            v.id === voucher.id ? { ...v, url: data.url } : v
+                        );
+                    }
+                    window.open('', '_blank')?.document.write(`<img src="${data.url}" style="max-width: 100%;" />`);
+                }
+            }
+        } catch (error) {
+            console.error('Error fetching voucher image:', error);
+        } finally {
+            setLoadingImageId(null);
+        }
+    };
+
     const handleDelete = async (voucherId: string) => {
         setDeleting(true);
         try {
@@ -219,7 +253,7 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
                                 className="p-4 flex items-center justify-between cursor-pointer hover:bg-slate-50/50 transition-colors"
                             >
                                 <div className="flex items-center gap-4">
-                                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${voucher.url ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
+                                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${voucher.has_url ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
                                         <FileText className="w-5 h-5" />
                                     </div>
                                     <div>
@@ -316,6 +350,26 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
                                                         <span className="text-slate-700">{voucher.destination_name}</span>
                                                     </div>
                                                 )}
+                                            </div>
+                                        )}
+
+                                        {voucher.has_url && (
+                                            <div className="mt-4 pt-4 border-t border-slate-200/50">
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleViewImage(voucher);
+                                                    }}
+                                                    disabled={loadingImageId === voucher.id}
+                                                    className="w-full py-2 bg-emerald-50 text-emerald-600 rounded-lg font-bold text-xs hover:bg-emerald-100 transition-colors flex items-center justify-center gap-2"
+                                                >
+                                                    {loadingImageId === voucher.id ? (
+                                                        <div className="w-3 h-3 border-2 border-emerald-600/30 border-t-emerald-600 rounded-full animate-spin" />
+                                                    ) : (
+                                                        <FileText className="w-3.5 h-3.5" />
+                                                    )}
+                                                    VER IMAGEN DEL COMPROBANTE
+                                                </button>
                                             </div>
                                         )}
 

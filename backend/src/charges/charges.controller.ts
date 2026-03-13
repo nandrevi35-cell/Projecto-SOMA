@@ -45,6 +45,11 @@ export class ChargesController {
         return this.chargesService.getChargesByGroup(groupId);
     }
 
+    @Get('vouchers/:id/url')
+    getVoucherUrl(@Param('id') id: string) {
+        return this.chargesService.getVoucherUrl(id);
+    }
+
     @Get('group/:groupId/collections/:month')
     getMonthlyCollections(@Param('groupId') groupId: string, @Param('month') month: string) {
         return this.chargesService.getMonthlyCollections(groupId, month);
