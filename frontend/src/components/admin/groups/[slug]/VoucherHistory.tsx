@@ -319,15 +319,6 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
                                             </div>
                                         )}
 
-                                        {/* Raw OCR Text */}
-                                        {voucher.raw_text && (
-                                            <div className="mt-4 pt-4 border-t border-slate-200/50">
-                                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Detalles del Comprobante (OCR)</p>
-                                                <div className="bg-white p-3 rounded-lg border border-slate-200 text-xs font-mono text-slate-600 whitespace-pre-wrap max-h-40 overflow-y-auto">
-                                                    {voucher.raw_text}
-                                                </div>
-                                            </div>
-                                        )}
                                     </div>
                                 </div>
                             )}
