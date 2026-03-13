@@ -142,13 +142,26 @@ export default function LoansTab({
 
     // CUOTAS: Filter loan_payment charges for the selected month period
     const cuotaRows = useMemo(() => {
+        // Optimization: Create a members map for O(1) lookups
+        const memberMap = new Map(members.map(m => [m.id, m]));
+        // Optimization: Create a loans map for O(1) lookups
+        const loansMap = new Map(loans.map(l => [l.id, l]));
+        // Optimization: Create a user-to-active-loan map
+        const userActiveLoanMap = new Map();
+        loans.forEach(l => {
+            if (l.status === 'active' || l.status === 'approved') {
+                userActiveLoanMap.set(l.user_id, l);
+            }
+        });
+
         const loanCharges = fees
             .filter(f => f.type === 'loan_payment' && f.period === periodKey)
             .map(charge => {
-                const member = members.find(m => m.id === charge.user_id);
-                // Find the associated loan from the notes (contains loan ID)
-                const loanId = charge.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
-                const loan = loanId ? loans.find(l => l.id === loanId) : loans.find(l => l.user_id === charge.user_id && (l.status === 'active' || l.status === 'approved'));
+                const member = memberMap.get(charge.user_id);
+                // Find the associated loan from the new loan_id or fallback to notes (contains loan ID)
+                const loanId = charge.loan_id || charge.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
+                const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(charge.user_id);
+
                 return {
                     chargeId: charge.id,
                     userId: charge.user_id,
@@ -161,18 +174,17 @@ export default function LoansTab({
                     loanAmount: loan ? Number(loan.amount) : 0,
                     loanTermMonths: loan?.term_months || 0,
                     loanInterestRate: loan ? Number(loan.interest_rate) : 0,
-                    dueDate: charge.due_date ? new Date(charge.due_date) : new Date(), // Ensure due_date is available
+                    dueDate: charge.due_date ? new Date(charge.due_date) : new Date(),
                 };
             });
 
+        const lowerSearch = searchQuery.toLowerCase();
         return loanCharges.filter(row => {
             if (!row.member) return false;
-            const fullName = getFullName(row.member).toLowerCase();
-            const matchesSearch = fullName.includes(searchQuery.toLowerCase());
+            const fullName = `${row.member.first_name || ''} ${row.member.last_name || ''}`.toLowerCase();
+            const matchesSearch = fullName.includes(lowerSearch);
             if (statusFilter === 'all') return matchesSearch;
-            if (statusFilter === 'pending') return matchesSearch && row.status === 'pending';
-            if (statusFilter === 'paid') return matchesSearch && row.status === 'paid';
-            return matchesSearch;
+            return matchesSearch && row.status === statusFilter;
         });
     }, [fees, members, loans, periodKey, searchQuery, statusFilter]);
 
@@ -182,23 +194,28 @@ export default function LoansTab({
     const sortedLoans = useMemo(() => {
         const statusOrder: Record<string, number> = { active: 0, approved: 1, pending: 2, paid: 3, rejected: 4 };
 
-        const getPendingCuotas = (loan: any) => {
-            // Contar solo cuotas asociadas explícitamente a este préstamo (por ID en notes)
-            const paidCount = fees.filter(f =>
-                f.type === 'loan_payment' &&
-                f.status === 'paid' &&
-                f.notes?.includes(loan.id)
-            ).length;
-            return (loan.term_months || 0) - paidCount;
-        };
+        // Optimization: Precompute paid installments per loan using a Map
+        const paidCountsMap = new Map<string, number>();
+        fees.forEach(f => {
+            if (f.type === 'loan_payment' && f.status === 'paid') {
+                const loanId = f.loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
+                if (loanId) {
+                    paidCountsMap.set(loanId, (paidCountsMap.get(loanId) || 0) + 1);
+                }
+            }
+        });
 
         return [...loans].sort((a, b) => {
             const orderA = statusOrder[a.status] ?? 99;
             const orderB = statusOrder[b.status] ?? 99;
             if (orderA !== orderB) return orderA - orderB;
+
             // Within same status group, sort by pending cuotas descending (most pending first)
-            const pendingA = getPendingCuotas(a);
-            const pendingB = getPendingCuotas(b);
+            const paidA = paidCountsMap.get(a.id) || 0;
+            const paidB = paidCountsMap.get(b.id) || 0;
+            const pendingA = (a.term_months || 0) - paidA;
+            const pendingB = (b.term_months || 0) - paidB;
+
             if (pendingA !== pendingB) return pendingB - pendingA;
             return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
         });
