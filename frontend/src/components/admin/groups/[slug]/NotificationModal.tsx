@@ -58,9 +58,11 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
 
     const membersWithDebts = useMemo(() => {
         // 1. Group ALL pending fees by user_id
+        const currentPeriodStr = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+
         const userDebtsMap: Record<string, Fee[]> = {};
         fees.forEach(f => {
-            if (f.status !== 'paid') {
+            if (f.status !== 'paid' && (f.period || '') <= currentPeriodStr) {
                 const pending = Number(f.amount) - Number(f.paid_amount || 0);
                 if (pending > 0) {
                     if (!userDebtsMap[f.user_id]) userDebtsMap[f.user_id] = [];
