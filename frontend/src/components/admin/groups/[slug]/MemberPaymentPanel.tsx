@@ -733,7 +733,7 @@ export default function MemberPaymentPanel({
                                                 fine: fine
                                             }];
                                         }),
-                                        voucherUrl: receiptImage || '', // Use the base64 image if available
+                                        voucherUrl: null, // Stop sending the base64 image
                                         notes: JSON.stringify({
                                             recordedAt: currentTime.toISOString(),
                                             method: 'manual_allocation'
@@ -746,7 +746,7 @@ export default function MemberPaymentPanel({
                                         destinationName: receiptData?.destinationName,
                                         destinationAccount: receiptData?.destinationAccount,
                                         bankName: receiptData?.bankName,
-                                        rawText: receiptData?.rawText,
+                                        rawText: null,
                                         groupId: groupId
                                     };
 

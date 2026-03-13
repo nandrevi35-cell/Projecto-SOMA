@@ -145,7 +145,7 @@ export class ChargesService {
                 const amount = Number(row.paid_amount || 0);
                 const vRes = await this.db.query(
                     'INSERT INTO vouchers (url, amount, notes, created_at) VALUES ($1, $2, $3, $4) RETURNING id',
-                    [row.voucher_url, amount, row.notes, row.paid_at || new Date()]
+                    [null, amount, row.notes, row.paid_at || new Date()]
                 );
                 const voucherId = vRes.rows[0].id;
                 await this.db.query(
@@ -193,9 +193,9 @@ export class ChargesService {
 
             const vRes = await this.db.query(
                 `INSERT INTO vouchers (url, amount, notes, date, created_at) 
-                 VALUES ('', $1, $2, $3, NOW()) 
+                 VALUES ($1, $2, $3, $4, NOW()) 
                  RETURNING id`,
-                [paidAmount, notes, voucherDate]
+                [null, paidAmount, notes, voucherDate]
             );
             voucherId = vRes.rows[0].id;
 
@@ -229,7 +229,7 @@ export class ChargesService {
 
         if (voucherUrl !== undefined) {
             query += `, voucher_url = $${params.length + 1}`;
-            params.push(voucherUrl);
+            params.push(null);
         }
 
         if (notes !== undefined) {
@@ -526,10 +526,11 @@ export class ChargesService {
                     group_id,
                     created_at
                 ) 
+                ] 
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW()) 
                  RETURNING id`,
                 [
-                    dto.voucherUrl || '',
+                    null, // dto.voucherUrl || '' --> Stop storing voucher images
                     dto.charges.reduce((sum, c) => sum + Number(c.amount), 0),
                     dto.notes,
                     voucherDate,
@@ -637,12 +638,6 @@ export class ChargesService {
 
         const result = await this.db.query(query, params);
         return result.rows;
-    }
-
-    async getVoucherUrl(id: string) {
-        const result = await this.db.query('SELECT url FROM vouchers WHERE id = $1', [id]);
-        if (result.rows.length === 0) return { url: null };
-        return { url: result.rows[0].url };
     }
 
     async getMonthlyCollections(groupId: string, month: string) {
