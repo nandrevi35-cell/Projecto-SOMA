@@ -42,11 +42,12 @@ export class LoansService {
                 dueDate.setHours(23, 59, 59, 999);
 
                 const chargeQuery = `
-                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
-                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6)
+                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id)
+                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6, $7)
                     ON CONFLICT (group_id, user_id, period, type) 
                     DO UPDATE SET amount = charges.amount + EXCLUDED.amount, 
                                   notes = charges.notes || ' | ' || EXCLUDED.notes,
+                                  loan_id = EXCLUDED.loan_id,
                                   updated_at = NOW()
                 `;
 
@@ -56,7 +57,8 @@ export class LoansService {
                     totalMonthlyPayment.toFixed(2),
                     dueDate,
                     period,
-                    `Cuota ${i}/${dto.termMonths} - Préstamo ${loanId}`
+                    `Cuota ${i}/${dto.termMonths} - Préstamo ${loanId}`,
+                    loanId
                 ]);
             }
 
@@ -78,9 +80,7 @@ export class LoansService {
                     WHEN NOT EXISTS (
                         SELECT 1 
                         FROM charges c
-                        WHERE c.group_id = l.group_id
-                          AND c.type = 'loan_payment'
-                          AND c.notes ILIKE '%' || l.id || '%'
+                        WHERE c.loan_id = l.id
                           AND c.status <> 'paid'
                     ) 
                     THEN 'paid'
@@ -124,8 +124,8 @@ export class LoansService {
 
             // 1. Delete associated loan_payment charges (identified by notes containing loanId)
             await client.query(
-                `DELETE FROM charges WHERE type = 'loan_payment' AND notes LIKE $1`,
-                [`%${loanId}%`]
+                `DELETE FROM charges WHERE loan_id = $1`,
+                [loanId]
             );
 
             // 2. Delete the loan itself
@@ -189,8 +189,8 @@ export class LoansService {
             // 1. Calculate progress
             // We count fully PAID installments related to this loan
             const paidChargesRes = await client.query(
-                `SELECT COUNT(*) as count FROM charges WHERE type = 'loan_payment' AND notes ILIKE $1 AND status = 'paid'`,
-                [`%${id}%`]
+                `SELECT COUNT(*) as count FROM charges WHERE loan_id = $1 AND status = 'paid'`,
+                [id]
             );
             const monthsPaid = parseInt(paidChargesRes.rows[0].count);
 
@@ -211,8 +211,8 @@ export class LoansService {
 
             // 4. Delete future pending charges
             await client.query(
-                `DELETE FROM charges WHERE type = 'loan_payment' AND notes ILIKE $1 AND status = 'pending'`,
-                [`%${id}%`]
+                `DELETE FROM charges WHERE loan_id = $1 AND status = 'pending'`,
+                [id]
             );
 
             // 5. Generate New Schedule
@@ -242,11 +242,12 @@ export class LoansService {
                 dueDate.setHours(23, 59, 59, 999);
 
                 const chargeQuery = `
-                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
-                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6)
+                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id)
+                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6, $7)
                     ON CONFLICT (group_id, user_id, period, type) 
                     DO UPDATE SET amount = charges.amount + EXCLUDED.amount, 
                                   notes = charges.notes || ' | ' || EXCLUDED.notes,
+                                  loan_id = EXCLUDED.loan_id,
                                   updated_at = NOW()
                 `;
 
@@ -256,7 +257,8 @@ export class LoansService {
                     newTotalMonthlyPayment.toFixed(2),
                     dueDate,
                     period,
-                    `Cuota ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`
+                    `Cuota ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`,
+                    id
                 ]);
             }
 
