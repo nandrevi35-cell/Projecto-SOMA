@@ -604,7 +604,10 @@ export class ChargesService {
         // 2. Fetch charge details in a single aggregation subquery
         const query = `
             SELECT 
-                v.*,
+                v.id, v.amount, v.notes, v.date, v.transaction_id, 
+                v.origin_name, v.origin_account, v.destination_name, 
+                v.destination_account, v.bank_name, v.group_id, v.created_at,
+                (v.url IS NOT NULL AND v.url != '') as has_url,
                 (
                     SELECT json_agg(
                         json_build_object(
@@ -634,6 +637,12 @@ export class ChargesService {
 
         const result = await this.db.query(query, params);
         return result.rows;
+    }
+
+    async getVoucherUrl(id: string) {
+        const result = await this.db.query('SELECT url FROM vouchers WHERE id = $1', [id]);
+        if (result.rows.length === 0) return { url: null };
+        return { url: result.rows[0].url };
     }
 
     async getMonthlyCollections(groupId: string, month: string) {
