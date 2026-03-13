@@ -127,8 +127,22 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                 const fine = Number(f.fine_amount || 0);
                 const concept = getTypeLabel(f.type);
                 const period = f.period ? ` (*${f.period}*)` : '';
+
+                // Show due date for mandatory items (Aporte/Préstamo)
+                let dueDateInfo = "";
+                if ((f.type === 'fee' || f.type === 'loan_payment') && f.due_date) {
+                    try {
+                        const dateParts = f.due_date.split('T')[0].split('-');
+                        if (dateParts.length === 3) {
+                            dueDateInfo = ` _(Límite: ${dateParts[2]}/${dateParts[1]}/${dateParts[0]})_`;
+                        }
+                    } catch (e) {
+                        console.error("Error formatting due_date", e);
+                    }
+                }
+
                 total += pending + fine;
-                debtList += `• ${concept}${period}: $${pending.toFixed(2)}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
+                debtList += `• ${concept}${period}: $${pending.toFixed(2)}${dueDateInfo}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
             });
 
             // PICK FROM MATRIX (using seed)
