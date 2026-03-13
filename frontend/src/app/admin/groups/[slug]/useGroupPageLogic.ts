@@ -11,6 +11,10 @@ export const useGroupPageLogic = () => {
     const searchParams = useSearchParams();
     const activeTab = searchParams.get('tab') || 'overview';
     const { currentTime } = useTime();
+    // OPTIMIZATION: Stable day key to avoid recalculations every second
+    const stableDayKey = useMemo(() => {
+        return `${currentTime.getFullYear()}-${currentTime.getMonth() + 1}-${currentTime.getDate()}`;
+    }, [currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate()]);
 
     const [group, setGroup] = useState<GroupDetails | null>(null);
     const [loading, setLoading] = useState(true);
@@ -822,13 +826,34 @@ export const useGroupPageLogic = () => {
 
     // Fees By Month Aggregation
     const feesByMonth = useMemo(() => {
+        // PRE-CALCULATE MAPS TO AVOID O(N^2)
+        const memberMap = (group?.members || []).reduce((m: any, gm: Member) => {
+            m[gm.id] = gm;
+            return m;
+        }, {} as any);
+
+        const loansMap = loans.reduce((m: any, l: any) => {
+            m[l.id] = l;
+            return m;
+        }, {} as any);
+
+        // Pre-indexed active loans by user_id
+        const userActiveLoanMap = loans.reduce((m: any, l: any) => {
+            if (l.status === 'active' || l.status === 'approved') {
+                m[l.user_id] = l;
+            }
+            return m;
+        }, {} as any);
+
+        const today = new Date(stableDayKey);
+        const currentTimeMonthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+
         return fees.reduce((acc: any, fee: Fee) => {
             const period = fee.period;
             const userId = fee.user_id;
 
             let targetPeriod = period;
             if ((fee.type === 'agasajo' || fee.type === 'Agasajo') && (fee.status === 'pending' || fee.status === 'partial')) {
-                const currentTimeMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
                 if (period < currentTimeMonthKey) {
                     targetPeriod = currentTimeMonthKey;
                 }
@@ -849,8 +874,7 @@ export const useGroupPageLogic = () => {
                 };
             }
 
-            // Ensure member exists in target period
-            const memberInfo = group?.members?.find((gm: Member) => gm.id === userId) || {} as Member;
+            const memberInfo = memberMap[userId] || {} as Member;
             if (!acc[targetPeriod].members[userId]) {
                 acc[targetPeriod].members[userId] = {
                     id: userId,
@@ -887,10 +911,9 @@ export const useGroupPageLogic = () => {
 
                 // For loan_payment charges, fine is calculated on INTEREST only (not full cuota)
                 if (fee.type === 'loan_payment') {
+                    // Optimized loan lookup using maps
                     const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
-                    const associatedLoan = loanId
-                        ? loans.find((l: any) => l.id === loanId)
-                        : loans.find((l: any) => l.user_id === fee.user_id && (l.status === 'active' || l.status === 'approved'));
+                    const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
                     if (associatedLoan) {
                         const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
                         fineAmount = calculateFine(interest, dueDate, fee.type, groupConfig, currentTime);
@@ -954,7 +977,7 @@ export const useGroupPageLogic = () => {
             }
             return acc;
         }, {});
-    }, [fees, currentTime, group?.members, loans, groupConfig]);
+    }, [fees, stableDayKey, group?.members, loans, groupConfig]);
 
 
 
@@ -1060,6 +1083,19 @@ export const useGroupPageLogic = () => {
 
     // Calculate Global Pending Amount per Member (Total Debt across all months)
     const memberGlobalPending = useMemo(() => {
+        // PRE-CALCULATE MAPS
+        const loansMap = loans.reduce((m: any, l: any) => {
+            m[l.id] = l;
+            return m;
+        }, {} as any);
+
+        const userActiveLoanMap = loans.reduce((m: any, l: any) => {
+            if (l.status === 'active' || l.status === 'approved') {
+                m[l.user_id] = l;
+            }
+            return m;
+        }, {} as any);
+
         return fees.reduce((acc, fee) => {
             if (fee.status !== 'paid') {
                 const amount = Number(fee.amount);
@@ -1071,23 +1107,21 @@ export const useGroupPageLogic = () => {
                 const dueDate = new Date(fee.due_date);
                 // Check overdue for pending AND partial
                 const isOverdue = (fee.status === 'pending' || fee.status === 'partial') && (
-                    currentTime > dueDate
+                    new Date(stableDayKey) > dueDate
                 );
 
                 if (isOverdue && fee.type !== 'adminFee') {
                     if (fee.type === 'loan_payment') {
                         const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
-                        const associatedLoan = loanId
-                            ? loans.find((l: any) => l.id === loanId)
-                            : loans.find((l: any) => l.user_id === fee.user_id && (l.status === 'active' || l.status === 'approved'));
+                        const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
                         if (associatedLoan) {
                             const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
-                            fine = calculateFine(interest, dueDate, fee.type, groupConfig, currentTime);
+                            fine = calculateFine(interest, dueDate, fee.type, groupConfig, new Date(stableDayKey));
                         } else {
-                            fine = calculateFine(amount, dueDate, fee.type, groupConfig, currentTime);
+                            fine = calculateFine(amount, dueDate, fee.type, groupConfig, new Date(stableDayKey));
                         }
                     } else {
-                        fine = calculateFine(amount, dueDate, fee.type, groupConfig, currentTime);
+                        fine = calculateFine(amount, dueDate, fee.type, groupConfig, new Date(stableDayKey));
                     }
                 }
 
@@ -1096,7 +1130,7 @@ export const useGroupPageLogic = () => {
             }
             return acc;
         }, {} as Record<string, number>);
-    }, [fees, currentTime, loans, groupConfig]);
+    }, [fees, stableDayKey, loans, groupConfig]);
 
     const sortedMembers = useMemo(() => {
         return (Object.values(periodData.members) as any[])
