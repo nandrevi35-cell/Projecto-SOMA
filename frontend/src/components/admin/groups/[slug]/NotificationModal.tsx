@@ -81,15 +81,13 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [randomSeed, setRandomSeed] = useState(0);
 
-    // Generate a range of months for selection
+    // Generate a range of months for selection (January to December of current year)
     const availableMonths = useMemo(() => {
         const months = [];
-        const start = new Date(currentTime);
-        start.setMonth(start.getMonth() - 12); // Last 12 months
+        const currentYear = currentTime.getFullYear();
 
-        for (let i = 0; i <= 15; i++) {
-            const d = new Date(start);
-            d.setMonth(d.getMonth() + i);
+        for (let i = 0; i < 12; i++) {
+            const d = new Date(currentYear, i, 1);
             const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
             // Format "Marzo De 2026"
@@ -113,7 +111,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
     const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => {
         const currentVal = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
         const idx = availableMonths.findIndex(m => m.value === currentVal);
-        return idx !== -1 ? idx : 12; // Default to current or index 12
+        return idx !== -1 ? idx : currentTime.getMonth(); // Default to current month index
     });
 
     const selectedMonthObj = availableMonths[selectedMonthIndex];
