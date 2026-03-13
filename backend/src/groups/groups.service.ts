@@ -385,4 +385,43 @@ export class GroupsService {
         );
         return { fees: result.rows };
     }
+
+    async getLiquidityMovements(slugOrId: string, period: string) {
+        const group = await this.getGroup(slugOrId);
+        if (!group) throw new BadRequestException('Group not found');
+
+        const query = `
+            SELECT * FROM liquidity_movements 
+            WHERE group_id = $1 AND period = $2
+            ORDER BY date DESC, created_at DESC
+        `;
+        const res = await this.db.query(query, [group.id, period]);
+        return res.rows;
+    }
+
+    async addLiquidityMovement(slugOrId: string, data: { type: 'in' | 'out', amount: number, description: string, period: string, date?: string }) {
+        const group = await this.getGroup(slugOrId);
+        if (!group) throw new BadRequestException('Group not found');
+
+        const query = `
+            INSERT INTO liquidity_movements (group_id, type, amount, description, period, date)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING *
+        `;
+        const res = await this.db.query(query, [
+            group.id,
+            data.type,
+            data.amount,
+            data.description,
+            data.period,
+            data.date ? new Date(data.date) : new Date()
+        ]);
+        return res.rows[0];
+    }
+
+    async deleteLiquidityMovement(id: string) {
+        const query = `DELETE FROM liquidity_movements WHERE id = $1 RETURNING id`;
+        const res = await this.db.query(query, [id]);
+        return { success: res.rows.length > 0 };
+    }
 }
