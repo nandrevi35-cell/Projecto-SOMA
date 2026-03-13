@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { X, Bell, User, Copy, Check, Send, ExternalLink, Calculator } from 'lucide-react';
+import { X, Bell, User, Copy, Check, Send, ExternalLink, Calculator, RefreshCw } from 'lucide-react';
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 
@@ -12,8 +12,33 @@ interface NotificationModalProps {
     currentTime: Date;
 }
 
+const GREETINGS = [
+    "¡Hola {name}! Te saludamos de SOMA. 🚀",
+    "Hola {name}, esperamos que estés bien. Te escribimos de parte de SOMA. 👋",
+    "Saludos {name}, un gusto saludarte. Te contactamos de SOMA. ✨",
+    "Buenos días {name}, te escribimos de SOMA para saludarte. 💼",
+    "¡Hola {name}! ¿Cómo vas? Te hablamos desde la administración de SOMA. 📈",
+];
+
+const INTROS = [
+    "Te recordamos tus valores pendientes acumulados a la fecha:",
+    "Queríamos recordarte que tienes los siguientes valores pendientes por cancelar:",
+    "Te compartimos el detalle de tus aportes y pagos que aún se encuentran pendientes:",
+    "Por favor, revisa tus valores pendientes en el sistema para estar al día:",
+    "Te enviamos el recordatorio de tus pagos acumulados por realizar:",
+];
+
+const CLOSINGS = [
+    "Por favor, recuerda realizar tu pago y registrarlo en la plataforma. 🙏",
+    "Agradecemos tu compromiso con el grupo. Estaremos atentos a tu registro de pago. ✅",
+    "Tu puntualidad ayuda a que el grupo siga creciendo. ¡Muchas gracias! 🙌",
+    "Si ya realizaste el pago, no olvides subir tu comprobante a la web. 📱",
+    "Cualquier duda con los valores, estamos a las órdenes. ¡Saludos! 🤝",
+];
+
 export default function NotificationModal({ isOpen, onClose, members, currentTime }: NotificationModalProps) {
     const [copiedId, setCopiedId] = useState<string | null>(null);
+    const [randomSeed, setRandomSeed] = useState(0); // To force re-generation of variability if needed
 
     const getMemberFullName = (m: Member) => {
         return `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
@@ -30,8 +55,9 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
     };
 
     const membersWithDebts = useMemo(() => {
-        return members.map(m => {
+        return members.map((m, index) => {
             const charges = Object.values(m.charges || {});
+            // Filter pending charges (including past months)
             const pendingCharges = charges.filter(c => c.status !== 'paid' && (Number(c.amount) + Number(c.fine || 0) - Number(c.paid_amount || 0)) > 0);
 
             if (pendingCharges.length === 0) return null;
@@ -42,19 +68,30 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                 return acc + pending + fine;
             }, 0);
 
-            // Generate message
+            // Generate message with variability
             const name = m.first_name || 'Miembro';
-            let message = `*Hola ${name}, te saludamos de SOMA.* 🚀\n\nTe recordamos tus valores pendientes acumulados:\n\n`;
 
-            pendingCharges.forEach(c => {
+            // Deterministic "randomness" based on member index + seed
+            const s = index + randomSeed;
+            const greeting = GREETINGS[s % GREETINGS.length].replace('{name}', name);
+            const intro = INTROS[s % INTROS.length];
+            const closing = CLOSINGS[s % CLOSINGS.length];
+
+            let message = `*${greeting}*\n\n${intro}\n\n`;
+
+            // Sort pending charges by period (oldest first)
+            const sortedPending = [...pendingCharges].sort((a, b) => (a.period || '').localeCompare(b.period || ''));
+
+            sortedPending.forEach(c => {
                 const pending = Number(c.amount) - Number(c.paid_amount || 0);
                 const fine = Number(c.fine || 0);
                 const concept = getTypeLabel(c.type);
-                const period = c.period ? ` (${c.period})` : '';
-                message += `• *${concept}${period}*: $${pending.toFixed(2)}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
+                // ALWAYS include period for clarity (Jan 2026, Feb 2026, etc)
+                const period = c.period ? ` (*${c.period}*)` : '';
+                message += `• ${concept}${period}: $${pending.toFixed(2)}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
             });
 
-            message += `\n💰 *Total Pendiente: $${total.toFixed(2)}*\n\nPor favor, recuerda realizar tu pago y registrarlo en la plataforma. 🙏`;
+            message += `\n💰 *Total Pendiente: $${total.toFixed(2)}*\n\n${closing}`;
 
             return {
                 id: m.user_id || m.id,
@@ -67,8 +104,9 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
             };
         })
             .filter((m): m is NonNullable<typeof m> => m !== null)
-            .sort((a, b) => b.total - a.total);
-    }, [members]);
+            // ALPHABETICAL SORTING as requested
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [members, randomSeed]);
 
     const handleCopy = (id: string, text: string) => {
         navigator.clipboard.writeText(text);
@@ -81,6 +119,11 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
         const cleanPhone = phone.replace(/\D/g, '');
         const encodedMsg = encodeURIComponent(message);
         window.open(`https://wa.me/${cleanPhone}?text=${encodedMsg}`, '_blank');
+    };
+
+    const shuffleMessages = () => {
+        setRandomSeed(prev => prev + 1);
+        toast.info('Mensajes variados');
     };
 
     if (!isOpen) return null;
@@ -97,16 +140,26 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                         <div>
                             <h2 className="text-xl font-black text-slate-800 tracking-tight">Notificaciones de Pago</h2>
                             <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-0.5">
-                                {membersWithDebts.length} miembros con deuda total: ${membersWithDebts.reduce((a, b) => a + b.total, 0).toFixed(2)}
+                                {membersWithDebts.length} socios pendientes • Orden Alfabético
                             </p>
                         </div>
                     </div>
-                    <button
-                        onClick={onClose}
-                        className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all"
-                    >
-                        <X className="w-6 h-6" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={shuffleMessages}
+                            className="p-2 bg-white rounded-xl text-slate-400 hover:text-emerald-600 hover:shadow-sm border border-slate-200 transition-all flex items-center gap-2 text-xs font-bold"
+                            title="Variar mensajes"
+                        >
+                            <RefreshCw className="w-4 h-4" />
+                            Variar
+                        </button>
+                        <button
+                            onClick={onClose}
+                            className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all"
+                        >
+                            <X className="w-6 h-6" />
+                        </button>
+                    </div>
                 </div>
 
                 {/* Content */}
@@ -122,13 +175,13 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                             <div key={member.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden group hover:border-emerald-200 transition-all">
                                 <div className="p-4 flex items-center justify-between bg-white border-b border-slate-50">
                                     <div className="flex items-center gap-3">
-                                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border-2 border-white shadow-sm font-black text-slate-500 text-xs">
-                                            {member.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
+                                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border-2 border-white shadow-sm font-black text-slate-500 text-xs text-center leading-none">
+                                            {member.name.split(' ').filter(n => n.length > 0).map(n => n[0]).slice(0, 2).join('')}
                                         </div>
                                         <div>
                                             <p className="font-bold text-slate-800 text-sm leading-none">{member.name}</p>
                                             <p className="text-[10px] font-black text-rose-500 uppercase tracking-tighter mt-1">
-                                                $ {member.total.toFixed(2)} PENDIENTE • {member.count} CONCEPTOS
+                                                $ {member.total.toFixed(2)} PENDIENTE • {member.count} RECIBOS
                                             </p>
                                         </div>
                                     </div>
@@ -137,7 +190,7 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                                             onClick={() => handleCopy(member.id, member.message)}
                                             className={`p-2 rounded-xl transition-all flex items-center gap-2 text-xs font-bold ${copiedId === member.id
                                                     ? 'bg-emerald-50 text-emerald-600'
-                                                    : 'bg-slate-50 text-slate-400 hover:text-slate-600 hover:bg-slate-100'
+                                                    : 'bg-slate-50 text-slate-400 hover:text-slate-600 hover:bg-slate-100 shadow-sm'
                                                 }`}
                                         >
                                             {copiedId === member.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
@@ -167,7 +220,7 @@ export default function NotificationModal({ isOpen, onClose, members, currentTim
                 {/* Footer */}
                 <div className="p-6 bg-white border-t border-slate-100 flex items-center justify-between shrink-0">
                     <p className="text-xs text-slate-400 font-medium max-w-[60%]">
-                        Los mensajes incluyen capital, interés y multas pendientes acumuladas hasta la fecha.
+                        Los mensajes incluyen aportes detallados con su respectivo mes y deuda histórica.
                     </p>
                     <button
                         onClick={onClose}
