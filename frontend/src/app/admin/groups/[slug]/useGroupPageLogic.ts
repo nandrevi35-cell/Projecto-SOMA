@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { useTime } from '@/context/TimeContext';
@@ -89,55 +89,61 @@ export const useGroupPageLogic = () => {
 
 
 
-    // Data Fetching
-    const fetchGroupDetails = async () => {
-        try {
-            const res = await fetch(`/api/admin/groups/${params.slug}?t=${Date.now()}`);
-            if (!res.ok) throw new Error('Error fetching group');
-            const data = await res.json();
-            setGroup(data);
-            setGroupConfig(data.modules_config || {});
-        } catch (error) {
-            console.error('Error:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
+    // Unified Data Fetching
+    const fetchAllData = useCallback(async (isInitial = false) => {
+        if (!params.slug) return;
+        if (isInitial) setLoading(true);
 
-    const fetchFees = async () => {
         try {
-            const res = await fetch(`/api/admin/groups/${params.slug}/fees?t=${Date.now()}`);
-            if (res.ok) {
-                const data = await res.json();
-                setFees(data.fees || []);
+            // Main requests that are always needed
+            const requests: Promise<any>[] = [
+                fetch(`/api/admin/groups/${params.slug}?t=${Date.now()}`).then(r => r.json()),
+                fetch(`/api/admin/groups/${params.slug}/fees?t=${Date.now()}`).then(r => r.json())
+            ];
+
+            const [groupData, feesData] = await Promise.all(requests);
+
+            setGroup(groupData);
+            setGroupConfig(groupData.modules_config || {});
+            setFees(feesData.fees || []);
+
+            // Now fetch specific tab data if needed
+            if ((activeTab === 'prestamos' || activeTab === 'pagos') && groupData.id) {
+                const loanRequests = [
+                    fetch(`/api/admin/loans/group/${groupData.id}?t=${Date.now()}`).then(r => r.json()),
+                    fetch(`/api/admin/loans/liquidity/${groupData.id}?t=${Date.now()}`).then(r => r.json())
+                ];
+                const [loansData, liqData] = await Promise.all(loanRequests);
+                setLoans(Array.isArray(loansData) ? loansData : []);
+                setLiquidity({
+                    totalPaid: Number(liqData?.totalPaid) || 0,
+                    totalApproved: Number(liqData?.totalApproved) || 0,
+                    availableLiquidity: Number(liqData?.availableLiquidity) || 0
+                });
             }
         } catch (error) {
-            console.error('Error fetching fees:', error);
+            console.error('Core fetch error:', error);
+        } finally {
+            if (isInitial) setLoading(false);
         }
-    };
-
-
-    useEffect(() => {
-        if (params.slug) {
-            fetchGroupDetails();
-            fetchFees();
-        }
-    }, [params.slug]);
+    }, [params.slug, activeTab]);
 
     useEffect(() => {
-        if (activeTab === 'config') {
-            fetchGroupDetails();
-        }
-        if (activeTab === 'prestamos' || activeTab === 'pagos') {
-            fetchGroupDetails(); // Ensure latest config is loaded
-            fetchLoans();
-            fetchLiquidity();
-        }
-        if (activeTab === 'overview') {
-            // No longer fetching bank accounts
-        }
-    }, [activeTab, params.slug, group?.id]); // Added group?.id to dependencies for fetchLoans/Liquidity
+        fetchAllData(true);
+    }, [params.slug]); // Only trigger full reload on slug change
 
+    useEffect(() => {
+        if (!loading) {
+            // When tab changes, we might need to fetch extra data if not already cached
+            if (activeTab === 'prestamos' || activeTab === 'pagos') {
+                fetchAllData(false);
+            }
+        }
+    }, [activeTab]);
+
+    // Compatible legacy fetchers (in case other components use them)
+    const fetchGroupDetails = () => fetchAllData(false);
+    const fetchFees = () => fetchAllData(false);
 
     // Config Handlers
     const handleConfigUpdate = async (moduleKey: string, newConfig: any) => {
