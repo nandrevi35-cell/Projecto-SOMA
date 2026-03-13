@@ -38,6 +38,13 @@ const CLOSINGS = [
     "Cualquier duda con los valores, estamos a las órdenes. ¡Saludos! 🤝",
 ];
 
+const POLICY_REMINDERS = [
+    "*Recordatorio:* Los valores por Aporte y Préstamo son de cumplimiento obligatorio hasta la fecha máxima designada. El resto de conceptos no generan multas.",
+    "*Nota:* Los pagos de Aportes y Préstamos deben realizarse puntualmente hasta la fecha tope. Los montos de Gestión o Agasajo no aplican recargos.",
+    "*Importante:* Aportes y Préstamos son obligatorios y deben cancelarse antes del límite para evitar multas. Los demás valores están exentos de mora.",
+    "*Aviso:* La fecha máxima es obligatoria para Aportes y Préstamos. Otros conceptos como Gestión o Agasajo no generan multas si se pagan después.",
+];
+
 export default function NotificationModal({ isOpen, onClose, members, fees, groupConfig, currentTime }: NotificationModalProps) {
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [randomSeed, setRandomSeed] = useState(0);
@@ -85,6 +92,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
             const greeting = GREETINGS[s % GREETINGS.length].replace('{name}', name);
             const intro = INTROS[s % INTROS.length];
             const closing = CLOSINGS[s % CLOSINGS.length];
+            const policy = POLICY_REMINDERS[s % POLICY_REMINDERS.length];
 
             let message = `*${greeting}*\n\n${intro}\n\n`;
 
@@ -98,7 +106,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                 message += `• ${concept}${period}: $${pending.toFixed(2)}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
             });
 
-            message += `\n💰 *Total Pendiente: $${total.toFixed(2)}*\n\n${closing}`;
+            message += `\n💰 *Total Pendiente: $${total.toFixed(2)}*\n\n${policy}\n\n${closing}`;
 
             return {
                 id: m.user_id || m.id,
@@ -112,7 +120,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
         })
             .filter((m): m is NonNullable<typeof m> => m !== null)
             .sort((a, b) => a.name.localeCompare(b.name));
-    }, [members, fees, randomSeed]);
+    }, [members, fees, randomSeed, currentTime]);
 
     const handleCopy = async (id: string, text: string) => {
         try {
