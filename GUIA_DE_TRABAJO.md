@@ -1,125 +1,87 @@
-# 🚀 Guía de Trabajo - Proyecto SOMA
+# 🚀 Guía de Trabajo - Proyecto SOMA (UNIFICADA)
 
-Esta es la guía operativa para el SOMA en el servidor VPS. Aquí encontrarás todo lo necesario para gestionar el sistema, bases de datos y despliegues.
-
----
-
-## 1. Acceso al Servidor (SSH)
-
-El sistema reside en el VPS dedicado.
-
-- **IP del Servidor:** `37.60.227.214`
-- **Usuario:** `root`
-- **Puerto:** `22` (Por defecto)
-- **Contraseña:** `BlackDuty2026Services`
-
-### Comando de conexión rápida:
-```bash
-ssh root@37.60.227.214
-```
+Esta es la **única guía operativa** para SOMA. Contiene todo lo necesario para gestionar el sistema, base de datos, automatizaciones y el servidor.
 
 ---
 
-## 2. Gestión de Servicios (PM2)
+## 🔐 1. Credenciales y Acceso
 
-Utilizamos PM2 para mantener el sistema siempre activo.
+### Servidor VPS (Producción)
+- **IP:** 37.60.227.214 | **Usuario:** root | **Pass:** BlackDuty2026Services
+- **SSH:** ssh root@37.60.227.214
 
-| Servicio | Comando de Reinicio | Puerto |
+### SOMA App (Admin)
+- **URL Prod:** http://37.60.227.214:3000
+- **Acceso Admin:** Ir a /login, hacer **5 clics** sobre el logo de SOMA.
+- **Usuario:** AdministracionSOMA | **Contraseña:** ***ELIMINADO***
+
+### Base de Datos (PostgreSQL en Docker)
+- **Contenedor:** evolution_postgres | **DB:** SOMAdb
+- **User:** nixjosue | **Pass:** ***ELIMINADO***
+- **Acceso:** docker exec -it evolution_postgres psql -U nixjosue -d SOMAdb
+
+### n8n & Evolution API (Infraestructura)
+- **n8n:** http://37.60.227.214:5678 (User: nixjosue | Pass: ***ELIMINADO***)
+- **Evolution:** http://37.60.227.214:8080 (API Key: ***ELIMINADO***)
+- **pgAdmin:** http://37.60.227.214:5050 (Email: nandrevi35@gmail.com | Pass: ***ELIMINADO***)
+
+---
+
+## 🛠️ 2. Gestión de Servicios
+
+### PM2 (Procesos en Segundo Plano)
+| Servicio | Commando | Puerto |
 | :--- | :--- | :--- |
-| **SOMA Backend** | `pm2 restart soma-backend` | 3001 |
-| **SOMA Frontend** | `pm2 restart soma-frontend` | 3000 |
+| **Backend** | pm2 restart soma-backend | 3001 |
+| **Frontend** | pm2 restart soma-frontend | 3000 |
 
-### Comandos útiles:
-- `pm2 status`: Ver procesos activos.
-- `pm2 logs`: Ver logs en tiempo real.
-- `pm2 save`: Guardar configuración actual.
-
----
-
-## 3. Despliegue (GitHub)
-
-El proyecto está en GitHub: `https://github.com/nandrevi35-cell/Projecto-SOMA`
-
-### Flujo de Trabajo:
-1. **Sincronizar**: `git pull origin dev`
-2. **Programar**: Realiza tus cambios.
-3. **Enviar**:
-   ```bash
-   git add .
-   git commit -m "Descripción"
-   git push origin dev
-   ```
+### 🖥️ Gestión de Hardware (Laptop Servidor)
+- **Apagar pantalla:** echo 0 | sudo tee /sys/class/backlight/intel_backlight/brightness
+- **Encender pantalla:** echo 400 | sudo tee /sys/class/backlight/intel_backlight/brightness
 
 ---
 
-## 4. Auto-Despliegue SOMA (GitHub Webhook)
+## 📂 3. Despliegue Automático
 
-El servidor escucha pushes a `dev` y ejecuta `deploy.sh` automáticamente (~2-3 min).
+El servidor cuenta con un **Webhook** que despliega automáticamente al hacer push a la rama dev.
 
-### Flujo de trabajo:
-1. Programar cambios localmente
-2. Subir cambios:
-   ```bash
-   git add .
-   git commit -m "Descripción del cambio"
-   git push origin dev
-   ```
-3. El servidor recibe el webhook, hace `git pull`, reinstala dependencias, reconstruye y reinicia PM2.
+1. **Programar** localmente.
+2. **Push:** git add . && git commit -m "..." && git push origin dev
+3. **Monitorear:** ssh root@37.60.227.214 "tail -f /root/soma-deploy.log"
 
-### Configurar GitHub Webhook (solo una vez):
-1. Ir a **github.com/nandrevi35-cell/Projecto-SOMA → Settings → Webhooks → Add webhook**
-2. **Payload URL:** `http://37.60.227.214:3001/webhook/github`
-3. **Content type:** `application/json`
-4. **Events:** `Just the push event`
+---
 
-### Monitorear deploy:
+## 🔄 4. Herramientas Avanzadas
+
+### tmux (Sesiones Persistentes)
+- **Ver sesiones:** tmux ls
+- **Entrar a SOMA:** tmux attach -t soma
+- **Navegar:** Ctrl+B luego n (siguiente), p (anterior), d (salir sin cerrar).
+
+### Respaldo de Base de Datos
 ```bash
-ssh root@37.60.227.214
-tail -f /root/soma-deploy.log
+docker exec evolution_postgres pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
 ```
 
-### Servicios PM2 de SOMA:
-| Servicio | PM2 name | Puerto |
-|:---|:---|:---|
-| Backend | `soma-backend` | 3001 |
-| Frontend | `soma-frontend` | 3000 |
-
 ---
 
-## 5. Base de Datos (PostgreSQL - Docker)
+## 🤖 5. Backup Workflow n8n (WhatsApp)
 
-La base de datos se ejecuta en el contenedor Docker `evolution_postgres` (mismo contenedor compartido del servidor).
+Para restaurar la verificación de WhatsApp, importa este JSON en n8n:
 
-> [!IMPORTANT]
-> SOMA usa la base de datos `SOMAdb`. NO tocar `ahorro_credito_db` ni `evolution_db`.
+> [!TIP]
+> **Workflow:** SOMA - Verificación WhatsApp. Valida la cédula del socio contra SOMAdb cuando escribe "Mi cédula es XXXXXXXXXX".
 
-### Credenciales de Acceso:
-- **Host:** `localhost` (puerto `5432` del VPS)
-- **Base de Datos:** `SOMAdb`
-- **Usuario:** `nixjosue`
-- **Contraseña:** `***ELIMINADO***`
-
-### Comandos útiles:
-- **Acceso por consola:**
-  ```bash
-  docker exec -it evolution_postgres psql -U nixjosue -d SOMAdb
-  ```
-- **Respaldo rápido:**
-  ```bash
-  docker exec evolution_postgres pg_dump -U nixjosue SOMAdb > backup_soma.sql
-  ```
-
----
-
-## 5. Rutas Importantes (Servidor)
-
-- **Raíz del Proyecto:** `/opt/soma`
-- **Backend:** `/opt/soma/backend`
-- **Frontend:** `/opt/soma/frontend`
-
----
-
-## 6. Mantenimiento
-```bash
-pm2 resurrect
+```json
+{
+  "name": "SOMA - Verificación WhatsApp",
+  "nodes": [
+    { "parameters": { "path": "evolution-receiver" }, "type": "n8n-nodes-base.webhook", "position": [400, 300] },
+    { "parameters": { "jsCode": "/* Lógica de extracción de cédula */" }, "type": "n8n-nodes-base.code", "position": [620, 300] },
+    { "parameters": { "operation": "executeQuery", "query": "SELECT * FROM users WHERE cedula = '{{.cedula}}'" }, "type": "n8n-nodes-base.postgres", "position": [840, 300] }
+  ]
+}
 ```
+
+---
+**Ultima Actualización:** Marzo 2026 - Sprint de Optimización Estructural
