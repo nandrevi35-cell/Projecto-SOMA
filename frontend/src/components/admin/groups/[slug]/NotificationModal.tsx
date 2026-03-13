@@ -14,36 +14,67 @@ interface NotificationModalProps {
     currentTime: Date;
 }
 
-const GREETINGS = [
-    "¡Hola {name}! Te saludamos de SOMA. 🚀",
-    "Hola {name}, esperamos que estés bien. Te escribimos de parte de SOMA. 👋",
-    "Saludos {name}, un gusto saludarte. Te contactamos de SOMA. ✨",
-    "Buenos días {name}, te escribimos de SOMA para saludarte. 💼",
-    "¡Hola {name}! ¿Cómo vas? Te hablamos desde la administración de SOMA. 📈",
-];
-
-const INTROS = [
-    "Te recordamos tus valores pendientes acumulados a la fecha:",
-    "Queríamos recordarte que tienes los siguientes valores pendientes por cancelar:",
-    "Te compartimos el detalle de tus aportes y pagos que aún se encuentran pendientes:",
-    "Por favor, revisa tus valores pendientes para estar al día con el grupo:",
-    "Te enviamos el recordatorio de tus pagos acumulados por realizar:",
-];
-
-const CLOSINGS = [
-    "Por favor, recuerda realizar tu pago y registrarlo con la administración. 🙏",
-    "Agradecemos tu compromiso con el grupo. Estaremos atentos a tu aviso de pago. ✅",
-    "Tu puntualidad ayuda a que el grupo siga creciendo. ¡Muchas gracias! 🙌",
-    "No olvides reportar tu transferencia o pago en efectivo a los encargados. 📱",
-    "Cualquier duda con los valores, estamos a las órdenes. ¡Saludos! 🤝",
-];
-
-const POLICY_REMINDERS = [
-    "*Recordatorio:* Los valores por Aporte y Préstamo son de cumplimiento obligatorio hasta la fecha máxima designada. El resto de conceptos no generan multas.",
-    "*Nota:* Los pagos de Aportes y Préstamos deben realizarse puntualmente hasta la fecha tope. Los montos de Gestión o Agasajo no aplican recargos.",
-    "*Importante:* Aportes y Préstamos son obligatorios y deben cancelarse antes del límite para evitar multas. Los demás valores están exentos de mora.",
-    "*Aviso:* La fecha máxima es obligatoria para Aportes y Préstamos. Otros conceptos como Gestión o Agasajo no generan multas si se pagan después.",
-];
+// GENERATION MATRIX COMPONENTS
+const MATRIX = {
+    structures: [
+        "{greeting}. {intro}\n\n{debt_list}\n\n{policy}\n\n{instruction} {closing}",
+        "{greeting}, {intro}\n\n{debt_list}\n\n{policy}. {instruction} {closing}",
+        "{intro} {greeting}.\n\n{debt_list}\n\n{policy}\n\n{instruction}. {closing}",
+        "{greeting}. {intro}\n\n{debt_list}\n\n💰 *Total: {total}*\n\n{policy}. {instruction}",
+    ],
+    greetings: [
+        "¡Hola {name}! Te saludamos de SOMA 🚀",
+        "Hola {name}, esperamos que estés bien. Te escribimos de SOMA 👋",
+        "Saludos {name}, un gusto saludarte. Te contactamos de SOMA ✨",
+        "Buen día {name}, te escribimos de la administración de SOMA 💼",
+        "¡Hola {name}! ¿Cómo vas? Te hablamos desde SOMA 📈",
+        "Hola {name}, es un gusto saludarte de parte de SOMA 😊",
+        "Estimado {name}, te saludamos desde SOMA 🤝",
+        "Hola {name}, te contactamos de SOMA para saludarte 👋",
+        "¡Qué tal {name}! Recibe un saludo de parte de SOMA 🌟",
+        "Hola {name}, te escribimos de SOMA con la información de este mes 📋",
+    ],
+    intros: [
+        "Te recordamos tus valores pendientes acumulados a la fecha:",
+        "Queríamos recordarte que tienes los siguientes valores pendientes por cancelar:",
+        "Te compartimos el detalle de tus aportes y pagos que aún se encuentran pendientes:",
+        "Por favor, revisa tus valores pendientes para estar al día con el grupo:",
+        "Te enviamos el recordatorio de tus pagos acumulados por realizar:",
+        "Adjuntamos el detalle de tus obligaciones pendientes según el registro actual:",
+        "Te hacemos llegar el resumen de tus valores por cubrir en el grupo:",
+        "Aquí tienes el desglose de tus pagos pendientes para tu revisión:",
+        "Te enviamos esta información para que puedas estar al tanto de tus aportes:",
+        "Es importante recordarte los valores que constan como pendientes a tu nombre:",
+    ],
+    policies: [
+        "*Aviso:* Los Aportes y Préstamos son de cumplimiento obligatorio hasta la fecha máxima designada. Otros rubros no generan multas.",
+        "*Recordatorio:* La fecha límite es obligatoria para Aportes y Préstamos. Los demás valores no aplican recargos.",
+        "*Nota:* Solo los Aportes y Préstamos tienen fecha tope obligatoria. Gestión o Agasajo no generan mora.",
+        "*Importante:* Aportes y Préstamos deben pagarse puntualmente para evitar multas. Los demás valores están exentos.",
+        "*Regla:* Los valores por Aporte y Préstamo son obligatorios hasta la fecha designada. El resto no genera multas.",
+        "*Información:* No olvides que Aportes y Préstamos tienen prioridad y fecha tope obligatoria. Otros no tienen multa.",
+        "*Atención:* Los pagos de Aportes/Préstamos son obligatorios por fecha. Otros conceptos no cargan multa.",
+        "*Dato:* La puntualidad es obligatoria en Aportes y Préstamos. Gestión/Agasajo no generan recargos por mora.",
+    ],
+    instructions: [
+        "Por favor, recuerda realizar tu pago y reportarlo a la administración.",
+        "Agradecemos tu compromiso. Estaremos atentos a tu aviso de pago.",
+        "No olvides reportar tu transferencia o pago en efectivo a los encargados.",
+        "Cualquier duda con los valores, estamos a las órdenes.",
+        "Tu puntualidad ayuda al grupo. Por favor reporta tu pago al realizarlo.",
+        "Favor confirmar tu pago con el administrador una vez realizado.",
+        "Quedamos atentos a tu reporte de pago para actualizar el sistema.",
+    ],
+    closings: [
+        "¡Muchas gracias! 🙌",
+        "¡Saludos! 🤝",
+        "¡Muchas gracias por tu apoyo! ✨",
+        "¡Bonito día! ☀️",
+        "SOMA.",
+        "Cordialmente.",
+        "¡Un saludo! ✅",
+    ]
+};
 
 export default function NotificationModal({ isOpen, onClose, members, fees, groupConfig, currentTime }: NotificationModalProps) {
     const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -64,7 +95,6 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
     };
 
     const membersWithDebts = useMemo(() => {
-        // 1. Group ALL pending fees by user_id
         const currentPeriodStr = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
 
         const userDebtsMap: Record<string, Fee[]> = {};
@@ -78,40 +108,53 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
             }
         });
 
-        // 2. Map members to their total debts
         return members.map((m, index) => {
             const pendingFees = userDebtsMap[m.user_id || m.id] || [];
             if (pendingFees.length === 0) return null;
 
-            // Sort pending fees by period
             const sortedPending = [...pendingFees].sort((a, b) => (a.period || '').localeCompare(b.period || ''));
 
             let total = 0;
-            const name = m.first_name || 'Miembro';
+            const firstName = m.first_name || 'Miembro';
+
+            // Generate seed for this member to ensure variety
             const s = index + randomSeed;
-            const greeting = GREETINGS[s % GREETINGS.length].replace('{name}', name);
-            const intro = INTROS[s % INTROS.length];
-            const closing = CLOSINGS[s % CLOSINGS.length];
-            const policy = POLICY_REMINDERS[s % POLICY_REMINDERS.length];
 
-            let message = `*${greeting}*\n\n${intro}\n\n`;
-
+            // Build debt list
+            let debtList = "";
             sortedPending.forEach(f => {
                 const pending = Number(f.amount) - Number(f.paid_amount || 0);
                 const fine = Number(f.fine_amount || 0);
                 const concept = getTypeLabel(f.type);
                 const period = f.period ? ` (*${f.period}*)` : '';
-
                 total += pending + fine;
-                message += `• ${concept}${period}: $${pending.toFixed(2)}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
+                debtList += `• ${concept}${period}: $${pending.toFixed(2)}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
             });
 
-            message += `\n💰 *Total Pendiente: $${total.toFixed(2)}*\n\n${policy}\n\n${closing}`;
+            // PICK FROM MATRIX (using seed)
+            const structure = MATRIX.structures[s % MATRIX.structures.length];
+            const greeting = MATRIX.greetings[s % MATRIX.greetings.length].replace('{name}', firstName);
+            const intro = MATRIX.intros[s % MATRIX.intros.length];
+            const policy = MATRIX.policies[s % MATRIX.policies.length];
+            const instruction = MATRIX.instructions[s % MATRIX.instructions.length];
+            const closing = MATRIX.closings[s % MATRIX.closings.length];
+
+            // RENDER MESSAGE
+            const formattedTotal = `$${total.toFixed(2)}`;
+            const message = structure
+                .replace('{greeting}', greeting)
+                .replace('{intro}', intro)
+                .replace('{debt_list}', debtList.trim())
+                .replace('{total}', formattedTotal)
+                .replace('{policy}', policy)
+                .replace('{instruction}', instruction)
+                .replace('{closing}', closing)
+                .trim();
 
             return {
                 id: m.user_id || m.id,
                 name: getMemberFullName(m),
-                firstName: m.first_name,
+                firstName,
                 total,
                 message,
                 count: pendingFees.length,
@@ -127,7 +170,6 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
             if (navigator.clipboard && window.isSecureContext) {
                 await navigator.clipboard.writeText(text);
             } else {
-                // Fallback for insecure contexts (HTTP)
                 const textArea = document.createElement("textarea");
                 textArea.value = text;
                 textArea.style.position = "fixed";
@@ -177,7 +219,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                         <div>
                             <h2 className="text-xl font-black text-slate-800 tracking-tight">Notificaciones de Pago</h2>
                             <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-0.5">
-                                {membersWithDebts.length} socios pendientes • Detalle histórico
+                                {membersWithDebts.length} socios pendientes • Alta Variabilidad
                             </p>
                         </div>
                     </div>
