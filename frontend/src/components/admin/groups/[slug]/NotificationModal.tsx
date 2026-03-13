@@ -17,9 +17,9 @@ interface NotificationModalProps {
 // GENERATION MATRIX COMPONENTS
 const MATRIX = {
     structures: [
-        "{greeting}. {intro}\n\n{debt_list}\n\n{policy}\n\n{instruction} {closing}",
-        "{greeting}, {intro}\n\n{debt_list}\n\n{policy}. {instruction} {closing}",
-        "{intro} {greeting}.\n\n{debt_list}\n\n{policy}\n\n{instruction}. {closing}",
+        "{greeting}. {intro}\n\n{debt_list}\n\n💰 *Total a pagar: {total}*\n\n{policy}\n\n{instruction} {closing}",
+        "{greeting}, {intro}\n\n{debt_list}\n\n💰 *Total a pagar: {total}*\n\n{policy}. {instruction} {closing}",
+        "{intro} {greeting}.\n\n{debt_list}\n\n💰 *Total acumulado: {total}*\n\n{policy}\n\n{instruction}. {closing}",
         "{greeting}. {intro}\n\n{debt_list}\n\n💰 *Total: {total}*\n\n{policy}. {instruction}",
     ],
     greetings: [
