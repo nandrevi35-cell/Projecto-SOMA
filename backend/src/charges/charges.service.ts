@@ -539,7 +539,7 @@ export class ChargesService {
                     dto.destinationName || null,
                     dto.destinationAccount || null,
                     dto.bankName || null,
-                    dto.rawText || null,
+                    null, // dto.rawText || null --> Stop storing OCR raw text
                     dto.groupId || null
                 ]
             );
