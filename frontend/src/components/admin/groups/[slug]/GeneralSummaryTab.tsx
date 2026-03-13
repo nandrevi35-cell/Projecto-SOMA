@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, TrendingUp, Landmark, DollarSign, Gift, Briefcase, Percent, AlertTriangle, Banknote, ArrowLeft, ArrowRight, Calendar, Target, CheckCircle2, Users, Award } from 'lucide-react';
+import { Wallet, TrendingUp, Landmark, DollarSign, Gift, Briefcase, Percent, AlertTriangle, Banknote, ArrowLeft, ArrowRight, Calendar, Target, CheckCircle2, Users, Award, Plus } from 'lucide-react';
 import { GroupGlobalSummary } from '@/app/admin/groups/[slug]/types';
+import LiquidityDetailModal from './LiquidityDetailModal';
 
 interface GeneralSummaryTabProps {
     groupGlobalSummary: GroupGlobalSummary;
@@ -29,6 +30,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
     const [isLoading, setIsLoading] = useState(true);
     const [distribution, setDistribution] = useState<any>(null);
     const [carryoverPrevMonth, setCarryoverPrevMonth] = useState<number | null>(null);
+    const [showLiquidityModal, setShowLiquidityModal] = useState(false);
 
     const navigateMonth = (dir: 'prev' | 'next') => {
         setSelectedDate(prev => {
@@ -219,18 +221,33 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
 
             {/* SECTION 1: Global Status */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-5 relative overflow-hidden shadow-xl shadow-slate-900/10">
-                    <div className="absolute -right-6 -top-6 w-28 h-28 bg-emerald-500/20 blur-3xl rounded-full mix-blend-screen pointer-events-none" />
+                <div
+                    onClick={() => {
+                        console.log('Liquidity card clicked');
+                        setShowLiquidityModal(true);
+                    }}
+                    className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-5 relative overflow-hidden shadow-xl shadow-slate-900/10 text-left transition-all hover:scale-[1.01] active:scale-95 group/card cursor-pointer select-none"
+                >
+                    <div className="absolute -right-6 -top-6 w-28 h-28 bg-emerald-500/20 blur-3xl rounded-full mix-blend-screen pointer-events-none group-hover/card:bg-emerald-500/30 transition-all" />
                     <div className="relative z-10">
-                        <p className="text-emerald-400 text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                            <Banknote className="w-3.5 h-3.5" /> Capital Disponible
-                        </p>
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-md tracking-widest uppercase">
+                                Capital Disponible
+                            </span>
+                            <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center group-hover/card:bg-emerald-500 group-hover/card:text-white transition-all">
+                                <Plus className="w-4 h-4" />
+                            </div>
+                        </div>
                         <p className="text-3xl font-black text-white mt-2 tracking-tighter">
                             {(isLoading || carryoverPrevMonth === null) ? '...' : fmt(availableCapital)}
                         </p>
                         <p className="text-[10px] font-medium text-slate-400 mt-1">
                             Arrastre: {(carryoverPrevMonth === null) ? '...' : fmt(carryoverPrevMonth)} + (Ingresos {MONTH_NAMES[selectedDate.getMonth()]} − Admin − Préstamos del mes)
                         </p>
+                        <div className="mt-3 flex items-center gap-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
+                            <span className="text-[9px] font-black text-emerald-400 uppercase tracking-widest">Ver detalle y ajustes</span>
+                            <ArrowRight className="w-3 h-3 text-emerald-400" />
+                        </div>
                     </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
@@ -492,6 +509,17 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
                     </div>
                 );
             })()}
+
+            {groupId && (
+                <LiquidityDetailModal
+                    isOpen={showLiquidityModal}
+                    onClose={() => setShowLiquidityModal(false)}
+                    groupId={groupId}
+                    period={monthString}
+                    officialCapital={availableCapital}
+                    monthLabel={monthLabel}
+                />
+            )}
         </div>
     );
 }

@@ -191,6 +191,25 @@ export class DatabaseService implements OnModuleInit {
             `);
             console.log('✅ Tabla system_config verificada');
 
+            // Liquidity Movements Table
+            try {
+                await this.pool.query(`
+                    CREATE TABLE IF NOT EXISTS liquidity_movements (
+                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                        group_id UUID REFERENCES savings_groups(id) ON DELETE CASCADE,
+                        type VARCHAR(10) NOT NULL CHECK (type IN ('in', 'out')),
+                        amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+                        description TEXT,
+                        period VARCHAR(7) NOT NULL, -- YYYY-MM
+                        date TIMESTAMP DEFAULT NOW(),
+                        created_at TIMESTAMP DEFAULT NOW()
+                    );
+                `);
+                console.log('✅ Tabla liquidity_movements verificada');
+            } catch (e) {
+                console.warn('⚠️ Nota migración liquidity_movements:', e.message);
+            }
+
         } catch (error) {
             console.error('❌ Error conectando a PostgreSQL:', error.message);
         }
