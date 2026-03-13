@@ -114,11 +114,34 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [members, fees, randomSeed]);
 
-    const handleCopy = (id: string, text: string) => {
-        navigator.clipboard.writeText(text);
-        setCopiedId(id);
-        toast.success('Mensaje copiado al portapapeles');
-        setTimeout(() => setCopiedId(null), 2000);
+    const handleCopy = async (id: string, text: string) => {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                // Fallback for insecure contexts (HTTP)
+                const textArea = document.createElement("textarea");
+                textArea.value = text;
+                textArea.style.position = "fixed";
+                textArea.style.left = "-9999px";
+                textArea.style.top = "-9999px";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                try {
+                    document.execCommand('copy');
+                } catch (err) {
+                    console.error('Fallback copy failed', err);
+                }
+                textArea.remove();
+            }
+            setCopiedId(id);
+            toast.success('Mensaje copiado al portapapeles');
+            setTimeout(() => setCopiedId(null), 2000);
+        } catch (err) {
+            console.error('Error al copiar:', err);
+            toast.error('No se pudo copiar el mensaje');
+        }
     };
 
     const handleWhatsApp = (phone: string, message: string) => {
