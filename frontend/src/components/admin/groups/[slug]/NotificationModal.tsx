@@ -126,7 +126,6 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                 const pending = Number(f.amount) - Number(f.paid_amount || 0);
                 const fine = Number(f.fine_amount || 0);
                 const concept = getTypeLabel(f.type);
-                const period = f.period ? ` (${f.period})` : '';
 
                 // Show due date for all items (as requested for maximum clarity)
                 let dueDateInfo = "";
@@ -156,13 +155,13 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
             // RENDER MESSAGE
             const formattedTotal = `$${total.toFixed(2)}`;
             const message = structure
-                .replace('{greeting}', greeting)
-                .replace('{intro}', intro)
-                .replace('{debt_list}', debtList.trim())
-                .replace('{total}', formattedTotal)
-                .replace('{policy}', policy)
-                .replace('{instruction}', instruction)
-                .replace('{closing}', closing)
+                .replace(/{greeting}/g, greeting)
+                .replace(/{intro}/g, intro)
+                .replace(/{debt_list}/g, debtList.trim())
+                .replace(/{total}/g, formattedTotal)
+                .replace(/{policy}/g, policy)
+                .replace(/{instruction}/g, instruction)
+                .replace(/{closing}/g, closing)
                 .trim();
 
             return {
