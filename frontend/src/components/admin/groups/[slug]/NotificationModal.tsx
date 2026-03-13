@@ -80,6 +80,28 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [randomSeed, setRandomSeed] = useState(0);
 
+    // Generate a range of months for selection
+    const availableMonths = useMemo(() => {
+        const months = [];
+        const start = new Date(currentTime);
+        start.setMonth(start.getMonth() - 12); // Last 12 months
+
+        for (let i = 0; i <= 15; i++) {
+            const d = new Date(start);
+            d.setMonth(d.getMonth() + i);
+            months.push({
+                label: d.toLocaleString('es-ES', { month: 'short', year: 'numeric' }),
+                value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+                date: new Date(d)
+            });
+        }
+        return months;
+    }, [currentTime]);
+
+    const [selectedMonth, setSelectedMonth] = useState(
+        `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`
+    );
+
     const getMemberFullName = (m: Member) => {
         return `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
     };
@@ -95,11 +117,10 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
     };
 
     const membersWithDebts = useMemo(() => {
-        const currentPeriodStr = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
-
         const userDebtsMap: Record<string, Fee[]> = {};
         fees.forEach(f => {
-            if (f.status !== 'paid' && (f.period || '') <= currentPeriodStr) {
+            // Filter by the SELECTED month
+            if (f.status !== 'paid' && (f.period || '') <= selectedMonth) {
                 const pending = Number(f.amount) - Number(f.paid_amount || 0);
                 if (pending > 0) {
                     if (!userDebtsMap[f.user_id]) userDebtsMap[f.user_id] = [];
@@ -117,8 +138,9 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
             let total = 0;
             const firstName = m.first_name || 'Miembro';
 
-            // Generate seed for this member to ensure variety
-            const s = index + randomSeed;
+            // Generate seed for this member to ensure variety (incorporating month into the seed)
+            const monthSeed = selectedMonth.split('-').reduce((acc, val) => acc + Number(val), 0);
+            const s = index + randomSeed + monthSeed;
 
             // Build debt list
             let debtList = "";
@@ -176,7 +198,7 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
         })
             .filter((m): m is NonNullable<typeof m> => m !== null)
             .sort((a, b) => a.name.localeCompare(b.name));
-    }, [members, fees, randomSeed, currentTime]);
+    }, [members, fees, randomSeed, selectedMonth]);
 
     const handleCopy = async (id: string, text: string) => {
         try {
@@ -250,6 +272,27 @@ export default function NotificationModal({ isOpen, onClose, members, fees, grou
                         >
                             <X className="w-6 h-6" />
                         </button>
+                    </div>
+                </div>
+
+                {/* Month Selector */}
+                <div className="px-6 py-3 bg-white border-b border-slate-100 shrink-0">
+                    <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide no-scrollbar">
+                        {availableMonths.map((m) => {
+                            const isActive = selectedMonth === m.value;
+                            return (
+                                <button
+                                    key={m.value}
+                                    onClick={() => setSelectedMonth(m.value)}
+                                    className={`px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${isActive
+                                        ? 'bg-slate-900 border-slate-900 text-white shadow-lg shadow-slate-200 scale-105'
+                                        : 'bg-white border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-600'
+                                        }`}
+                                >
+                                    {m.label}
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
 
