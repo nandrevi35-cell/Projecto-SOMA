@@ -199,6 +199,7 @@ export class DatabaseService implements OnModuleInit {
                         group_id UUID REFERENCES savings_groups(id) ON DELETE CASCADE,
                         type VARCHAR(10) NOT NULL CHECK (type IN ('in', 'out')),
                         amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+                        paid_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
                         description TEXT,
                         period VARCHAR(7) NOT NULL, -- YYYY-MM
                         date TIMESTAMP DEFAULT NOW(),

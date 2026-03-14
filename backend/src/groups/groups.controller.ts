@@ -90,4 +90,9 @@ export class GroupsController {
     deleteLiquidityMovement(@Param('id') id: string) {
         return this.groupsService.deleteLiquidityMovement(id);
     }
+
+    @Post('liquidity/movements/:id/pay')
+    payLiquidityMovement(@Param('id') id: string, @Body() body: { amount: number }) {
+        return this.groupsService.payLiquidityMovement(id, body.amount);
+    }
 }
