@@ -404,14 +404,15 @@ export class GroupsService {
         if (!group) throw new BadRequestException('Group not found');
 
         const query = `
-            INSERT INTO liquidity_movements (group_id, type, amount, description, period, date)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO liquidity_movements (group_id, type, amount, paid_amount, description, period, date)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *
         `;
         const res = await this.db.query(query, [
             group.id,
             data.type,
             data.amount,
+            0, // Initial paid_amount
             data.description,
             data.period,
             data.date ? new Date(data.date) : new Date()
@@ -423,5 +424,27 @@ export class GroupsService {
         const query = `DELETE FROM liquidity_movements WHERE id = $1 RETURNING id`;
         const res = await this.db.query(query, [id]);
         return { success: res.rows.length > 0 };
+    }
+
+    async payLiquidityMovement(id: string, payAmount: number) {
+        // Obtenemos el movimiento actual para saber tipo y montos
+        const moveRes = await this.db.query('SELECT * FROM liquidity_movements WHERE id = $1', [id]);
+        if (moveRes.rows.length === 0) throw new BadRequestException('Movimiento no encontrado');
+
+        const move = moveRes.rows[0];
+        const currentPaid = Number(move.paid_amount);
+        const totalAmount = Number(move.amount);
+
+        // Si payAmount es 0 o null, pagamos el total restante
+        const toPay = payAmount > 0 ? payAmount : (totalAmount - currentPaid);
+
+        // No permitimos pagar más del total (opcional, pero buena práctica)
+        const finalPaid = Math.min(totalAmount, currentPaid + toPay);
+
+        const res = await this.db.query(
+            'UPDATE liquidity_movements SET paid_amount = $1 WHERE id = $2 RETURNING *',
+            [finalPaid, id]
+        );
+        return res.rows[0];
     }
 }
