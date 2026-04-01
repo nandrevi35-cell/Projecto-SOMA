@@ -386,16 +386,16 @@ export class GroupsService {
         return { fees: result.rows };
     }
 
-    async getLiquidityMovements(slugOrId: string, period: string) {
+    async getLiquidityMovements(slugOrId: string) {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Group not found');
 
         const query = `
-            SELECT * FROM liquidity_movements 
-            WHERE group_id = $1 AND period = $2
+            SELECT * FROM liquidity_movements
+            WHERE group_id = $1
             ORDER BY date DESC, created_at DESC
         `;
-        const res = await this.db.query(query, [group.id, period]);
+        const res = await this.db.query(query, [group.id]);
         return res.rows;
     }
 

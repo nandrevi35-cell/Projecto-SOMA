@@ -52,7 +52,7 @@ export default function LiquidityDetailModal({
     const fetchMovements = async () => {
         setIsLoading(true);
         try {
-            const res = await fetch(`/api/admin/groups/${groupId}/liquidity/movements?period=${period}`);
+            const res = await fetch(`/api/admin/groups/${groupId}/liquidity/movements`);
             if (!res.ok) throw new Error('Failed to fetch');
             const data = await res.json();
             setMovements(data);
