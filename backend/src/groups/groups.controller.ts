@@ -77,8 +77,8 @@ export class GroupsController {
     }
 
     @Get(':id/liquidity/movements')
-    getLiquidityMovements(@Param('id') id: string, @Query('period') period: string) {
-        return this.groupsService.getLiquidityMovements(id, period);
+    getLiquidityMovements(@Param('id') id: string) {
+        return this.groupsService.getLiquidityMovements(id);
     }
 
     @Post(':id/liquidity/movements')
