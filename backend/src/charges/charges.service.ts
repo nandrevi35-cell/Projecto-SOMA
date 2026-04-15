@@ -65,6 +65,8 @@ export class ChargesService {
             await client.query('ROLLBACK');
             console.error('Error in smart bulk charges creation:', error);
             throw error;
+        } finally {
+            client.release();
         }
     }
 
@@ -593,6 +595,8 @@ export class ChargesService {
             await client.query('ROLLBACK');
             console.error('Batch payment processing failed:', error);
             throw error;
+        } finally {
+            client.release();
         }
     }
 
