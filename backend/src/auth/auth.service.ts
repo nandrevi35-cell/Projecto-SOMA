@@ -328,6 +328,8 @@ export class AuthService {
             await client.query('ROLLBACK');
             console.error('Error deleting user:', error);
             throw new BadRequestException('Error al eliminar usuario: ' + error.message);
+        } finally {
+            client.release();
         }
     }
 
@@ -360,6 +362,8 @@ export class AuthService {
             await client.query('ROLLBACK');
             console.error('Error in bulkDeleteUsers:', error);
             throw new BadRequestException('Error al realizar la eliminación masiva: ' + error.message);
+        } finally {
+            client.release();
         }
     }
 }
