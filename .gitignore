@@ -6,3 +6,12 @@ node_modules/
 
 # Prisma generated client
 generated/
+
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# Local credentials vault (never commit)
+SECRETS_VAULT.md
+.dokploy-tmp/

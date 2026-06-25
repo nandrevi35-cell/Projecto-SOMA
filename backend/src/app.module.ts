@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
@@ -11,7 +12,7 @@ import { ExtraActivitiesModule } from './extra-activities/extra-activities.modul
 import { WebhookModule } from './webhook/webhook.module';
 
 @Module({
-  imports: [TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, WebhookModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, WebhookModule],
   controllers: [AppController],
   providers: [AppService],
 })
