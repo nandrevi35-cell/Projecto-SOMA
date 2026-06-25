@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+
 export async function POST(request: Request) {
     try {
         const body = await request.json();
         const { id } = body;
 
-        const res = await fetch(`http://127.0.0.1:3001/auth/admin/approve/${id}`, {
+        const res = await fetch(`${BACKEND_URL}/auth/admin/approve/${id}`, {
             method: 'POST',
         });
 
