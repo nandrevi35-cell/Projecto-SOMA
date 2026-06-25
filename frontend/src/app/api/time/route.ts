@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from 'next/server';
 
-const BACKEND_URL = 'http://127.0.0.1:3001';
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
 
 export async function GET() {
     try {
