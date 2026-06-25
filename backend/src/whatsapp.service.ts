@@ -3,9 +3,8 @@ import { Injectable, Logger } from '@nestjs/common';
 @Injectable()
 export class WhatsAppService {
     private readonly logger = new Logger(WhatsAppService.name);
-    // Defaults based on common user setup, override with .env
-    private readonly apiUrl = process.env.EVOLUTION_API_URL || 'http://localhost:8080'; // Port 8080 is standard in user's docker-
-    private readonly apiKey = process.env.EVOLUTION_API_KEY || '***ELIMINADO***'; // Matched from user's n8n workflow
+    private readonly apiUrl = process.env.EVOLUTION_API_URL || 'http://localhost:8080';
+    private readonly apiKey = process.env.EVOLUTION_API_KEY ?? '';
     private readonly instanceName = process.env.EVOLUTION_INSTANCE_NAME || 'SOMA';
 
     async sendText(number: string, text: string): Promise<boolean> {

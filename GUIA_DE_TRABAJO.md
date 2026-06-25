@@ -22,8 +22,13 @@ Esta es la **única guía operativa** para SOMA. Contiene todo lo necesario para
 
 ### n8n & Evolution API (Infraestructura)
 - **n8n:** http://37.60.227.214:5678 (User: nixjosue | Pass: ***ELIMINADO***)
-- **Evolution:** http://37.60.227.214:8080 (API Key: ***ELIMINADO***)
+- **Evolution API:** solo accesible desde el propio servidor en 127.0.0.1:8080 (antes estaba abierto a internet en el puerto 8080, se cerró por seguridad)
+- **Evolution Manager (UI):** solo accesible desde el propio servidor en 127.0.0.1:8081 vía SSH tunnel (antes chocaba con el puerto 3000 del frontend de SOMA)
 - **pgAdmin:** http://37.60.227.214:5050 (Email: nandrevi35@gmail.com | Pass: ***ELIMINADO***)
+
+### Docker — Stacks separados (ver ServicioDB/)
+- **Datos (Postgres + Redis), levantar siempre primero:** `docker compose up -d`
+- **Automatización (Evolution + n8n + pgAdmin), depende de la red del stack de datos:** `docker compose -f docker-compose.automation.yml up -d`
 
 ---
 

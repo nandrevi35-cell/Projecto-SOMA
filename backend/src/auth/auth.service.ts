@@ -90,8 +90,8 @@ export class AuthService {
         const { identifier, password } = body;
 
         // 1. Admin Login
-        if (identifier === 'AdministracionSOMA') {
-            if (password === '***ELIMINADO***') {
+        if (identifier === process.env.ADMIN_USERNAME) {
+            if (password === process.env.ADMIN_PASSWORD) {
                 return { success: true, role: 'admin', token: 'admin-token-placeholder' };
             } else {
                 throw new BadRequestException('Credenciales de administrador incorrectas');
