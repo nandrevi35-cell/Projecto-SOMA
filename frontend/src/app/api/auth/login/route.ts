@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+
 export async function POST(request: Request) {
     try {
         const body = await request.json();
 
-        const res = await fetch('http://127.0.0.1:3001/auth/login', {
+        const res = await fetch(`${BACKEND_URL}/auth/login`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

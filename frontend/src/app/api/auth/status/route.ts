@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+
 export async function GET(request: NextRequest) {
     try {
         const { searchParams } = new URL(request.url);
@@ -10,7 +12,7 @@ export async function GET(request: NextRequest) {
         }
 
         // Forward request to backend
-        const response = await fetch(`http://127.0.0.1:3001/auth/check-status/${cedula}`);
+        const response = await fetch(`${BACKEND_URL}/auth/check-status/${cedula}`);
         const data = await response.json();
 
         return NextResponse.json(data, { status: response.status });

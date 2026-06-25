@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+
 export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
 
         // Forward request to backend
-        const response = await fetch('http://127.0.0.1:3001/auth/register', {
+        const response = await fetch(`${BACKEND_URL}/auth/register`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
