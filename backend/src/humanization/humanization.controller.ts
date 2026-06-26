@@ -1,10 +1,13 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { HumanizationService } from './humanization.service';
+import { Public } from '../common/decorators/public.decorator';
 
 @Controller('humanization')
 export class HumanizationController {
     constructor(private readonly humanService: HumanizationService) { }
 
+    // Llamado por el workflow de n8n vía red interna de Docker (sin JWT propio).
+    @Public()
     @Get('verification')
     getVerification(
         @Query('name') firstName: string,
@@ -28,6 +31,7 @@ export class HumanizationController {
         return this.humanService.getResponse('success', userData);
     }
 
+    @Public()
     @Get('approval')
     getApproval(
         @Query('name') firstName: string,

@@ -1,37 +1,45 @@
-import { Controller, Get, Post, Body, Param, Put, Query, Delete, Patch } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Put, Delete, Patch } from '@nestjs/common';
 import { LoansService } from './loans.service';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CreateLoanDto, UpdateLoanStatusDto, RestructureLoanDto } from './dto/loans.dto';
 
 @Controller('loans')
 export class LoansController {
     constructor(private readonly loansService: LoansService) { }
 
+    @Roles('admin')
     @Post()
-    async createLoan(@Body() dto: { groupId: string, userId: string, amount: number, interestRate: number, termMonths: number, notes?: string }) {
+    async createLoan(@Body() dto: CreateLoanDto) {
         return this.loansService.createLoan(dto);
     }
 
+    @Roles('admin', 'user')
     @Get('group/:groupId')
     async getLoansByGroup(@Param('groupId') groupId: string) {
         return this.loansService.getLoansByGroup(groupId);
     }
 
+    @Roles('admin')
     @Get('group/:groupId/liquidity')
     async getLiquidity(@Param('groupId') groupId: string) {
         return this.loansService.getLiquidity(groupId);
     }
 
+    @Roles('admin')
     @Put(':id/status')
-    async updateLoanStatus(@Param('id') id: string, @Body('status') status: 'approved' | 'active' | 'rejected' | 'paid') {
-        return this.loansService.updateLoanStatus(id, status);
+    async updateLoanStatus(@Param('id') id: string, @Body() body: UpdateLoanStatusDto) {
+        return this.loansService.updateLoanStatus(id, body.status);
     }
 
+    @Roles('admin')
     @Delete(':id')
     async deleteLoan(@Param('id') id: string) {
         return this.loansService.deleteLoan(id);
     }
 
+    @Roles('admin')
     @Patch(':id/restructure')
-    async restructureLoan(@Param('id') id: string, @Body('newTermMonths') newTermMonths: number) {
-        return this.loansService.restructureLoan(id, newTermMonths);
+    async restructureLoan(@Param('id') id: string, @Body() body: RestructureLoanDto) {
+        return this.loansService.restructureLoan(id, body.newTermMonths);
     }
 }

@@ -1,11 +1,19 @@
 import { Controller, Post, Req, Res, HttpStatus } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { exec } from 'child_process';
+import * as crypto from 'crypto';
+import { Public } from '../common/decorators/public.decorator';
 
 @Controller('webhook')
 export class WebhookController {
+    @Public()
     @Post('github')
     handleGithubWebhook(@Req() req: Request, @Res() res: Response) {
+        if (!this.isValidSignature(req)) {
+            console.warn('[SOMA Webhook] Firma inválida o ausente. Petición rechazada.');
+            return res.status(HttpStatus.UNAUTHORIZED).send('Invalid signature');
+        }
+
         const event = req.headers['x-github-event'];
 
         if (event === 'push') {
@@ -35,5 +43,25 @@ export class WebhookController {
         }
 
         res.status(HttpStatus.OK).send('Evento ignorado');
+    }
+
+    private isValidSignature(req: Request): boolean {
+        const secret = process.env.GITHUB_WEBHOOK_SECRET;
+        if (!secret) {
+            console.error('[SOMA Webhook] GITHUB_WEBHOOK_SECRET no configurado, rechazando por seguridad.');
+            return false;
+        }
+
+        const signatureHeader = req.headers['x-hub-signature-256'] as string | undefined;
+        const rawBody = (req as any).rawBody as Buffer | undefined;
+        if (!signatureHeader || !rawBody) return false;
+
+        const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+
+        const a = Buffer.from(signatureHeader);
+        const b = Buffer.from(expected);
+        if (a.length !== b.length) return false;
+
+        return crypto.timingSafeEqual(a, b);
     }
 }

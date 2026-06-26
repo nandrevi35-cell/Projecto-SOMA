@@ -1,17 +1,13 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-
-const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+import { backendFetch } from '@/lib/backendFetch';
 
 export async function POST(request: Request) {
     try {
         const body = await request.json();
 
-        const res = await fetch(`${BACKEND_URL}/auth/login`, {
+        const res = await backendFetch('/auth/login', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
             body: JSON.stringify(body),
         });
 
@@ -23,20 +19,22 @@ export async function POST(request: Request) {
             const sessionData = JSON.stringify({
                 role: data.role,
                 id: data.user?.id,
-                name: data.user?.first_name
+                name: data.user?.first_name,
+                token: data.token,
             });
 
             cookieStore.set('soma_session', sessionData, {
                 httpOnly: true,
-                secure: false, // Changed to false for non-SSL environment
+                secure: process.env.NODE_ENV === 'production',
                 sameSite: 'lax',
                 path: '/',
                 maxAge: 60 * 60 * 24 // 24 hours (Auto-logout will handle short term idle)
             });
         }
 
-        return NextResponse.json(data);
+        return NextResponse.json(data, { status: res.status });
     } catch (error) {
+        console.error('[auth/login] Error:', error);
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }

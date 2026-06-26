@@ -1,98 +1,114 @@
-import { Controller, Get, Post, Body, Param, Delete, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, ForbiddenException } from '@nestjs/common';
 import { GroupsService } from './groups.service';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
 
 @Controller('groups')
 export class GroupsController {
     constructor(private readonly groupsService: GroupsService) { }
 
+    @Roles('admin')
     @Get()
     getAllGroups() {
         return this.groupsService.getAllGroups();
     }
 
+    @Roles('admin')
     @Post()
-    createGroup(@Body() body: { name: string; members: string[]; icon?: string }) {
-        console.log('CONTROLLER createGroup Body:', body);
+    createGroup(@Body() body: CreateGroupDto) {
         return this.groupsService.createGroup(body.name, body.members, body.icon);
     }
 
+    @Roles('admin')
     @Post(':id/members')
-    addMembers(@Param('id') id: string, @Body() body: { members: string[] }) {
+    addMembers(@Param('id') id: string, @Body() body: AddMembersDto) {
         return this.groupsService.addMembers(id, body.members);
     }
 
+    @Roles('admin', 'user')
     @Get(':id')
     getGroup(@Param('id') id: string) {
         return this.groupsService.getGroup(id);
     }
 
+    @Roles('admin')
     @Delete(':id/members/:userId')
     removeMember(@Param('id') groupId: string, @Param('userId') userId: string) {
         return this.groupsService.removeMember(groupId, userId);
     }
 
+    @Roles('admin')
     @Delete(':id')
     deleteGroup(@Param('id') id: string) {
         return this.groupsService.deleteGroup(id);
     }
+
+    @Roles('admin', 'user')
     @Get('user/:userId')
-    getUserGroups(@Param('userId') userId: string) {
+    getUserGroups(@Param('userId') userId: string, @CurrentUser() currentUser: AuthUser) {
+        this.assertSelfOrAdmin(userId, currentUser);
         return this.groupsService.getUserGroups(userId);
     }
+
+    // Config es JSONB de forma libre (módulos activos/ajustes), no tiene un shape fijo
+    // por eso no se valida con un DTO estricto -- solo admins pueden tocarlo.
+    @Roles('admin')
     @Post(':id/config')
-    updateConfig(@Param('id') id: string, @Body() body: any) {
+    updateConfig(@Param('id') id: string, @Body() body: Record<string, unknown>) {
         return this.groupsService.updateGroupConfig(id, body);
     }
 
+    @Roles('admin')
     @Post(':id/members/:userId/family-head')
     assignFamilyHead(
-        @Param('id') groupId: string, // groupId is likely the slug in route? No, service handles slugOrId?
-        // Wait, removeMember calls removeMember(groupId, userId). Service expects ID for update queries in some cases.
-        // But getGroup handles slug. createGroup returns object.
-        // ensure assignFamilyHead handles logic.
-        // Actually, assignFamilyHead uses `groupId` directly in SQL: "WHERE group_id = $2".
-        // This means it MUST be a UUID.
-        // If the route passes a slug (e.g. /groups/my-group/...), then `id` param is "my-group".
-        // The service method `assignFamilyHead` expects `groupId` UUID.
-        // I should probably lookup the group first if it's a slug.
-        // Or I can update `assignFamilyHead` in service to verify/resolve group.
-        // Let's perform the resolution in service or assume the frontend passes ID?
-        // Frontend uses slugs in URL.
-        // So I should resolve it.
-        // I will first patch the service to resolve Slug to ID, similar to `addMembers`.
+        @Param('id') groupId: string,
         @Param('userId') userId: string,
-        @Body() body: { headId: string | null }
+        @Body() body: AssignFamilyHeadDto
     ) {
         return this.groupsService.assignFamilyHead(groupId, userId, body.headId);
     }
 
+    @Roles('admin')
     @Post(':id/fees')
-    generateFees(@Param('id') id: string, @Body() body: any) {
+    generateFees(@Param('id') id: string, @Body() body: GenerateFeesDto) {
         return this.groupsService.generateFees(id, body);
     }
 
+    @Roles('admin', 'user')
     @Get(':id/fees')
     getGroupFees(@Param('id') slugOrId: string) {
         return this.groupsService.getGroupFees(slugOrId);
     }
 
+    @Roles('admin')
     @Get(':id/liquidity/movements')
     getLiquidityMovements(@Param('id') id: string) {
         return this.groupsService.getLiquidityMovements(id);
     }
 
+    @Roles('admin')
     @Post(':id/liquidity/movements')
-    addLiquidityMovement(@Param('id') id: string, @Body() body: any) {
+    addLiquidityMovement(@Param('id') id: string, @Body() body: AddLiquidityMovementDto) {
         return this.groupsService.addLiquidityMovement(id, body);
     }
 
+    @Roles('admin')
     @Delete('liquidity/movements/:id')
     deleteLiquidityMovement(@Param('id') id: string) {
         return this.groupsService.deleteLiquidityMovement(id);
     }
 
+    @Roles('admin')
     @Post('liquidity/movements/:id/pay')
-    payLiquidityMovement(@Param('id') id: string, @Body() body: { amount: number }) {
+    payLiquidityMovement(@Param('id') id: string, @Body() body: PayLiquidityMovementDto) {
         return this.groupsService.payLiquidityMovement(id, body.amount);
+    }
+
+    private assertSelfOrAdmin(targetUserId: string, currentUser: AuthUser) {
+        if (currentUser.role !== 'admin' && currentUser.sub !== targetUserId) {
+            throw new ForbiddenException('No puedes acceder a los datos de otro usuario');
+        }
     }
 }

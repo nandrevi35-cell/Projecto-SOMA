@@ -1,21 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+import { backendFetch } from '@/lib/backendFetch';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
 
     try {
         const body = await req.json();
-        let { memberIds, months, groupConfig } = body;
+        const { memberIds, months, groupConfig } = body;
 
         // Get group ID and LATEST groupConfig from slug to avoid stale frontend data
-        const groupRes = await fetch(`${BACKEND_URL}/groups/${slug}`, { cache: 'no-store' });
+        const groupRes = await backendFetch(`/groups/${slug}`, { cache: 'no-store' });
         if (!groupRes.ok) return NextResponse.json({ error: 'Grupo no encontrado' }, { status: 404 });
         const group = await groupRes.json();
         const groupId = group.id;
 
-        // PRIORITY FIX: Trust the Frontend's config first. 
+        // PRIORITY FIX: Trust the Frontend's config first.
         // If the user sends a config in the request, they expect THAT config to be used for generation.
         // We only fallback to DB config if the frontend sent nothing key-wise.
         const hasFrontendConfig = groupConfig && Object.keys(groupConfig).length > 0;
@@ -91,7 +90,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
 
                 // 4. Loan Interest (Préstamos)
                 // Logic: Find active loans for this member and generate interest charge for the period
-                const activeLoans = await fetch(`${BACKEND_URL}/loans/group/${groupId}`, { cache: 'no-store' }).then(r => r.json());
+                const activeLoans = await backendFetch(`/loans/group/${groupId}`, { cache: 'no-store' }).then(r => r.json());
                 const memberLoans = activeLoans.filter((l: any) => l.user_id === memberId && (l.status === 'active' || l.status === 'approved'));
 
                 for (const loan of memberLoans) {
@@ -115,9 +114,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         }
 
         // Send to backend to create fees
-        const res = await fetch(`${BACKEND_URL}/charges/bulk`, {
+        const res = await backendFetch('/charges/bulk', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ charges: fees }),
         });
 
@@ -145,12 +143,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
 
     try {
         // Get group ID from slug
-        const groupRes = await fetch(`${BACKEND_URL}/groups/${slug}`, { cache: 'no-store' });
+        const groupRes = await backendFetch(`/groups/${slug}`, { cache: 'no-store' });
         if (!groupRes.ok) return NextResponse.json({ error: 'Grupo no encontrado' }, { status: 404 });
         const group = await groupRes.json();
 
         // Get fees for this group
-        const res = await fetch(`${BACKEND_URL}/charges/group/${group.id}`, { cache: 'no-store' });
+        const res = await backendFetch(`/charges/group/${group.id}`, { cache: 'no-store' });
 
         if (!res.ok) {
             return NextResponse.json({ fees: [] });

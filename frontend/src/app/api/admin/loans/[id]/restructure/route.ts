@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
-
-const BACKEND_URL = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3001';
+import { backendFetch } from '@/lib/backendFetch';
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const { id } = await params;
         const body = await request.json();
 
-        const res = await fetch(`${BACKEND_URL}/loans/${id}/restructure`, {
+        const res = await backendFetch(`/loans/${id}/restructure`, {
             method: 'PATCH',
-            headers: {
-                'Content-Type': 'application/json',
-            },
             body: JSON.stringify(body),
         });
 
