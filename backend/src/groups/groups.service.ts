@@ -386,16 +386,15 @@ export class GroupsService {
         return { fees: result.rows };
     }
 
-    async getLiquidityMovements(slugOrId: string) {
+    async getLiquidityMovements(slugOrId: string, period?: string) {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Group not found');
 
-        const query = `
-            SELECT * FROM liquidity_movements
-            WHERE group_id = $1
-            ORDER BY date DESC, created_at DESC
-        `;
-        const res = await this.db.query(query, [group.id]);
+        const query = period
+            ? `SELECT * FROM liquidity_movements WHERE group_id = $1 AND period = $2 ORDER BY date DESC, created_at DESC`
+            : `SELECT * FROM liquidity_movements WHERE group_id = $1 ORDER BY date DESC, created_at DESC`;
+        const params = period ? [group.id, period] : [group.id];
+        const res = await this.db.query(query, params);
         return res.rows;
     }
 
@@ -440,11 +439,18 @@ export class GroupsService {
 
         // No permitimos pagar más del total (opcional, pero buena práctica)
         const finalPaid = Math.min(totalAmount, currentPaid + toPay);
+        const appliedAmount = finalPaid - currentPaid;
 
         const res = await this.db.query(
             'UPDATE liquidity_movements SET paid_amount = $1 WHERE id = $2 RETURNING *',
             [finalPaid, id]
         );
+        if (appliedAmount > 0) {
+            await this.db.query(
+                'INSERT INTO liquidity_movement_payments (movement_id, amount, paid_at) VALUES ($1, $2, NOW())',
+                [id, appliedAmount]
+            );
+        }
         return res.rows[0];
     }
 }
