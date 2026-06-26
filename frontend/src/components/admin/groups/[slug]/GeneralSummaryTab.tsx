@@ -19,6 +19,7 @@ interface MonthlyMetrics {
         totalDisbursedAllTime: number;
         monthlyDisbursed: number;
         remainingBalance: number;
+        monthlyLiquidityNet: number;
     };
     yearlyBreakdown: { type: string; total: string; total_fines: string }[];
     yearlyBilled: { type: string; total_billed: string }[];
@@ -76,7 +77,8 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
             totalFinesLocal;
 
         const disbursed = data.global?.monthlyDisbursed || 0;
-        return totalCollectedLocal - adminCollected - disbursed;
+        const liquidityNet = data.global?.monthlyLiquidityNet || 0;
+        return totalCollectedLocal - adminCollected - disbursed + liquidityNet;
     };
 
     // Arrastre: suma neta desde Enero hasta el mes anterior (mismo año)
@@ -160,7 +162,8 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj;
     const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + totalFines;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCollectedMonth / totalProjectedMonth) * 100, 100) : 0;
-    const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed;
+    const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
+    const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed + monthlyLiquidityNet;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
     const CompactMetric = ({ icon: Icon, label, proj, coll, color }: {
