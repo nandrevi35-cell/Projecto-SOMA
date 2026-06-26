@@ -1,132 +1,150 @@
-import { Controller, Get, Post, Body, Param, Patch, Delete, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenException } from '@nestjs/common';
 import { ChargesService } from './charges.service';
+import { Public } from '../common/decorators/public.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, UpdateDueDateByPeriodDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
     constructor(private readonly chargesService: ChargesService) { }
 
+    @Public()
     @Get('ping')
     ping() {
         return { message: 'pong', timestamp: new Date() };
     }
 
+    @Roles('admin')
     @Post('bulk')
-    createBulkCharges(@Body() body: { charges: any[] }) {
+    createBulkCharges(@Body() body: CreateBulkChargesDto) {
         return this.chargesService.createBulkCharges(body.charges);
     }
 
+    @Roles('admin')
     @Post('batch-pay')
-    async batchPay(@Body() body: {
-        charges: { id: string, amount: number, fine?: number }[],
-        voucherUrl: string,
-        notes: string,
-        paidAt: string,
-        // OCR Fields
-        transactionId?: string,
-        originName?: string,
-        originAccount?: string,
-        destinationName?: string,
-        destinationAccount?: string,
-        bankName?: string,
-        rawText?: string,
-        groupId?: string
-    }) {
+    async batchPay(@Body() body: BatchPayDto) {
         return await this.chargesService.processBatchPayment(body);
     }
 
+    @Roles('admin')
     @Post('migrate-voucher-url')
     async migrateVoucherUrl() {
         return this.chargesService.migrateToMultiVouchers();
     }
 
-
+    @Roles('admin')
     @Get('group/:groupId')
     getChargesByGroup(@Param('groupId') groupId: string) {
         return this.chargesService.getChargesByGroup(groupId);
     }
 
+    @Roles('admin')
     @Get('group/:groupId/collections/:month')
     getMonthlyCollections(@Param('groupId') groupId: string, @Param('month') month: string) {
         return this.chargesService.getMonthlyCollections(groupId, month);
     }
 
+    @Roles('admin')
     @Get('group/:groupId/metrics/:month')
     getMonthlyMetrics(@Param('groupId') groupId: string, @Param('month') month: string) {
         return this.chargesService.getMonthlyMetrics(groupId, month);
     }
 
+    @Roles('admin')
     @Get('group/:groupId/distribution/:year')
     getInterestDistribution(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.chargesService.getInterestDistribution(groupId, Number(year));
     }
 
+    @Roles('admin')
     @Get('group/:groupId/global-collections')
     getGlobalCollections(@Param('groupId') groupId: string) {
         return this.chargesService.getGlobalCollections(groupId);
     }
 
+    @Roles('admin')
     @Get('group/:groupId/vouchers')
     getVouchersByGroup(@Param('groupId') groupId: string, @Query('period') period?: string) {
         return this.chargesService.getVouchersByGroup(groupId, period);
     }
 
+    @Roles('admin', 'user')
     @Get('user/:userId')
-    getChargesByUser(@Param('userId') userId: string) {
+    getChargesByUser(@Param('userId') userId: string, @CurrentUser() currentUser: AuthUser) {
+        this.assertSelfOrAdmin(userId, currentUser);
         return this.chargesService.getChargesByUser(userId);
     }
 
+    @Roles('admin', 'user')
     @Get('user/:userId/group/:groupId')
-    getChargesByUserInGroup(@Param('userId') userId: string, @Param('groupId') groupId: string) {
+    getChargesByUserInGroup(@Param('userId') userId: string, @Param('groupId') groupId: string, @CurrentUser() currentUser: AuthUser) {
+        this.assertSelfOrAdmin(userId, currentUser);
         return this.chargesService.getChargesByUserInGroup(userId, groupId);
     }
 
+    @Roles('admin')
     @Patch(':id/status')
-    async updateChargeStatus(@Param('id') id: string, @Body() body: { status: string, paidAmount?: number, fineAmount?: number, voucherUrl?: string, notes?: string, paidAt?: string }) {
-        console.log(`[PATCH] updateChargeStatus: ${id}`, { status: body.status, hasVoucher: !!body.voucherUrl, notesLen: body.notes?.length, paidAt: body.paidAt });
+    async updateChargeStatus(@Param('id') id: string, @Body() body: UpdateChargeStatusDto) {
         return await this.chargesService.updateChargeStatus(id, body.status, body.paidAmount, body.fineAmount, body.voucherUrl, body.notes, body.paidAt);
     }
 
+    @Roles('admin')
     @Delete(':id')
     deleteCharge(@Param('id') id: string) {
         return this.chargesService.deleteCharge(id);
     }
 
+    @Roles('admin')
     @Delete('voucher/by-url')
-    deleteVoucher(@Body() body: { voucherUrl: string }) {
+    deleteVoucher(@Body() body: DeleteVoucherDto) {
         return this.chargesService.deleteVoucher(body.voucherUrl);
     }
 
+    @Roles('admin')
     @Delete('voucher/:id')
     deleteVoucherById(@Param('id') id: string) {
         return this.chargesService.deleteVoucherById(id);
     }
 
+    @Roles('admin')
     @Delete(':id/revert')
     revertCharge(@Param('id') id: string) {
         return this.chargesService.revertVoucherByChargeId(id);
     }
 
+    @Roles('admin', 'user')
     @Get(':id/vouchers')
     getVouchersByCharge(@Param('id') id: string) {
         return this.chargesService.getVouchersByCharge(id);
     }
 
+    @Roles('admin')
     @Delete('allocation/:allocationId')
     deleteVoucherAllocation(@Param('allocationId') allocationId: string) {
         return this.chargesService.deleteVoucherAllocation(allocationId);
     }
 
+    @Roles('admin')
     @Delete('group/:groupId/period/:period')
     deleteMonthlyCharges(@Param('groupId') groupId: string, @Param('period') period: string) {
         return this.chargesService.deleteMonthlyCharges(groupId, period);
     }
 
+    @Roles('admin')
     @Patch('group/:groupId/period/:period/due-date')
     updateDueDateByPeriod(
         @Param('groupId') groupId: string,
         @Param('period') period: string,
-        @Body() body: { due_date: string, types?: string[] }
+        @Body() body: UpdateDueDateByPeriodDto
     ) {
         return this.chargesService.updateDueDateByPeriod(groupId, period, body.due_date, body.types);
+    }
+
+    private assertSelfOrAdmin(targetUserId: string, currentUser: AuthUser) {
+        if (currentUser.role !== 'admin' && currentUser.sub !== targetUserId) {
+            throw new ForbiddenException('No puedes acceder a los datos de otro usuario');
+        }
     }
 }

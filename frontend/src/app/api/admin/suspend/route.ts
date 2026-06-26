@@ -1,20 +1,6 @@
-import { NextResponse } from 'next/server';
-
-const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+import { proxyToBackend } from '@/lib/backendFetch';
 
 export async function POST(request: Request) {
-    try {
-        const body = await request.json();
-        const { id } = body;
-
-        const res = await fetch(`${BACKEND_URL}/auth/admin/suspend/${id}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' }
-        });
-
-        const data = await res.json();
-        return NextResponse.json(data);
-    } catch (error) {
-        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
-    }
+    const { id } = await request.json();
+    return proxyToBackend(`/auth/admin/suspend/${id}`, { method: 'POST' });
 }

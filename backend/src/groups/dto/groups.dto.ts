@@ -1,0 +1,81 @@
+import { Type } from 'class-transformer';
+import { ArrayMinSize, IsArray, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+
+export class CreateGroupDto {
+    @IsString()
+    name: string;
+
+    @IsArray()
+    @IsUUID('all', { each: true })
+    members: string[];
+
+    @IsOptional()
+    @IsString()
+    icon?: string;
+}
+
+export class AddMembersDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @IsUUID('all', { each: true })
+    members: string[];
+}
+
+export class AssignFamilyHeadDto {
+    @IsOptional()
+    @IsUUID()
+    headId: string | null;
+}
+
+export class GenerateFeesDto {
+    @IsNumber()
+    year: number;
+
+    @IsArray()
+    @IsString({ each: true })
+    months: string[];
+
+    @IsArray()
+    @IsUUID('all', { each: true })
+    members: string[];
+
+    @IsNumber()
+    @Min(0)
+    baseAmount: number;
+
+    @IsNumber()
+    @Min(0)
+    adminFee: number;
+
+    @IsNumber()
+    @Min(0)
+    agasajoAmount: number;
+
+    @IsNumber()
+    dueDateDay: number;
+}
+
+export class AddLiquidityMovementDto {
+    @IsIn(['in', 'out'])
+    type: 'in' | 'out';
+
+    @IsNumber()
+    @Min(0.01)
+    amount: number;
+
+    @IsString()
+    description: string;
+
+    @IsString()
+    period: string;
+
+    @IsOptional()
+    @IsISO8601()
+    date?: string;
+}
+
+export class PayLiquidityMovementDto {
+    @IsNumber()
+    @Min(0.01)
+    amount: number;
+}

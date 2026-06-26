@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+import { backendFetch } from '@/lib/backendFetch';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
@@ -8,15 +7,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     try {
         const body = await req.json();
         const { config, groupId } = body;
-
-        // Persist to backend
-        // We can use groupId or slug. The backend route is POST /groups/:id/config
         const targetId = groupId || slug;
 
-        const res = await fetch(`${BACKEND_URL}/groups/${targetId}/config`, {
+        const res = await backendFetch(`/groups/${targetId}/config`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(config) // backend expects the config object directly
+            body: JSON.stringify(config), // backend expects the config object directly
         });
 
         if (!res.ok) {
@@ -25,7 +20,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         }
 
         return NextResponse.json({ success: true, message: 'Configuración actualizada exitosamente' });
-
     } catch (error) {
         console.error('Error updating config:', error);
         return NextResponse.json({ error: 'Error updating config' }, { status: 500 });

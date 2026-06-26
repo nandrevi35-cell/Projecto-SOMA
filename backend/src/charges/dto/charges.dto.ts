@@ -1,0 +1,137 @@
+import { Type } from 'class-transformer';
+import { ArrayMinSize, IsArray, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+
+export class BulkChargeItemDto {
+    @IsUUID()
+    group_id: string;
+
+    @IsUUID()
+    user_id: string;
+
+    @IsString()
+    type: string;
+
+    @IsNumber()
+    @Min(0)
+    amount: number;
+
+    @IsString()
+    period: string;
+
+    @IsOptional()
+    @IsISO8601()
+    due_date?: string;
+}
+
+export class CreateBulkChargesDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @ValidateNested({ each: true })
+    @Type(() => BulkChargeItemDto)
+    charges: BulkChargeItemDto[];
+}
+
+export class BatchPayChargeItemDto {
+    @IsUUID()
+    id: string;
+
+    @IsNumber()
+    @Min(0.01)
+    amount: number;
+
+    @IsOptional()
+    @IsNumber()
+    @Min(0)
+    fine?: number;
+}
+
+export class BatchPayDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @ValidateNested({ each: true })
+    @Type(() => BatchPayChargeItemDto)
+    charges: BatchPayChargeItemDto[];
+
+    @IsString()
+    voucherUrl: string;
+
+    @IsString()
+    notes: string;
+
+    @IsISO8601()
+    paidAt: string;
+
+    @IsOptional()
+    @IsString()
+    transactionId?: string;
+
+    @IsOptional()
+    @IsString()
+    originName?: string;
+
+    @IsOptional()
+    @IsString()
+    originAccount?: string;
+
+    @IsOptional()
+    @IsString()
+    destinationName?: string;
+
+    @IsOptional()
+    @IsString()
+    destinationAccount?: string;
+
+    @IsOptional()
+    @IsString()
+    bankName?: string;
+
+    @IsOptional()
+    @IsString()
+    rawText?: string;
+
+    @IsOptional()
+    @IsUUID()
+    groupId?: string;
+}
+
+export class UpdateChargeStatusDto {
+    @IsIn(['pending', 'partial', 'paid'])
+    status: string;
+
+    @IsOptional()
+    @IsNumber()
+    @Min(0)
+    paidAmount?: number;
+
+    @IsOptional()
+    @IsNumber()
+    @Min(0)
+    fineAmount?: number;
+
+    @IsOptional()
+    @IsString()
+    voucherUrl?: string;
+
+    @IsOptional()
+    @IsString()
+    notes?: string;
+
+    @IsOptional()
+    @IsISO8601()
+    paidAt?: string;
+}
+
+export class DeleteVoucherDto {
+    @IsString()
+    voucherUrl: string;
+}
+
+export class UpdateDueDateByPeriodDto {
+    @IsISO8601()
+    due_date: string;
+
+    @IsOptional()
+    @IsArray()
+    @IsString({ each: true })
+    types?: string[];
+}

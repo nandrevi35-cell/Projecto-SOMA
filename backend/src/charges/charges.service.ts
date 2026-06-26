@@ -161,119 +161,128 @@ export class ChargesService {
     }
 
     async updateChargeStatus(chargeId: string, status: string, paidAmount?: number, fineAmount?: number, voucherUrl?: string, notes?: string, paidAt?: string) {
-        const currentChargeRes = await this.db.query('SELECT amount, paid_amount, fine_amount FROM charges WHERE id = $1', [chargeId]);
-        if (currentChargeRes.rows.length === 0) return { error: 'Charge not found' };
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
 
-        const current = currentChargeRes.rows[0];
-        const totalToPay = Number(current.amount);
-        const previouslyPaid = Number(current.paid_amount || 0);
-
-        let newStatus = status;
-        let finalPaidAmount = previouslyPaid;
-
-        if (paidAmount !== undefined) {
-            finalPaidAmount = previouslyPaid + Number(paidAmount);
-            if (finalPaidAmount >= totalToPay) {
-                newStatus = 'paid';
-            } else if (finalPaidAmount > 0) {
-                newStatus = 'partial';
-            }
-        }
-
-        if (voucherUrl && paidAmount !== undefined && Number(paidAmount) > 0) {
-            let voucherId;
-            let voucherDate = paidAt ? new Date(paidAt) : new Date();
-            let transactionId = null;
-
-            if (notes && notes.startsWith('{')) {
-                try {
-                    const parsed = JSON.parse(notes);
-                    if (parsed.recordedAt) voucherDate = new Date(parsed.recordedAt);
-                    if (parsed.transactionId) transactionId = parsed.transactionId;
-                } catch (e) { }
+            // Bloquea la fila del charge para que dos pagos simultáneos no se pisen al sumar paid_amount.
+            const currentChargeRes = await client.query('SELECT amount, paid_amount, fine_amount FROM charges WHERE id = $1 FOR UPDATE', [chargeId]);
+            if (currentChargeRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                return { error: 'Charge not found' };
             }
 
-            const vRes = await this.db.query(
-                `INSERT INTO vouchers (url, amount, notes, date, created_at) 
-                 VALUES ($1, $2, $3, $4, NOW()) 
-                 RETURNING id`,
-                [null, paidAmount, notes, voucherDate]
-            );
-            voucherId = vRes.rows[0].id;
+            const current = currentChargeRes.rows[0];
+            const totalToPay = Number(current.amount);
+            const previouslyPaid = Number(current.paid_amount || 0);
 
-            await this.db.query(
-                'INSERT INTO voucher_allocations (voucher_id, charge_id, amount) VALUES ($1, $2, $3)',
-                [voucherId, chargeId, paidAmount]
-            );
-        }
+            let newStatus = status;
+            let finalPaidAmount = previouslyPaid;
 
-        let query = `UPDATE charges SET status = $1, updated_at = NOW()`;
-        const params: any[] = [newStatus, chargeId];
-
-        if (newStatus === 'paid') {
-            if (paidAt) {
-                query += `, paid_at = $${params.length + 1}`;
-                params.push(paidAt);
-            } else {
-                query += `, paid_at = NOW()`;
+            if (paidAmount !== undefined) {
+                finalPaidAmount = previouslyPaid + Number(paidAmount);
+                if (finalPaidAmount >= totalToPay) {
+                    newStatus = 'paid';
+                } else if (finalPaidAmount > 0) {
+                    newStatus = 'partial';
+                }
             }
-        }
 
-        if (paidAmount !== undefined) {
-            query += `, paid_amount = $${params.length + 1}`;
-            params.push(finalPaidAmount);
-        }
+            if (voucherUrl && paidAmount !== undefined && Number(paidAmount) > 0) {
+                let voucherId;
+                let voucherDate = paidAt ? new Date(paidAt) : new Date();
 
-        if (fineAmount !== undefined) {
-            query += `, fine_amount = $${params.length + 1}`;
-            params.push(fineAmount);
-        }
+                if (notes && notes.startsWith('{')) {
+                    try {
+                        const parsed = JSON.parse(notes);
+                        if (parsed.recordedAt) voucherDate = new Date(parsed.recordedAt);
+                    } catch (e) { }
+                }
 
-        if (voucherUrl !== undefined) {
-            query += `, voucher_url = $${params.length + 1}`;
-            params.push(null);
-        }
+                const vRes = await client.query(
+                    `INSERT INTO vouchers (url, amount, notes, date, created_at)
+                     VALUES ($1, $2, $3, $4, NOW())
+                     RETURNING id`,
+                    [null, paidAmount, notes, voucherDate]
+                );
+                voucherId = vRes.rows[0].id;
 
-        if (notes !== undefined) {
-            query += `, notes = $${params.length + 1}`;
-            params.push(notes);
-        }
+                await client.query(
+                    'INSERT INTO voucher_allocations (voucher_id, charge_id, amount) VALUES ($1, $2, $3)',
+                    [voucherId, chargeId, paidAmount]
+                );
+            }
 
-        query += ` WHERE id = $2 RETURNING *`;
-        const result = await this.db.query(query, params);
-        const updatedCharge = result.rows[0];
+            let query = `UPDATE charges SET status = $1, updated_at = NOW()`;
+            const params: any[] = [newStatus, chargeId];
 
-        // Auto-complete loan: if this was a loan_payment and it's now paid, check if all cuotas are done
-        if (updatedCharge && updatedCharge.type === 'loan_payment' && updatedCharge.status === 'paid') {
-            try {
+            if (newStatus === 'paid') {
+                if (paidAt) {
+                    query += `, paid_at = $${params.length + 1}`;
+                    params.push(paidAt);
+                } else {
+                    query += `, paid_at = NOW()`;
+                }
+            }
+
+            if (paidAmount !== undefined) {
+                query += `, paid_amount = $${params.length + 1}`;
+                params.push(finalPaidAmount);
+            }
+
+            if (fineAmount !== undefined) {
+                query += `, fine_amount = $${params.length + 1}`;
+                params.push(fineAmount);
+            }
+
+            if (voucherUrl !== undefined) {
+                query += `, voucher_url = $${params.length + 1}`;
+                params.push(null);
+            }
+
+            if (notes !== undefined) {
+                query += `, notes = $${params.length + 1}`;
+                params.push(notes);
+            }
+
+            query += ` WHERE id = $2 RETURNING *`;
+            const result = await client.query(query, params);
+            const updatedCharge = result.rows[0];
+
+            // Auto-complete loan: if this was a loan_payment and it's now paid, check if all cuotas are done
+            if (updatedCharge && updatedCharge.type === 'loan_payment' && updatedCharge.status === 'paid') {
                 // Extract loan ID from notes (format: "Préstamo <uuid> — Cuota X/Y")
                 const loanIdMatch = updatedCharge.notes?.match(/Préstamo\s+([a-f0-9-]+)/i);
                 if (loanIdMatch) {
                     const loanId = loanIdMatch[1];
-                    // Count total and paid cuotas for this loan
-                    const cuotaStats = await this.db.query(
-                        `SELECT 
+                    const cuotaStats = await client.query(
+                        `SELECT
                         COUNT(*) as total,
                         COUNT(*) FILTER (WHERE status = 'paid') as paid
-                     FROM charges 
+                     FROM charges
                      WHERE type = 'loan_payment' AND notes ILIKE $1`,
                         [`%${loanId}%`]
                     );
                     const { total, paid } = cuotaStats.rows[0];
                     if (Number(total) > 0 && Number(paid) === Number(total)) {
-                        await this.db.query(
+                        await client.query(
                             `UPDATE loans SET status = 'paid', updated_at = NOW() WHERE id = $1 AND status != 'paid'`,
                             [loanId]
                         );
                         console.log(`[AUTO-COMPLETE] Loan ${loanId} marked as paid (${paid}/${total} cuotas)`);
                     }
                 }
-            } catch (err) {
-                console.error('[AUTO-COMPLETE] Error checking loan completion:', err);
             }
-        }
 
-        return updatedCharge;
+            await client.query('COMMIT');
+            return updatedCharge;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            console.error('Error en updateChargeStatus:', error);
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     async getVouchersByCharge(chargeId: string) {
@@ -289,43 +298,60 @@ export class ChargesService {
     }
 
     async deleteVoucherAllocation(allocationId: string) {
-        const allocRes = await this.db.query('SELECT * FROM voucher_allocations WHERE id = $1', [allocationId]);
-        if (allocRes.rows.length === 0) return { error: 'Allocation not found' };
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
 
-        const alloc = allocRes.rows[0];
-        const chargeId = alloc.charge_id;
-        const amountToRemove = Number(alloc.amount);
+            const allocRes = await client.query('SELECT * FROM voucher_allocations WHERE id = $1', [allocationId]);
+            if (allocRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                return { error: 'Allocation not found' };
+            }
 
-        await this.db.query('DELETE FROM voucher_allocations WHERE id = $1', [allocationId]);
+            const alloc = allocRes.rows[0];
+            const chargeId = alloc.charge_id;
+            const amountToRemove = Number(alloc.amount);
 
-        const chargeRes = await this.db.query('SELECT amount, paid_amount FROM charges WHERE id = $1', [chargeId]);
-        const charge = chargeRes.rows[0];
-        const totalAmount = Number(charge.amount);
-        const currentPaid = Number(charge.paid_amount || 0);
-        const newPaid = Math.max(0, currentPaid - amountToRemove);
+            await client.query('DELETE FROM voucher_allocations WHERE id = $1', [allocationId]);
 
-        let newStatus = 'pending';
-        if (newPaid >= totalAmount) newStatus = 'paid';
-        else if (newPaid > 0) newStatus = 'partial';
+            // Bloquea la fila del charge mientras se recalcula paid_amount para evitar
+            // que un pago concurrente lea un valor a medio actualizar.
+            const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [chargeId]);
+            const charge = chargeRes.rows[0];
+            const totalAmount = Number(charge.amount);
+            const currentPaid = Number(charge.paid_amount || 0);
+            const newPaid = Math.max(0, currentPaid - amountToRemove);
 
-        await this.db.query(
-            `UPDATE charges SET 
-                paid_amount = $1, 
-                status = $2, 
-                paid_at = CASE WHEN $2 = 'paid' THEN paid_at ELSE NULL END,
-                updated_at = NOW()
-             WHERE id = $3`,
-            [newPaid, newStatus, chargeId]
-        );
+            let newStatus = 'pending';
+            if (newPaid >= totalAmount) newStatus = 'paid';
+            else if (newPaid > 0) newStatus = 'partial';
 
-        const nextAlloc = await this.db.query(
-            'SELECT v.url FROM vouchers v JOIN voucher_allocations va ON v.id = va.voucher_id WHERE va.charge_id = $1 ORDER BY v.created_at DESC LIMIT 1',
-            [chargeId]
-        );
-        const nextUrl = nextAlloc.rows[0]?.url || null;
-        await this.db.query('UPDATE charges SET voucher_url = $1 WHERE id = $2', [nextUrl, chargeId]);
+            await client.query(
+                `UPDATE charges SET
+                    paid_amount = $1,
+                    status = $2,
+                    paid_at = CASE WHEN $2 = 'paid' THEN paid_at ELSE NULL END,
+                    updated_at = NOW()
+                 WHERE id = $3`,
+                [newPaid, newStatus, chargeId]
+            );
 
-        return { success: true, newPaid, newStatus };
+            const nextAlloc = await client.query(
+                'SELECT v.url FROM vouchers v JOIN voucher_allocations va ON v.id = va.voucher_id WHERE va.charge_id = $1 ORDER BY v.created_at DESC LIMIT 1',
+                [chargeId]
+            );
+            const nextUrl = nextAlloc.rows[0]?.url || null;
+            await client.query('UPDATE charges SET voucher_url = $1 WHERE id = $2', [nextUrl, chargeId]);
+
+            await client.query('COMMIT');
+            return { success: true, newPaid, newStatus };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            console.error('Error en deleteVoucherAllocation:', error);
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     async updateDueDateByPeriod(groupId: string, period: string, dueDate: string, types?: string[]) {
@@ -548,7 +574,9 @@ export class ChargesService {
             const voucherId = vRes.rows[0].id;
 
             for (const item of dto.charges) {
-                const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1', [item.id]);
+                // FOR UPDATE: bloquea la fila para que dos pagos en lote concurrentes
+                // sobre el mismo charge no se pisen al sumar paid_amount.
+                const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [item.id]);
                 if (chargeRes.rows.length === 0) continue;
 
                 const charge = chargeRes.rows[0];
