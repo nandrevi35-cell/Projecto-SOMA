@@ -91,14 +91,14 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
         const fetchCarryover = async () => {
             setCarryoverPrevMonth(null);
             try {
-                let carry = 0;
-                for (let m = 0; m < currentMonthIdx; m++) {
-                    const ms = `${year}-${String(m + 1).padStart(2, '0')}`;
+                const months = Array.from({ length: currentMonthIdx }, (_, m) => `${year}-${String(m + 1).padStart(2, '0')}`);
+                const results = await Promise.all(months.map(async (ms) => {
                     const res = await fetch(`/api/admin/charges/group/${groupId}/metrics/${ms}`);
                     if (!res.ok) throw new Error('Failed to fetch carryover metrics');
                     const data: MonthlyMetrics = await res.json();
-                    carry += computeMonthlyNet(data);
-                }
+                    return computeMonthlyNet(data);
+                }));
+                const carry = results.reduce((acc, n) => acc + n, 0);
                 if (!cancelled) setCarryoverPrevMonth(carry);
             } catch (err) {
                 console.error('Failed to fetch carryover:', err);
