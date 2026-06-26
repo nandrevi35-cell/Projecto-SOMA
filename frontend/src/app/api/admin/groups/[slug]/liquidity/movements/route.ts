@@ -8,8 +8,9 @@ export async function GET(
     const { slug } = await context.params;
     const { searchParams } = new URL(request.url);
     const period = searchParams.get('period');
+    const query = period ? `?period=${period}` : '';
 
-    return proxyToBackend(`/groups/${slug}/liquidity/movements?period=${period}`, { cache: 'no-store' });
+    return proxyToBackend(`/groups/${slug}/liquidity/movements${query}`, { cache: 'no-store' });
 }
 
 export async function POST(
