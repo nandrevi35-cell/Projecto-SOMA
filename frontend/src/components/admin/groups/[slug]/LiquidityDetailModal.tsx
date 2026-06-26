@@ -44,15 +44,15 @@ export default function LiquidityDetailModal({
     }, [isOpen]);
 
     useEffect(() => {
-        if (isOpen && groupId && period) {
+        if (isOpen && groupId) {
             fetchMovements();
         }
-    }, [isOpen, groupId, period]);
+    }, [isOpen, groupId]);
 
     const fetchMovements = async () => {
         setIsLoading(true);
         try {
-            const res = await fetch(`/api/admin/groups/${groupId}/liquidity/movements?period=${period}`);
+            const res = await fetch(`/api/admin/groups/${groupId}/liquidity/movements`);
             if (!res.ok) throw new Error('Failed to fetch');
             const data = await res.json();
             setMovements(data);
@@ -139,6 +139,10 @@ export default function LiquidityDetailModal({
         }
     };
 
+    const totalPending = movements
+        .filter(m => m.type === 'out')
+        .reduce((acc, m) => acc + (Number(m.amount) - Number(m.paid_amount)), 0);
+
     const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     if (!isOpen) return null;
@@ -181,13 +185,24 @@ export default function LiquidityDetailModal({
 
                 <div className="p-8 overflow-y-auto custom-scrollbar flex-1 space-y-8">
                     {/* Official Balance Section */}
-                    <div className="bg-slate-900 rounded-3xl p-6 text-white relative overflow-hidden shadow-xl">
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 blur-3xl rounded-full" />
-                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400 mb-1">Capital Oficial</p>
-                        <p className="text-3xl font-black tracking-tighter">{fmt(officialCapital)}</p>
-                        <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-1.5">
-                            <Info className="w-3 h-3" /> Basado en aportes, préstamos y movimientos del mes
-                        </p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="bg-slate-900 rounded-3xl p-6 text-white relative overflow-hidden shadow-xl">
+                            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 blur-3xl rounded-full" />
+                            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400 mb-1">Capital Oficial</p>
+                            <p className="text-3xl font-black tracking-tighter">{fmt(officialCapital)}</p>
+                            <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-1.5">
+                                <Info className="w-3 h-3" /> Basado en aportes, préstamos y movimientos del mes
+                            </p>
+                        </div>
+                        <div className="bg-white border-2 border-slate-100 rounded-3xl p-6 relative overflow-hidden flex flex-col justify-center">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Pendiente en Egresos (Todos los Meses)</p>
+                            <p className={`text-3xl font-black tracking-tighter ${totalPending > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                                {fmt(totalPending)}
+                            </p>
+                            <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-1.5">
+                                <Info className="w-3 h-3" /> Lo que aún falta por pagar, sin importar el mes
+                            </p>
+                        </div>
                     </div>
 
                     {/* Form Section */}
@@ -246,8 +261,8 @@ export default function LiquidityDetailModal({
                     {/* Movements List */}
                     <div className="space-y-4">
                         <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest px-2 flex justify-between items-center">
-                            <span>Movimientos del Mes</span>
-                            <span className="text-[10px] font-bold lowercase italic">* Ya incluidos en el Capital Oficial</span>
+                            <span>Todos los Movimientos</span>
+                            <span className="text-[10px] font-bold lowercase italic">* Cada uno ya impacta el Capital Oficial de su propio mes</span>
                         </h4>
 
                         <div className="space-y-2">
@@ -259,7 +274,7 @@ export default function LiquidityDetailModal({
                             ) : movements.length === 0 ? (
                                 <div className="py-12 bg-slate-50/50 rounded-3xl border-2 border-dashed border-slate-100 flex flex-col items-center gap-3">
                                     <Info className="w-8 h-8 text-slate-300" />
-                                    <p className="text-sm font-bold text-slate-400">No hay movimientos registrados para este mes.</p>
+                                    <p className="text-sm font-bold text-slate-400">No hay movimientos registrados.</p>
                                 </div>
                             ) : (
                                 movements.map((m) => {
@@ -284,7 +299,7 @@ export default function LiquidityDetailModal({
                                                         )}
                                                     </div>
                                                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                                                        {new Date(m.date).toLocaleDateString('es-ES', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' })}
+                                                        {new Date(m.date).toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                                                     </p>
                                                 </div>
                                                 <div className="text-right flex flex-col items-end">
