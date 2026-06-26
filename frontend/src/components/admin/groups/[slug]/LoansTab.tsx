@@ -1004,7 +1004,7 @@ export default function LoansTab({
                     paidCharges={fees.filter(f =>
                         f.type === 'loan_payment' &&
                         f.status === 'paid' &&
-                        (f.notes?.includes(restructuringLoan.id) || f.user_id === restructuringLoan.user_id)
+                        (f.loan_id === restructuringLoan.id || f.notes?.includes(restructuringLoan.id))
                     )}
                     onSuccess={() => {
                         handleRestructureSuccess();
