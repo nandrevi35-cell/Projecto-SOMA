@@ -140,12 +140,11 @@ export default function LiquidityDetailModal({
     };
 
     const totalIn = movements.filter(m => m.type === 'in').reduce((acc, m) => acc + Number(m.amount), 0);
-    const totalOut = movements.filter(m => m.type === 'out').reduce((acc, m) => acc + Number(m.amount), 0);
-    const totalPaid = movements.filter(m => m.type === 'out').reduce((acc, m) => acc + Number(m.paid_amount), 0);
+    const totalOutPaid = movements.filter(m => m.type === 'out').reduce((acc, m) => acc + Number(m.paid_amount), 0);
 
-    // El impacto real es el total de entradas menos lo que falta por pagar de las salidas
-    const netMovements = totalIn - (totalOut - totalPaid);
-    const adjustedTotal = officialCapital + netMovements;
+    // Estos movimientos ya están incluidos en officialCapital (el backend los suma/resta
+    // al calcular el capital del mes), así que aquí solo se muestran de forma informativa.
+    const netMovements = totalIn - totalOutPaid;
 
     const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -195,19 +194,17 @@ export default function LiquidityDetailModal({
                             <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400 mb-1">Capital Oficial</p>
                             <p className="text-3xl font-black tracking-tighter">{fmt(officialCapital)}</p>
                             <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-1.5">
-                                <Info className="w-3 h-3" /> Basado en aportes y préstamos
+                                <Info className="w-3 h-3" /> Aportes, préstamos y movimientos de este mes
                             </p>
                         </div>
                         <div className="bg-white border-2 border-slate-100 rounded-3xl p-6 relative overflow-hidden flex flex-col justify-center">
-                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Saldo Ajustado (con movimientos)</p>
-                            <p className={`text-3xl font-black tracking-tighter ${adjustedTotal >= 0 ? 'text-slate-800' : 'text-rose-600'}`}>
-                                {fmt(adjustedTotal)}
+                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Movimientos de este mes</p>
+                            <p className={`text-3xl font-black tracking-tighter ${netMovements >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                {netMovements >= 0 ? '+' : ''}{fmt(netMovements)}
                             </p>
-                            <div className="flex items-center gap-3 mt-2">
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${netMovements >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
-                                    {netMovements >= 0 ? '+' : ''}{fmt(netMovements)} en ajustes
-                                </span>
-                            </div>
+                            <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-1.5">
+                                <Info className="w-3 h-3" /> Ya incluido en el Capital Oficial
+                            </p>
                         </div>
                     </div>
 
@@ -267,8 +264,8 @@ export default function LiquidityDetailModal({
                     {/* Movements List */}
                     <div className="space-y-4">
                         <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest px-2 flex justify-between items-center">
-                            <span>Movimientos Independientes del Mes</span>
-                            <span className="text-[10px] font-bold lowercase italic">* No afectan la contabilidad oficial</span>
+                            <span>Movimientos del Mes</span>
+                            <span className="text-[10px] font-bold lowercase italic">* Afectan el Capital Oficial</span>
                         </h4>
 
                         <div className="space-y-2">
@@ -388,9 +385,9 @@ export default function LiquidityDetailModal({
 
                 {/* Footer Info */}
                 <div className="p-6 bg-slate-50 border-t border-slate-100 flex items-center justify-center gap-2">
-                    <span className="flex h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.5)]"></span>
+                    <span className="flex h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.5)]"></span>
                     <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">
-                        Los ajustes son locales y no alteran los reportes de cobranza oficial.
+                        Estos movimientos suman o restan directamente del Capital Oficial del grupo.
                     </p>
                 </div>
             </motion.div>
