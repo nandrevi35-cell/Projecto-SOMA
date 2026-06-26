@@ -2,6 +2,13 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 
+// @nestjs/schedule asume `crypto.randomUUID()` como global (disponible en Node 19+).
+// El runtime de producción está en Node 18, donde `crypto` no es global -- sin esto,
+// cualquier @Cron() sin `name` explícito tira el proceso entero al iniciar.
+if (typeof (globalThis as any).crypto === 'undefined') {
+  (globalThis as any).crypto = require('crypto').webcrypto ?? require('crypto');
+}
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableCors();
