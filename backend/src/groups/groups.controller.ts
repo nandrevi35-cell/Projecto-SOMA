@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Delete, Query, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, ForbiddenException } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -84,8 +84,8 @@ export class GroupsController {
 
     @Roles('admin')
     @Get(':id/liquidity/movements')
-    getLiquidityMovements(@Param('id') id: string, @Query('period') period?: string) {
-        return this.groupsService.getLiquidityMovements(id, period);
+    getLiquidityMovements(@Param('id') id: string) {
+        return this.groupsService.getLiquidityMovements(id);
     }
 
     @Roles('admin')
