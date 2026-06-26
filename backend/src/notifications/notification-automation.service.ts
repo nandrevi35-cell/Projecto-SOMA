@@ -45,7 +45,7 @@ export class NotificationAutomationService {
         private queue: NotificationQueueService,
     ) { }
 
-    @Cron('0 9 * * *')
+    @Cron('0 9 * * *', { name: 'notifications-daily-automation' })
     async handleDailyCron() {
         this.logger.log('Running daily notification automation check...');
         const res = await this.db.query(`SELECT * FROM notification_automation_config WHERE enabled = true`);
