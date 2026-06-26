@@ -4,8 +4,7 @@ import FineExplanationModal from './FineExplanationModal';
 import ReceiptOCRModal from './ReceiptOCRModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
 import VoucherHistoryModal from './VoucherHistoryModal';
-import NotificationModal from './NotificationModal';
-import { Bell, CreditCard, Search, ArrowLeft, Calendar, FileText, Receipt, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle } from 'lucide-react';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, Receipt, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle } from 'lucide-react';
 
 interface PagosTabProps {
     fees: Fee[];
@@ -41,7 +40,6 @@ export default function PagosTab({
     const [receiptImage, setReceiptImage] = useState<string | null>(null);
     const [voucherRefreshTrigger, setVoucherRefreshTrigger] = useState(0);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
-    const [showNotificationModal, setShowNotificationModal] = useState(false);
     // Local fine explanation for this tab's own modal
     const [localFineExplanation, setLocalFineExplanation] = useState<any>(null);
     // Monthly collection summary from voucher data
@@ -278,13 +276,6 @@ export default function PagosTab({
                             >
                                 <FileText className="w-5 h-5 text-slate-400" />
                                 Historial
-                            </button>
-                            <button
-                                onClick={() => setShowNotificationModal(true)}
-                                className="flex items-center gap-2 bg-white text-emerald-700 hover:text-emerald-900 border border-emerald-100 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-emerald-200 transition-all active:scale-95"
-                            >
-                                <Bell className="w-5 h-5 text-emerald-500" />
-                                Notificaciones
                             </button>
                             <button
                                 onClick={() => setShowReceiptModal(true)}
@@ -563,14 +554,6 @@ export default function PagosTab({
                 />
             )}
 
-            <NotificationModal
-                isOpen={showNotificationModal}
-                onClose={() => setShowNotificationModal(false)}
-                members={members}
-                fees={fees}
-                groupConfig={groupConfig}
-                currentTime={currentTime}
-            />
         </div>
     );
 }
