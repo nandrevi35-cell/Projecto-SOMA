@@ -992,11 +992,14 @@ export class ChargesService {
             WHERE group_id = $1 AND created_at <= $2
         `;
 
-        // Movimientos de liquidez de este mes (ingresos suman completos, egresos solo lo efectivamente pagado).
-        // Ahora afectan el capital oficial, no son solo un ajuste local.
+        // Movimientos de liquidez de este mes. Un egreso resta el monto COMPLETO desde que
+        // se registra (se reserva esa plata de inmediato), y se va "recuperando" a medida
+        // que se le registran pagos (paid_amount). Un ingreso suma completo siempre.
+        // net = total_in - (total_out - total_out_paid) = total_in - total_out + total_out_paid
         const monthlyLiquidityMovementsQuery = `
             SELECT
                 COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) as total_in,
+                COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) as total_out,
                 COALESCE(SUM(CASE WHEN type = 'out' THEN paid_amount ELSE 0 END), 0) as total_out_paid
             FROM liquidity_movements
             WHERE group_id = $1 AND period = $2
@@ -1154,8 +1157,9 @@ export class ChargesService {
         const remainingBalance = Number(globalRemainingRes.rows[0].remaining_balance || 0);
         const totalInvested = Number(totalInvestedRes.rows[0].total_invested || 0);
         const monthlyLiquidityIn = Number(monthlyLiquidityRes.rows[0].total_in || 0);
+        const monthlyLiquidityOut = Number(monthlyLiquidityRes.rows[0].total_out || 0);
         const monthlyLiquidityOutPaid = Number(monthlyLiquidityRes.rows[0].total_out_paid || 0);
-        const monthlyLiquidityNet = monthlyLiquidityIn - monthlyLiquidityOutPaid;
+        const monthlyLiquidityNet = monthlyLiquidityIn - (monthlyLiquidityOut - monthlyLiquidityOutPaid);
         // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que retorna)
         const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
         const availableLiquidity = physicalCash + remainingBalance;
