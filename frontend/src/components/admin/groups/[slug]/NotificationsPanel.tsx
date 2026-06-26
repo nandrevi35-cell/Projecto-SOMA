@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
-import { checkOverdue, calculateFine } from '@/utils/financialUtils';
+import { checkOverdue, calculateDaysOverdue, getFineConfig, calculateFineFromDays } from '@/utils/financialUtils';
 
 interface NotificationsPanelProps {
     members: Member[];
@@ -186,26 +186,42 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
             }
         });
 
-        const liveFineFor = (f: Fee): number => {
-            if (!checkOverdue(f, currentTime)) return Number(f.fine_amount || 0);
+        // Devuelve no solo el monto de la multa, sino la base y los días usados para calcularla,
+        // para poder explicarle al socio de dónde sale ese número (igual que el modal "Detalle
+        // de Multa" que ya usan los admins en Préstamos/Pagos).
+        const fineDetailsFor = (f: Fee) => {
+            const config = getFineConfig(f.type, groupConfig);
+            if (!checkOverdue(f, currentTime)) {
+                return { fine: Number(f.fine_amount || 0), base: Number(f.amount), days: 0, config };
+            }
+            let base = Number(f.amount);
             if (f.type === 'loan_payment') {
                 const loanId = (f as any).loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                 const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(f.user_id);
                 if (loan && Number(loan.amount) > 0) {
-                    const interest = Number(loan.amount) * (Number(loan.interest_rate) / 100);
-                    return calculateFine(interest, new Date(f.due_date), f.type, groupConfig, currentTime);
+                    base = Number(loan.amount) * (Number(loan.interest_rate) / 100);
                 }
             }
-            return calculateFine(Number(f.amount), new Date(f.due_date), f.type, groupConfig, currentTime);
+            const days = calculateDaysOverdue(new Date(f.due_date), currentTime);
+            const fine = calculateFineFromDays(base, days, config);
+            return { fine, base, days, config };
         };
 
-        const userDebtsMap: Record<string, (Fee & { liveFine: number })[]> = {};
+        type FeeWithFine = Fee & { liveFine: number; fineBase: number; fineDays: number; fineConfig: ReturnType<typeof getFineConfig> };
+        const userDebtsMap: Record<string, FeeWithFine[]> = {};
         fees.forEach(f => {
             if (f.status !== 'paid' && (f.period || '') <= selectedMonth) {
                 const pending = Number(f.amount) - Number(f.paid_amount || 0);
                 if (pending > 0) {
                     if (!userDebtsMap[f.user_id]) userDebtsMap[f.user_id] = [];
-                    userDebtsMap[f.user_id].push({ ...f, liveFine: liveFineFor(f) });
+                    const details = fineDetailsFor(f);
+                    userDebtsMap[f.user_id].push({
+                        ...f,
+                        liveFine: details.fine,
+                        fineBase: details.base,
+                        fineDays: details.days,
+                        fineConfig: details.config,
+                    });
                 }
             }
         });
@@ -225,7 +241,34 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
             const finedFees = sortedPending.filter(f => f.liveFine > 0);
             const unfinedFees = sortedPending;
 
-            const buildDebtList = (list: typeof sortedPending) => {
+            // Explica de dónde sale el monto de la multa (mismo desglose que ve el admin en el
+            // modal "Detalle de Multa"), para que el socio no tenga que preguntar por qué es ese valor.
+            const buildFineBreakdownLine = (f: typeof sortedPending[number]): string => {
+                const { fineBase: base, fineDays: days, fineConfig: config, liveFine: fine } = f;
+                const fineType = config.fineType || 'none';
+                switch (fineType) {
+                    case 'fixed':
+                        return `   ↳ Multa fija: $${(parseFloat(String(config.fineAmount)) || 0).toFixed(2)}`;
+                    case 'percentage_fixed': {
+                        const pct = parseFloat(String(config.finePercentage)) || 0;
+                        return `   ↳ Multa: $${base.toFixed(2)} × ${pct}% = $${fine.toFixed(2)}`;
+                    }
+                    case 'daily_simple': {
+                        const dailyPct = parseFloat(String(config.fineDailyPercentage)) || 0;
+                        return `   ↳ Multa: $${base.toFixed(2)} × ${dailyPct}%/día × ${days} días = $${fine.toFixed(2)}`;
+                    }
+                    case 'step_cumulative': {
+                        const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
+                        const dailyPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
+                        const extraDays = Math.max(0, days - 1);
+                        return `   ↳ Multa: ${initialPct}% inicial + ${dailyPct}%/día × ${extraDays} días adicionales = $${fine.toFixed(2)}`;
+                    }
+                    default:
+                        return '';
+                }
+            };
+
+            const buildDebtList = (list: typeof sortedPending, withBreakdown = false) => {
                 let debtList = "";
                 let total = 0;
                 list.forEach(f => {
@@ -243,6 +286,9 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     }
                     total += pending + fine;
                     debtList += `• ${concept}: $${pending.toFixed(2)}${dueDateInfo}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
+                    if (withBreakdown && fine > 0) {
+                        debtList += `${buildFineBreakdownLine(f)}\n`;
+                    }
                 });
                 return { debtList: debtList.trim(), total };
             };
@@ -279,7 +325,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
 
             // Candidato: Aviso de multa (solo cargos con multa > 0)
             if (finedFees.length > 0) {
-                const { debtList: fineDebtList, total: fineTotal } = buildDebtList(finedFees);
+                const { debtList: fineDebtList, total: fineTotal } = buildDebtList(finedFees, true);
                 const fineStructure = MATRIX.fineStructures[s % MATRIX.fineStructures.length];
                 const fineIntro = MATRIX.fineIntros[s % MATRIX.fineIntros.length];
                 const fineInstruction = MATRIX.fineInstructions[s % MATRIX.fineInstructions.length];
