@@ -1,92 +1,92 @@
-# 🚀 Guía de Trabajo - Proyecto SOMA (UNIFICADA)
+# 🚀 Guía de Trabajo - Proyecto SOMA
 
-Esta es la **única guía operativa** para SOMA. Contiene todo lo necesario para gestionar el sistema, base de datos, automatizaciones y el servidor.
-
----
-
-## 🔐 1. Credenciales y Acceso
-
-### Servidor VPS (Producción)
-- **IP:** 37.60.227.214 | **Usuario:** root | **Pass:** BlackDuty2026Services
-- **SSH:** ssh root@37.60.227.214
-
-### SOMA App (Admin)
-- **URL Prod:** http://37.60.227.214:3000
-- **Acceso Admin:** Ir a /login, hacer **5 clics** sobre el logo de SOMA.
-- **Usuario:** AdministracionSOMA | **Contraseña:** ***ELIMINADO***
-
-### Base de Datos (PostgreSQL en Docker)
-- **Contenedor:** evolution_postgres | **DB:** SOMAdb
-- **User:** nixjosue | **Pass:** ***ELIMINADO***
-- **Acceso:** docker exec -it evolution_postgres psql -U nixjosue -d SOMAdb
-
-### n8n & Evolution API (Infraestructura)
-- **n8n:** http://37.60.227.214:5678 (User: nixjosue | Pass: ***ELIMINADO***)
-- **Evolution API:** solo accesible desde el propio servidor en 127.0.0.1:8080 (antes estaba abierto a internet en el puerto 8080, se cerró por seguridad)
-- **Evolution Manager (UI):** solo accesible desde el propio servidor en 127.0.0.1:8081 vía SSH tunnel (antes chocaba con el puerto 3000 del frontend de SOMA)
-- **pgAdmin:** http://37.60.227.214:5050 (Email: nandrevi35@gmail.com | Pass: ***ELIMINADO***)
-
-### Docker — Stacks separados (ver ServicioDB/)
-- **Datos (Postgres + Redis), levantar siempre primero:** `docker compose up -d`
-- **Automatización (Evolution + n8n + pgAdmin), depende de la red del stack de datos:** `docker compose -f docker-compose.automation.yml up -d`
+Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves) **no están aquí** — viven en `SECRETS_VAULT.md` (local, gitignored, nunca se sube al repo).
 
 ---
 
-## 🛠️ 2. Gestión de Servicios
+## 🔐 1. Infraestructura (VPS + Dokploy)
 
-### PM2 (Procesos en Segundo Plano)
-| Servicio | Commando | Puerto |
-| :--- | :--- | :--- |
-| **Backend** | pm2 restart soma-backend | 3001 |
-| **Frontend** | pm2 restart soma-frontend | 3000 |
+El proyecto corre en un VPS administrado con **Dokploy** (PaaS self-hosted sobre Docker Swarm). No hay PM2 ni scripts de deploy manual — Dokploy reconstruye y reinicia los servicios automáticamente al hacer push a `dev`.
 
-### 🖥️ Gestión de Hardware (Laptop Servidor)
-- **Apagar pantalla:** echo 0 | sudo tee /sys/class/backlight/intel_backlight/brightness
-- **Encender pantalla:** echo 400 | sudo tee /sys/class/backlight/intel_backlight/brightness
+- **Panel Dokploy:** https://dokploy.bancasoma.site
+- **App SOMA (frontend):** https://bancasoma.site
+- **n8n (automatización WhatsApp):** https://n8n.bancasoma.site
+- **Evolution Manager (vincular WhatsApp):** https://evolution.bancasoma.site/manager/
+
+Acceso a cada uno: ver `SECRETS_VAULT.md`.
+
+### Acceso Admin de la App
+- Ir a `/login`, hacer **5 clics** sobre el logo de SOMA para revelar el formulario de admin.
+- Usuario: `AdministracionSOMA` | Password: ver `SECRETS_VAULT.md`.
+
+### Servicios desplegados en Dokploy
+| Servicio | Tipo | Notas |
+| --- | --- | --- |
+| soma-backend | Application (GitHub, rama `dev`, `/backend`) | NestJS, auto-deploy en push |
+| soma-frontend | Application (GitHub, rama `dev`, `/frontend`) | Next.js, auto-deploy en push |
+| soma-postgres | Database nativa | DB `SOMAdb` |
+| evolution-postgres | Database nativa | DB de Evolution API (WhatsApp) |
+| n8n-postgres | Database nativa | DB interna de n8n |
+| evolution-redis | Database nativa | Caché de Evolution API |
+| evolution-api | Application (imagen Docker) | API de WhatsApp |
+| n8n | Application (imagen Docker) | Automatización (verificación WhatsApp) |
 
 ---
 
-## 📂 3. Despliegue Automático
+## 🛠️ 2. Despliegue
 
-El servidor cuenta con un **Webhook** que despliega automáticamente al hacer push a la rama dev.
+No hay webhook custom ni `deploy.sh` — Dokploy tiene su propia integración con GitHub (vía GitHub App) que dispara el build automáticamente.
 
-1. **Programar** localmente.
-2. **Push:** git add . && git commit -m "..." && git push origin dev
-3. **Monitorear:** ssh root@37.60.227.214 "tail -f /root/soma-deploy.log"
-
----
-
-## 🔄 4. Herramientas Avanzadas
-
-### tmux (Sesiones Persistentes)
-- **Ver sesiones:** tmux ls
-- **Entrar a SOMA:** tmux attach -t soma
-- **Navegar:** Ctrl+B luego n (siguiente), p (anterior), d (salir sin cerrar).
-
-### Respaldo de Base de Datos
 ```bash
-docker exec evolution_postgres pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
+git add .
+git commit -m "..."
+git push origin dev
+```
+
+Eso es todo. Para ver el progreso del build o los logs en vivo, usar el panel de Dokploy (sección del servicio → Deployments / Logs).
+
+---
+
+## 🗄️ 3. Base de Datos
+
+Las migraciones de esquema viven en `backend/migrations/` (usando `node-pg-migrate`, no se recrean tablas en cada arranque del backend).
+
+```bash
+cd backend
+npm run migrate:up      # aplicar migraciones pendientes
+npm run migrate:down    # revertir la última
+npm run migrate:create -- nombre-de-la-migracion
+```
+
+Para conectarte directamente a `SOMAdb` en producción, usa la terminal del contenedor desde el panel de Dokploy (sección de la base de datos → Terminal), o por SSH:
+
+```bash
+docker exec -it <nombre-contenedor-soma-postgres> psql -U nixjosue -d SOMAdb
+```
+
+### Respaldo de base de datos
+```bash
+docker exec <contenedor-soma-postgres> pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
 ```
 
 ---
 
-## 🤖 5. Backup Workflow n8n (WhatsApp)
+## 🤖 4. WhatsApp (Evolution API + n8n)
 
-Para restaurar la verificación de WhatsApp, importa este JSON en n8n:
+La verificación de cédula por WhatsApp funciona así:
+1. El usuario escribe `"Mi cédula es: XXXXXXXXXX"` al número vinculado en Evolution API.
+2. Evolution reenvía el mensaje al webhook de n8n (`/webhook/SOMA`).
+3. El workflow **"Verificación Humanizada SOMA (Fixed)"** en n8n extrae la cédula, consulta `SOMAdb`, genera una respuesta humanizada (vía el backend), espera un delay aleatorio, y responde por WhatsApp.
 
-> [!TIP]
-> **Workflow:** SOMA - Verificación WhatsApp. Valida la cédula del socio contra SOMAdb cuando escribe "Mi cédula es XXXXXXXXXX".
+Si el número de WhatsApp se desvincula (cambio de servidor, expiración de sesión, etc.):
+1. Entrar a https://evolution.bancasoma.site/manager/ con la API key (ver vault).
+2. Seleccionar la instancia **SOMA** → Conectar → escanear el QR con el número correspondiente.
+3. Verificar que el webhook de la instancia siga apuntando al workflow de n8n (`/webhook/SOMA`) y que el workflow esté **activo**.
 
-```json
-{
-  "name": "SOMA - Verificación WhatsApp",
-  "nodes": [
-    { "parameters": { "path": "evolution-receiver" }, "type": "n8n-nodes-base.webhook", "position": [400, 300] },
-    { "parameters": { "jsCode": "/* Lógica de extracción de cédula */" }, "type": "n8n-nodes-base.code", "position": [620, 300] },
-    { "parameters": { "operation": "executeQuery", "query": "SELECT * FROM users WHERE cedula = '{{.cedula}}'" }, "type": "n8n-nodes-base.postgres", "position": [840, 300] }
-  ]
-}
+El workflow completo se puede exportar/respaldar desde la UI de n8n (menú de tres puntos del workflow → Download) o por CLI:
+```bash
+docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.json
 ```
 
 ---
-**Ultima Actualización:** Marzo 2026 - Sprint de Optimización Estructural
+**Última actualización:** 2026-06-25 — Migración completa a VPS nuevo (Dokploy) + hardening de seguridad del backend.
