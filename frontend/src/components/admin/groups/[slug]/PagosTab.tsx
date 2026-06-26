@@ -94,7 +94,16 @@ export default function PagosTab({
             daysOverdue: number;
             isCarry: boolean;
             chargeId: string;
+            fineBaseAmount: number;
         }[] = [];
+
+        const loansMap = new Map(loans.map((l: any) => [l.id, l]));
+        const userActiveLoanMap = new Map();
+        loans.forEach((l: any) => {
+            if (l.status === 'active' || l.status === 'approved') {
+                userActiveLoanMap.set(l.user_id, l);
+            }
+        });
 
         // Collect ALL charges from members (sortedMembers already includes fee, agasajo, adminFee, and loan_payment)
         members.forEach((m: any) => {
@@ -113,6 +122,17 @@ export default function PagosTab({
 
                 if (pending + fine <= 0) return;
 
+                // Las multas de préstamo se calculan solo sobre el interés, no sobre capital+interés
+                // (misma regla que LoansTab). Para el resto de tipos, la base sigue siendo el pendiente.
+                let fineBaseAmount = pending;
+                if (charge.type === 'loan_payment') {
+                    const loanId = charge.loan_id || charge.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
+                    const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(m.user_id || m.id);
+                    if (loan && Number(loan.amount) > 0) {
+                        fineBaseAmount = Number(loan.amount) * (Number(loan.interest_rate) / 100);
+                    }
+                }
+
                 const isAgasajoCarry = (charge.type === 'agasajo' || charge.type === 'Agasajo') && charge.period && charge.period < selectedMonthString;
 
                 rows.push({
@@ -130,6 +150,7 @@ export default function PagosTab({
                     daysOverdue: charge.daysOverdue || 0,
                     isCarry: isAgasajoCarry,
                     chargeId: charge.id,
+                    fineBaseAmount,
                 });
             });
         });
@@ -155,7 +176,7 @@ export default function PagosTab({
         });
 
         return filtered;
-    }, [members, searchQuery, selectedMonthDate]);
+    }, [members, searchQuery, selectedMonthDate, loans]);
 
     // Group rows by member for rowSpan rendering
     const groupedByMember = useMemo(() => {
@@ -446,8 +467,8 @@ export default function PagosTab({
                                                                         const configKey = configKeyMap[row.type] || 'fees';
                                                                         setLocalFineExplanation({
                                                                             show: true,
-                                                                            chargeType: row.typeLabel,
-                                                                            amount: row.pending,
+                                                                            chargeType: row.type === 'loan_payment' ? 'Cuota de Préstamo (Multa sobre Interés)' : row.typeLabel,
+                                                                            amount: row.fineBaseAmount,
                                                                             fullAmount: row.pending,
                                                                             dueDate: row.dueDate,
                                                                             daysOverdue: row.daysOverdue,
