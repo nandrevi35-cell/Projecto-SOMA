@@ -876,11 +876,12 @@ export class ChargesService {
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1
                   AND v.date < $2
+                  AND c.period <= $3
             )
-            SELECT 
-                CASE 
-                    WHEN type = 'loan_payment' THEN 'loan_capital' 
-                    ELSE type 
+            SELECT
+                CASE
+                    WHEN type = 'loan_payment' THEN 'loan_capital'
+                    ELSE type
                 END as type,
                 COALESCE(SUM(
                     CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
@@ -892,7 +893,7 @@ export class ChargesService {
 
             UNION ALL
 
-            SELECT 
+            SELECT
                 'loan_interest' as type,
                 COALESCE(SUM(
                     CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
@@ -1128,7 +1129,7 @@ export class ChargesService {
 
         const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes] = await Promise.all([
             this.db.query(billedToDateQuery, [groupId, month]),
-            this.db.query(collectedPriorQuery, [groupId, startDate]),
+            this.db.query(collectedPriorQuery, [groupId, startDate, month]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
             this.db.query(globalCollectedQuery, [groupId, endDate]),
             this.db.query(globalDisbursedQuery, [groupId, endDate]),
