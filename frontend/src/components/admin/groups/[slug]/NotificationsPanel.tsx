@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
+import { checkOverdue, calculateFine } from '@/utils/financialUtils';
 
 interface NotificationsPanelProps {
     members: Member[];
@@ -15,6 +16,7 @@ interface NotificationsPanelProps {
     groupConfig: any;
     currentTime: Date;
     groupId?: string;
+    loans?: any[];
 }
 
 // GENERATION MATRIX COMPONENTS — frases intercambiables para variar el mensaje y no repetir
@@ -121,7 +123,7 @@ interface LogRow {
     sent_at: string | null;
 }
 
-export default function NotificationsPanel({ members, fees, groupConfig, currentTime, groupId }: NotificationsPanelProps) {
+export default function NotificationsPanel({ members, fees, groupConfig, currentTime, groupId, loans = [] }: NotificationsPanelProps) {
     const [view, setView] = useState<'enviar' | 'historial'>('enviar');
     const [randomSeed, setRandomSeed] = useState(0);
     const [categoryFilter, setCategoryFilter] = useState<'all' | Category>('all');
@@ -171,14 +173,39 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
 
     // Genera, para cada socio con deuda, DOS candidatos posibles: uno de recordatorio de pago
     // (solo el monto pendiente) y uno de aviso de multa (solo si tiene multa > 0).
+    //
+    // La multa de un cargo vencido se calcula EN VIVO (días de atraso x config), igual que en
+    // Préstamos/Pagos -- fine_amount en la base solo se llena cuando el cargo ya se pagó, así
+    // que no sirve para detectar multas de cargos todavía pendientes.
     const candidates = useMemo(() => {
-        const userDebtsMap: Record<string, Fee[]> = {};
+        const loansMap = new Map(loans.map((l: any) => [l.id, l]));
+        const userActiveLoanMap = new Map();
+        loans.forEach((l: any) => {
+            if (l.status === 'active' || l.status === 'approved') {
+                userActiveLoanMap.set(l.user_id, l);
+            }
+        });
+
+        const liveFineFor = (f: Fee): number => {
+            if (!checkOverdue(f, currentTime)) return Number(f.fine_amount || 0);
+            if (f.type === 'loan_payment') {
+                const loanId = (f as any).loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
+                const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(f.user_id);
+                if (loan && Number(loan.amount) > 0) {
+                    const interest = Number(loan.amount) * (Number(loan.interest_rate) / 100);
+                    return calculateFine(interest, new Date(f.due_date), f.type, groupConfig, currentTime);
+                }
+            }
+            return calculateFine(Number(f.amount), new Date(f.due_date), f.type, groupConfig, currentTime);
+        };
+
+        const userDebtsMap: Record<string, (Fee & { liveFine: number })[]> = {};
         fees.forEach(f => {
             if (f.status !== 'paid' && (f.period || '') <= selectedMonth) {
                 const pending = Number(f.amount) - Number(f.paid_amount || 0);
                 if (pending > 0) {
                     if (!userDebtsMap[f.user_id]) userDebtsMap[f.user_id] = [];
-                    userDebtsMap[f.user_id].push(f);
+                    userDebtsMap[f.user_id].push({ ...f, liveFine: liveFineFor(f) });
                 }
             }
         });
@@ -195,15 +222,15 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
             const monthSeed = selectedMonth.split('-').reduce((acc, val) => acc + Number(val), 0);
             const s = index + randomSeed + monthSeed;
 
-            const finedFees = sortedPending.filter(f => Number(f.fine_amount || 0) > 0);
+            const finedFees = sortedPending.filter(f => f.liveFine > 0);
             const unfinedFees = sortedPending;
 
-            const buildDebtList = (list: Fee[]) => {
+            const buildDebtList = (list: typeof sortedPending) => {
                 let debtList = "";
                 let total = 0;
                 list.forEach(f => {
                     const pending = Number(f.amount) - Number(f.paid_amount || 0);
-                    const fine = Number(f.fine_amount || 0);
+                    const fine = f.liveFine;
                     const concept = getTypeLabel(f.type);
                     let dueDateInfo = "";
                     if (f.due_date) {
@@ -280,7 +307,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         });
 
         return result.sort((a, b) => a.name.localeCompare(b.name));
-    }, [members, fees, randomSeed, selectedMonth]);
+    }, [members, fees, randomSeed, selectedMonth, loans, groupConfig, currentTime]);
 
     const filteredCandidates = useMemo(() => {
         if (categoryFilter === 'all') return candidates;
@@ -382,6 +409,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     : `${selected.length} notificaciones encoladas para envío`
             );
             fetchQueueSize();
+            setView('historial');
+            fetchLogs();
         } catch (err) {
             console.error(err);
             toast.error('Error al enviar las notificaciones');
@@ -530,6 +559,18 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                             {dryRun ? 'Simular Envío' : 'Enviar'} ({selectedIds.size})
                         </button>
                     </div>
+
+                    {dryRun ? (
+                        <div className="px-6 py-3 bg-amber-50 border-b border-amber-100 flex items-center gap-2.5 text-amber-700 text-xs font-bold">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            Modo prueba activo: al enviar NO se manda ningún WhatsApp real. Se guarda en el Historial con estado &quot;Simulado&quot; para que veas exactamente qué se habría enviado. Apaga el switch cuando quieras enviar de verdad.
+                        </div>
+                    ) : (
+                        <div className="px-6 py-3 bg-emerald-50 border-b border-emerald-100 flex items-center gap-2.5 text-emerald-700 text-xs font-bold">
+                            <Send className="w-4 h-4 shrink-0" />
+                            Envío real activo: al enviar, los mensajes se encolan y se mandan de verdad por WhatsApp (uno cada 10-60s). Revisa el Historial para ver el resultado de cada uno.
+                        </div>
+                    )}
 
                     {/* List */}
                     <div className="p-6 bg-slate-50/30 space-y-3 max-h-[600px] overflow-y-auto">

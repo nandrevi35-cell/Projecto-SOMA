@@ -246,6 +246,7 @@ export default function GroupDetailPage() {
                             groupConfig={groupConfig}
                             currentTime={currentTime}
                             groupId={group.id}
+                            loans={loans}
                         />
                     ) : null}
                 </div>
