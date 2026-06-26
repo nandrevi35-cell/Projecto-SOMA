@@ -992,19 +992,6 @@ export class ChargesService {
             WHERE group_id = $1 AND created_at <= $2
         `;
 
-        // Movimientos de liquidez de este mes. Un egreso resta el monto COMPLETO desde que
-        // se registra (se reserva esa plata de inmediato), y se va "recuperando" a medida
-        // que se le registran pagos (paid_amount). Un ingreso suma completo siempre.
-        // net = total_in - (total_out - total_out_paid) = total_in - total_out + total_out_paid
-        const monthlyLiquidityMovementsQuery = `
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) as total_in,
-                COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) as total_out,
-                COALESCE(SUM(CASE WHEN type = 'out' THEN paid_amount ELSE 0 END), 0) as total_out_paid
-            FROM liquidity_movements
-            WHERE group_id = $1 AND period = $2
-        `;
-
         // Remaining balance on active/approved loans (for reference)
         const globalRemainingQuery = `
             SELECT COALESCE(SUM(
@@ -1119,7 +1106,7 @@ export class ChargesService {
         const yearStartMonth = `${year}-01`;
         const yearEndMonth = `${year}-12`;
 
-        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes] = await Promise.all([
+        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes] = await Promise.all([
             this.db.query(billedToDateQuery, [groupId, month]),
             this.db.query(collectedPriorQuery, [groupId, startDate]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
@@ -1129,8 +1116,7 @@ export class ChargesService {
             this.db.query(globalRemainingQuery, [groupId, endDate]),
             this.db.query(yearlyBreakdownQuery, [groupId, yearStart, yearEnd]),
             this.db.query(yearlyBilledQuery, [groupId, yearStartMonth, yearEndMonth]),
-            this.db.query(totalInvestedQuery, [groupId, endDate]),
-            this.db.query(monthlyLiquidityMovementsQuery, [groupId, month])
+            this.db.query(totalInvestedQuery, [groupId, endDate])
         ]);
 
         // Build projected = billed_to_date - collected_prior (per type)
@@ -1156,10 +1142,6 @@ export class ChargesService {
         const monthlyDisbursed = Number(monthlyDisbursedRes.rows[0].monthly_disbursed || 0);
         const remainingBalance = Number(globalRemainingRes.rows[0].remaining_balance || 0);
         const totalInvested = Number(totalInvestedRes.rows[0].total_invested || 0);
-        const monthlyLiquidityIn = Number(monthlyLiquidityRes.rows[0].total_in || 0);
-        const monthlyLiquidityOut = Number(monthlyLiquidityRes.rows[0].total_out || 0);
-        const monthlyLiquidityOutPaid = Number(monthlyLiquidityRes.rows[0].total_out_paid || 0);
-        const monthlyLiquidityNet = monthlyLiquidityIn - (monthlyLiquidityOut - monthlyLiquidityOutPaid);
         // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que retorna)
         const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
         const availableLiquidity = physicalCash + remainingBalance;
@@ -1174,7 +1156,6 @@ export class ChargesService {
                 totalInvested,
                 monthlyDisbursed,
                 remainingBalance,
-                monthlyLiquidityNet,
             },
             yearlyBreakdown: yearlyRes.rows,
             yearlyBilled: yearlyBilledRes.rows,
