@@ -1,0 +1,106 @@
+// Port de frontend/src/utils/financialUtils.ts -- mismas fórmulas, para que el cron de
+// notificaciones automáticas (que no puede ejecutar código de React) calcule la multa
+// exactamente igual que lo que el admin ve en Préstamos/Pagos/Notificaciones.
+
+export interface FineConfig {
+    fineType?: 'none' | 'fixed' | 'percentage_fixed' | 'daily_simple' | 'step_cumulative';
+    fineAmount?: number | string;
+    finePercentage?: number | string;
+    fineDailyPercentage?: number | string;
+    fineInitialPercentage?: number | string;
+    fineDailyPercentageStep?: number | string;
+}
+
+export interface ChargeLike {
+    type: string;
+    status: string;
+    due_date: string | Date;
+}
+
+export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig => {
+    const type = (chargeType || '').toLowerCase();
+    if (type === 'agasajo') return groupConfig?.agasajo || {};
+    if (type === 'loan_payment' || type === 'préstamo' || type === 'prestamo') return groupConfig?.loans || {};
+    if (type === 'extra_activity') return groupConfig?.extraActivity || groupConfig?.agasajo || {};
+    return groupConfig?.fees || {};
+};
+
+export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
+    if (charge.status !== 'pending' && charge.status !== 'partial') return false;
+    if (charge.type === 'adminFee' || charge.type === 'Gestión') return false;
+
+    const dueDate = new Date(charge.due_date);
+    const dueYear = dueDate.getFullYear();
+    const dueMonth = dueDate.getMonth();
+    const dueDay = dueDate.getDate();
+
+    const currentYear = currentTime.getFullYear();
+    const currentMonth = currentTime.getMonth();
+    const currentDay = currentTime.getDate();
+
+    return currentYear > dueYear ||
+        (currentYear === dueYear && currentMonth > dueMonth) ||
+        (currentYear === dueYear && currentMonth === dueMonth && currentDay > dueDay);
+};
+
+export const calculateDaysOverdue = (dueDate: Date, currentTime: Date): number => {
+    const dueNorm = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
+    const nowNorm = new Date(currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate());
+    if (nowNorm.getTime() <= dueNorm.getTime()) return 0;
+    const diffTime = nowNorm.getTime() - dueNorm.getTime();
+    return Math.floor(diffTime / (1000 * 60 * 60 * 24));
+};
+
+export const calculateFineFromDays = (baseAmount: number, daysOverdue: number, config: FineConfig): number => {
+    if (daysOverdue <= 0) return 0;
+    const fineType = config.fineType || 'none';
+    if (fineType === 'none') return 0;
+
+    switch (fineType) {
+        case 'fixed':
+            return parseFloat(String(config.fineAmount)) || 0;
+        case 'percentage_fixed': {
+            const pct = parseFloat(String(config.finePercentage)) || 0;
+            return baseAmount * (pct / 100);
+        }
+        case 'daily_simple': {
+            const dailyPct = parseFloat(String(config.fineDailyPercentage)) || 0;
+            return baseAmount * (dailyPct / 100) * daysOverdue;
+        }
+        case 'step_cumulative': {
+            const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
+            const dailyStepPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
+            const initialFine = baseAmount * (initialPct / 100);
+            const extraDays = Math.max(0, daysOverdue - 1);
+            const dailyFine = baseAmount * (dailyStepPct / 100) * extraDays;
+            return initialFine + dailyFine;
+        }
+        default:
+            return 0;
+    }
+};
+
+/** Línea explicando de dónde sale el monto de la multa (mismo desglose que ve el admin). */
+export const buildFineBreakdownLine = (base: number, days: number, config: FineConfig, fine: number): string => {
+    const fineType = config.fineType || 'none';
+    switch (fineType) {
+        case 'fixed':
+            return `   ↳ Multa fija: $${(parseFloat(String(config.fineAmount)) || 0).toFixed(2)}`;
+        case 'percentage_fixed': {
+            const pct = parseFloat(String(config.finePercentage)) || 0;
+            return `   ↳ Multa: $${base.toFixed(2)} × ${pct}% = $${fine.toFixed(2)}`;
+        }
+        case 'daily_simple': {
+            const dailyPct = parseFloat(String(config.fineDailyPercentage)) || 0;
+            return `   ↳ Multa: $${base.toFixed(2)} × ${dailyPct}%/día × ${days} días = $${fine.toFixed(2)}`;
+        }
+        case 'step_cumulative': {
+            const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
+            const dailyPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
+            const extraDays = Math.max(0, days - 1);
+            return `   ↳ Multa: ${initialPct}% inicial + ${dailyPct}%/día × ${extraDays} días adicionales = $${fine.toFixed(2)}`;
+        }
+        default:
+            return '';
+    }
+};
