@@ -52,7 +52,7 @@ export default function LiquidityDetailModal({
     const fetchMovements = async () => {
         setIsLoading(true);
         try {
-            const res = await fetch(`/api/admin/groups/${groupId}/liquidity/movements`);
+            const res = await fetch(`/api/admin/groups/${groupId}/liquidity/movements?period=${period}`);
             if (!res.ok) throw new Error('Failed to fetch');
             const data = await res.json();
             setMovements(data);
@@ -140,11 +140,13 @@ export default function LiquidityDetailModal({
     };
 
     const totalIn = movements.filter(m => m.type === 'in').reduce((acc, m) => acc + Number(m.amount), 0);
+    const totalOut = movements.filter(m => m.type === 'out').reduce((acc, m) => acc + Number(m.amount), 0);
     const totalOutPaid = movements.filter(m => m.type === 'out').reduce((acc, m) => acc + Number(m.paid_amount), 0);
 
-    // Estos movimientos ya están incluidos en officialCapital (el backend los suma/resta
-    // al calcular el capital del mes), así que aquí solo se muestran de forma informativa.
-    const netMovements = totalIn - totalOutPaid;
+    // Un egreso resta el monto completo desde que se registra (pendiente) y se va
+    // "recuperando" a medida que se le registran pagos. Misma fórmula que usa el backend
+    // para el Capital Oficial — esto es solo el desglose informativo de ese mismo número.
+    const netMovements = totalIn - (totalOut - totalOutPaid);
 
     const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
