@@ -992,6 +992,26 @@ export class ChargesService {
             WHERE group_id = $1 AND created_at <= $2
         `;
 
+        // Movimientos de liquidez de ESTE mes (período de origen): un ingreso suma completo,
+        // un egreso resta su monto completo desde que se registra (se reserva de inmediato).
+        const monthlyLiquidityMovementsQuery = `
+            SELECT
+                COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) as total_in,
+                COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) as total_out
+            FROM liquidity_movements
+            WHERE group_id = $1 AND period = $2
+        `;
+
+        // Pagos registrados contra egresos pendientes que cayeron EN ESTE mes (sin importar en
+        // qué mes se registró el egreso original) -- así un egreso de junio que se paga en julio
+        // "recupera" el capital en julio, no en junio.
+        const monthlyLiquidityPaymentsQuery = `
+            SELECT COALESCE(SUM(p.amount), 0) as total_paid
+            FROM liquidity_movement_payments p
+            JOIN liquidity_movements m ON p.movement_id = m.id
+            WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY-MM') = $2
+        `;
+
         // Remaining balance on active/approved loans (for reference)
         const globalRemainingQuery = `
             SELECT COALESCE(SUM(
@@ -1106,7 +1126,7 @@ export class ChargesService {
         const yearStartMonth = `${year}-01`;
         const yearEndMonth = `${year}-12`;
 
-        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes] = await Promise.all([
+        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes] = await Promise.all([
             this.db.query(billedToDateQuery, [groupId, month]),
             this.db.query(collectedPriorQuery, [groupId, startDate]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
@@ -1116,7 +1136,9 @@ export class ChargesService {
             this.db.query(globalRemainingQuery, [groupId, endDate]),
             this.db.query(yearlyBreakdownQuery, [groupId, yearStart, yearEnd]),
             this.db.query(yearlyBilledQuery, [groupId, yearStartMonth, yearEndMonth]),
-            this.db.query(totalInvestedQuery, [groupId, endDate])
+            this.db.query(totalInvestedQuery, [groupId, endDate]),
+            this.db.query(monthlyLiquidityMovementsQuery, [groupId, month]),
+            this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month])
         ]);
 
         // Build projected = billed_to_date - collected_prior (per type)
@@ -1142,6 +1164,10 @@ export class ChargesService {
         const monthlyDisbursed = Number(monthlyDisbursedRes.rows[0].monthly_disbursed || 0);
         const remainingBalance = Number(globalRemainingRes.rows[0].remaining_balance || 0);
         const totalInvested = Number(totalInvestedRes.rows[0].total_invested || 0);
+        const monthlyLiquidityIn = Number(monthlyLiquidityRes.rows[0].total_in || 0);
+        const monthlyLiquidityOut = Number(monthlyLiquidityRes.rows[0].total_out || 0);
+        const monthlyLiquidityPaid = Number(monthlyLiquidityPaymentsRes.rows[0].total_paid || 0);
+        const monthlyLiquidityNet = monthlyLiquidityIn - monthlyLiquidityOut + monthlyLiquidityPaid;
         // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que retorna)
         const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
         const availableLiquidity = physicalCash + remainingBalance;
@@ -1156,6 +1182,7 @@ export class ChargesService {
                 totalInvested,
                 monthlyDisbursed,
                 remainingBalance,
+                monthlyLiquidityNet,
             },
             yearlyBreakdown: yearlyRes.rows,
             yearlyBilled: yearlyBilledRes.rows,
