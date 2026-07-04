@@ -281,25 +281,53 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
             const buildDebtList = (list: typeof sortedPending, withBreakdown = false) => {
                 let debtList = "";
                 let total = 0;
-                list.forEach(f => {
+
+                const formatDue = (f: (typeof list)[0]) => {
+                    if (!f.due_date) return "";
+                    try {
+                        const p = f.due_date.split('T')[0].split('-');
+                        return p.length === 3 ? ` *(Límite: ${p[2]}/${p[1]}/${p[0]})*` : "";
+                    } catch { return ""; }
+                };
+
+                // Ítems con multa activa: siempre individuales + desglose
+                const fineItems = list.filter(f => f.liveFine > 0);
+                // Ítems sin multa: agrupar por tipo si hay más de uno del mismo
+                const cleanItems = list.filter(f => f.liveFine === 0);
+
+                type Group = { subtotal: number; count: number; concept: string; single: (typeof list)[0] | null };
+                const groups = new Map<string, Group>();
+                cleanItems.forEach(f => {
+                    const pending = Number(f.amount) - Number(f.paid_amount || 0);
+                    if (!groups.has(f.type)) {
+                        groups.set(f.type, { subtotal: 0, count: 0, concept: getTypeLabel(f.type), single: f });
+                    }
+                    const g = groups.get(f.type)!;
+                    g.subtotal += pending;
+                    g.count += 1;
+                    if (g.count > 1) g.single = null; // múltiples → sin fecha individual
+                    total += pending;
+                });
+
+                for (const [, g] of groups) {
+                    if (g.count === 1 && g.single) {
+                        debtList += `• ${g.concept}: $${g.subtotal.toFixed(2)}${formatDue(g.single)}\n`;
+                    } else {
+                        debtList += `• ${g.concept} (${g.count} cuotas): $${g.subtotal.toFixed(2)}\n`;
+                    }
+                }
+
+                fineItems.forEach(f => {
                     const pending = Number(f.amount) - Number(f.paid_amount || 0);
                     const fine = f.liveFine;
-                    const concept = getTypeLabel(f.type);
-                    let dueDateInfo = "";
-                    if (f.due_date) {
-                        try {
-                            const dateParts = f.due_date.split('T')[0].split('-');
-                            if (dateParts.length === 3) {
-                                dueDateInfo = ` *(Límite: ${dateParts[2]}/${dateParts[1]}/${dateParts[0]})*`;
-                            }
-                        } catch { /* ignore */ }
-                    }
                     total += pending + fine;
-                    debtList += `• ${concept}: $${pending.toFixed(2)}${dueDateInfo}${fine > 0 ? ` (+ $${fine.toFixed(2)} multa)` : ''}\n`;
-                    if (withBreakdown && fine > 0) {
-                        debtList += `${buildFineBreakdownLine(f)}\n`;
+                    debtList += `• ${getTypeLabel(f.type)}: $${pending.toFixed(2)}${formatDue(f)} (+ $${fine.toFixed(2)} multa)\n`;
+                    if (withBreakdown) {
+                        const breakdown = buildFineBreakdownLine(f);
+                        if (breakdown) debtList += `${breakdown}\n`;
                     }
                 });
+
                 return { debtList: debtList.trim(), total };
             };
 
