@@ -4,7 +4,7 @@ import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, ChargeLike } from './fine-utils';
-import { buildConsolidatedMessage, DebtLine } from './message-builder';
+import { buildConsolidatedMessage, DebtLine, DayContext } from './message-builder';
 
 const getTypeLabel = (type: string): string => {
     switch (type) {
@@ -165,22 +165,33 @@ export class NotificationAutomationService {
 
         let sent = 0;
 
+        // Tipos que SÍ generan multa y disparan notificación por sí solos.
+        const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment';
+
         for (const [userId, charges] of byUser) {
-            const paymentItems: DebtLine[] = [];
-            const fineItemsToday: DebtLine[] = [];
+            const paymentItems: DebtLine[] = [];   // aporte/préstamo aún no vencido
+            const fineFresh: DebtLine[] = [];       // multa del período actual (recién vencida)
+            const fineCarried: DebtLine[] = [];     // multa arrastrada de períodos anteriores
+            const infoItems: DebtLine[] = [];       // Gestión/Agasajo (informativo, sin multa)
 
             for (const c of charges) {
-                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date };
                 const pending = Number(c.amount) - Number(c.paid_amount || 0);
-                const isOverdue = checkOverdue(chargeLike, currentTime);
+                const line: DebtLine = {
+                    concept: getTypeLabel(c.type),
+                    pending,
+                    fine: 0,
+                    dueDateInfo: formatDueDateInfo(c.due_date),
+                };
 
-                if (!isOverdue) {
-                    paymentItems.push({
-                        concept: getTypeLabel(c.type),
-                        pending,
-                        fine: 0,
-                        dueDateInfo: formatDueDateInfo(c.due_date),
-                    });
+                // Gestión/Agasajo: nunca disparan, solo se listan como informativo.
+                if (!isNotifiableType(c.type)) {
+                    infoItems.push(line);
+                    continue;
+                }
+
+                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date };
+                if (!checkOverdue(chargeLike, currentTime)) {
+                    paymentItems.push(line);
                     continue;
                 }
 
@@ -193,39 +204,30 @@ export class NotificationAutomationService {
                 const fine = calculateFineFromDays(base, days, fineConfig);
 
                 if (fine <= 0) {
-                    paymentItems.push({
-                        concept: getTypeLabel(c.type),
-                        pending,
-                        fine: 0,
-                        dueDateInfo: formatDueDateInfo(c.due_date),
-                    });
+                    paymentItems.push(line);
                     continue;
                 }
 
-                // El aviso de multa sale en los días de la grilla del mes (dos quincenas
-                // ancladas al 1 y 15), igual para todos los cargos vencidos del socio.
-                if (isFineDay) {
-                    fineItemsToday.push({
-                        concept: getTypeLabel(c.type),
-                        pending,
-                        fine,
-                        dueDateInfo: formatDueDateInfo(c.due_date),
-                        breakdownLine: buildFineBreakdownLine(base, days, fineConfig, fine),
-                    });
-                }
+                const fineLine: DebtLine = {
+                    ...line,
+                    fine,
+                    breakdownLine: buildFineBreakdownLine(base, days, fineConfig, fine),
+                };
+                // Arrastrada = el cargo vencido es de un período anterior al mes en curso.
+                if ((c.period || '') < currentMonthKey) fineCarried.push(fineLine);
+                else fineFresh.push(fineLine);
             }
 
             const sendPaymentBlock = includePaymentBlock && paymentItems.length > 0;
-            const sendFineBlock = fineItemsToday.length > 0;
+            const sendFineBlock = isFineDay && (fineFresh.length + fineCarried.length) > 0;
+            // Gestión/Agasajo solos (infoItems) nunca disparan una notificación.
             if (!sendPaymentBlock && !sendFineBlock) continue;
 
-            // Evitar duplicados de envíos REALES el mismo día. Los registros de simulación
-            // (status='simulated') no cuentan, para que probar en modo prueba no bloquee
-            // un envío real posterior.
+            // Evitar duplicados de envíos el mismo día.
             const dayStart = new Date(currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate());
             const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
             const dupRes = await this.db.query(
-                `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND status <> 'simulated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
+                `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
                 [groupId, userId, dayStart, dayEnd]
             );
             if (dupRes.rows.length > 0) continue;
@@ -234,24 +236,40 @@ export class NotificationAutomationService {
             if (memberRes.rows.length === 0) continue;
             const member = memberRes.rows[0];
             const phone = member.telefono || '';
-            const seed = userId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + currentTime.getDate();
 
-            const message = buildConsolidatedMessage(
-                member.first_name || 'Socio',
-                sendPaymentBlock ? paymentItems : [],
-                sendFineBlock ? fineItemsToday : [],
-                seed,
+            // Nº de envíos previos este mes -> avanza la variante para no repetir el texto.
+            const priorRes = await this.db.query(
+                `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`,
+                [groupId, userId, currentMonthKey]
             );
+            const variant = Number(priorRes.rows[0]?.n) || 0;
+            const seed = userId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + ec.day;
 
-            const status = config.dry_run ? 'simulated' : 'queued';
+            const dayContext: DayContext = dayOfMonth === 15 ? 'day15' : dayOfMonth === 1 ? 'day1' : 'other';
+            const message = buildConsolidatedMessage({
+                firstName: member.first_name || 'Socio',
+                dayContext,
+                paymentItems: sendPaymentBlock ? paymentItems : [],
+                fineFresh: sendFineBlock ? fineFresh : [],
+                fineCarried: sendFineBlock ? fineCarried : [],
+                infoItems,
+                seed,
+                variant,
+            });
+
+            const kinds: string[] = [];
+            if (sendPaymentBlock) kinds.push(dayContext === 'day15' ? 'day15' : 'day1');
+            if (sendFineBlock) kinds.push('fine');
+            const noticeKind = kinds.join('+');
+
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status)
-                 VALUES ($1, $2, $3, $4, 'consolidated', $5, $6, $7) RETURNING id`,
-                [groupId, userId, member.first_name || 'Socio', phone, currentMonthKey, message, status]
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status, notice_kind)
+                 VALUES ($1, $2, $3, $4, 'consolidated', $5, $6, 'queued', $7) RETURNING id`,
+                [groupId, userId, member.first_name || 'Socio', phone, currentMonthKey, message, noticeKind]
             );
             const logId = logRes.rows[0].id;
 
-            if (!config.dry_run && phone) {
+            if (phone) {
                 this.queue.enqueue(phone, message, async (success, error) => {
                     await this.db.query(
                         `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
@@ -262,7 +280,7 @@ export class NotificationAutomationService {
             sent++;
         }
 
-        this.logger.log(`Automation evaluated group ${groupId}: ${byUser.size} members with debt, ${sent} notifications ${config.dry_run ? 'simulated' : 'queued'}.`);
+        this.logger.log(`Automation evaluated group ${groupId}: ${byUser.size} members with debt, ${sent} notifications queued.`);
         return { evaluated: byUser.size, sent };
     }
 }

@@ -5,7 +5,7 @@ import {
     Bell, User, Send, RefreshCw, ChevronLeft, ChevronRight,
     Calendar, Calculator, History, Megaphone, AlertTriangle,
     Loader2, Clock, Settings, Play, CalendarClock, Search,
-    X, Zap, CheckCircle2
+    X, Zap
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
@@ -118,6 +118,7 @@ interface CandidateMember {
 
 interface LogRow {
     id: string;
+    user_id?: string | null;
     member_name: string;
     phone: string;
     category: Category | 'custom' | 'consolidated';
@@ -127,6 +128,7 @@ interface LogRow {
     error: string | null;
     created_at: string;
     sent_at: string | null;
+    notice_kind?: string | null;
 }
 
 export default function NotificationsPanel({ members, fees, groupConfig, currentTime, groupId, loans = [] }: NotificationsPanelProps) {
@@ -152,6 +154,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     const [queueSize, setQueueSize] = useState(0);
     const [showAutomation, setShowAutomation] = useState(false);
     const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(currentTime.getFullYear(), currentTime.getMonth(), 1));
+    const [logsByUser, setLogsByUser] = useState<Record<string, LogRow[]>>({});
+    const [detailUser, setDetailUser] = useState<{ id: string; name: string } | null>(null);
 
     const availableMonths = useMemo(() => {
         const months = [];
@@ -453,6 +457,25 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         }
     };
 
+    // Trae los envíos del mes seleccionado y los agrupa por socio, para el badge de
+    // "veces enviado" y el detalle por tarjeta.
+    const fetchMonthLogs = async () => {
+        if (!groupId) return;
+        try {
+            const res = await fetch(`/api/admin/groups/${groupId}/notifications/logs?period=${selectedMonth}`);
+            if (!res.ok) return;
+            const data: LogRow[] = await res.json();
+            const map: Record<string, LogRow[]> = {};
+            (Array.isArray(data) ? data : []).forEach(l => {
+                const uid = l.user_id || '';
+                if (!uid) return;
+                if (!map[uid]) map[uid] = [];
+                map[uid].push(l);
+            });
+            setLogsByUser(map);
+        } catch { /* ignore */ }
+    };
+
     const fetchQueueSize = async () => {
         if (!groupId) return;
         try {
@@ -535,6 +558,10 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         return () => clearInterval(interval);
     }, [groupId]);
 
+    useEffect(() => {
+        fetchMonthLogs();
+    }, [groupId, selectedMonth]);
+
     const handleSend = async () => {
         if (!groupId) return;
         const selected = filteredCandidates.filter(c => selectedIds.has(c.id));
@@ -564,6 +591,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
             toast.success(`${selected.length} notificaciones encoladas para envío`);
             fetchQueueSize();
             setSelectedIds(new Set());
+            setTimeout(fetchMonthLogs, 1500);
         } catch (err) {
             console.error(err);
             toast.error('Error al enviar las notificaciones');
@@ -728,9 +756,13 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                                 <p className="text-lg font-bold">Sin candidatos para este filtro.</p>
                             </div>
                         ) : (
-                            filteredCandidates.map((c) => (
+                            filteredCandidates.map((c) => {
+                                const uid = c.id.replace(/-consolidated$/, '');
+                                const sends = logsByUser[uid] || [];
+                                const sendCount = sends.length;
+                                return (
                                 <div key={c.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden transition-all ${selectedIds.has(c.id) ? 'border-emerald-200' : 'border-slate-100 opacity-60'}`}>
-                                    <div className="p-4 flex items-center justify-between bg-white border-b border-slate-50">
+                                    <div className="p-4 flex items-center justify-between gap-3 bg-white border-b border-slate-50">
                                         <div className="flex items-center gap-3">
                                             <input
                                                 type="checkbox"
@@ -755,6 +787,14 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                                                 </p>
                                             </div>
                                         </div>
+                                        <button
+                                            onClick={() => setDetailUser({ id: uid, name: c.name })}
+                                            title="Ver registro de envíos de esta persona"
+                                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-black transition-all shrink-0 ${sendCount > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-400 hover:border-slate-300'}`}
+                                        >
+                                            <Send className="w-3 h-3" />
+                                            {sendCount > 0 ? `${sendCount} ${sendCount === 1 ? 'envío' : 'envíos'}` : 'Sin envíos'}
+                                        </button>
                                     </div>
                                     <div className="p-4 bg-slate-50/50">
                                         <div className="bg-emerald-50/50 border border-emerald-100/50 rounded-xl p-3 text-[13px] text-slate-600 whitespace-pre-wrap font-medium leading-relaxed italic">
@@ -762,7 +802,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                                         </div>
                                     </div>
                                 </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
                 </div>
@@ -832,6 +873,87 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     onClose={() => setShowAutomation(false)}
                 />
             )}
+
+            {detailUser && (
+                <SendHistoryModal
+                    name={detailUser.name}
+                    logs={logsByUser[detailUser.id] || []}
+                    onClose={() => setDetailUser(null)}
+                />
+            )}
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modal de registro de envíos de una persona (se abre desde su tarjeta).
+// ─────────────────────────────────────────────────────────────────────────────
+const NOTICE_KIND_LABELS: Record<string, { label: string; cls: string }> = {
+    'day1': { label: 'Recordatorio (día 1)', cls: 'bg-blue-50 text-blue-600 border-blue-200' },
+    'day15': { label: 'Último aviso (día 15)', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+    'fine': { label: 'Aviso de multa', cls: 'bg-rose-50 text-rose-600 border-rose-200' },
+    'day1+fine': { label: 'Recordatorio + multa', cls: 'bg-violet-50 text-violet-600 border-violet-200' },
+    'day15+fine': { label: 'Último aviso + multa', cls: 'bg-violet-50 text-violet-600 border-violet-200' },
+};
+
+function noticeKindTag(kind?: string | null) {
+    if (!kind) return { label: 'Envío', cls: 'bg-slate-100 text-slate-500 border-slate-200' };
+    return NOTICE_KIND_LABELS[kind] || { label: 'Envío', cls: 'bg-slate-100 text-slate-500 border-slate-200' };
+}
+
+function SendHistoryModal({ name, logs, onClose }: { name: string; logs: LogRow[]; onClose: () => void }) {
+    const sorted = [...logs].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    const statusLabel: Record<string, { label: string; cls: string }> = {
+        queued: { label: 'En cola', cls: 'bg-amber-50 text-amber-700 border-amber-100' },
+        sent: { label: 'Enviado', cls: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
+        failed: { label: 'Falló', cls: 'bg-rose-50 text-rose-700 border-rose-100' },
+        simulated: { label: 'Simulado', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
+    };
+    return (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
+            <div className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-4 px-6 py-5 border-b border-slate-100 bg-gradient-to-b from-slate-50 to-white">
+                    <div className="w-11 h-11 rounded-2xl grid place-items-center bg-slate-900 text-white shrink-0 font-black text-xs">
+                        {name.split(' ').filter(n => n.length > 0).map(n => n[0]).slice(0, 2).join('')}
+                    </div>
+                    <div className="min-w-0">
+                        <h2 className="text-base font-black text-slate-800 tracking-tight leading-tight truncate">{name}</h2>
+                        <p className="text-xs text-slate-500 font-medium">{sorted.length} {sorted.length === 1 ? 'envío registrado' : 'envíos registrados'} este mes</p>
+                    </div>
+                    <button onClick={onClose} className="ml-auto w-9 h-9 rounded-xl grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all" aria-label="Cerrar">
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+
+                <div className="p-6 max-h-[65vh] overflow-y-auto space-y-3 bg-slate-50/40">
+                    {sorted.length === 0 ? (
+                        <div className="py-16 text-center text-slate-400">
+                            <Send className="w-12 h-12 mx-auto mb-3 opacity-20" />
+                            <p className="font-bold">Todavía no se le ha enviado ninguna notificación este mes.</p>
+                        </div>
+                    ) : (
+                        sorted.map(log => {
+                            const kind = noticeKindTag(log.notice_kind);
+                            const st = statusLabel[log.status] || statusLabel.queued;
+                            return (
+                                <div key={log.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                                    <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-50 flex-wrap">
+                                        <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full border ${kind.cls}`}>{kind.label}</span>
+                                        <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full border ${st.cls}`}>{st.label}</span>
+                                        <span className="ml-auto text-[11px] font-bold text-slate-400 tabular-nums">
+                                            {new Date(log.created_at).toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                        </span>
+                                    </div>
+                                    <div className="p-4">
+                                        <p className="text-[12.5px] text-slate-600 whitespace-pre-wrap leading-relaxed">{log.message}</p>
+                                        {log.error && <p className="mt-2 text-[11px] text-rose-500 font-semibold">Error: {log.error}</p>}
+                                    </div>
+                                </div>
+                            );
+                        })
+                    )}
+                </div>
+            </div>
         </div>
     );
 }
@@ -887,7 +1009,6 @@ function AutomationModal({
     const enabled = !!automation?.enabled;
     const fineOn = !!automation?.fine_notice_enabled;
     const interval = automation?.fine_notice_interval_days || 1;
-    const dryRun = automation?.dry_run ?? true;
 
     const year = previewMonth.getFullYear();
     const month0 = previewMonth.getMonth();
@@ -1018,18 +1139,6 @@ function AutomationModal({
                                 </div>
                             </div>
 
-                            {/* Modo simulación */}
-                            <div className={`flex items-center gap-3 p-3.5 rounded-2xl border ${dryRun ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
-                                {dryRun ? <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" /> : <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />}
-                                <p className={`text-[11.5px] leading-snug ${dryRun ? 'text-amber-700' : 'text-emerald-700'}`}>
-                                    {dryRun
-                                        ? <><b>Modo simulación.</b> Nada se envía; solo se registran los mensajes.</>
-                                        : <><b>Modo real.</b> Los mensajes se envían de verdad por WhatsApp.</>}
-                                </p>
-                                <div className="ml-auto">
-                                    <Switch checked={dryRun} tone="amber" onClick={() => onSave({ dry_run: !dryRun })} />
-                                </div>
-                            </div>
                         </div>
 
                         {/* PREVIEW CALENDARIO */}
