@@ -12,23 +12,30 @@ export class NotificationsService {
 
     async sendBatch(groupId: string, recipients: NotificationRecipientDto[], dryRun: boolean) {
         const logs = [];
+        // Solo IDs UUID válidos (evita que un id malformado rompa el INSERT del lote).
+        const isUuid = (v: any) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
         for (const r of recipients) {
-            const status = dryRun ? 'simulated' : 'queued';
-            const res = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-                [groupId, r.userId, r.name, r.phone, r.category, r.period || null, r.message, status]
-            );
-            const log = res.rows[0];
-            logs.push(log);
+            try {
+                const status = dryRun ? 'simulated' : 'queued';
+                const userId = isUuid(r.userId) ? r.userId : null;
+                const res = await this.db.query(
+                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+                    [groupId, userId, r.name, r.phone, r.category, r.period || null, r.message, status]
+                );
+                const log = res.rows[0];
+                logs.push(log);
 
-            if (!dryRun) {
-                this.queue.enqueue(r.phone, r.message, async (success, error) => {
-                    await this.db.query(
-                        `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
-                        [success ? 'sent' : 'failed', error || null, log.id]
-                    );
-                });
+                if (!dryRun) {
+                    this.queue.enqueue(r.phone, r.message, async (success, error) => {
+                        await this.db.query(
+                            `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
+                            [success ? 'sent' : 'failed', error || null, log.id]
+                        );
+                    });
+                }
+            } catch (err) {
+                console.error(`[sendBatch] Falló el recipient ${r.name} (${r.phone}):`, err);
             }
         }
         return logs;
