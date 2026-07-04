@@ -35,6 +35,7 @@ body {
   select,
   textarea {
     background-color: white;
+    color: #0f172a;
     color-scheme: light;
   }
 }
