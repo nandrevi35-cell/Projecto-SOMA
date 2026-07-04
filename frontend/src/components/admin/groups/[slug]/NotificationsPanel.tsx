@@ -290,14 +290,11 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                 const formatPeriods = (periods: string[]) => {
                     if (periods.length === 0) return '';
                     const sorted = [...new Set(periods)].sort();
-                    const year = sorted[0].split('-')[0];
-                    const sameYear = sorted.every(p => p.startsWith(year));
                     const abbrs = sorted.map(p => periodAbbr(p));
                     const nums = sorted.map(p => parseInt(p.split('-')[1] || '0'));
                     const consecutive = nums.length >= 3 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
-                    const yearSuffix = sameYear ? ` ${year}` : '';
-                    if (consecutive) return `${abbrs[0]}-${abbrs[abbrs.length - 1]}${yearSuffix}`;
-                    return abbrs.join(', ') + yearSuffix;
+                    if (consecutive) return `${abbrs[0]}-${abbrs[abbrs.length - 1]}`;
+                    return abbrs.join(', ');
                 };
 
                 // Agrupar todos los ítems por tipo (con y sin multa juntos)
@@ -328,10 +325,12 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     // Desglose completo de fórmula por cada cuota con multa, prefijado con el mes
                     if (withBreakdown && g.fineItems.length > 0) {
                         g.fineItems.forEach(f => {
+                            const year = f.period?.split('-')[0] ?? '';
                             const mes = f.period ? periodAbbr(f.period) : '';
+                            const mesLabel = mes && year ? `${mes}/${year}` : (mes || '');
                             const breakdown = buildFineBreakdownLine(f);
                             if (breakdown) {
-                                const prefixed = mes ? breakdown.replace('↳ Multa', `↳ ${mes}`) : breakdown;
+                                const prefixed = mesLabel ? breakdown.replace('↳ Multa', `↳ ${mesLabel}`) : breakdown;
                                 debtList += `${prefixed}\n`;
                             }
                         });
