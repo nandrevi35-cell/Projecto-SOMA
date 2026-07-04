@@ -304,63 +304,43 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                 return { debtList: debtList.trim(), total };
             };
 
-            // Candidato: Recordatorio de pago (todo lo pendiente)
-            const { debtList: paymentDebtList, total: paymentTotal } = buildDebtList(unfinedFees);
-            const structure = MATRIX.structures[s % MATRIX.structures.length];
+            // Mensaje consolidado: UN solo mensaje por persona que combina el bloque de
+            // recordatorio de pago + el bloque de multa (solo si tiene multas activas).
+            // Si pagan sus multas el bloque de multa desaparece automáticamente.
             const greeting = MATRIX.greetings[s % MATRIX.greetings.length].replace('{name}', firstName);
+            const closing = MATRIX.closings[s % MATRIX.closings.length];
+
+            const blocks: string[] = [greeting];
+
+            // Bloque 1: recordatorio de pago (todos los cargos pendientes)
+            const { debtList: paymentDebtList, total: paymentTotal } = buildDebtList(sortedPending);
             const intro = MATRIX.intros[s % MATRIX.intros.length];
             const policy = MATRIX.policies[s % MATRIX.policies.length];
             const instruction = MATRIX.instructions[s % MATRIX.instructions.length];
-            const closing = MATRIX.closings[s % MATRIX.closings.length];
-            const paymentMessage = structure
-                .replace(/{greeting}/g, greeting)
-                .replace(/{intro}/g, intro)
-                .replace(/{debt_list}/g, paymentDebtList)
-                .replace(/{total}/g, `$${paymentTotal.toFixed(2)}`)
-                .replace(/{policy}/g, policy)
-                .replace(/{instruction}/g, instruction)
-                .replace(/{closing}/g, closing)
-                .trim();
+            blocks.push(`${intro}\n\n${paymentDebtList}\n\n💰 *Total a pagar: $${paymentTotal.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
+
+            // Bloque 2: detalle de multas (solo si algún cargo tiene multa activa)
+            if (finedFees.length > 0) {
+                const { debtList: fineDebtList, total: fineTotal } = buildDebtList(finedFees, true);
+                const fineIntro = MATRIX.fineIntros[s % MATRIX.fineIntros.length];
+                const fineInstruction = MATRIX.fineInstructions[s % MATRIX.fineInstructions.length];
+                blocks.push(`🚨 Además, ${fineIntro}\n\n${fineDebtList}\n\n🚨 *Total con multas: $${fineTotal.toFixed(2)}*\n\n${fineInstruction}`);
+            }
+
+            blocks.push(closing);
+            const consolidatedMessage = blocks.join('\n\n').trim();
 
             result.push({
-                id: `${m.user_id || m.id}-payment`,
+                id: `${m.user_id || m.id}-consolidated`,
                 name: getMemberFullName(m),
                 firstName,
                 total: paymentTotal,
-                message: paymentMessage,
-                category: 'payment_reminder',
-                count: unfinedFees.length,
+                message: consolidatedMessage,
+                category: finedFees.length > 0 ? 'fine_notice' : 'payment_reminder',
+                count: sortedPending.length,
                 phone,
                 period: selectedMonth,
             });
-
-            // Candidato: Aviso de multa (solo cargos con multa > 0)
-            if (finedFees.length > 0) {
-                const { debtList: fineDebtList, total: fineTotal } = buildDebtList(finedFees, true);
-                const fineStructure = MATRIX.fineStructures[s % MATRIX.fineStructures.length];
-                const fineIntro = MATRIX.fineIntros[s % MATRIX.fineIntros.length];
-                const fineInstruction = MATRIX.fineInstructions[s % MATRIX.fineInstructions.length];
-                const fineMessage = fineStructure
-                    .replace(/{greeting}/g, greeting)
-                    .replace(/{fineIntro}/g, fineIntro)
-                    .replace(/{debt_list}/g, fineDebtList)
-                    .replace(/{total}/g, `$${fineTotal.toFixed(2)}`)
-                    .replace(/{fineInstruction}/g, fineInstruction)
-                    .replace(/{closing}/g, closing)
-                    .trim();
-
-                result.push({
-                    id: `${m.user_id || m.id}-fine`,
-                    name: getMemberFullName(m),
-                    firstName,
-                    total: fineTotal,
-                    message: fineMessage,
-                    category: 'fine_notice',
-                    count: finedFees.length,
-                    phone,
-                    period: selectedMonth,
-                });
-            }
         });
 
         return result.sort((a, b) => a.name.localeCompare(b.name));
@@ -639,7 +619,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                                 onClick={() => setCategoryFilter('fine_notice')}
                                 className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all flex items-center gap-1.5 ${categoryFilter === 'fine_notice' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-slate-600'}`}
                             >
-                                <AlertTriangle className="w-3.5 h-3.5" /> Aviso de Multa
+                                <AlertTriangle className="w-3.5 h-3.5" /> Con Multas
                             </button>
                         </div>
 
