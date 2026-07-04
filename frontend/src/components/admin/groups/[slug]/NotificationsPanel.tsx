@@ -157,6 +157,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(currentTime.getFullYear(), currentTime.getMonth(), 1));
     const [logsByUser, setLogsByUser] = useState<Record<string, LogRow[]>>({});
     const [detailUser, setDetailUser] = useState<{ id: string; name: string } | null>(null);
+    const [confirm, setConfirm] = useState<null | { title: string; message: string; confirmLabel: string; tone: 'emerald' | 'amber'; onConfirm: () => void }>(null);
 
     const availableMonths = useMemo(() => {
         const months = [];
@@ -611,6 +612,28 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         if (!automation) fetchAutomation();
     };
 
+    // Confirmación antes de disparar envíos reales (ya no hay modo simulación).
+    const requestSend = () => {
+        const n = selectedIds.size;
+        setConfirm({
+            title: `Enviar ${n} ${n === 1 ? 'mensaje' : 'mensajes'}`,
+            message: `Se enviarán mensajes reales por WhatsApp a ${n} ${n === 1 ? 'socio seleccionado' : 'socios seleccionados'}. Saldrán de forma escalonada (20–90s cada uno) para cuidar el número. ¿Continuar?`,
+            confirmLabel: 'Sí, enviar',
+            tone: 'emerald',
+            onConfirm: () => { setConfirm(null); handleSend(); },
+        });
+    };
+
+    const requestRun = () => {
+        setConfirm({
+            title: 'Ejecutar automatización ahora',
+            message: 'Esto evaluará a TODOS los socios con deuda de hoy y les enviará notificaciones reales por WhatsApp (uno por persona). No hay simulación. ¿Continuar?',
+            confirmLabel: 'Sí, ejecutar',
+            tone: 'amber',
+            onConfirm: () => { setConfirm(null); runAutomationNow(); },
+        });
+    };
+
     // Espejo EXACTO del algoritmo del backend (computeFineDays + anclas de pago):
     // la grilla de multa re-ancla en cada día fijo elegido. Solo para previsualizar.
     const computeMonthSchedule = (year: number, month0: number) => {
@@ -747,7 +770,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                             </button>
                         </div>
                         <button
-                            onClick={handleSend}
+                            onClick={requestSend}
                             disabled={sending || selectedIds.size === 0}
                             className="px-8 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-lg shadow-emerald-200 transition-all active:scale-95 disabled:opacity-40 flex items-center gap-2.5"
                         >
@@ -877,8 +900,19 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     setPreviewMonth={setPreviewMonth}
                     computeMonthSchedule={computeMonthSchedule}
                     onSave={saveAutomation}
-                    onRun={runAutomationNow}
+                    onRun={requestRun}
                     onClose={() => setShowAutomation(false)}
+                />
+            )}
+
+            {confirm && (
+                <ConfirmDialog
+                    title={confirm.title}
+                    message={confirm.message}
+                    confirmLabel={confirm.confirmLabel}
+                    tone={confirm.tone}
+                    onConfirm={confirm.onConfirm}
+                    onCancel={() => setConfirm(null)}
                 />
             )}
 
@@ -889,6 +923,39 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     onClose={() => setDetailUser(null)}
                 />
             )}
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Diálogo de confirmación reutilizable (antes de disparar envíos reales).
+// ─────────────────────────────────────────────────────────────────────────────
+function ConfirmDialog({ title, message, confirmLabel, tone, onConfirm, onCancel }: {
+    title: string; message: string; confirmLabel: string; tone: 'emerald' | 'amber';
+    onConfirm: () => void; onCancel: () => void;
+}) {
+    const toneCls = tone === 'amber'
+        ? { chip: 'bg-amber-100 text-amber-600', btn: 'bg-amber-500 hover:bg-amber-600 shadow-amber-200' }
+        : { chip: 'bg-emerald-100 text-emerald-600', btn: 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200' };
+    return (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4" onClick={onCancel}>
+            <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                <div className="p-6">
+                    <div className={`w-12 h-12 rounded-2xl grid place-items-center mb-4 ${toneCls.chip}`}>
+                        <Send className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-lg font-black text-slate-800 tracking-tight">{title}</h3>
+                    <p className="text-[13px] text-slate-500 mt-2 leading-relaxed">{message}</p>
+                </div>
+                <div className="flex gap-3 px-6 pb-6">
+                    <button onClick={onCancel} className="flex-1 py-3 rounded-2xl border border-slate-200 bg-white text-slate-600 font-black text-sm hover:border-slate-300 hover:text-slate-800 transition-all">
+                        Cancelar
+                    </button>
+                    <button onClick={onConfirm} className={`flex-1 py-3 rounded-2xl text-white font-black text-sm shadow-lg transition-all active:scale-95 ${toneCls.btn}`}>
+                        {confirmLabel}
+                    </button>
+                </div>
+            </div>
         </div>
     );
 }
