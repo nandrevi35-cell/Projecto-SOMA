@@ -13,6 +13,10 @@ const GREETINGS = [
     "Hola {name}, te contactamos de SOMA para saludarte 👋",
     "¡Qué tal {name}! Recibe un saludo de parte de SOMA 🌟",
     "Hola {name}, te escribimos de SOMA con la información de este mes 📋",
+    "¡Hola {name}! Espero que todo marche bien 🙂 Te escribo de SOMA",
+    "Buenas {name}, ¿cómo va todo? Te contacto de parte de SOMA",
+    "Hola {name} 👋 Te escribe la administración de SOMA",
+    "¡Qué tal {name}! Un saludo desde SOMA, espero te encuentres bien",
 ];
 
 // Recordatorio suave (día 1, apertura de ciclo).
@@ -45,6 +49,8 @@ const FINE_FRESH_INTROS = [
     "se generó un *recargo por mora* sobre estos valores que vencieron:",
     "estos valores pasaron su fecha límite y ya tienen *multa por atraso*:",
     "te informamos que se aplicó una *multa* por no cancelar a tiempo estos valores:",
+    "estos valores acaban de vencer y empezaron a generar *multa*:",
+    "notamos que pasó la fecha tope de estos valores y ya cargan *mora*:",
 ];
 
 // Multa arrastrada (cargo de un período anterior que sigue sin pagarse).
@@ -52,6 +58,8 @@ const FINE_CARRIED_INTROS = [
     "arrastras una *multa acumulada* de meses anteriores que sigue creciendo:",
     "estos valores vienen pendientes de períodos pasados y su *multa sigue aumentando*:",
     "tienes una *deuda con mora acumulada* de ciclos anteriores por regularizar:",
+    "estos valores llevan varios meses pendientes y la *multa sigue subiendo*:",
+    "queda una *mora que se sigue acumulando* de meses anteriores:",
 ];
 
 const POLICIES = [
@@ -84,6 +92,9 @@ const CLOSINGS = [
     "¡Muchas gracias por tu apoyo! ✨",
     "SOMA.",
     "Cordialmente.",
+    "¡Gracias y bonito día! ☀️",
+    "Quedamos atentos. ¡Un saludo!",
+    "Cualquier cosa, aquí estamos. 🙌",
 ];
 
 export interface DebtLine {
@@ -106,6 +117,19 @@ export interface BuildMessageArgs {
     seed: number;
     variant: number;            // # de envíos previos este mes -> avanza la variante
 }
+
+// Etiquetas variadas para la línea de total (para que no sea siempre idéntica).
+const TOTAL_LABELS = [
+    (t: string) => `💰 *Total a pagar: $${t}*`,
+    (t: string) => `💰 *Suma pendiente: $${t}*`,
+    (t: string) => `💰 *En total serían $${t}*`,
+    (t: string) => `💰 *Total pendiente: $${t}*`,
+];
+const TOTAL_LABELS_TODAY = [
+    (t: string) => `💰 *Total a pagar hoy: $${t}*`,
+    (t: string) => `💰 *Hoy corresponde: $${t}*`,
+    (t: string) => `💰 *A cubrir hoy: $${t}*`,
+];
 
 const pick = <T,>(arr: T[], seed: number): T => arr[((seed % arr.length) + arr.length) % arr.length];
 
@@ -137,14 +161,20 @@ export function buildConsolidatedMessage(args: BuildMessageArgs): string {
 
     if (paymentItems.length > 0) {
         const { text, total } = renderDebtList(paymentItems);
+        const tt = total.toFixed(2);
+        // Variación estructural: a veces se omite la política o la instrucción, para que el
+        // mensaje no tenga SIEMPRE el mismo esqueleto y se lea más como escrito por una persona.
+        const parts: string[] = [];
         if (dayContext === 'day15') {
-            const intro = pick(PAYMENT_DAY15_INTROS, s + 1);
-            const warn = pick(DAY15_MORA_WARNINGS, s + 9);
-            blocks.push(`${intro}\n\n${text}\n\n💰 *Total a pagar hoy: $${total.toFixed(2)}*\n\n${warn}\n\n${pick(POLICIES, s + 2)}`);
+            parts.push(pick(PAYMENT_DAY15_INTROS, s + 1), text, pick(TOTAL_LABELS_TODAY, s)(tt));
+            parts.push(pick(DAY15_MORA_WARNINGS, s + 9)); // el aviso de mora sí es clave el día 15
+            if (s % 4 !== 0) parts.push(pick(POLICIES, s + 2));
         } else {
-            const intro = pick(PAYMENT_DAY1_INTROS, s + 1);
-            blocks.push(`${intro}\n\n${text}\n\n💰 *Total a pagar: $${total.toFixed(2)}*\n\n${pick(POLICIES, s + 2)}\n\n${pick(INSTRUCTIONS, s + 3)}`);
+            parts.push(pick(PAYMENT_DAY1_INTROS, s + 1), text, pick(TOTAL_LABELS, s)(tt));
+            if (s % 3 !== 0) parts.push(pick(POLICIES, s + 2));
+            if (s % 4 !== 1) parts.push(pick(INSTRUCTIONS, s + 3));
         }
+        blocks.push(parts.join('\n\n'));
     }
 
     if (fineFresh.length > 0) {
@@ -161,6 +191,7 @@ export function buildConsolidatedMessage(args: BuildMessageArgs): string {
         blocks.push(`ℹ️ ${pick(INFO_INTROS, s + 10)}\n\n${renderInfoList(infoItems)}`);
     }
 
-    blocks.push(pick(CLOSINGS, s + 7));
+    // El cierre no siempre aparece (una persona no siempre firma cada mensaje).
+    if (s % 5 !== 2) blocks.push(pick(CLOSINGS, s + 7));
     return blocks.join('\n\n').trim();
 }
