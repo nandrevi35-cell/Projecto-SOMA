@@ -5,7 +5,7 @@ import {
     Bell, User, Send, RefreshCw, ChevronLeft, ChevronRight,
     Calendar, Calculator, History, Megaphone, AlertTriangle,
     Loader2, Clock, Settings, Play, CalendarClock, Search,
-    X, Zap
+    X, Zap, ShieldCheck
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
@@ -1097,7 +1097,7 @@ function AutomationModal({
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2">
                         {/* CONTROLES */}
-                        <div className="p-6 space-y-5">
+                        <div className="p-6 flex flex-col gap-5">
                             {/* Master */}
                             <div className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${enabled ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                                 <div>
@@ -1169,6 +1169,20 @@ function AutomationModal({
                                         >+</button>
                                     </div>
                                 </div>
+                            </div>
+
+                            {/* Protocolo de envío natural (rellena y explica el comportamiento anti-baneo) */}
+                            <div className="mt-auto rounded-2xl border border-slate-200 bg-gradient-to-b from-white to-slate-50 p-4">
+                                <div className="flex items-center gap-2 mb-2.5">
+                                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                                    <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Envío natural</h3>
+                                </div>
+                                <ul className="space-y-1.5 text-[11.5px] text-slate-500 leading-snug">
+                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Pausas aleatorias de 20–90s entre cada mensaje.</li>
+                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Simula "escribiendo…" antes de enviar.</li>
+                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Texto variado en cada envío, nunca idéntico.</li>
+                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Tope diario y pausa automática si algo falla.</li>
+                                </ul>
                             </div>
 
                         </div>
