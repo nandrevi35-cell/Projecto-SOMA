@@ -287,14 +287,17 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     const p = period?.split('-') || [];
                     return p.length >= 2 ? (MESES[parseInt(p[1]) - 1] ?? p[1]) : (period || '');
                 };
-                const formatPeriods = (periods: string[]) => {
+                // includeYear: muestra el año solo en el primer grupo para establecer contexto
+                const formatPeriods = (periods: string[], includeYear = false) => {
                     if (periods.length === 0) return '';
                     const sorted = [...new Set(periods)].sort();
+                    const year = sorted[0].split('-')[0];
                     const abbrs = sorted.map(p => periodAbbr(p));
                     const nums = sorted.map(p => parseInt(p.split('-')[1] || '0'));
                     const consecutive = nums.length >= 3 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
-                    if (consecutive) return `${abbrs[0]}-${abbrs[abbrs.length - 1]}`;
-                    return abbrs.join(', ');
+                    const yearSuffix = includeYear ? ` ${year}` : '';
+                    if (consecutive) return `${abbrs[0]}-${abbrs[abbrs.length - 1]}${yearSuffix}`;
+                    return abbrs.join(', ') + yearSuffix;
                 };
 
                 // Agrupar todos los ítems por tipo (con y sin multa juntos)
@@ -315,8 +318,10 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     total += pending + fine;
                 });
 
+                let isFirstGroup = true;
                 for (const [, g] of groups) {
-                    const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
+                    const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods, isFirstGroup) : '';
+                    isFirstGroup = false;
                     const meta = [periodsLabel, g.count > 1 ? `${g.count} cuotas` : ''].filter(Boolean).join(' · ');
                     const metaStr = meta ? ` (${meta})` : '';
                     const fineLabel = g.fines > 0 ? ` + $${g.fines.toFixed(2)} multa` : '';
@@ -325,12 +330,10 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     // Desglose completo de fórmula por cada cuota con multa, prefijado con el mes
                     if (withBreakdown && g.fineItems.length > 0) {
                         g.fineItems.forEach(f => {
-                            const year = f.period?.split('-')[0] ?? '';
                             const mes = f.period ? periodAbbr(f.period) : '';
-                            const mesLabel = mes && year ? `${mes}/${year}` : (mes || '');
                             const breakdown = buildFineBreakdownLine(f);
                             if (breakdown) {
-                                const prefixed = mesLabel ? breakdown.replace('↳ Multa', `↳ ${mesLabel}`) : breakdown;
+                                const prefixed = mes ? breakdown.replace('↳ Multa', `↳ ${mes}`) : breakdown;
                                 debtList += `${prefixed}\n`;
                             }
                         });
