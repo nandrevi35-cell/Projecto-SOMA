@@ -312,19 +312,17 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
 
             const blocks: string[] = [greeting];
 
-            // Bloque 1: recordatorio de pago (todos los cargos pendientes)
-            const { debtList: paymentDebtList, total: paymentTotal } = buildDebtList(sortedPending);
+            // Lista unificada: desglose de multa inline bajo el ítem correspondiente
+            const { debtList: paymentDebtList, total: paymentTotal } = buildDebtList(sortedPending, true);
             const intro = MATRIX.intros[s % MATRIX.intros.length];
             const policy = MATRIX.policies[s % MATRIX.policies.length];
             const instruction = MATRIX.instructions[s % MATRIX.instructions.length];
             blocks.push(`${intro}\n\n${paymentDebtList}\n\n💰 *Total a pagar: $${paymentTotal.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
 
-            // Bloque 2: detalle de multas (solo si algún cargo tiene multa activa)
+            // Si hay multas activas, agregar una línea de aviso antes del cierre
             if (finedFees.length > 0) {
-                const { debtList: fineDebtList, total: fineTotal } = buildDebtList(finedFees, true);
-                const fineIntro = MATRIX.fineIntros[s % MATRIX.fineIntros.length];
                 const fineInstruction = MATRIX.fineInstructions[s % MATRIX.fineInstructions.length];
-                blocks.push(`🚨 Además, ${fineIntro}\n\n${fineDebtList}\n\n🚨 *Total con multas: $${fineTotal.toFixed(2)}*\n\n${fineInstruction}`);
+                blocks.push(`🚨 ${fineInstruction}`);
             }
 
             blocks.push(closing);
