@@ -30,6 +30,11 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
-input, select, textarea {
-  color-scheme: light;
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="reset"]):not([type="button"]),
+  select,
+  textarea {
+    background-color: white;
+    color-scheme: light;
+  }
 }
