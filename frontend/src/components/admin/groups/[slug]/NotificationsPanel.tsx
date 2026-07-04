@@ -276,7 +276,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                         const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
                         const dailyPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
                         const extraDays = Math.max(0, days - 1);
-                        return `   ↳ Multa: ${initialPct}% de $${base.toFixed(2)} + ${dailyPct}%/día × ${extraDays} días = $${fine.toFixed(2)}`;
+                        return `   ↳ Multa: ${initialPct}% multa base de $${base.toFixed(2)} + ${dailyPct}% mora/día × ${extraDays} días = $${fine.toFixed(2)}`;
                     }
                     default:
                         return '';
