@@ -45,7 +45,37 @@ export class NotificationAutomationService {
         private queue: NotificationQueueService,
     ) { }
 
-    @Cron('0 9 * * *', { name: 'notifications-daily-automation' })
+    /**
+     * Convierte una fecha real a las partes de calendario en hora de Ecuador
+     * (America/Guayaquil, UTC-5 sin horario de verano). Se usa SIEMPRE para decidir
+     * qué día es "hoy" en la automatización, de modo que el reloj simulado (this.time)
+     * jamás influya en los envíos reales.
+     */
+    private ecuadorParts(d: Date): { year: number; month0: number; day: number } {
+        const fmt = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
+        });
+        const parts = fmt.formatToParts(d);
+        const get = (t: string) => Number(parts.find(p => p.type === t)?.value);
+        return { year: get('year'), month0: get('month') - 1, day: get('day') };
+    }
+
+    /**
+     * Días del mes en que salen los avisos de multa: dos quincenas ancladas.
+     * La quincena A arranca en el día 1 (+intervalo, hasta < 15); la quincena B
+     * REINICIA en el día 15 (+intervalo, hasta el último día del mes). Así el 1 y el
+     * 15 son siempre exactos sin importar si el mes tiene 28/29/30/31 días.
+     */
+    private computeFineDays(year: number, month0: number, interval: number): Set<number> {
+        const lastDay = new Date(year, month0 + 1, 0).getDate();
+        const step = Math.max(1, interval);
+        const days = new Set<number>();
+        for (let d = 1; d < 15; d += step) days.add(d);
+        for (let d = 15; d <= lastDay; d += step) days.add(d);
+        return days;
+    }
+
+    @Cron('0 9 * * *', { name: 'notifications-daily-automation', timeZone: 'America/Guayaquil' })
     async handleDailyCron() {
         this.logger.log('Running daily notification automation check...');
         const res = await this.db.query(`SELECT * FROM notification_automation_config WHERE enabled = true`);
@@ -62,7 +92,7 @@ export class NotificationAutomationService {
         const res = await this.db.query(`SELECT * FROM notification_automation_config WHERE group_id = $1`, [groupId]);
         if (res.rows.length > 0) return res.rows[0];
         const inserted = await this.db.query(
-            `INSERT INTO notification_automation_config (group_id) VALUES ($1) RETURNING *`,
+            `INSERT INTO notification_automation_config (group_id, fine_notice_interval_days) VALUES ($1, 2) RETURNING *`,
             [groupId]
         );
         return inserted.rows[0];
@@ -88,17 +118,27 @@ export class NotificationAutomationService {
         return res.rows[0];
     }
 
-    /** Corre la evaluación de un grupo ahora mismo (botón "Ejecutar ahora" o el cron diario). */
+    /**
+     * Corre la evaluación de un grupo ahora mismo (botón "Ejecutar ahora").
+     * force=true ignora el gate de día del calendario para poder PROBAR el envío en
+     * cualquier fecha; el cron diario en cambio respeta la grilla (force=false).
+     */
     async runNow(groupId: string) {
         const config = await this.getConfig(groupId);
-        return this.evaluateGroup(groupId, config);
+        return this.evaluateGroup(groupId, config, true);
     }
 
-    private async evaluateGroup(groupId: string, config: AutomationConfig) {
-        const currentTime = this.time.now();
-        const dayOfMonth = currentTime.getDate();
-        const currentMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
-        const includePaymentBlock = (config.day1_reminder_enabled && dayOfMonth === 1) || (config.day15_reminder_enabled && dayOfMonth === 15);
+    private async evaluateGroup(groupId: string, config: AutomationConfig, force = false) {
+        // Hora REAL de Ecuador, nunca el reloj simulado: así al simular fechas para otras
+        // pruebas no se disparan envíos de WhatsApp sin querer.
+        const currentTime = new Date();
+        const ec = this.ecuadorParts(currentTime);
+        const dayOfMonth = ec.day;
+        const currentMonthKey = `${ec.year}-${String(ec.month0 + 1).padStart(2, '0')}`;
+        const interval = Math.max(1, config.fine_notice_interval_days || 1);
+        const fineDays = this.computeFineDays(ec.year, ec.month0, interval);
+        const isFineDay = config.fine_notice_enabled && (force || fineDays.has(dayOfMonth));
+        const includePaymentBlock = force || (config.day1_reminder_enabled && dayOfMonth === 1) || (config.day15_reminder_enabled && dayOfMonth === 15);
 
         const groupRes = await this.db.query(`SELECT modules_config FROM savings_groups WHERE id = $1`, [groupId]);
         if (groupRes.rows.length === 0) return { evaluated: 0, sent: 0 };
@@ -162,9 +202,9 @@ export class NotificationAutomationService {
                     continue;
                 }
 
-                const intervalDays = Math.max(1, config.fine_notice_interval_days || 1);
-                const shouldNotifyToday = (days - 1) % intervalDays === 0;
-                if (config.fine_notice_enabled && shouldNotifyToday) {
+                // El aviso de multa sale en los días de la grilla del mes (dos quincenas
+                // ancladas al 1 y 15), igual para todos los cargos vencidos del socio.
+                if (isFineDay) {
                     fineItemsToday.push({
                         concept: getTypeLabel(c.type),
                         pending,
@@ -179,11 +219,13 @@ export class NotificationAutomationService {
             const sendFineBlock = fineItemsToday.length > 0;
             if (!sendPaymentBlock && !sendFineBlock) continue;
 
-            // Evitar duplicados si el cron o "Ejecutar ahora" se disparan más de una vez el mismo día.
+            // Evitar duplicados de envíos REALES el mismo día. Los registros de simulación
+            // (status='simulated') no cuentan, para que probar en modo prueba no bloquee
+            // un envío real posterior.
             const dayStart = new Date(currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate());
             const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
             const dupRes = await this.db.query(
-                `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
+                `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND status <> 'simulated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
                 [groupId, userId, dayStart, dayEnd]
             );
             if (dupRes.rows.length > 0) continue;
