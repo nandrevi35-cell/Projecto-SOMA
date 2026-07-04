@@ -137,6 +137,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         enabled: boolean;
         day1_reminder_enabled: boolean;
         day15_reminder_enabled: boolean;
+        payment_days: number[];
         fine_notice_enabled: boolean;
         fine_notice_interval_days: number;
         dry_run: boolean;
@@ -497,6 +498,9 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                 enabled: !!data.enabled,
                 day1_reminder_enabled: !!data.day1_reminder_enabled,
                 day15_reminder_enabled: !!data.day15_reminder_enabled,
+                payment_days: Array.isArray(data.payment_days) && data.payment_days.length > 0
+                    ? data.payment_days.map((d: any) => Number(d)).sort((a: number, b: number) => a - b)
+                    : [1, 15],
                 fine_notice_enabled: !!data.fine_notice_enabled,
                 fine_notice_interval_days: Number(data.fine_notice_interval_days) || 1,
                 dry_run: !!data.dry_run,
@@ -608,18 +612,22 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     };
 
     // Espejo EXACTO del algoritmo del backend (computeFineDays + anclas de pago):
-    // dos quincenas ancladas en el día 1 y el 15. Solo para previsualizar en el modal.
+    // la grilla de multa re-ancla en cada día fijo elegido. Solo para previsualizar.
     const computeMonthSchedule = (year: number, month0: number) => {
         const lastDay = new Date(year, month0 + 1, 0).getDate();
         const on = !!automation?.enabled;
+        const anchors = [...new Set(automation?.payment_days || [])]
+            .filter(d => d >= 1 && d <= lastDay).sort((a, b) => a - b);
         const payment = new Set<number>();
-        if (on && automation?.day1_reminder_enabled) payment.add(1);
-        if (on && automation?.day15_reminder_enabled) payment.add(15);
+        if (on) anchors.forEach(d => payment.add(d));
         const fine = new Set<number>();
         if (on && automation?.fine_notice_enabled) {
             const step = Math.max(1, automation.fine_notice_interval_days || 1);
-            for (let d = 1; d < 15; d += step) fine.add(d);
-            for (let d = 15; d <= lastDay; d += step) fine.add(d);
+            for (let i = 0; i < anchors.length; i++) {
+                const start = anchors[i];
+                const end = i + 1 < anchors.length ? anchors[i + 1] : lastDay + 1;
+                for (let d = start; d < end && d <= lastDay; d += step) fine.add(d);
+            }
         }
         return { payment, fine, lastDay };
     };
@@ -966,6 +974,7 @@ interface AutomationState {
     enabled: boolean;
     day1_reminder_enabled: boolean;
     day15_reminder_enabled: boolean;
+    payment_days: number[];
     fine_notice_enabled: boolean;
     fine_notice_interval_days: number;
     dry_run: boolean;
@@ -1009,6 +1018,26 @@ function AutomationModal({
     const enabled = !!automation?.enabled;
     const fineOn = !!automation?.fine_notice_enabled;
     const interval = automation?.fine_notice_interval_days || 1;
+    const anchors = [...(automation?.payment_days || [])].sort((a, b) => a - b);
+    const MAX_ANCHORS = 4;
+
+    // Alterna un día como fijo (recordatorio). Máx 4, mínimo 1.
+    const toggleAnchor = (day: number) => {
+        if (!automation) return;
+        const has = anchors.includes(day);
+        if (has) {
+            if (anchors.length <= 1) { toast.error('Debe quedar al menos 1 día fijo'); return; }
+            onSave({ payment_days: anchors.filter(d => d !== day) });
+        } else {
+            if (anchors.length >= MAX_ANCHORS) { toast.error(`Máximo ${MAX_ANCHORS} días fijos`); return; }
+            onSave({ payment_days: [...anchors, day].sort((a, b) => a - b) });
+        }
+    };
+
+    const changeInterval = (n: number) => {
+        const v = Math.min(10, Math.max(1, n));
+        onSave({ fine_notice_interval_days: v });
+    };
 
     const year = previewMonth.getFullYear();
     const month0 = previewMonth.getMonth();
@@ -1080,34 +1109,30 @@ function AutomationModal({
                                 </div>
                             </div>
 
-                            {/* Recordatorios de pago */}
+                            {/* Días fijos de recordatorio */}
                             <div className={`space-y-3 transition-opacity ${enabled ? '' : 'opacity-40 pointer-events-none'}`}>
                                 <div className="flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-sm bg-blue-500" />
-                                    <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Recordatorios de pago</h3>
+                                    <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Días fijos de recordatorio</h3>
+                                    <span className="ml-auto text-[10px] font-black text-slate-400">{anchors.length}/{MAX_ANCHORS}</span>
                                 </div>
-                                <p className="text-[11px] text-slate-400 leading-relaxed -mt-1">Para socios con cuotas pendientes sin multa. Dos veces al mes, en días fijos.</p>
-                                <div className="space-y-2">
-                                    <div className="flex items-center gap-3 p-3 border border-slate-200 rounded-xl">
-                                        <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 shrink-0" />
-                                        <div>
-                                            <p className="text-[13px] font-bold text-slate-700 leading-tight">Día 1 de cada mes</p>
-                                            <p className="text-[11px] text-slate-400">Apertura del ciclo</p>
-                                        </div>
-                                        <div className="ml-auto">
-                                            <Switch checked={!!automation.day1_reminder_enabled} onClick={() => onSave({ day1_reminder_enabled: !automation.day1_reminder_enabled })} />
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-3 p-3 border border-slate-200 rounded-xl">
-                                        <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 shrink-0" />
-                                        <div>
-                                            <p className="text-[13px] font-bold text-slate-700 leading-tight">Día 15 de cada mes</p>
-                                            <p className="text-[11px] text-slate-400">Mitad de ciclo · pin absoluto</p>
-                                        </div>
-                                        <div className="ml-auto">
-                                            <Switch checked={!!automation.day15_reminder_enabled} onClick={() => onSave({ day15_reminder_enabled: !automation.day15_reminder_enabled })} />
-                                        </div>
-                                    </div>
+                                <p className="text-[11px] text-slate-400 leading-relaxed -mt-1">
+                                    Haz clic en el calendario para fijar hasta {MAX_ANCHORS} días de recordatorio. La grilla de multa se re-ancla en cada uno.
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    {anchors.length === 0 ? (
+                                        <span className="text-[12px] text-slate-400 italic">Sin días fijos — elige al menos uno en el calendario.</span>
+                                    ) : anchors.map(d => (
+                                        <button
+                                            key={d}
+                                            onClick={() => toggleAnchor(d)}
+                                            title="Quitar este día fijo"
+                                            className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-600 text-[12px] font-black hover:bg-blue-100 transition-all"
+                                        >
+                                            Día {d}
+                                            <X className="w-3.5 h-3.5" />
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
 
@@ -1121,21 +1146,28 @@ function AutomationModal({
                                     </div>
                                 </div>
                                 <p className="text-[11px] text-slate-400 leading-relaxed -mt-1">
-                                    Recurrentes mientras la deuda siga vencida. La cadencia arranca en el día 1, corre hasta el 15 y <b className="text-violet-500">reinicia</b> ahí para acomodar la segunda quincena.
+                                    Recurrentes mientras la deuda siga vencida. La cadencia <b className="text-violet-500">re-ancla</b> en cada día fijo y rellena los huecos con el intervalo.
                                 </p>
-                                <div className={`flex gap-2 transition-opacity ${fineOn ? '' : 'opacity-40 pointer-events-none'}`}>
-                                    {[2, 3, 4].map(n => (
+                                <div className={`flex items-center gap-3 p-2 pl-4 rounded-xl border border-slate-200 bg-white transition-opacity ${fineOn ? '' : 'opacity-40 pointer-events-none'}`}>
+                                    <div className="flex flex-col">
+                                        <span className="text-[13px] font-black text-slate-700">Cada {interval} {interval === 1 ? 'día' : 'días'}</span>
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">intervalo de multa</span>
+                                    </div>
+                                    <div className="ml-auto flex items-center gap-1.5">
                                         <button
-                                            key={n}
-                                            onClick={() => onSave({ fine_notice_interval_days: n })}
-                                            aria-pressed={interval === n}
-                                            className={`flex-1 py-2.5 rounded-xl border text-center font-black text-[13px] transition-all flex flex-col items-center gap-0.5
-                                                ${interval === n ? 'bg-rose-50 border-rose-400 text-rose-600' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700'}`}
-                                        >
-                                            Cada {n}
-                                            <span className="text-[9px] font-bold uppercase tracking-wide opacity-80">días</span>
-                                        </button>
-                                    ))}
+                                            onClick={() => changeInterval(interval - 1)}
+                                            disabled={interval <= 1}
+                                            className="w-9 h-9 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-500 hover:text-rose-600 hover:border-rose-300 transition-all disabled:opacity-30 text-lg font-black"
+                                            aria-label="Menos días"
+                                        >−</button>
+                                        <span className="w-8 text-center text-lg font-black text-slate-800 tabular-nums">{interval}</span>
+                                        <button
+                                            onClick={() => changeInterval(interval + 1)}
+                                            disabled={interval >= 10}
+                                            className="w-9 h-9 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-500 hover:text-rose-600 hover:border-rose-300 transition-all disabled:opacity-30 text-lg font-black"
+                                            aria-label="Más días"
+                                        >+</button>
+                                    </div>
                                 </div>
                             </div>
 
@@ -1166,21 +1198,24 @@ function AutomationModal({
                                 {Array.from({ length: lastDay }).map((_, i) => {
                                     const d = i + 1;
                                     const kind = classify(d);
-                                    const isAnchor = d === 1 || d === 15;
+                                    const isAnchor = anchors.includes(d);
                                     return (
-                                        <div
+                                        <button
                                             key={d}
-                                            className={`aspect-square rounded-lg border flex items-center justify-center text-[13px] font-bold tabular-nums relative ${cellCls[kind]} ${isAnchor && kind !== 'plain' ? 'ring-2 ring-current ring-offset-1 ring-offset-slate-50' : ''}`}
+                                            onClick={() => toggleAnchor(d)}
+                                            disabled={!enabled}
+                                            title={isAnchor ? 'Quitar día fijo' : 'Fijar como día de recordatorio'}
+                                            className={`aspect-square rounded-lg border flex items-center justify-center text-[13px] font-bold tabular-nums relative transition-all ${cellCls[kind]} ${isAnchor ? 'ring-2 ring-current ring-offset-1 ring-offset-slate-50' : 'hover:border-slate-400'} ${enabled ? 'cursor-pointer' : 'cursor-default'}`}
                                         >
                                             {d}
-                                        </div>
+                                        </button>
                                     );
                                 })}
                             </div>
 
                             {/* Leyenda */}
                             <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-4">
-                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><i className="w-3 h-3 rounded bg-blue-50 border border-blue-500 inline-block" /> Pago (1 · 15)</span>
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><i className="w-3 h-3 rounded bg-blue-50 border border-blue-500 inline-block" /> Pago (día fijo)</span>
                                 <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><i className="w-3 h-3 rounded bg-rose-50 border border-rose-500 inline-block" /> Multa</span>
                                 <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><i className="w-3 h-3 rounded bg-violet-50 border border-violet-500 inline-block" /> Ambos</span>
                             </div>
@@ -1193,7 +1228,7 @@ function AutomationModal({
                                     <>
                                         Este mes: {fineOn ? <><b className="text-slate-700">{fineDaysList.length}</b> días de multa</> : 'multa desactivada'} · {payDaysList.length ? <><b className="text-slate-700">{payDaysList.length}</b> de pago ({payDaysList.join(', ')})</> : 'sin recordatorios de pago'}.
                                         {fineOn && <div className="mt-1.5 tabular-nums">Multa cada {interval} días → <b className="text-slate-700">{fineDaysList.join(', ')}</b></div>}
-                                        {fineOn && <div className="mt-1 text-violet-500 font-semibold">↺ La grilla reinicia en el 15 para mantenerlo exacto.</div>}
+                                        {fineOn && anchors.length > 0 && <div className="mt-1 text-violet-500 font-semibold">↺ La grilla re-ancla en cada día fijo ({anchors.join(', ')}).</div>}
                                     </>
                                 )}
                             </div>
