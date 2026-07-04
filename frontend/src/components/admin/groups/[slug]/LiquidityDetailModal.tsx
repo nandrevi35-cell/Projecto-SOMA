@@ -211,7 +211,7 @@ export default function LiquidityDetailModal({
                     </div>
 
                     {/* Form Section */}
-                    <div className="bg-slate-50 rounded-[2rem] p-6 border border-slate-100">
+                    <div className="bg-slate-200 rounded-[2rem] p-6 border border-slate-200">
                         <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
                             <Plus className="w-3.5 h-3.5" /> Registrar Nuevo Movimiento
                         </h4>
