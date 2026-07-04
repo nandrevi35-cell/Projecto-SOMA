@@ -4,7 +4,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
     Bell, User, Send, RefreshCw, ChevronLeft, ChevronRight,
     Calendar, Calculator, History, Megaphone, AlertTriangle,
-    Loader2, Clock, Settings, Play, CalendarClock, Search
+    Loader2, Clock, Settings, Play, CalendarClock, Search,
+    X, Zap, CheckCircle2
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
@@ -149,6 +150,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     const [logs, setLogs] = useState<LogRow[]>([]);
     const [loadingLogs, setLoadingLogs] = useState(false);
     const [queueSize, setQueueSize] = useState(0);
+    const [showAutomation, setShowAutomation] = useState(false);
+    const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(currentTime.getFullYear(), currentTime.getMonth(), 1));
 
     const availableMonths = useMemo(() => {
         const months = [];
@@ -560,8 +563,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
 
             toast.success(`${selected.length} notificaciones encoladas para envío`);
             fetchQueueSize();
-            setView('historial');
-            fetchLogs();
+            setSelectedIds(new Set());
         } catch (err) {
             console.error(err);
             toast.error('Error al enviar las notificaciones');
@@ -571,6 +573,28 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     };
 
     const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const openAutomation = () => {
+        setShowAutomation(true);
+        if (!automation) fetchAutomation();
+    };
+
+    // Espejo EXACTO del algoritmo del backend (computeFineDays + anclas de pago):
+    // dos quincenas ancladas en el día 1 y el 15. Solo para previsualizar en el modal.
+    const computeMonthSchedule = (year: number, month0: number) => {
+        const lastDay = new Date(year, month0 + 1, 0).getDate();
+        const on = !!automation?.enabled;
+        const payment = new Set<number>();
+        if (on && automation?.day1_reminder_enabled) payment.add(1);
+        if (on && automation?.day15_reminder_enabled) payment.add(15);
+        const fine = new Set<number>();
+        if (on && automation?.fine_notice_enabled) {
+            const step = Math.max(1, automation.fine_notice_interval_days || 1);
+            for (let d = 1; d < 15; d += step) fine.add(d);
+            for (let d = 15; d <= lastDay; d += step) fine.add(d);
+        }
+        return { payment, fine, lastDay };
+    };
 
     const statusBadge = (status: LogRow['status']) => {
         const map: Record<LogRow['status'], { label: string; cls: string }> = {
@@ -599,12 +623,20 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     <p className="text-slate-500 font-medium mt-1">Recordatorios de pago y avisos de multa por WhatsApp.</p>
                 </div>
 
-                {queueSize > 0 && (
-                    <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-100 rounded-2xl text-amber-700 text-xs font-bold">
-                        <Clock className="w-4 h-4" />
-                        {queueSize} en cola de envío
-                    </div>
-                )}
+                <div className="flex items-center gap-3">
+                    {queueSize > 0 && (
+                        <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-100 rounded-2xl text-amber-700 text-xs font-bold">
+                            <Clock className="w-4 h-4" />
+                            {queueSize} en cola de envío
+                        </div>
+                    )}
+                    <button
+                        onClick={openAutomation}
+                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-black text-white text-xs font-black uppercase tracking-wider shadow-lg transition-all active:scale-95"
+                    >
+                        <Zap className="w-4 h-4" /> Automatización
+                    </button>
+                </div>
             </div>
 
             {view === 'enviar' ? (
@@ -784,114 +816,306 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                         )}
                     </div>
                 </div>
-            ) : (
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-                        <div>
-                            <h3 className="text-sm font-black text-slate-700 uppercase tracking-wide flex items-center gap-2">
-                                <CalendarClock className="w-4 h-4 text-emerald-600" /> Automatización
-                            </h3>
-                            <p className="text-xs text-slate-400 font-medium mt-1">
-                                Día 1 y 15: recordatorio de pago. Desde el día 16 (1er día de atraso): aviso de multa, consolidado en un solo mensaje por persona por día.
-                            </p>
-                        </div>
-                        {savingAutomation && <Loader2 className="w-4 h-4 text-slate-300 animate-spin" />}
-                    </div>
+            ) : null}
 
-                    {loadingAutomation || !automation ? (
-                        <div className="py-20 flex justify-center">
-                            <Loader2 className="w-8 h-8 text-slate-300 animate-spin" />
-                        </div>
-                    ) : (
+            {showAutomation && (
+                <AutomationModal
+                    automation={automation}
+                    loading={loadingAutomation}
+                    saving={savingAutomation}
+                    running={runningNow}
+                    previewMonth={previewMonth}
+                    setPreviewMonth={setPreviewMonth}
+                    computeMonthSchedule={computeMonthSchedule}
+                    onSave={saveAutomation}
+                    onRun={runAutomationNow}
+                    onClose={() => setShowAutomation(false)}
+                />
+            )}
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modal de Automatización — controles + previsualización del calendario del mes.
+// Los cambios se guardan en vivo (onSave persiste cada toggle).
+// ─────────────────────────────────────────────────────────────────────────────
+interface AutomationState {
+    enabled: boolean;
+    day1_reminder_enabled: boolean;
+    day15_reminder_enabled: boolean;
+    fine_notice_enabled: boolean;
+    fine_notice_interval_days: number;
+    dry_run: boolean;
+}
+
+interface AutomationModalProps {
+    automation: AutomationState | null;
+    loading: boolean;
+    saving: boolean;
+    running: boolean;
+    previewMonth: Date;
+    setPreviewMonth: React.Dispatch<React.SetStateAction<Date>>;
+    computeMonthSchedule: (year: number, month0: number) => { payment: Set<number>; fine: Set<number>; lastDay: number };
+    onSave: (patch: Partial<AutomationState>) => void;
+    onRun: () => void;
+    onClose: () => void;
+}
+
+const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+function Switch({ checked, onClick, tone = 'emerald' }: { checked: boolean; onClick: () => void; tone?: 'emerald' | 'amber' }) {
+    const onColor = tone === 'amber' ? 'bg-amber-400' : 'bg-emerald-600';
+    return (
+        <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            onClick={onClick}
+            className={`w-11 h-6 rounded-full transition-all relative shrink-0 ${checked ? onColor : 'bg-slate-300'}`}
+        >
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${checked ? 'translate-x-5' : ''}`} />
+        </button>
+    );
+}
+
+function AutomationModal({
+    automation, loading, saving, running,
+    previewMonth, setPreviewMonth, computeMonthSchedule,
+    onSave, onRun, onClose,
+}: AutomationModalProps) {
+    const enabled = !!automation?.enabled;
+    const fineOn = !!automation?.fine_notice_enabled;
+    const interval = automation?.fine_notice_interval_days || 1;
+    const dryRun = automation?.dry_run ?? true;
+
+    const year = previewMonth.getFullYear();
+    const month0 = previewMonth.getMonth();
+    const { payment, fine, lastDay } = automation
+        ? computeMonthSchedule(year, month0)
+        : { payment: new Set<number>(), fine: new Set<number>(), lastDay: 30 };
+
+    const fineDaysList = [...fine].sort((a, b) => a - b);
+    const payDaysList = [...payment].sort((a, b) => a - b);
+    const firstDow = (new Date(year, month0, 1).getDay() + 6) % 7; // lunes = 0
+
+    const classify = (d: number) => {
+        const p = payment.has(d), f = fine.has(d);
+        if (p && f) return 'both';
+        if (p) return 'pay';
+        if (f) return 'fine';
+        return 'plain';
+    };
+    const cellCls: Record<string, string> = {
+        both: 'bg-violet-50 text-violet-600 border-violet-300 font-black',
+        pay: 'bg-blue-50 text-blue-600 border-blue-200',
+        fine: 'bg-rose-50 text-rose-600 border-rose-200',
+        plain: 'bg-white text-slate-300 border-slate-100',
+    };
+
+    const shiftMonth = (delta: number) => setPreviewMonth(new Date(year, month0 + delta, 1));
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
+            <div
+                className="w-full max-w-4xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4"
+                onClick={(e) => e.stopPropagation()}
+            >
+                {/* Header */}
+                <div className="flex items-center gap-4 px-6 py-5 border-b border-slate-100 bg-gradient-to-b from-slate-50 to-white">
+                    <div className="w-11 h-11 rounded-2xl grid place-items-center bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0">
+                        <Zap className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <h2 className="text-lg font-black text-slate-800 tracking-tight leading-tight">Automatización de Notificaciones</h2>
+                        <p className="text-xs text-slate-500 font-medium">Envíos programados por WhatsApp · hora Ecuador</p>
+                    </div>
+                    {saving && <Loader2 className="w-4 h-4 text-slate-300 animate-spin ml-auto" />}
+                    <button
+                        onClick={onClose}
+                        className={`w-9 h-9 rounded-xl grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all ${saving ? '' : 'ml-auto'}`}
+                        aria-label="Cerrar"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+
+                {loading || !automation ? (
+                    <div className="py-24 flex justify-center">
+                        <Loader2 className="w-8 h-8 text-slate-300 animate-spin" />
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2">
+                        {/* CONTROLES */}
                         <div className="p-6 space-y-5">
-                            <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                            {/* Master */}
+                            <div className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${enabled ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                                 <div>
-                                    <p className="text-sm font-black text-slate-700">Automatización activa</p>
-                                    <p className="text-xs text-slate-400 mt-0.5">Si está apagado, nada se evalúa ni se envía automáticamente.</p>
+                                    <p className="text-sm font-black text-slate-800">Automatización activa</p>
+                                    <p className="text-[11px] text-slate-500">El sistema evalúa deudas y envía solo</p>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => saveAutomation({ enabled: !automation.enabled })}
-                                    className={`w-11 h-6 rounded-full transition-all relative shrink-0 ${automation.enabled ? 'bg-emerald-600' : 'bg-slate-300'}`}
-                                >
-                                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${automation.enabled ? 'translate-x-5' : ''}`} />
-                                </button>
+                                <div className="ml-auto">
+                                    <Switch checked={enabled} onClick={() => onSave({ enabled: !enabled })} />
+                                </div>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <label className="flex items-center justify-between p-4 bg-white border border-slate-200 rounded-2xl cursor-pointer">
-                                    <span className="text-sm font-bold text-slate-600">Recordatorio día 1 del mes</span>
-                                    <input
-                                        type="checkbox"
-                                        checked={automation.day1_reminder_enabled}
-                                        onChange={(e) => saveAutomation({ day1_reminder_enabled: e.target.checked })}
-                                        className="w-4 h-4 accent-emerald-600"
-                                    />
-                                </label>
-                                <label className="flex items-center justify-between p-4 bg-white border border-slate-200 rounded-2xl cursor-pointer">
-                                    <span className="text-sm font-bold text-slate-600">Recordatorio día 15 (último día)</span>
-                                    <input
-                                        type="checkbox"
-                                        checked={automation.day15_reminder_enabled}
-                                        onChange={(e) => saveAutomation({ day15_reminder_enabled: e.target.checked })}
-                                        className="w-4 h-4 accent-emerald-600"
-                                    />
-                                </label>
-                                <label className="flex items-center justify-between p-4 bg-white border border-slate-200 rounded-2xl cursor-pointer">
-                                    <span className="text-sm font-bold text-slate-600">Aviso de multa automático</span>
-                                    <input
-                                        type="checkbox"
-                                        checked={automation.fine_notice_enabled}
-                                        onChange={(e) => saveAutomation({ fine_notice_enabled: e.target.checked })}
-                                        className="w-4 h-4 accent-emerald-600"
-                                    />
-                                </label>
-                                <div className="flex items-center justify-between p-4 bg-white border border-slate-200 rounded-2xl">
-                                    <span className="text-sm font-bold text-slate-600">Repetir aviso de multa cada</span>
-                                    <div className="flex items-center gap-2">
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            max={30}
-                                            value={automation.fine_notice_interval_days}
-                                            onChange={(e) => saveAutomation({ fine_notice_interval_days: Math.max(1, Number(e.target.value) || 1) })}
-                                            className="w-16 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-bold text-center"
-                                        />
-                                        <span className="text-xs font-bold text-slate-400">días</span>
+                            {/* Recordatorios de pago */}
+                            <div className={`space-y-3 transition-opacity ${enabled ? '' : 'opacity-40 pointer-events-none'}`}>
+                                <div className="flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-sm bg-blue-500" />
+                                    <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Recordatorios de pago</h3>
+                                </div>
+                                <p className="text-[11px] text-slate-400 leading-relaxed -mt-1">Para socios con cuotas pendientes sin multa. Dos veces al mes, en días fijos.</p>
+                                <div className="space-y-2">
+                                    <div className="flex items-center gap-3 p-3 border border-slate-200 rounded-xl">
+                                        <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 shrink-0" />
+                                        <div>
+                                            <p className="text-[13px] font-bold text-slate-700 leading-tight">Día 1 de cada mes</p>
+                                            <p className="text-[11px] text-slate-400">Apertura del ciclo</p>
+                                        </div>
+                                        <div className="ml-auto">
+                                            <Switch checked={!!automation.day1_reminder_enabled} onClick={() => onSave({ day1_reminder_enabled: !automation.day1_reminder_enabled })} />
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-3 p-3 border border-slate-200 rounded-xl">
+                                        <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 shrink-0" />
+                                        <div>
+                                            <p className="text-[13px] font-bold text-slate-700 leading-tight">Día 15 de cada mes</p>
+                                            <p className="text-[11px] text-slate-400">Mitad de ciclo · pin absoluto</p>
+                                        </div>
+                                        <div className="ml-auto">
+                                            <Switch checked={!!automation.day15_reminder_enabled} onClick={() => onSave({ day15_reminder_enabled: !automation.day15_reminder_enabled })} />
+                                        </div>
                                     </div>
                                 </div>
                             </div>
 
-                            <label className="flex items-center justify-between p-4 bg-amber-50 border border-amber-100 rounded-2xl cursor-pointer">
-                                <span className="text-sm font-bold text-amber-700 flex items-center gap-2">
-                                    <ShieldCheck className="w-4 h-4" /> Modo prueba para la automatización (no envía mensajes reales)
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => saveAutomation({ dry_run: !automation.dry_run })}
-                                    className={`w-11 h-6 rounded-full transition-all relative shrink-0 ${automation.dry_run ? 'bg-amber-400' : 'bg-emerald-600'}`}
-                                >
-                                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${automation.dry_run ? '' : 'translate-x-5'}`} />
-                                </button>
-                            </label>
-
-                            <div className="flex items-center justify-between pt-2">
-                                <p className="text-xs text-slate-400 max-w-md">
-                                    El cron real corre todos los días. Usa "Ejecutar ahora" para probar la evaluación de hoy sin esperar al cron (respeta el modo prueba de arriba).
+                            {/* Avisos de multa */}
+                            <div className={`space-y-3 transition-opacity ${enabled ? '' : 'opacity-40 pointer-events-none'}`}>
+                                <div className="flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" />
+                                    <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Avisos de multa</h3>
+                                    <div className="ml-auto">
+                                        <Switch checked={fineOn} onClick={() => onSave({ fine_notice_enabled: !fineOn })} />
+                                    </div>
+                                </div>
+                                <p className="text-[11px] text-slate-400 leading-relaxed -mt-1">
+                                    Recurrentes mientras la deuda siga vencida. La cadencia arranca en el día 1, corre hasta el 15 y <b className="text-violet-500">reinicia</b> ahí para acomodar la segunda quincena.
                                 </p>
-                                <button
-                                    onClick={runAutomationNow}
-                                    disabled={runningNow}
-                                    className="px-6 py-3 bg-slate-900 hover:bg-black text-white text-xs font-black uppercase tracking-wider rounded-2xl shadow-lg transition-all active:scale-95 disabled:opacity-50 flex items-center gap-2 shrink-0"
-                                >
-                                    {runningNow ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                                    Ejecutar Ahora
-                                </button>
+                                <div className={`flex gap-2 transition-opacity ${fineOn ? '' : 'opacity-40 pointer-events-none'}`}>
+                                    {[2, 3, 4].map(n => (
+                                        <button
+                                            key={n}
+                                            onClick={() => onSave({ fine_notice_interval_days: n })}
+                                            aria-pressed={interval === n}
+                                            className={`flex-1 py-2.5 rounded-xl border text-center font-black text-[13px] transition-all flex flex-col items-center gap-0.5
+                                                ${interval === n ? 'bg-rose-50 border-rose-400 text-rose-600' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700'}`}
+                                        >
+                                            Cada {n}
+                                            <span className="text-[9px] font-bold uppercase tracking-wide opacity-80">días</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Modo simulación */}
+                            <div className={`flex items-center gap-3 p-3.5 rounded-2xl border ${dryRun ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
+                                {dryRun ? <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" /> : <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />}
+                                <p className={`text-[11.5px] leading-snug ${dryRun ? 'text-amber-700' : 'text-emerald-700'}`}>
+                                    {dryRun
+                                        ? <><b>Modo simulación.</b> Nada se envía; solo se registran los mensajes.</>
+                                        : <><b>Modo real.</b> Los mensajes se envían de verdad por WhatsApp.</>}
+                                </p>
+                                <div className="ml-auto">
+                                    <Switch checked={dryRun} tone="amber" onClick={() => onSave({ dry_run: !dryRun })} />
+                                </div>
                             </div>
                         </div>
-                    )}
+
+                        {/* PREVIEW CALENDARIO */}
+                        <div className="p-6 bg-slate-50/70 border-t md:border-t-0 md:border-l border-slate-100">
+                            <div className="flex items-center justify-between mb-4">
+                                <button onClick={() => shiftMonth(-1)} className="w-8 h-8 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-400 hover:text-slate-700 hover:border-slate-300 transition-all" aria-label="Mes anterior">
+                                    <ChevronLeft className="w-5 h-5" />
+                                </button>
+                                <div className="text-center">
+                                    <p className="text-sm font-black text-slate-800 tracking-tight">{MESES_LARGOS[month0]} {year}</p>
+                                    <p className="text-[10px] font-semibold text-slate-400">{lastDay} días</p>
+                                </div>
+                                <button onClick={() => shiftMonth(1)} className="w-8 h-8 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-400 hover:text-slate-700 hover:border-slate-300 transition-all" aria-label="Mes siguiente">
+                                    <ChevronRight className="w-5 h-5" />
+                                </button>
+                            </div>
+
+                            <div className="grid grid-cols-7 gap-1.5 mb-1.5">
+                                {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(d => (
+                                    <span key={d} className="text-center text-[9px] font-black uppercase tracking-wide text-slate-400">{d}</span>
+                                ))}
+                            </div>
+                            <div className="grid grid-cols-7 gap-1.5">
+                                {Array.from({ length: firstDow }).map((_, i) => <div key={`e${i}`} />)}
+                                {Array.from({ length: lastDay }).map((_, i) => {
+                                    const d = i + 1;
+                                    const kind = classify(d);
+                                    const isAnchor = d === 1 || d === 15;
+                                    return (
+                                        <div
+                                            key={d}
+                                            className={`aspect-square rounded-lg border flex items-center justify-center text-[13px] font-bold tabular-nums relative ${cellCls[kind]} ${isAnchor && kind !== 'plain' ? 'ring-2 ring-current ring-offset-1 ring-offset-slate-50' : ''}`}
+                                        >
+                                            {d}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Leyenda */}
+                            <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-4">
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><i className="w-3 h-3 rounded bg-blue-50 border border-blue-500 inline-block" /> Pago (1 · 15)</span>
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><i className="w-3 h-3 rounded bg-rose-50 border border-rose-500 inline-block" /> Multa</span>
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500"><i className="w-3 h-3 rounded bg-violet-50 border border-violet-500 inline-block" /> Ambos</span>
+                            </div>
+
+                            {/* Resumen */}
+                            <div className="mt-4 p-3.5 rounded-xl border border-dashed border-slate-300 bg-white text-[11.5px] text-slate-500 leading-relaxed">
+                                {!enabled ? (
+                                    <><b className="text-slate-700">Automatización desactivada.</b> No se programará ningún envío este mes.</>
+                                ) : (
+                                    <>
+                                        Este mes: {fineOn ? <><b className="text-slate-700">{fineDaysList.length}</b> días de multa</> : 'multa desactivada'} · {payDaysList.length ? <><b className="text-slate-700">{payDaysList.length}</b> de pago ({payDaysList.join(', ')})</> : 'sin recordatorios de pago'}.
+                                        {fineOn && <div className="mt-1.5 tabular-nums">Multa cada {interval} días → <b className="text-slate-700">{fineDaysList.join(', ')}</b></div>}
+                                        {fineOn && <div className="mt-1 text-violet-500 font-semibold">↺ La grilla reinicia en el 15 para mantenerlo exacto.</div>}
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Footer */}
+                <div className="flex items-center gap-3 flex-wrap px-6 py-4 border-t border-slate-100 bg-slate-50/70">
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                        <Clock className="w-4 h-4 text-emerald-600" />
+                        Evaluación diaria · <b className="text-slate-700 font-black">09:00 hora Ecuador</b> <span className="text-slate-400">(independiente del reloj simulado)</span>
+                    </div>
+                    <div className="ml-auto flex items-center gap-2">
+                        <button
+                            onClick={onRun}
+                            disabled={running || !automation}
+                            className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-black hover:text-slate-900 hover:border-slate-300 transition-all flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                            Ejecutar ahora
+                        </button>
+                        <button
+                            onClick={onClose}
+                            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-lg shadow-emerald-200 transition-all active:scale-95"
+                        >
+                            Listo
+                        </button>
+                    </div>
                 </div>
-            )}
+            </div>
         </div>
     );
 }
