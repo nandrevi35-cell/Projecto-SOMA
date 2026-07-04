@@ -30,6 +30,7 @@ export interface AutomationConfig {
     enabled: boolean;
     day1_reminder_enabled: boolean;
     day15_reminder_enabled: boolean;
+    payment_days: number[];
     fine_notice_enabled: boolean;
     fine_notice_interval_days: number;
     dry_run: boolean;
@@ -61,17 +62,21 @@ export class NotificationAutomationService {
     }
 
     /**
-     * Días del mes en que salen los avisos de multa: dos quincenas ancladas.
-     * La quincena A arranca en el día 1 (+intervalo, hasta < 15); la quincena B
-     * REINICIA en el día 15 (+intervalo, hasta el último día del mes). Así el 1 y el
-     * 15 son siempre exactos sin importar si el mes tiene 28/29/30/31 días.
+     * Días del mes en que salen los avisos de multa. La grilla se ancla en cada uno de
+     * los días fijos elegidos (`anchors`): desde cada ancla se avanza +intervalo hasta el
+     * siguiente ancla (o el fin de mes). Así cada día fijo cae siempre exacto y el intervalo
+     * rellena los huecos, sin importar si el mes tiene 28/29/30/31 días.
      */
-    private computeFineDays(year: number, month0: number, interval: number): Set<number> {
+    private computeFineDays(year: number, month0: number, interval: number, anchors: number[]): Set<number> {
         const lastDay = new Date(year, month0 + 1, 0).getDate();
         const step = Math.max(1, interval);
+        const sorted = [...new Set(anchors)].filter(d => d >= 1 && d <= lastDay).sort((a, b) => a - b);
         const days = new Set<number>();
-        for (let d = 1; d < 15; d += step) days.add(d);
-        for (let d = 15; d <= lastDay; d += step) days.add(d);
+        for (let i = 0; i < sorted.length; i++) {
+            const start = sorted[i];
+            const end = i + 1 < sorted.length ? sorted[i + 1] : lastDay + 1; // límite superior exclusivo
+            for (let d = start; d < end && d <= lastDay; d += step) days.add(d);
+        }
         return days;
     }
 
@@ -100,7 +105,7 @@ export class NotificationAutomationService {
 
     async updateConfig(groupId: string, patch: Partial<AutomationConfig>) {
         await this.getConfig(groupId); // ensure row exists
-        const fields = ['enabled', 'day1_reminder_enabled', 'day15_reminder_enabled', 'fine_notice_enabled', 'fine_notice_interval_days', 'dry_run'];
+        const fields = ['enabled', 'day1_reminder_enabled', 'day15_reminder_enabled', 'payment_days', 'fine_notice_enabled', 'fine_notice_interval_days', 'dry_run'];
         const updates: string[] = [];
         const params: any[] = [];
         fields.forEach((f) => {
@@ -136,9 +141,13 @@ export class NotificationAutomationService {
         const dayOfMonth = ec.day;
         const currentMonthKey = `${ec.year}-${String(ec.month0 + 1).padStart(2, '0')}`;
         const interval = Math.max(1, config.fine_notice_interval_days || 1);
-        const fineDays = this.computeFineDays(ec.year, ec.month0, interval);
+        const anchors = Array.isArray(config.payment_days) && config.payment_days.length > 0
+            ? config.payment_days
+            : [1, 15];
+        const fineDays = this.computeFineDays(ec.year, ec.month0, interval, anchors);
         const isFineDay = config.fine_notice_enabled && (force || fineDays.has(dayOfMonth));
-        const includePaymentBlock = force || (config.day1_reminder_enabled && dayOfMonth === 1) || (config.day15_reminder_enabled && dayOfMonth === 15);
+        // El bloque de recordatorio de pago sale en cualquiera de los días fijos elegidos.
+        const includePaymentBlock = force || anchors.includes(dayOfMonth);
 
         const groupRes = await this.db.query(`SELECT modules_config FROM savings_groups WHERE id = $1`, [groupId]);
         if (groupRes.rows.length === 0) return { evaluated: 0, sent: 0 };
