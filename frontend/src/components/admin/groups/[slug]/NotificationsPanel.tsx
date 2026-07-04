@@ -2,9 +2,9 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-    Bell, User, Copy, Check, Send, RefreshCw, ChevronLeft, ChevronRight,
-    TrendingUp, Calendar, Calculator, History, Megaphone, AlertTriangle,
-    ShieldCheck, Loader2, Clock, Settings, Play, CalendarClock
+    Bell, User, Send, RefreshCw, ChevronLeft, ChevronRight,
+    Calendar, Calculator, History, Megaphone, AlertTriangle,
+    Loader2, Clock, Settings, Play, CalendarClock
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
@@ -139,7 +139,6 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     const [randomSeed, setRandomSeed] = useState(0);
     const [categoryFilter, setCategoryFilter] = useState<'all' | Category>('all');
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-    const [dryRun, setDryRun] = useState(true);
     const [sending, setSending] = useState(false);
     const [logs, setLogs] = useState<LogRow[]>([]);
     const [loadingLogs, setLoadingLogs] = useState(false);
@@ -496,15 +495,11 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
             const res = await fetch(`/api/admin/groups/${groupId}/notifications/send`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ recipients, dryRun }),
+                body: JSON.stringify({ recipients, dryRun: false }),
             });
             if (!res.ok) throw new Error('Failed to send');
 
-            toast.success(
-                dryRun
-                    ? `${selected.length} notificaciones simuladas (modo prueba, no se envió nada real)`
-                    : `${selected.length} notificaciones encoladas para envío`
-            );
+            toast.success(`${selected.length} notificaciones encoladas para envío`);
             fetchQueueSize();
             setView('historial');
             fetchLogs();
@@ -577,8 +572,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
 
             {view === 'enviar' ? (
                 <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                    {/* Toolbar */}
-                    <div className="p-6 border-b border-slate-100 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 bg-slate-50/50">
+                    {/* Toolbar: navegación de mes + variar mensajes */}
+                    <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4 bg-slate-50/50">
                         <div className="flex items-center gap-2">
                             <button
                                 onClick={() => selectedMonthIndex > 0 && setSelectedMonthIndex(p => p - 1)}
@@ -599,28 +594,6 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                                 <ChevronRight className="w-5 h-5" />
                             </button>
                         </div>
-
-                        <div className="flex bg-white rounded-xl p-1 border border-slate-200">
-                            <button
-                                onClick={() => setCategoryFilter('all')}
-                                className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all ${categoryFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:text-slate-600'}`}
-                            >
-                                Todos
-                            </button>
-                            <button
-                                onClick={() => setCategoryFilter('payment_reminder')}
-                                className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all flex items-center gap-1.5 ${categoryFilter === 'payment_reminder' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'}`}
-                            >
-                                <TrendingUp className="w-3.5 h-3.5" /> Recordatorio de Pago
-                            </button>
-                            <button
-                                onClick={() => setCategoryFilter('fine_notice')}
-                                className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all flex items-center gap-1.5 ${categoryFilter === 'fine_notice' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-slate-600'}`}
-                            >
-                                <AlertTriangle className="w-3.5 h-3.5" /> Con Multas
-                            </button>
-                        </div>
-
                         <button
                             onClick={shuffleMessages}
                             className="px-4 py-2.5 bg-white rounded-xl text-slate-400 hover:text-emerald-600 hover:shadow-sm border border-slate-200 transition-all flex items-center gap-2 text-xs font-bold"
@@ -629,22 +602,23 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                         </button>
                     </div>
 
-                    {/* Dry run + select all + send */}
-                    <div className="p-6 border-b border-slate-100 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-                        <div className="flex items-center gap-4">
-                            <label className="flex items-center gap-3 cursor-pointer select-none">
+                    {/* Filtros + selección + envío */}
+                    <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                            <div className="flex bg-slate-100 rounded-xl p-1">
                                 <button
-                                    type="button"
-                                    onClick={() => setDryRun(prev => !prev)}
-                                    className={`w-11 h-6 rounded-full transition-all relative ${dryRun ? 'bg-amber-400' : 'bg-emerald-600'}`}
+                                    onClick={() => setCategoryFilter('all')}
+                                    className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all ${categoryFilter === 'all' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
                                 >
-                                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${dryRun ? '' : 'translate-x-5'}`} />
+                                    Todos
                                 </button>
-                                <span className="text-xs font-black text-slate-600 flex items-center gap-1.5">
-                                    {dryRun ? <ShieldCheck className="w-4 h-4 text-amber-500" /> : <Send className="w-4 h-4 text-emerald-600" />}
-                                    {dryRun ? 'Modo prueba (no envía mensajes reales)' : 'Envío real activado'}
-                                </span>
-                            </label>
+                                <button
+                                    onClick={() => setCategoryFilter('fine_notice')}
+                                    className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all flex items-center gap-1.5 ${categoryFilter === 'fine_notice' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                                >
+                                    <AlertTriangle className="w-3.5 h-3.5" /> Con Multas
+                                </button>
+                            </div>
                             <button
                                 onClick={toggleSelectAll}
                                 className="text-xs font-bold text-slate-400 hover:text-slate-600 underline"
@@ -652,28 +626,15 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                                 {selectedIds.size === filteredCandidates.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
                             </button>
                         </div>
-
                         <button
                             onClick={handleSend}
                             disabled={sending || selectedIds.size === 0}
-                            className={`px-8 py-3 rounded-2xl text-white font-black text-sm shadow-lg transition-all active:scale-95 disabled:opacity-40 flex items-center gap-2.5 ${dryRun ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-200' : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'}`}
+                            className="px-8 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-lg shadow-emerald-200 transition-all active:scale-95 disabled:opacity-40 flex items-center gap-2.5"
                         >
                             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                            {dryRun ? 'Simular Envío' : 'Enviar'} ({selectedIds.size})
+                            Enviar ({selectedIds.size})
                         </button>
                     </div>
-
-                    {dryRun ? (
-                        <div className="px-6 py-3 bg-amber-50 border-b border-amber-100 flex items-center gap-2.5 text-amber-700 text-xs font-bold">
-                            <ShieldCheck className="w-4 h-4 shrink-0" />
-                            Modo prueba activo: al enviar NO se manda ningún WhatsApp real. Se guarda en el Historial con estado &quot;Simulado&quot; para que veas exactamente qué se habría enviado. Apaga el switch cuando quieras enviar de verdad.
-                        </div>
-                    ) : (
-                        <div className="px-6 py-3 bg-emerald-50 border-b border-emerald-100 flex items-center gap-2.5 text-emerald-700 text-xs font-bold">
-                            <Send className="w-4 h-4 shrink-0" />
-                            Envío real activo: al enviar, los mensajes se encolan y se mandan de verdad por WhatsApp (uno cada 10-60s). Revisa el Historial para ver el resultado de cada uno.
-                        </div>
-                    )}
 
                     {/* List */}
                     <div className="p-6 bg-slate-50/30 space-y-3 max-h-[600px] overflow-y-auto">
