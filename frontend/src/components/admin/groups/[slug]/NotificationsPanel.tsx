@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
     Bell, User, Send, RefreshCw, ChevronLeft, ChevronRight,
     Calendar, Calculator, History, Megaphone, AlertTriangle,
-    Loader2, Clock, Settings, Play, CalendarClock
+    Loader2, Clock, Settings, Play, CalendarClock, Search
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
@@ -143,6 +143,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     const [runningNow, setRunningNow] = useState(false);
     const [randomSeed, setRandomSeed] = useState(0);
     const [categoryFilter, setCategoryFilter] = useState<'all' | Category>('all');
+    const [searchQuery, setSearchQuery] = useState('');
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [sending, setSending] = useState(false);
     const [logs, setLogs] = useState<LogRow[]>([]);
@@ -398,9 +399,13 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     }, [members, fees, randomSeed, selectedMonth, loans, groupConfig, currentTime]);
 
     const filteredCandidates = useMemo(() => {
-        if (categoryFilter === 'all') return candidates;
-        return candidates.filter(c => c.category === categoryFilter);
-    }, [candidates, categoryFilter]);
+        let result = categoryFilter === 'all' ? candidates : candidates.filter(c => c.category === categoryFilter);
+        if (searchQuery.trim()) {
+            const q = searchQuery.toLowerCase();
+            result = result.filter(c => c.name.toLowerCase().includes(q));
+        }
+        return result;
+    }, [candidates, categoryFilter, searchQuery]);
 
     // Selección por defecto: todos los visibles según el filtro actual
     useEffect(() => {
@@ -594,88 +599,81 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     <p className="text-slate-500 font-medium mt-1">Recordatorios de pago y avisos de multa por WhatsApp.</p>
                 </div>
 
-                <div className="flex items-center gap-3">
-                    {queueSize > 0 && (
-                        <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-100 rounded-2xl text-amber-700 text-xs font-bold">
-                            <Clock className="w-4 h-4" />
-                            {queueSize} en cola de envío
-                        </div>
-                    )}
-                    <div className="flex bg-slate-100 rounded-2xl p-1">
-                        <button
-                            onClick={() => setView('enviar')}
-                            className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${view === 'enviar' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                        >
-                            <Megaphone className="w-4 h-4" /> Enviar
-                        </button>
-                        <button
-                            onClick={() => setView('historial')}
-                            className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${view === 'historial' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                        >
-                            <History className="w-4 h-4" /> Historial
-                        </button>
-                        <button
-                            onClick={() => setView('automatizacion')}
-                            className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${view === 'automatizacion' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                        >
-                            <Settings className="w-4 h-4" /> Automatización
-                        </button>
+                {queueSize > 0 && (
+                    <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-100 rounded-2xl text-amber-700 text-xs font-bold">
+                        <Clock className="w-4 h-4" />
+                        {queueSize} en cola de envío
                     </div>
-                </div>
+                )}
             </div>
 
             {view === 'enviar' ? (
                 <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                    {/* Toolbar: navegación de mes + variar mensajes */}
-                    <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4 bg-slate-50/50">
-                        <div className="flex items-center gap-2">
+                    {/* Toolbar: mes centrado + variar mensajes */}
+                    <div className="px-6 py-4 border-b border-slate-100 grid grid-cols-3 items-center gap-4 bg-slate-50/50">
+                        <div />
+                        <div className="flex items-center justify-center gap-2">
                             <button
                                 onClick={() => selectedMonthIndex > 0 && setSelectedMonthIndex(p => p - 1)}
                                 disabled={selectedMonthIndex === 0}
-                                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-white transition-all disabled:opacity-20"
+                                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 transition-all disabled:opacity-20"
                             >
                                 <ChevronLeft className="w-5 h-5" />
                             </button>
-                            <div className="flex items-center gap-2 px-4 py-2 bg-white rounded-xl border border-slate-200 min-w-[180px] justify-center">
+                            <div className="flex items-center gap-2 px-5 py-2.5 bg-white rounded-xl border border-slate-200 shadow-sm min-w-[190px] justify-center">
                                 <Calendar className="w-4 h-4 text-emerald-600" />
                                 <span className="text-sm font-black text-slate-800">{selectedMonthObj.label}</span>
                             </div>
                             <button
                                 onClick={() => selectedMonthIndex < availableMonths.length - 1 && setSelectedMonthIndex(p => p + 1)}
                                 disabled={selectedMonthIndex === availableMonths.length - 1}
-                                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-white transition-all disabled:opacity-20"
+                                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 transition-all disabled:opacity-20"
                             >
                                 <ChevronRight className="w-5 h-5" />
                             </button>
                         </div>
-                        <button
-                            onClick={shuffleMessages}
-                            className="px-4 py-2.5 bg-white rounded-xl text-slate-400 hover:text-emerald-600 hover:shadow-sm border border-slate-200 transition-all flex items-center gap-2 text-xs font-bold"
-                        >
-                            <RefreshCw className="w-4 h-4" /> Variar Mensajes
-                        </button>
+                        <div className="flex justify-end">
+                            <button
+                                onClick={shuffleMessages}
+                                className="px-4 py-2.5 bg-white rounded-xl text-slate-500 hover:text-emerald-600 hover:shadow-sm border border-slate-200 transition-all flex items-center gap-2 text-xs font-bold"
+                            >
+                                <RefreshCw className="w-4 h-4" /> Variar Mensajes
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Barra de búsqueda */}
+                    <div className="px-6 pt-4 pb-0">
+                        <div className="relative">
+                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={e => setSearchQuery(e.target.value)}
+                                placeholder="Buscar persona..."
+                                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all"
+                            />
+                        </div>
                     </div>
 
                     {/* Filtros + selección + envío */}
-                    <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                            <div className="flex bg-slate-100 rounded-xl p-1">
-                                <button
-                                    onClick={() => setCategoryFilter('all')}
-                                    className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all ${categoryFilter === 'all' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                                >
-                                    Todos
-                                </button>
-                                <button
-                                    onClick={() => setCategoryFilter('fine_notice')}
-                                    className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wide transition-all flex items-center gap-1.5 ${categoryFilter === 'fine_notice' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                                >
-                                    <AlertTriangle className="w-3.5 h-3.5" /> Con Multas
-                                </button>
-                            </div>
+                    <div className="px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                                onClick={() => setCategoryFilter('all')}
+                                className={`px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all border ${categoryFilter === 'all' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:border-slate-400 hover:text-slate-700'}`}
+                            >
+                                Todos
+                            </button>
+                            <button
+                                onClick={() => setCategoryFilter('fine_notice')}
+                                className={`px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all border flex items-center gap-1.5 ${categoryFilter === 'fine_notice' ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:border-rose-300 hover:text-rose-600'}`}
+                            >
+                                <AlertTriangle className="w-3.5 h-3.5" /> Con Multas
+                            </button>
                             <button
                                 onClick={toggleSelectAll}
-                                className="text-xs font-bold text-slate-400 hover:text-slate-600 underline"
+                                className="px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all border bg-white text-slate-500 border-slate-200 hover:border-slate-400 hover:text-slate-700"
                             >
                                 {selectedIds.size === filteredCandidates.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
                             </button>
