@@ -276,7 +276,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                         const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
                         const dailyPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
                         const extraDays = Math.max(0, days - 1);
-                        return `   ↳ Multa: ${initialPct}% inicial + ${dailyPct}%/día × ${extraDays} días adicionales = $${fine.toFixed(2)}`;
+                        return `   ↳ Multa: ${initialPct}% de $${base.toFixed(2)} + ${dailyPct}%/día × ${extraDays} días = $${fine.toFixed(2)}`;
                     }
                     default:
                         return '';
@@ -323,10 +323,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     total += pending + fine;
                 });
 
-                let isFirstGroup = true;
                 for (const [, g] of groups) {
-                    const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods, isFirstGroup) : '';
-                    isFirstGroup = false;
+                    const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
                     const meta = [periodsLabel, g.count > 1 ? `${g.count} cuotas` : ''].filter(Boolean).join(' · ');
                     const metaStr = meta ? ` (${meta})` : '';
                     const fineLabel = g.fines > 0 ? ` + $${g.fines.toFixed(2)} multa` : '';
@@ -336,9 +334,17 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     if (withBreakdown && g.fineItems.length > 0) {
                         g.fineItems.forEach(f => {
                             const mes = f.period ? periodAbbr(f.period) : '';
+                            let dueLabel = '';
+                            if (f.due_date) {
+                                try {
+                                    const p = f.due_date.split('T')[0].split('-');
+                                    if (p.length === 3) dueLabel = ` (venc. ${p[2]}/${p[1]})`;
+                                } catch { /* ignore */ }
+                            }
                             const breakdown = buildFineBreakdownLine(f);
                             if (breakdown) {
-                                const prefixed = mes ? breakdown.replace('↳ Multa', `↳ ${mes}`) : breakdown;
+                                const label = mes ? `${mes}${dueLabel}` : '';
+                                const prefixed = label ? breakdown.replace('↳ Multa', `↳ ${label}`) : breakdown;
                                 debtList += `${prefixed}\n`;
                             }
                         });
