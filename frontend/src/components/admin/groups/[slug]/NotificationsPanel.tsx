@@ -282,43 +282,58 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                 let debtList = "";
                 let total = 0;
 
-                const shortDue = (f: (typeof list)[0]) => {
-                    if (!f.due_date) return "";
-                    try {
-                        const p = f.due_date.split('T')[0].split('-');
-                        return p.length === 3 ? `${p[2]}/${p[1]}` : "";
-                    } catch { return ""; }
+                const MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+                const periodAbbr = (period: string) => {
+                    const p = period?.split('-') || [];
+                    return p.length >= 2 ? (MESES[parseInt(p[1]) - 1] ?? p[1]) : (period || '');
+                };
+                const formatPeriods = (periods: string[]) => {
+                    if (periods.length === 0) return '';
+                    const sorted = [...new Set(periods)].sort();
+                    const year = sorted[0].split('-')[0];
+                    const sameYear = sorted.every(p => p.startsWith(year));
+                    const abbrs = sorted.map(p => periodAbbr(p));
+                    const nums = sorted.map(p => parseInt(p.split('-')[1] || '0'));
+                    const consecutive = nums.length >= 3 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+                    const yearSuffix = sameYear ? ` ${year}` : '';
+                    if (consecutive) return `${abbrs[0]}-${abbrs[abbrs.length - 1]}${yearSuffix}`;
+                    return abbrs.join(', ') + yearSuffix;
                 };
 
                 // Agrupar todos los ítems por tipo (con y sin multa juntos)
-                type Group = { pending: number; fines: number; count: number; concept: string; fineItems: (typeof list) };
+                type Group = { pending: number; fines: number; count: number; concept: string; periods: string[]; fineItems: typeof list };
                 const groups = new Map<string, Group>();
                 list.forEach(f => {
                     const pending = Number(f.amount) - Number(f.paid_amount || 0);
                     const fine = f.liveFine;
                     if (!groups.has(f.type)) {
-                        groups.set(f.type, { pending: 0, fines: 0, count: 0, concept: getTypeLabel(f.type), fineItems: [] });
+                        groups.set(f.type, { pending: 0, fines: 0, count: 0, concept: getTypeLabel(f.type), periods: [], fineItems: [] });
                     }
                     const g = groups.get(f.type)!;
                     g.pending += pending;
                     g.fines += fine;
                     g.count += 1;
+                    if (f.period) g.periods.push(f.period);
                     if (fine > 0) g.fineItems.push(f);
                     total += pending + fine;
                 });
 
                 for (const [, g] of groups) {
-                    const countLabel = g.count > 1 ? ` (${g.count} cuotas)` : "";
-                    const fineLabel = g.fines > 0 ? ` + $${g.fines.toFixed(2)} multa` : "";
-                    debtList += `• ${g.concept}${countLabel}: $${g.pending.toFixed(2)}${fineLabel}\n`;
+                    const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
+                    const meta = [periodsLabel, g.count > 1 ? `${g.count} cuotas` : ''].filter(Boolean).join(' · ');
+                    const metaStr = meta ? ` (${meta})` : '';
+                    const fineLabel = g.fines > 0 ? ` + $${g.fines.toFixed(2)} multa` : '';
+                    debtList += `• ${g.concept}${metaStr}: $${g.pending.toFixed(2)}${fineLabel}\n`;
 
-                    // Desglose corto por cada cuota con multa activa
+                    // Desglose completo de fórmula por cada cuota con multa, prefijado con el mes
                     if (withBreakdown && g.fineItems.length > 0) {
                         g.fineItems.forEach(f => {
-                            const due = shortDue(f);
-                            const dueStr = due ? ` · venc. ${due}` : "";
-                            const daysStr = f.fineDays > 0 ? ` · ${f.fineDays} días mora` : "";
-                            debtList += `   ↳ Multa: $${f.liveFine.toFixed(2)}${dueStr}${daysStr}\n`;
+                            const mes = f.period ? periodAbbr(f.period) : '';
+                            const breakdown = buildFineBreakdownLine(f);
+                            if (breakdown) {
+                                const prefixed = mes ? breakdown.replace('↳ Multa', `↳ ${mes}`) : breakdown;
+                                debtList += `${prefixed}\n`;
+                            }
                         });
                     }
                 }
