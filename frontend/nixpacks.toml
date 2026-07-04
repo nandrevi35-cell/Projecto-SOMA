@@ -1,2 +1,5 @@
 [phases.setup]
 nixPkgs = ["nodejs_20"]
+
+[phases.build]
+cmds = ["rm -rf .next/cache && npm run build"]
