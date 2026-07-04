@@ -32,6 +32,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
     const [distribution, setDistribution] = useState<any>(null);
     const [carryoverPrevMonth, setCarryoverPrevMonth] = useState<number | null>(null);
     const [showLiquidityModal, setShowLiquidityModal] = useState(false);
+    const [metricsRefreshKey, setMetricsRefreshKey] = useState(0);
 
     const navigateMonth = (dir: 'prev' | 'next') => {
         setSelectedDate(prev => {
@@ -60,7 +61,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
             }
         };
         fetchMetrics();
-    }, [groupId, monthString]);
+    }, [groupId, monthString, metricsRefreshKey]);
 
     const computeMonthlyNet = (data: MonthlyMetrics) => {
         const collectedPaid = (types: string[]) =>
@@ -521,6 +522,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
                     period={monthString}
                     officialCapital={availableCapital}
                     monthLabel={monthLabel}
+                    onRefresh={() => setMetricsRefreshKey(k => k + 1)}
                 />
             )}
         </div>

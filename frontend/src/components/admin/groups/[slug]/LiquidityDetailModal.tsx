@@ -20,6 +20,7 @@ interface LiquidityDetailModalProps {
     period: string; // YYYY-MM
     officialCapital: number;
     monthLabel: string;
+    onRefresh?: () => void;
 }
 
 export default function LiquidityDetailModal({
@@ -28,7 +29,8 @@ export default function LiquidityDetailModal({
     groupId,
     period,
     officialCapital,
-    monthLabel
+    monthLabel,
+    onRefresh
 }: LiquidityDetailModalProps) {
     const [movements, setMovements] = useState<Movement[]>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -92,6 +94,7 @@ export default function LiquidityDetailModal({
             setDescription('');
             setAmount('');
             fetchMovements();
+            onRefresh?.();
         } catch (err) {
             console.error(err);
             toast.error('Error al guardar el movimiento');
@@ -110,6 +113,7 @@ export default function LiquidityDetailModal({
             if (!res.ok) throw new Error('Failed');
             toast.success('Movimiento eliminado');
             fetchMovements();
+            onRefresh?.();
         } catch (err) {
             console.error(err);
             toast.error('Error al eliminar');
@@ -131,6 +135,7 @@ export default function LiquidityDetailModal({
             setPayingId(null);
             setPayValue('');
             fetchMovements();
+            onRefresh?.();
         } catch (err) {
             console.error(err);
             toast.error('Error al registrar el pago');
