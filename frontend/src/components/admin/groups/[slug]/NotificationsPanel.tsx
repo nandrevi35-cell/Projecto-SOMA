@@ -578,7 +578,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         setSending(true);
         try {
             const recipients = selected.map(c => ({
-                userId: c.id.replace(/-(payment|fine)$/, ''),
+                userId: c.id.replace(/-(payment|fine|consolidated)$/, ''),
                 name: c.name,
                 phone: c.phone,
                 message: c.message,
