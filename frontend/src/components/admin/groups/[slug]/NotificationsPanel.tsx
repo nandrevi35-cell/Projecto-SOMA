@@ -51,6 +51,11 @@ const MATRIX = {
         "Aquí tienes el desglose de tus pagos pendientes para tu revisión:",
         "Te enviamos esta información para que puedas estar al tanto de tus aportes:",
         "Es importante recordarte los valores que constan como pendientes a tu nombre:",
+        "Te recordamos los valores pendientes del ciclo {year} aún por cancelar:",
+        "Aquí el detalle de tus obligaciones del año {year} que siguen pendientes:",
+        "A continuación, los valores del período {year} que aún no han sido cubiertos:",
+        "Te compartimos los pagos de {year} que constan como pendientes en el registro:",
+        "Estos son los valores del ciclo {year} que están pendientes de regularización:",
     ],
     policies: [
         "*Aviso:* Los Aportes y Préstamos son de cumplimiento obligatorio hasta la fecha máxima designada. Otros rubros no generan multas.",
@@ -353,7 +358,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
 
             // Lista unificada: desglose de multa inline bajo el ítem correspondiente
             const { debtList: paymentDebtList, total: paymentTotal } = buildDebtList(sortedPending, true);
-            const intro = MATRIX.intros[s % MATRIX.intros.length];
+            const year = selectedMonth.split('-')[0] ?? new Date().getFullYear().toString();
+            const intro = MATRIX.intros[s % MATRIX.intros.length].replace('{year}', year);
             const policy = MATRIX.policies[s % MATRIX.policies.length];
             const instruction = MATRIX.instructions[s % MATRIX.instructions.length];
             blocks.push(`${intro}\n\n${paymentDebtList}\n\n💰 *Total a pagar: $${paymentTotal.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
