@@ -1,6 +1,7 @@
-// Mismo "matrix" de frases que NotificationsPanel.tsx (frontend), portado al backend para que
-// el cron de envío automático genere mensajes con la misma variedad que el envío manual.
-// Cada envío avanza la variante (parámetro `variant`) para no repetir el mismo texto.
+// Mismo matrix de frases Y MISMA ESTRUCTURA que el envío manual (NotificationsPanel.tsx):
+// un único mensaje con UNA sola lista de deuda agrupada por concepto, y un único seed para
+// que todas las frases (saludo, intro, política, instrucción, cierre) mantengan el mismo tono.
+// Nunca se arman bloques sueltos con tonos distintos pegados uno tras otro.
 
 const GREETINGS = [
     "¡Hola {name}! Te saludamos de SOMA 🚀",
@@ -13,185 +14,166 @@ const GREETINGS = [
     "Hola {name}, te contactamos de SOMA para saludarte 👋",
     "¡Qué tal {name}! Recibe un saludo de parte de SOMA 🌟",
     "Hola {name}, te escribimos de SOMA con la información de este mes 📋",
-    "¡Hola {name}! Espero que todo marche bien 🙂 Te escribo de SOMA",
-    "Buenas {name}, ¿cómo va todo? Te contacto de parte de SOMA",
-    "Hola {name} 👋 Te escribe la administración de SOMA",
-    "¡Qué tal {name}! Un saludo desde SOMA, espero te encuentres bien",
 ];
 
-// Recordatorio suave (día 1, apertura de ciclo).
-const PAYMENT_DAY1_INTROS = [
-    "Te compartimos tus valores pendientes de este ciclo para que estés al día:",
-    "Iniciando el mes, te recordamos los valores que tienes por cancelar:",
-    "Para que lo tengas presente, estos son tus valores pendientes del mes:",
-    "Te enviamos el recordatorio de tus pagos del ciclo para que los organices con calma:",
-    "Aquí el detalle de lo que consta pendiente a tu nombre este mes:",
-];
-
-// Último día de pago (día 15): tono urgente.
-const PAYMENT_DAY15_INTROS = [
-    "*Hoy es el último día* para cancelar sin recargo. Estos son tus valores pendientes:",
-    "*Último día de pago.* Hoy vence el plazo de los siguientes valores:",
-    "Te recordamos que *hoy 15 se cierra el plazo* para pagar sin multa. Pendiente:",
-    "*Atención:* hoy es la fecha máxima de pago de estos valores:",
-    "Hoy es el *día límite*. Para evitar recargos, regulariza estos valores:",
-];
-
-// Aviso de que mañana empieza la mora (se añade al bloque del día 15).
-const DAY15_MORA_WARNINGS = [
-    "⚠️ A partir de *mañana* se aplica multa por mora sobre estos valores.",
-    "⚠️ Desde mañana los valores no cancelados empezarán a generar multa.",
-    "⚠️ Si no se cancela hoy, mañana comienza a correr el recargo por mora.",
-];
-
-// Multa recién generada (cargo del mes actual que acaba de vencer).
-const FINE_FRESH_INTROS = [
-    "se generó un *recargo por mora* sobre estos valores que vencieron:",
-    "estos valores pasaron su fecha límite y ya tienen *multa por atraso*:",
-    "te informamos que se aplicó una *multa* por no cancelar a tiempo estos valores:",
-    "estos valores acaban de vencer y empezaron a generar *multa*:",
-    "notamos que pasó la fecha tope de estos valores y ya cargan *mora*:",
-];
-
-// Multa arrastrada (cargo de un período anterior que sigue sin pagarse).
-const FINE_CARRIED_INTROS = [
-    "arrastras una *multa acumulada* de meses anteriores que sigue creciendo:",
-    "estos valores vienen pendientes de períodos pasados y su *multa sigue aumentando*:",
-    "tienes una *deuda con mora acumulada* de ciclos anteriores por regularizar:",
-    "estos valores llevan varios meses pendientes y la *multa sigue subiendo*:",
-    "queda una *mora que se sigue acumulando* de meses anteriores:",
+const INTROS = [
+    "Te recordamos tus valores pendientes acumulados a la fecha:",
+    "Queríamos recordarte que tienes los siguientes valores pendientes por cancelar:",
+    "Te compartimos el detalle de tus aportes y pagos que aún se encuentran pendientes:",
+    "Por favor, revisa tus valores pendientes para estar al día con el grupo:",
+    "Te enviamos el recordatorio de tus pagos acumulados por realizar:",
+    "Adjuntamos el detalle de tus obligaciones pendientes según el registro actual:",
+    "Te hacemos llegar el resumen de tus valores por cubrir en el grupo:",
+    "Aquí tienes el desglose de tus pagos pendientes para tu revisión:",
+    "Te enviamos esta información para que puedas estar al tanto de tus aportes:",
+    "Es importante recordarte los valores que constan como pendientes a tu nombre:",
 ];
 
 const POLICIES = [
-    "*Aviso:* Los Aportes y Préstamos son de cumplimiento obligatorio hasta la fecha máxima. Otros rubros no generan multas.",
+    "*Aviso:* Los Aportes y Préstamos son de cumplimiento obligatorio hasta la fecha máxima designada. Otros rubros no generan multas.",
     "*Recordatorio:* La fecha límite es obligatoria para Aportes y Préstamos. Los demás valores no aplican recargos.",
     "*Nota:* Solo los Aportes y Préstamos tienen fecha tope obligatoria. Gestión o Agasajo no generan mora.",
+    "*Importante:* Aportes y Préstamos deben pagarse puntualmente para evitar multas. Los demás valores están exentos.",
+    "*Regla:* Los valores por Aporte y Préstamo son obligatorios hasta la fecha designada. El resto no genera multas.",
+    "*Información:* No olvides que Aportes y Préstamos tienen prioridad y fecha tope obligatoria. Otros no tienen multa.",
+    "*Atención:* Los pagos de Aportes/Préstamos son obligatorios por fecha. Otros conceptos no cargan multa.",
+    "*Dato:* La puntualidad es obligatoria en Aportes y Préstamos. Gestión/Agasajo no generan recargos por mora.",
 ];
 
 const INSTRUCTIONS = [
     "Por favor, recuerda realizar tu pago y reportarlo a la administración.",
     "Agradecemos tu compromiso. Estaremos atentos a tu aviso de pago.",
     "No olvides reportar tu transferencia o pago en efectivo a los encargados.",
+    "Cualquier duda con los valores, estamos a las órdenes.",
+    "Tu puntualidad ayuda al grupo. Por favor reporta tu pago al realizarlo.",
+    "Favor confirmar tu pago con el administrador una vez realizado.",
+    "Quedamos atentos a tu reporte de pago para actualizar el sistema.",
 ];
 
 const FINE_INSTRUCTIONS = [
-    "Te recomendamos regularizar a la brevedad para evitar que la multa siga incrementando.",
-    "Mientras más pronto se regularice, menor será el recargo acumulado. Quedamos atentos.",
-    "Por favor acércate con la administración para coordinar el pago y evitar más recargos.",
-];
-
-const INFO_INTROS = [
-    "También consta pendiente a tu nombre (sin multa, cuando puedas):",
-    "Adicionalmente, tienes estos valores pendientes que no generan recargo:",
-    "Para tu registro, estos otros valores siguen pendientes (sin mora):",
+    "te informamos que se aplicó una multa por mora sobre los siguientes valores. Te recomendamos regularizar a la brevedad para evitar que la multa siga incrementando.",
+    "queremos avisarte que tienes valores con multa por atraso en el pago. Mientras más pronto se regularice, menor será el recargo acumulado.",
+    "se generó un recargo por mora en tu cuenta. Por favor acércate con la administración para coordinar el pago y evitar más recargos.",
 ];
 
 const CLOSINGS = [
     "¡Muchas gracias! 🙌",
     "¡Saludos! 🤝",
     "¡Muchas gracias por tu apoyo! ✨",
+    "¡Bonito día! ☀️",
     "SOMA.",
     "Cordialmente.",
-    "¡Gracias y bonito día! ☀️",
-    "Quedamos atentos. ¡Un saludo!",
-    "Cualquier cosa, aquí estamos. 🙌",
+    "¡Un saludo! ✅",
 ];
+
+export type DayContext = 'day1' | 'day15' | 'other';
 
 export interface DebtLine {
     concept: string;
     pending: number;
     fine: number;
-    dueDateInfo: string;
-    breakdownLine?: string;
+    period?: string;
+    dueShort?: string;        // ' (venc. dd/mm)', solo se usa junto al desglose de multa
+    breakdownLine?: string;   // '   ↳ Multa: ...' (sin mes, se prefija al renderizar)
 }
-
-export type DayContext = 'day1' | 'day15' | 'other';
 
 export interface BuildMessageArgs {
     firstName: string;
-    dayContext: DayContext;
-    paymentItems: DebtLine[];   // Aporte/Préstamo aún no vencidos
-    fineFresh: DebtLine[];      // Multa del período actual (recién vencida)
-    fineCarried: DebtLine[];    // Multa arrastrada de períodos anteriores
-    infoItems: DebtLine[];      // Gestión/Agasajo (informativo, sin multa)
+    items: DebtLine[];
     seed: number;
-    variant: number;            // # de envíos previos este mes -> avanza la variante
+    variant: number; // # de envíos previos este mes -> avanza la variante
 }
-
-// Etiquetas variadas para la línea de total (para que no sea siempre idéntica).
-const TOTAL_LABELS = [
-    (t: string) => `💰 *Total a pagar: $${t}*`,
-    (t: string) => `💰 *Suma pendiente: $${t}*`,
-    (t: string) => `💰 *En total serían $${t}*`,
-    (t: string) => `💰 *Total pendiente: $${t}*`,
-];
-const TOTAL_LABELS_TODAY = [
-    (t: string) => `💰 *Total a pagar hoy: $${t}*`,
-    (t: string) => `💰 *Hoy corresponde: $${t}*`,
-    (t: string) => `💰 *A cubrir hoy: $${t}*`,
-];
 
 const pick = <T,>(arr: T[], seed: number): T => arr[((seed % arr.length) + arr.length) % arr.length];
 
+const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const periodAbbr = (period: string): string => {
+    const p = period?.split('-') || [];
+    return p.length >= 2 ? (MESES[parseInt(p[1], 10) - 1] ?? p[1]) : (period || '');
+};
+
+// includeYear: el año se agrega una sola vez al final del grupo de meses.
+const formatPeriods = (periods: string[]): string => {
+    if (periods.length === 0) return '';
+    const sorted = [...new Set(periods)].sort();
+    const year = sorted[0].split('-')[0];
+    const abbrs = sorted.map(periodAbbr);
+    const nums = sorted.map(p => parseInt(p.split('-')[1] || '0', 10));
+    const consecutive = nums.length >= 3 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+    const list = consecutive ? `${abbrs[0]}-${abbrs[abbrs.length - 1]}` : abbrs.join(', ');
+    return `${list} ${year}`;
+};
+
+interface Group {
+    concept: string;
+    pending: number;
+    fine: number;
+    count: number;
+    periods: string[];
+    fineItems: DebtLine[];
+}
+
+/**
+ * Agrupa TODOS los ítems (pago, multa fresca, multa arrastrada, informativos) por concepto en
+ * UNA sola lista -- igual que el envío manual -- en vez de una lista separada por cada tipo.
+ */
 const renderDebtList = (items: DebtLine[]): { text: string; total: number } => {
-    let text = "";
+    const groups = new Map<string, Group>();
     let total = 0;
     items.forEach(item => {
+        if (!groups.has(item.concept)) {
+            groups.set(item.concept, { concept: item.concept, pending: 0, fine: 0, count: 0, periods: [], fineItems: [] });
+        }
+        const g = groups.get(item.concept)!;
+        g.pending += item.pending;
+        g.fine += item.fine;
+        g.count += 1;
+        if (item.period) g.periods.push(item.period);
+        if (item.fine > 0) g.fineItems.push(item);
         total += item.pending + item.fine;
-        text += `• ${item.concept}: $${item.pending.toFixed(2)}${item.dueDateInfo}${item.fine > 0 ? ` (+ $${item.fine.toFixed(2)} multa)` : ''}\n`;
-        if (item.breakdownLine) text += `${item.breakdownLine}\n`;
     });
+
+    let text = '';
+    for (const g of groups.values()) {
+        const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
+        const meta = [periodsLabel, g.count > 1 ? `${g.count} cuotas` : ''].filter(Boolean).join(' · ');
+        const metaStr = meta ? ` (${meta})` : '';
+        const fineLabel = g.fine > 0 ? ` + $${g.fine.toFixed(2)} multa` : '';
+        text += `• ${g.concept}${metaStr}: $${g.pending.toFixed(2)}${fineLabel}\n`;
+
+        g.fineItems.forEach(item => {
+            if (!item.breakdownLine) return;
+            const mes = item.period ? periodAbbr(item.period) : '';
+            const label = `${mes}${item.dueShort || ''}`.trim();
+            text += `${label ? item.breakdownLine.replace('↳ Multa', `↳ ${label}`) : item.breakdownLine}\n`;
+        });
+    }
     return { text: text.trim(), total };
 };
 
-const renderInfoList = (items: DebtLine[]): string => {
-    return items.map(i => `• ${i.concept}: $${i.pending.toFixed(2)} (sin multa)`).join('\n');
-};
-
 /**
- * Construye UN solo mensaje consolidado por persona, combinando (si aplican) el recordatorio
- * de pago (con tono suave el día 1 o urgente el día 15), la multa recién generada, la multa
- * arrastrada y los valores informativos sin multa -- en vez de mandar varios WhatsApp.
+ * Construye UN solo mensaje consolidado por persona, con la misma estructura fija que el
+ * envío manual: saludo, intro + lista de deuda agrupada + total + política + instrucción,
+ * una línea de aviso de multa (si aplica) y cierre. Un único seed decide todas las frases
+ * para que el mensaje suene como escrito por una sola persona, no como bloques pegados.
  */
 export function buildConsolidatedMessage(args: BuildMessageArgs): string {
-    const { firstName, dayContext, paymentItems, fineFresh, fineCarried, infoItems } = args;
+    const { firstName, items } = args;
     const s = args.seed + args.variant;
 
-    const blocks: string[] = [pick(GREETINGS, s).replace('{name}', firstName)];
+    const greeting = pick(GREETINGS, s).replace('{name}', firstName);
+    const intro = pick(INTROS, s);
+    const policy = pick(POLICIES, s);
+    const instruction = pick(INSTRUCTIONS, s);
+    const closing = pick(CLOSINGS, s);
 
-    if (paymentItems.length > 0) {
-        const { text, total } = renderDebtList(paymentItems);
-        const tt = total.toFixed(2);
-        // Variación estructural: a veces se omite la política o la instrucción, para que el
-        // mensaje no tenga SIEMPRE el mismo esqueleto y se lea más como escrito por una persona.
-        const parts: string[] = [];
-        if (dayContext === 'day15') {
-            parts.push(pick(PAYMENT_DAY15_INTROS, s + 1), text, pick(TOTAL_LABELS_TODAY, s)(tt));
-            parts.push(pick(DAY15_MORA_WARNINGS, s + 9)); // el aviso de mora sí es clave el día 15
-            if (s % 4 !== 0) parts.push(pick(POLICIES, s + 2));
-        } else {
-            parts.push(pick(PAYMENT_DAY1_INTROS, s + 1), text, pick(TOTAL_LABELS, s)(tt));
-            if (s % 3 !== 0) parts.push(pick(POLICIES, s + 2));
-            if (s % 4 !== 1) parts.push(pick(INSTRUCTIONS, s + 3));
-        }
-        blocks.push(parts.join('\n\n'));
-    }
+    const { text, total } = renderDebtList(items);
+    const hasFine = items.some(i => i.fine > 0);
 
-    if (fineFresh.length > 0) {
-        const { text, total } = renderDebtList(fineFresh);
-        blocks.push(`🚨 ${pick(FINE_FRESH_INTROS, s + 4)}\n\n${text}\n\n🚨 *Total con multa: $${total.toFixed(2)}*\n\n${pick(FINE_INSTRUCTIONS, s + 5)}`);
-    }
+    const blocks: string[] = [greeting];
+    blocks.push(`${intro}\n\n${text}\n\n💰 *Total a pagar: $${total.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
+    if (hasFine) blocks.push(`🚨 ${pick(FINE_INSTRUCTIONS, s)}`);
+    blocks.push(closing);
 
-    if (fineCarried.length > 0) {
-        const { text, total } = renderDebtList(fineCarried);
-        blocks.push(`⏳ ${pick(FINE_CARRIED_INTROS, s + 6)}\n\n${text}\n\n⏳ *Multa acumulada: $${total.toFixed(2)}*\n\n${pick(FINE_INSTRUCTIONS, s + 8)}`);
-    }
-
-    if (infoItems.length > 0) {
-        blocks.push(`ℹ️ ${pick(INFO_INTROS, s + 10)}\n\n${renderInfoList(infoItems)}`);
-    }
-
-    // El cierre no siempre aparece (una persona no siempre firma cada mensaje).
-    if (s % 5 !== 2) blocks.push(pick(CLOSINGS, s + 7));
     return blocks.join('\n\n').trim();
 }
