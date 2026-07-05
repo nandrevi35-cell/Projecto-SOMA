@@ -38,4 +38,8 @@ export class RunAutomationDto {
     @IsArray()
     @IsString({ each: true })
     userIds?: string[];
+
+    @IsOptional()
+    @IsBoolean()
+    clearTodayDuplicates?: boolean;
 }

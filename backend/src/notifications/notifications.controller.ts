@@ -48,6 +48,6 @@ export class NotificationsController {
     @Roles('admin')
     @Post('automation/run')
     runAutomationNow(@Param('groupId') groupId: string, @Body() body: RunAutomationDto) {
-        return this.automationService.runNow(groupId, body?.userIds);
+        return this.automationService.runNow(groupId, body?.userIds, body?.clearTodayDuplicates);
     }
 }

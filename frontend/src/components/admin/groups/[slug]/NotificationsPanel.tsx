@@ -535,14 +535,14 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         }
     };
 
-    const runAutomationNow = async (userIds?: string[]) => {
+    const runAutomationNow = async (userIds?: string[], clearTodayDuplicates?: boolean) => {
         if (!groupId) return;
         setRunningNow(true);
         try {
             const res = await fetch(`/api/admin/groups/${groupId}/notifications/automation/run`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(userIds && userIds.length > 0 ? { userIds } : {}),
+                body: JSON.stringify(userIds && userIds.length > 0 ? { userIds, clearTodayDuplicates: !!clearTodayDuplicates } : {}),
             });
             if (!res.ok) throw new Error('Failed');
             const data = await res.json();
@@ -641,14 +641,16 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     // Corre EXACTAMENTE la misma lógica de automatización (estructura de mensaje, dedup,
     // gatillos de multa/pago) pero solo para los socios elegidos -- para poder probar el
     // comportamiento real con WhatsApp real sin avisarle a todo el grupo.
-    const requestRunTest = (userIds: string[], names: string[]) => {
+    const requestRunTest = (userIds: string[], names: string[], clearTodayDuplicates: boolean) => {
         if (userIds.length === 0) return;
         setConfirm({
             title: `Probar con ${userIds.length} ${userIds.length === 1 ? 'socio' : 'socios'}`,
-            message: `Se ejecutará la automatización real (mismo mensaje y reglas del cron) SOLO para: ${names.join(', ')}. Se enviará un WhatsApp real a cada uno si les corresponde algún aviso hoy. ¿Continuar?`,
+            message: clearTodayDuplicates
+                ? `Se borrará el registro de HOY de estos socios y se ejecutará la automatización real (mismo mensaje y reglas del cron) SOLO para: ${names.join(', ')}. Se enviará un WhatsApp real a cada uno si les corresponde algún aviso hoy. ¿Continuar?`
+                : `Se ejecutará la automatización real (mismo mensaje y reglas del cron) SOLO para: ${names.join(', ')}. Si ya recibieron un aviso hoy, se les saltará (no habrá reenvío). ¿Continuar?`,
             confirmLabel: 'Sí, probar',
             tone: 'amber',
-            onConfirm: () => { setConfirm(null); runAutomationNow(userIds); },
+            onConfirm: () => { setConfirm(null); runAutomationNow(userIds, clearTodayDuplicates); },
         });
     };
 
@@ -1079,7 +1081,7 @@ interface AutomationModalProps {
     onRun: () => void;
     onClose: () => void;
     members: Member[];
-    onRunTest: (userIds: string[], names: string[]) => void;
+    onRunTest: (userIds: string[], names: string[], clearTodayDuplicates: boolean) => void;
 }
 
 const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -1113,6 +1115,7 @@ function AutomationModal({
     const [testOpen, setTestOpen] = useState(false);
     const [testQuery, setTestQuery] = useState('');
     const [testIds, setTestIds] = useState<Set<string>>(new Set());
+    const [testClearDupes, setTestClearDupes] = useState(false);
 
     const testCandidates = useMemo(() => {
         const q = testQuery.trim().toLowerCase();
@@ -1132,7 +1135,7 @@ function AutomationModal({
 
     const handleRunTest = () => {
         const chosen = members.filter(m => testIds.has(m.user_id || m.id));
-        onRunTest(chosen.map(m => m.user_id || m.id), chosen.map(m => m.first_name || 'Socio'));
+        onRunTest(chosen.map(m => m.user_id || m.id), chosen.map(m => m.first_name || 'Socio'), testClearDupes);
     };
 
     // Alterna un día como fijo (recordatorio). Máx 4, mínimo 1.
@@ -1406,6 +1409,17 @@ function AutomationModal({
                                         </label>
                                     ))}
                                 </div>
+                                <label className="flex items-center gap-2.5 mt-3 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={testClearDupes}
+                                        onChange={(e) => setTestClearDupes(e.target.checked)}
+                                        className="w-3.5 h-3.5 rounded accent-violet-600"
+                                    />
+                                    <span className="text-[11.5px] font-semibold text-slate-600">
+                                        Ignorar duplicados de hoy <span className="text-slate-400 font-normal">(borra su registro de hoy antes de probar, para poder reenviar)</span>
+                                    </span>
+                                </label>
                                 <div className="flex items-center gap-3 mt-3">
                                     <span className="text-[11px] font-bold text-slate-400">{testIds.size} seleccionado{testIds.size === 1 ? '' : 's'}</span>
                                     <button
