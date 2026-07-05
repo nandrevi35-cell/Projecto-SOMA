@@ -5,7 +5,7 @@ import {
     Bell, User, Send, RefreshCw, ChevronLeft, ChevronRight,
     Calendar, Calculator, History, Megaphone, AlertTriangle,
     Loader2, Clock, Settings, Play, CalendarClock, Search,
-    X, Zap, ShieldCheck
+    X, Zap, ShieldCheck, Users, UserCheck
 } from 'lucide-react';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
@@ -13,6 +13,8 @@ import { checkOverdue, calculateDaysOverdue, getFineConfig, calculateFineFromDay
 
 interface NotificationsPanelProps {
     members: Member[];
+    allMembers?: Member[];
+    onSetNotificationMode?: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     fees: Fee[];
     groupConfig: any;
     currentTime: Date;
@@ -131,7 +133,7 @@ interface LogRow {
     notice_kind?: string | null;
 }
 
-export default function NotificationsPanel({ members, fees, groupConfig, currentTime, groupId, loans = [] }: NotificationsPanelProps) {
+export default function NotificationsPanel({ members, allMembers, onSetNotificationMode, fees, groupConfig, currentTime, groupId, loans = [] }: NotificationsPanelProps) {
     const [view, setView] = useState<'enviar' | 'historial' | 'automatizacion'>('enviar');
     const [automation, setAutomation] = useState<{
         enabled: boolean;
@@ -154,6 +156,7 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
     const [loadingLogs, setLoadingLogs] = useState(false);
     const [queueSize, setQueueSize] = useState(0);
     const [showAutomation, setShowAutomation] = useState(false);
+    const [showRecipients, setShowRecipients] = useState(false);
     const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(currentTime.getFullYear(), currentTime.getMonth(), 1));
     const [logsByUser, setLogsByUser] = useState<Record<string, LogRow[]>>({});
     const [detailUser, setDetailUser] = useState<{ id: string; name: string } | null>(null);
@@ -713,6 +716,14 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                             {queueSize} en cola de envío
                         </div>
                     )}
+                    {allMembers && onSetNotificationMode && (
+                        <button
+                            onClick={() => setShowRecipients(true)}
+                            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider shadow-sm transition-all active:scale-95"
+                        >
+                            <Users className="w-4 h-4 text-violet-600" /> Destinatarios
+                        </button>
+                    )}
                     <button
                         onClick={openAutomation}
                         className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-black text-white text-xs font-black uppercase tracking-wider shadow-lg transition-all active:scale-95"
@@ -928,6 +939,14 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     onClose={() => setShowAutomation(false)}
                     members={members}
                     onRunTest={requestRunTest}
+                />
+            )}
+
+            {showRecipients && allMembers && onSetNotificationMode && (
+                <RecipientsModal
+                    allMembers={allMembers}
+                    onSetNotificationMode={onSetNotificationMode}
+                    onClose={() => setShowRecipients(false)}
                 />
             )}
 
@@ -1462,6 +1481,158 @@ function AutomationModal({
                             Listo
                         </button>
                     </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modal "Destinatarios": decide a qué teléfono le llegan las notificaciones de cada
+// dependiente. Reutiliza la relación Cabeza de Familia que ya existe (misma que ve
+// Préstamos/Pagos) -- NO redirige automáticamente por tener jefe asignado, ya que ese
+// vínculo a veces existe solo para agrupar préstamos con dependientes adultos que
+// quieren seguir recibiendo sus propios avisos. El modo se elige explícitamente aquí.
+// ─────────────────────────────────────────────────────────────────────────────
+const NOTIFICATION_MODES: { value: 'own' | 'head_only' | 'both'; label: string; hint: string }[] = [
+    { value: 'own', label: 'Propios', hint: 'Recibe sus propios avisos' },
+    { value: 'head_only', label: 'Al jefe', hint: 'Van solo al jefe de familia' },
+    { value: 'both', label: 'Ambos', hint: 'Jefe y dependiente reciben' },
+];
+
+function RecipientsModal({ allMembers, onSetNotificationMode, onClose }: {
+    allMembers: Member[];
+    onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
+    onClose: () => void;
+}) {
+    const [searchQuery, setSearchQuery] = useState('');
+    const [savingId, setSavingId] = useState<string | null>(null);
+
+    const fullName = (m: Member) => `${m.first_name} ${m.last_name}`.trim().toLowerCase().replace(/\b\w/g, s => s.toUpperCase());
+
+    const dependentsOf = (headId: string) => allMembers.filter(m => m.family_head_id === headId);
+
+    // Solo se listan como "familia" arriba los que NO son dependientes de alguien más --
+    // sus dependientes (si tienen) se muestran anidados debajo.
+    const topLevel = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return allMembers
+            .filter(m => !m.family_head_id)
+            .filter(m => {
+                if (!q) return true;
+                const deps = dependentsOf(m.user_id || m.id);
+                return fullName(m).toLowerCase().includes(q) || deps.some(d => fullName(d).toLowerCase().includes(q));
+            })
+            .sort((a, b) => fullName(a).localeCompare(fullName(b)));
+    }, [allMembers, searchQuery]);
+
+    const handleChangeMode = async (memberId: string, mode: 'own' | 'head_only' | 'both') => {
+        setSavingId(memberId);
+        try {
+            await onSetNotificationMode(memberId, mode);
+        } finally {
+            setSavingId(null);
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
+            <div
+                className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4"
+                onClick={(e) => e.stopPropagation()}
+            >
+                {/* Header */}
+                <div className="flex items-center gap-4 px-6 py-5 border-b border-slate-100 bg-gradient-to-b from-slate-50 to-white">
+                    <div className="w-11 h-11 rounded-2xl grid place-items-center bg-violet-100 text-violet-700 border border-violet-200 shrink-0">
+                        <Users className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <h2 className="text-lg font-black text-slate-800 tracking-tight leading-tight">Destinatarios de Notificación</h2>
+                        <p className="text-xs text-slate-500 font-medium">Quién recibe el WhatsApp de cada socio</p>
+                    </div>
+                    <button
+                        onClick={onClose}
+                        className="w-9 h-9 rounded-xl grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all ml-auto"
+                        aria-label="Cerrar"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+
+                <div className="px-6 pt-4 pb-2">
+                    <p className="text-[11.5px] text-slate-400 leading-relaxed mb-3">
+                        Esto es opcional y no depende de tener un jefe de familia asignado para Préstamos -- solo se aplica a quien elijas explícitamente aquí abajo.
+                    </p>
+                    <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Buscar socio o familiar..."
+                            className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-slate-200 text-[12.5px] font-medium focus:outline-none focus:ring-2 focus:ring-violet-200"
+                        />
+                    </div>
+                </div>
+
+                <div className="max-h-[55vh] overflow-y-auto px-6 pb-6 space-y-3">
+                    {topLevel.length === 0 ? (
+                        <p className="text-center text-slate-400 text-sm py-10">Sin resultados.</p>
+                    ) : topLevel.map(head => {
+                        const headId = head.user_id || head.id;
+                        const dependents = dependentsOf(headId);
+                        return (
+                            <div key={headId} className="rounded-2xl border border-slate-200 overflow-hidden">
+                                <div className="flex items-center gap-3 p-3 bg-slate-50/70">
+                                    <div className="w-9 h-9 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center font-black text-xs shadow-sm shrink-0">
+                                        {head.first_name?.[0]}{head.last_name?.[0]}
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="font-bold text-slate-800 text-sm truncate">{fullName(head)}</div>
+                                        <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest flex items-center gap-1">
+                                            <UserCheck className="w-3 h-3" /> {dependents.length > 0 ? 'Jefe de familia' : 'Independiente'}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {dependents.length > 0 && (
+                                    <div className="divide-y divide-slate-100">
+                                        {dependents.map(dep => {
+                                            const depId = dep.user_id || dep.id;
+                                            const mode = dep.notification_mode || 'own';
+                                            const saving = savingId === depId;
+                                            return (
+                                                <div key={depId} className="p-3 pl-4 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                                        <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-black text-[10px] shrink-0">
+                                                            {dep.first_name?.[0]}{dep.last_name?.[0]}
+                                                        </div>
+                                                        <span className="text-[13px] font-semibold text-slate-700 truncate">{fullName(dep)}</span>
+                                                        {saving && <Loader2 className="w-3.5 h-3.5 text-slate-300 animate-spin shrink-0" />}
+                                                    </div>
+                                                    <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1 shrink-0">
+                                                        {NOTIFICATION_MODES.map(opt => (
+                                                            <button
+                                                                key={opt.value}
+                                                                title={opt.hint}
+                                                                disabled={saving}
+                                                                onClick={() => handleChangeMode(depId, opt.value)}
+                                                                className={`px-3 py-1.5 rounded-lg text-[10.5px] font-black uppercase tracking-wide transition-all disabled:opacity-50 ${mode === opt.value
+                                                                    ? 'bg-violet-600 text-white shadow-sm'
+                                                                    : 'text-slate-500 hover:text-slate-800 hover:bg-white'
+                                                                    }`}
+                                                            >
+                                                                {opt.label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
                 </div>
             </div>
         </div>

@@ -156,7 +156,8 @@ export class GroupsService {
                             'fecha_nacimiento', u.fecha_nacimiento,
                             'created_at', u.created_at,
                             'family_head_id', gm.family_head_id,
-                            'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END
+                            'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END,
+                            'notification_mode', gm.notification_mode
                         ) ORDER BY u.second_name ASC
                     ) FILTER (WHERE u.id IS NOT NULL), 
                     '[]'
@@ -254,6 +255,41 @@ export class GroupsService {
         } catch (error) {
             console.error('Error assigning family head:', error);
             throw new BadRequestException('Error al asignar cabeza de familia');
+        }
+    }
+
+    // 'head_only'/'both' solo tienen sentido si ya hay un jefe de familia asignado -- si no,
+    // no hay a dónde enrutar y se trataría igual que 'own'.
+    async setNotificationMode(slugOrId: string, userId: string, mode: 'own' | 'head_only' | 'both') {
+        if (!slugOrId || !userId) throw new BadRequestException('Datos incompletos');
+
+        let groupId = slugOrId;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
+            groupId = groupRes.rows[0].id;
+        }
+
+        if (mode !== 'own') {
+            const memberRes = await this.db.query(
+                `SELECT family_head_id FROM group_members WHERE group_id = $1 AND user_id = $2`,
+                [groupId, userId]
+            );
+            if (memberRes.rows.length === 0 || !memberRes.rows[0].family_head_id) {
+                throw new BadRequestException('Este socio no tiene un jefe de familia asignado.');
+            }
+        }
+
+        try {
+            await this.db.query(
+                `UPDATE group_members SET notification_mode = $1 WHERE group_id = $2 AND user_id = $3`,
+                [mode, groupId, userId]
+            );
+            return { success: true };
+        } catch (error) {
+            console.error('Error setting notification mode:', error);
+            throw new BadRequestException('Error al configurar el modo de notificación');
         }
     }
 

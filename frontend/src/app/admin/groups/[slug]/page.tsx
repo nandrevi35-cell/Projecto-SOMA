@@ -73,6 +73,7 @@ export default function GroupDetailPage() {
         handleAnalyzeVoucher,
         handleConfirmVoucher,
         handleAssignFamilyHead,
+        handleSetNotificationMode,
 
         showChargeDeleteConfirm,
         setShowChargeDeleteConfirm,
@@ -242,6 +243,8 @@ export default function GroupDetailPage() {
                     ) : activeTab === 'notificaciones' ? (
                         <NotificationsPanel
                             members={sortedMembers as any}
+                            allMembers={group.members}
+                            onSetNotificationMode={handleSetNotificationMode}
                             fees={fees}
                             groupConfig={groupConfig}
                             currentTime={currentTime}

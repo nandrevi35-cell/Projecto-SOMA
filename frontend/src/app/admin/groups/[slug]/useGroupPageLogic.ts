@@ -738,6 +738,26 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    const handleSetNotificationMode = async (memberId: string, mode: 'own' | 'head_only' | 'both') => {
+        try {
+            const res = await fetch(`/api/admin/groups/${params.slug}/members/${memberId}/notification-mode`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || "Error configurando notificaciones");
+            }
+            await fetchGroupDetails(); // Refresh group structure
+            return { success: true };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || "Error configurando el modo de notificación");
+            return { success: false };
+        }
+    };
+
     // --- LOANS LOGIC ---
     const fetchLoans = async () => {
         if (!params.slug) return;
@@ -1300,6 +1320,7 @@ export const useGroupPageLogic = () => {
 
         handleConfirmVoucher,
         handleAssignFamilyHead,
+        handleSetNotificationMode,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,
 
