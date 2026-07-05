@@ -127,13 +127,17 @@ export class NotificationAutomationService {
      * Corre la evaluación de un grupo ahora mismo (botón "Ejecutar ahora").
      * force=true ignora el gate de día del calendario para poder PROBAR el envío en
      * cualquier fecha; el cron diario en cambio respeta la grilla (force=false).
+     *
+     * Si se pasa `userIds`, solo se evalúan y notifican esos socios -- permite probar el
+     * comportamiento real de la automatización (estructura del mensaje, dedup, etc.) sin
+     * disparar envíos reales al resto del grupo.
      */
-    async runNow(groupId: string) {
+    async runNow(groupId: string, userIds?: string[]) {
         const config = await this.getConfig(groupId);
-        return this.evaluateGroup(groupId, config, true);
+        return this.evaluateGroup(groupId, config, true, userIds);
     }
 
-    private async evaluateGroup(groupId: string, config: AutomationConfig, force = false) {
+    private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[]) {
         // Hora REAL de Ecuador, nunca el reloj simulado: así al simular fechas para otras
         // pruebas no se disparan envíos de WhatsApp sin querer.
         const currentTime = new Date();
@@ -177,7 +181,10 @@ export class NotificationAutomationService {
         // Tipos que SÍ generan multa y disparan notificación por sí solos.
         const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment';
 
+        const userIdFilter = userIds && userIds.length > 0 ? new Set(userIds) : null;
+
         for (const [userId, charges] of byUser) {
+            if (userIdFilter && !userIdFilter.has(userId)) continue;
             const paymentItems: DebtLine[] = [];   // aporte/préstamo aún no vencido
             const fineFresh: DebtLine[] = [];       // multa del período actual (recién vencida)
             const fineCarried: DebtLine[] = [];     // multa arrastrada de períodos anteriores
@@ -291,7 +298,10 @@ export class NotificationAutomationService {
             sent++;
         }
 
-        this.logger.log(`Automation evaluated group ${groupId}: ${byUser.size} members with debt, ${sent} notifications queued.`);
-        return { evaluated: byUser.size, sent };
+        const evaluated = userIdFilter
+            ? [...byUser.keys()].filter(id => userIdFilter.has(id)).length
+            : byUser.size;
+        this.logger.log(`Automation evaluated group ${groupId}: ${evaluated} members with debt, ${sent} notifications queued.`);
+        return { evaluated, sent };
     }
 }
