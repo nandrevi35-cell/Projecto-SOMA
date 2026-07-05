@@ -25,6 +25,9 @@ const formatDueShort = (dueDate: string | Date | null): string => {
     return ` (venc. ${dd}/${mm})`;
 };
 
+interface ResolvedContributorInfo { debtorUserId: string; debtorFirstName: string; label: string; noticeKind: string; }
+interface ResolvedMessage { recipientUserId: string; recipientName: string; phone: string; message: string; contributors: ResolvedContributorInfo[]; }
+
 export interface AutomationConfig {
     group_id: string;
     enabled: boolean;
@@ -144,6 +147,22 @@ export class NotificationAutomationService {
         return this.evaluateGroup(groupId, config, true, userIds);
     }
 
+    /**
+     * Calcula qué mensajes se generarían para `userIds` AHORA MISMO (misma lógica real:
+     * gatillos, dedup, enrutamiento a cabeza de familia) pero sin insertar en
+     * notification_logs ni encolar ningún envío -- para el botón "Vista previa".
+     */
+    async previewGroup(groupId: string, userIds: string[]) {
+        const config = await this.getConfig(groupId);
+        const { messages } = await this.resolveMessages(groupId, config, true, userIds);
+        return messages.map(m => ({
+            recipientName: m.recipientName,
+            phone: m.phone,
+            message: m.message,
+            contributors: m.contributors.map(c => c.debtorFirstName),
+        }));
+    }
+
     private async clearTodayLogs(groupId: string, userIds: string[]) {
         const ec = this.ecuadorParts(new Date());
         const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
@@ -155,6 +174,42 @@ export class NotificationAutomationService {
     }
 
     private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[]) {
+        const { evaluated, currentMonthKey, messages } = await this.resolveMessages(groupId, config, force, userIds);
+
+        let sent = 0;
+        for (const m of messages) {
+            const logIds: string[] = [];
+            for (const contributor of m.contributors) {
+                const logRes = await this.db.query(
+                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status, notice_kind)
+                     VALUES ($1, $2, $3, $4, 'consolidated', $5, $6, 'queued', $7) RETURNING id`,
+                    [groupId, contributor.debtorUserId, contributor.debtorFirstName, m.phone, currentMonthKey, m.message, contributor.noticeKind]
+                );
+                logIds.push(logRes.rows[0].id);
+            }
+
+            this.queue.enqueue(m.phone, m.message, async (success, error) => {
+                for (const logId of logIds) {
+                    await this.db.query(
+                        `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
+                        [success ? 'sent' : 'failed', error || null, logId]
+                    );
+                }
+            });
+            sent += m.contributors.length;
+        }
+
+        this.logger.log(`Automation evaluated group ${groupId}: ${evaluated} members with debt, ${sent} notifications queued.`);
+        return { evaluated, sent };
+    }
+
+    /**
+     * Calcula candidatos con deuda, resuelve el destinatario final de cada uno (propio o
+     * cabeza de familia según `notification_mode`) y arma el mensaje combinado por
+     * destinatario -- SIN tocar la base de datos ni la cola de envío. Reutilizado tanto por
+     * el envío real (`evaluateGroup`) como por la vista previa (`previewGroup`).
+     */
+    private async resolveMessages(groupId: string, config: AutomationConfig, force = false, userIds?: string[]) {
         // Hora REAL de Ecuador, nunca el reloj simulado: así al simular fechas para otras
         // pruebas no se disparan envíos de WhatsApp sin querer.
         const currentTime = new Date();
@@ -171,7 +226,7 @@ export class NotificationAutomationService {
         const includePaymentBlock = force || anchors.includes(dayOfMonth);
 
         const groupRes = await this.db.query(`SELECT modules_config FROM savings_groups WHERE id = $1`, [groupId]);
-        if (groupRes.rows.length === 0) return { evaluated: 0, sent: 0 };
+        if (groupRes.rows.length === 0) return { evaluated: 0, currentMonthKey, messages: [] as ResolvedMessage[] };
         const groupConfig = groupRes.rows[0].modules_config || {};
 
         const chargesRes = await this.db.query(
@@ -313,7 +368,8 @@ export class NotificationAutomationService {
         // es automático por tener family_head_id asignado (ese vínculo puede existir solo para
         // Préstamos, con dependientes adultos que quieren seguir recibiendo lo suyo) -- solo se
         // redirige si el modo es explícitamente 'head_only' o 'both'.
-        interface RecipientGroup { phone: string; contributors: { debtorUserId: string; label: string; items: DebtLine[] }[]; }
+        interface RecipientContributor { debtorUserId: string; label: string; items: DebtLine[]; }
+        interface RecipientGroup { phone: string; contributors: RecipientContributor[]; }
         const groups = new Map<string, RecipientGroup>(); // key = recipientUserId
 
         const addToGroup = (recipientUserId: string, debtorUserId: string, label: string, items: DebtLine[]) => {
@@ -335,7 +391,7 @@ export class NotificationAutomationService {
             }
         }
 
-        let sent = 0;
+        const messages: ResolvedMessage[] = [];
         for (const [recipientUserId, group] of groups) {
             const recipientInfo = memberInfo.get(recipientUserId)!;
 
@@ -361,32 +417,21 @@ export class NotificationAutomationService {
                 variant,
             });
 
-            const logIds: string[] = [];
-            for (const contributor of contributors) {
-                const debtor = candidates.find(c => c.userId === contributor.debtorUserId)!;
-                const logRes = await this.db.query(
-                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status, notice_kind)
-                     VALUES ($1, $2, $3, $4, 'consolidated', $5, $6, 'queued', $7) RETURNING id`,
-                    [groupId, contributor.debtorUserId, debtor.firstName, group.phone, currentMonthKey, message, debtor.noticeKind]
-                );
-                logIds.push(logRes.rows[0].id);
-            }
-
-            this.queue.enqueue(group.phone, message, async (success, error) => {
-                for (const logId of logIds) {
-                    await this.db.query(
-                        `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
-                        [success ? 'sent' : 'failed', error || null, logId]
-                    );
-                }
+            messages.push({
+                recipientUserId,
+                recipientName: recipientInfo.firstName,
+                phone: group.phone,
+                message,
+                contributors: contributors.map(c => {
+                    const debtor = candidates.find(cand => cand.userId === c.debtorUserId)!;
+                    return { debtorUserId: c.debtorUserId, debtorFirstName: debtor.firstName, label: c.label, noticeKind: debtor.noticeKind };
+                }),
             });
-            sent += contributors.length;
         }
 
         const evaluated = userIdFilter
             ? [...byUser.keys()].filter(id => userIdFilter.has(id)).length
             : byUser.size;
-        this.logger.log(`Automation evaluated group ${groupId}: ${evaluated} members with debt, ${sent} notifications queued.`);
-        return { evaluated, sent };
+        return { evaluated, currentMonthKey, messages };
     }
 }
