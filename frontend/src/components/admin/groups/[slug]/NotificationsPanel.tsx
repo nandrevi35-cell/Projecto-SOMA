@@ -104,6 +104,17 @@ const MATRIX = {
     ],
 };
 
+// Búsqueda flexible por nombre: separa la consulta en palabras y exige que TODAS aparezcan
+// en algún lugar del nombre completo (nombre, segundo nombre, apellido, segundo apellido),
+// sin importar el orden -- así "vera je" o "je vera" encuentran a "Jenniffer Vera" igual.
+const memberSearchable = (m: Member) =>
+    `${m.first_name || ''} ${m.middle_name || ''} ${m.last_name || ''} ${m.second_last_name || ''}`.toLowerCase();
+
+const matchesNameQuery = (searchable: string, query: string): boolean => {
+    const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return tokens.every(t => searchable.includes(t));
+};
+
 type Category = 'payment_reminder' | 'fine_notice';
 
 interface CandidateMember {
@@ -1141,10 +1152,9 @@ function AutomationModal({
     const [testClearDupes, setTestClearDupes] = useState(false);
 
     const testCandidates = useMemo(() => {
-        const q = testQuery.trim().toLowerCase();
         return members
-            .map(m => ({ id: m.user_id || m.id, name: `${m.first_name || ''} ${m.last_name || ''}`.trim() || 'Socio' }))
-            .filter(m => !q || m.name.toLowerCase().includes(q))
+            .map(m => ({ id: m.user_id || m.id, name: `${m.first_name || ''} ${m.last_name || ''}`.trim() || 'Socio', searchable: memberSearchable(m) }))
+            .filter(m => matchesNameQuery(m.searchable, testQuery))
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [members, testQuery]);
 
@@ -1515,13 +1525,12 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onClose }: {
     // Solo se listan como "familia" arriba los que NO son dependientes de alguien más --
     // sus dependientes (si tienen) se muestran anidados debajo.
     const topLevel = useMemo(() => {
-        const q = searchQuery.trim().toLowerCase();
         return allMembers
             .filter(m => !m.family_head_id)
             .filter(m => {
-                if (!q) return true;
+                if (!searchQuery.trim()) return true;
                 const deps = dependentsOf(m.user_id || m.id);
-                return fullName(m).toLowerCase().includes(q) || deps.some(d => fullName(d).toLowerCase().includes(q));
+                return matchesNameQuery(memberSearchable(m), searchQuery) || deps.some(d => matchesNameQuery(memberSearchable(d), searchQuery));
             })
             .sort((a, b) => fullName(a).localeCompare(fullName(b)));
     }, [allMembers, searchQuery]);
