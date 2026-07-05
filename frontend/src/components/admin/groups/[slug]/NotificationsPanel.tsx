@@ -13,12 +13,17 @@ interface NotificationsPanelProps {
     allMembers: Member[];
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     groupId?: string;
+    getAvatarColor: (first: string, last: string) => string;
 }
 
 // Nombre completo (apellidos primero, como en cédula): apellido, segundo apellido, nombre,
 // segundo nombre. Se usa para MOSTRAR (no solo nombre+apellido) y para buscar.
 const getMemberFullName = (m: Member) =>
     `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+
+// Igual que en Préstamos/Aportes: nombre en minúsculas + clase `capitalize` para que se vea
+// en Formato Título sin importar cómo esté guardado en la base (mayúsculas, espacios extra).
+const displayMemberName = (m: Member) => (getMemberFullName(m) || 'Socio').toLowerCase();
 
 // Búsqueda flexible por nombre: separa la consulta en palabras y exige que TODAS aparezcan
 // en algún lugar del nombre completo (nombre, segundo nombre, apellido, segundo apellido),
@@ -58,7 +63,7 @@ const currentPeriodKey = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function NotificationsPanel({ allMembers, onSetNotificationMode, groupId }: NotificationsPanelProps) {
+export default function NotificationsPanel({ allMembers, onSetNotificationMode, groupId, getAvatarColor }: NotificationsPanelProps) {
     const [automation, setAutomation] = useState<{
         enabled: boolean;
         day1_reminder_enabled: boolean;
@@ -79,7 +84,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
     const [showRecipients, setShowRecipients] = useState(false);
     const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date());
     const [logsByUser, setLogsByUser] = useState<Record<string, LogRow[]>>({});
-    const [detailUser, setDetailUser] = useState<{ id: string; name: string } | null>(null);
+    const [detailUser, setDetailUser] = useState<{ id: string; name: string; avatarColor: string } | null>(null);
     const [confirm, setConfirm] = useState<null | { title: string; message: string; confirmLabel: string; tone: 'emerald' | 'amber'; onConfirm: () => void }>(null);
 
     const [sendQuery, setSendQuery] = useState('');
@@ -88,10 +93,17 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
 
     const sendCandidates = useMemo(() => {
         return allMembers
-            .map(m => ({ id: m.user_id || m.id, name: getMemberFullName(m) || 'Socio', phone: m.telefono || m.phone || '', searchable: memberSearchable(m) }))
+            .map(m => ({
+                id: m.user_id || m.id,
+                name: displayMemberName(m),
+                initials: `${(m.last_name || '?')[0]}${(m.first_name || '?')[0]}`.toUpperCase(),
+                avatarColor: getAvatarColor(m.first_name || '', m.last_name || ''),
+                phone: m.telefono || m.phone || '',
+                searchable: memberSearchable(m),
+            }))
             .filter(m => matchesNameQuery(m.searchable, sendQuery))
             .sort((a, b) => a.name.localeCompare(b.name));
-    }, [allMembers, sendQuery]);
+    }, [allMembers, sendQuery, getAvatarColor]);
 
     const toggleSendId = (id: string) => {
         setSendSelectedIds(prev => {
@@ -420,18 +432,18 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                                             onChange={() => toggleSendId(m.id)}
                                             className="w-4 h-4 rounded accent-emerald-600 shrink-0"
                                         />
-                                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border-2 border-white shadow-sm font-black text-slate-500 text-xs shrink-0">
-                                            {m.name.split(' ').filter(n => n.length > 0).map(n => n[0]).slice(0, 2).join('')}
+                                        <div className={`w-10 h-10 rounded-2xl flex items-center justify-center border-2 border-white shadow-sm font-black text-xs shrink-0 ${m.avatarColor}`}>
+                                            {m.initials}
                                         </div>
                                         <div className="min-w-0">
-                                            <p className="font-bold text-slate-800 text-sm leading-none truncate">{m.name}</p>
+                                            <p className="font-bold text-slate-800 text-sm leading-none truncate capitalize">{m.name}</p>
                                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-tighter mt-1">
                                                 {m.phone || 'SIN TELÉFONO'}
                                             </p>
                                         </div>
                                     </label>
                                     <button
-                                        onClick={() => setDetailUser({ id: m.id, name: m.name })}
+                                        onClick={() => setDetailUser({ id: m.id, name: m.name, avatarColor: m.avatarColor })}
                                         title="Ver registro de envíos de esta persona"
                                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-black transition-all shrink-0 ${sendCount > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-400 hover:border-slate-300'}`}
                                     >
@@ -463,6 +475,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                     allMembers={allMembers}
                     onSetNotificationMode={onSetNotificationMode}
                     onClose={() => setShowRecipients(false)}
+                    getAvatarColor={getAvatarColor}
                 />
             )}
 
@@ -484,6 +497,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
             {detailUser && (
                 <SendHistoryModal
                     name={detailUser.name}
+                    avatarColor={detailUser.avatarColor}
                     logs={logsByUser[detailUser.id] || []}
                     onClose={() => setDetailUser(null)}
                 />
@@ -593,7 +607,7 @@ function noticeKindTag(kind?: string | null) {
     return NOTICE_KIND_LABELS[kind] || { label: 'Envío', cls: 'bg-slate-100 text-slate-500 border-slate-200' };
 }
 
-function SendHistoryModal({ name, logs, onClose }: { name: string; logs: LogRow[]; onClose: () => void }) {
+function SendHistoryModal({ name, avatarColor, logs, onClose }: { name: string; avatarColor: string; logs: LogRow[]; onClose: () => void }) {
     const sorted = [...logs].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     const statusLabel: Record<string, { label: string; cls: string }> = {
         queued: { label: 'En cola', cls: 'bg-amber-50 text-amber-700 border-amber-100' },
@@ -605,11 +619,11 @@ function SendHistoryModal({ name, logs, onClose }: { name: string; logs: LogRow[
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
             <div className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center gap-4 px-6 py-5 border-b border-slate-100 bg-gradient-to-b from-slate-50 to-white">
-                    <div className="w-11 h-11 rounded-2xl grid place-items-center bg-slate-900 text-white shrink-0 font-black text-xs">
-                        {name.split(' ').filter(n => n.length > 0).map(n => n[0]).slice(0, 2).join('')}
+                    <div className={`w-11 h-11 rounded-2xl grid place-items-center border-2 border-white shadow-sm shrink-0 font-black text-xs ${avatarColor}`}>
+                        {name.split(' ').filter(n => n.length > 0).map(n => n[0]).slice(0, 2).join('').toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                        <h2 className="text-base font-black text-slate-800 tracking-tight leading-tight truncate">{name}</h2>
+                        <h2 className="text-base font-black text-slate-800 tracking-tight leading-tight truncate capitalize">{name}</h2>
                         <p className="text-xs text-slate-500 font-medium">{sorted.length} {sorted.length === 1 ? 'envío registrado' : 'envíos registrados'} este mes</p>
                     </div>
                     <button onClick={onClose} className="ml-auto w-9 h-9 rounded-xl grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all" aria-label="Cerrar">
@@ -963,15 +977,16 @@ const NOTIFICATION_MODES: { value: 'own' | 'head_only' | 'both'; label: string; 
     { value: 'both', label: 'Ambos', hint: 'Jefe y dependiente reciben' },
 ];
 
-function RecipientsModal({ allMembers, onSetNotificationMode, onClose }: {
+function RecipientsModal({ allMembers, onSetNotificationMode, onClose, getAvatarColor }: {
     allMembers: Member[];
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     onClose: () => void;
+    getAvatarColor: (first: string, last: string) => string;
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [savingId, setSavingId] = useState<string | null>(null);
 
-    const fullName = (m: Member) => getMemberFullName(m) || 'Socio';
+    const fullName = (m: Member) => displayMemberName(m);
 
     const dependentsOf = (headId: string) => allMembers.filter(m => m.family_head_id === headId);
 
@@ -1045,11 +1060,11 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onClose }: {
                         return (
                             <div key={headId} className="rounded-2xl border border-slate-200 overflow-hidden">
                                 <div className="flex items-center gap-3 p-3 bg-slate-50/70">
-                                    <div className="w-9 h-9 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center font-black text-xs shadow-sm shrink-0">
+                                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shadow-sm border-2 border-white shrink-0 ${getAvatarColor(head.first_name || '', head.last_name || '')}`}>
                                         {head.first_name?.[0]}{head.last_name?.[0]}
                                     </div>
                                     <div className="min-w-0">
-                                        <div className="font-bold text-slate-800 text-sm truncate">{fullName(head)}</div>
+                                        <div className="font-bold text-slate-800 text-sm truncate capitalize">{fullName(head)}</div>
                                         <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest flex items-center gap-1">
                                             <UserCheck className="w-3 h-3" /> {dependents.length > 0 ? 'Jefe de familia' : 'Independiente'}
                                         </div>
@@ -1065,10 +1080,10 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onClose }: {
                                             return (
                                                 <div key={depId} className="p-3 pl-4 flex flex-col sm:flex-row sm:items-center gap-2.5">
                                                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                                        <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-black text-[10px] shrink-0">
+                                                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-[10px] shadow-sm border-2 border-white shrink-0 ${getAvatarColor(dep.first_name || '', dep.last_name || '')}`}>
                                                             {dep.first_name?.[0]}{dep.last_name?.[0]}
                                                         </div>
-                                                        <span className="text-[13px] font-semibold text-slate-700 truncate">{fullName(dep)}</span>
+                                                        <span className="text-[13px] font-semibold text-slate-700 truncate capitalize">{fullName(dep)}</span>
                                                         {saving && <Loader2 className="w-3.5 h-3.5 text-slate-300 animate-spin shrink-0" />}
                                                     </div>
                                                     <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1 shrink-0">

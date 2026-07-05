@@ -245,6 +245,7 @@ export default function GroupDetailPage() {
                             allMembers={group.members}
                             onSetNotificationMode={handleSetNotificationMode}
                             groupId={group.id}
+                            getAvatarColor={getAvatarColor}
                         />
                     ) : null}
                 </div>
