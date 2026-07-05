@@ -2,7 +2,7 @@ import { Controller, Get, Post, Put, Body, Param, Query } from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
 import { NotificationAutomationService } from './notification-automation.service';
 import { Roles } from '../common/decorators/roles.decorator';
-import { SendNotificationsDto, RunAutomationDto } from './dto/notifications.dto';
+import { SendNotificationsDto, RunAutomationDto, PreviewAutomationDto } from './dto/notifications.dto';
 
 @Controller('groups/:groupId/notifications')
 export class NotificationsController {
@@ -49,5 +49,11 @@ export class NotificationsController {
     @Post('automation/run')
     runAutomationNow(@Param('groupId') groupId: string, @Body() body: RunAutomationDto) {
         return this.automationService.runNow(groupId, body?.userIds, body?.clearTodayDuplicates);
+    }
+
+    @Roles('admin')
+    @Post('automation/preview')
+    previewAutomation(@Param('groupId') groupId: string, @Body() body: PreviewAutomationDto) {
+        return this.automationService.previewGroup(groupId, body.userIds);
     }
 }

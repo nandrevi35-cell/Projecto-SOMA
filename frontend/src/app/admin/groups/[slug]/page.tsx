@@ -242,14 +242,9 @@ export default function GroupDetailPage() {
                         />
                     ) : activeTab === 'notificaciones' ? (
                         <NotificationsPanel
-                            members={sortedMembers as any}
                             allMembers={group.members}
                             onSetNotificationMode={handleSetNotificationMode}
-                            fees={fees}
-                            groupConfig={groupConfig}
-                            currentTime={currentTime}
                             groupId={group.id}
-                            loans={loans}
                         />
                     ) : null}
                 </div>

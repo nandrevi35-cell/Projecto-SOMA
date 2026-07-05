@@ -2,107 +2,18 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-    Bell, User, Send, RefreshCw, ChevronLeft, ChevronRight,
-    Calendar, Calculator, History, Megaphone, AlertTriangle,
-    Loader2, Clock, Settings, Play, CalendarClock, Search,
-    X, Zap, ShieldCheck, Users, UserCheck
+    Bell, Send, ChevronLeft, ChevronRight,
+    Loader2, Clock, Play, Search,
+    X, Zap, ShieldCheck, Users, UserCheck, Eye
 } from 'lucide-react';
-import { Member, Fee } from '@/app/admin/groups/[slug]/types';
+import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
-import { checkOverdue, calculateDaysOverdue, getFineConfig, calculateFineFromDays } from '@/utils/financialUtils';
 
 interface NotificationsPanelProps {
-    members: Member[];
-    allMembers?: Member[];
-    onSetNotificationMode?: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
-    fees: Fee[];
-    groupConfig: any;
-    currentTime: Date;
+    allMembers: Member[];
+    onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     groupId?: string;
-    loans?: any[];
 }
-
-// GENERATION MATRIX COMPONENTS — frases intercambiables para variar el mensaje y no repetir
-// siempre el mismo patrón (ayuda a no ser detectado como bot por WhatsApp).
-const MATRIX = {
-    structures: [
-        "{greeting}. {intro}\n\n{debt_list}\n\n💰 *Total a pagar: {total}*\n\n{policy}\n\n{instruction} {closing}",
-        "{greeting}, {intro}\n\n{debt_list}\n\n💰 *Total a pagar: {total}*\n\n{policy}. {instruction} {closing}",
-        "{intro} {greeting}.\n\n{debt_list}\n\n💰 *Total acumulado: {total}*\n\n{policy}\n\n{instruction}. {closing}",
-        "{greeting}. {intro}\n\n{debt_list}\n\n💰 *Total: {total}*\n\n{policy}. {instruction}",
-    ],
-    greetings: [
-        "¡Hola {name}! Te saludamos de SOMA 🚀",
-        "Hola {name}, esperamos que estés bien. Te escribimos de SOMA 👋",
-        "Saludos {name}, un gusto saludarte. Te contactamos de SOMA ✨",
-        "Buen día {name}, te escribimos de la administración de SOMA 💼",
-        "¡Hola {name}! ¿Cómo vas? Te hablamos desde SOMA 📈",
-        "Hola {name}, es un gusto saludarte de parte de SOMA 😊",
-        "Estimado {name}, te saludamos desde SOMA 🤝",
-        "Hola {name}, te contactamos de SOMA para saludarte 👋",
-        "¡Qué tal {name}! Recibe un saludo de parte de SOMA 🌟",
-        "Hola {name}, te escribimos de SOMA con la información de este mes 📋",
-    ],
-    intros: [
-        "Te recordamos tus valores pendientes acumulados a la fecha:",
-        "Queríamos recordarte que tienes los siguientes valores pendientes por cancelar:",
-        "Te compartimos el detalle de tus aportes y pagos que aún se encuentran pendientes:",
-        "Por favor, revisa tus valores pendientes para estar al día con el grupo:",
-        "Te enviamos el recordatorio de tus pagos acumulados por realizar:",
-        "Adjuntamos el detalle de tus obligaciones pendientes según el registro actual:",
-        "Te hacemos llegar el resumen de tus valores por cubrir en el grupo:",
-        "Aquí tienes el desglose de tus pagos pendientes para tu revisión:",
-        "Te enviamos esta información para que puedas estar al tanto de tus aportes:",
-        "Es importante recordarte los valores que constan como pendientes a tu nombre:",
-        "Te recordamos los valores pendientes del ciclo {year} aún por cancelar:",
-        "Aquí el detalle de tus obligaciones del año {year} que siguen pendientes:",
-        "A continuación, los valores del período {year} que aún no han sido cubiertos:",
-        "Te compartimos los pagos de {year} que constan como pendientes en el registro:",
-        "Estos son los valores del ciclo {year} que están pendientes de regularización:",
-    ],
-    policies: [
-        "*Aviso:* Los Aportes y Préstamos son de cumplimiento obligatorio hasta la fecha máxima designada. Otros rubros no generan multas.",
-        "*Recordatorio:* La fecha límite es obligatoria para Aportes y Préstamos. Los demás valores no aplican recargos.",
-        "*Nota:* Solo los Aportes y Préstamos tienen fecha tope obligatoria. Gestión o Agasajo no generan mora.",
-        "*Importante:* Aportes y Préstamos deben pagarse puntualmente para evitar multas. Los demás valores están exentos.",
-        "*Regla:* Los valores por Aporte y Préstamo son obligatorios hasta la fecha designada. El resto no genera multas.",
-        "*Información:* No olvides que Aportes y Préstamos tienen prioridad y fecha tope obligatoria. Otros no tienen multa.",
-        "*Atención:* Los pagos de Aportes/Préstamos son obligatorios por fecha. Otros conceptos no cargan multa.",
-        "*Dato:* La puntualidad es obligatoria en Aportes y Préstamos. Gestión/Agasajo no generan recargos por mora.",
-    ],
-    instructions: [
-        "Por favor, recuerda realizar tu pago y reportarlo a la administración.",
-        "Agradecemos tu compromiso. Estaremos atentos a tu aviso de pago.",
-        "No olvides reportar tu transferencia o pago en efectivo a los encargados.",
-        "Cualquier duda con los valores, estamos a las órdenes.",
-        "Tu puntualidad ayuda al grupo. Por favor reporta tu pago al realizarlo.",
-        "Favor confirmar tu pago con el administrador una vez realizado.",
-        "Quedamos atentos a tu reporte de pago para actualizar el sistema.",
-    ],
-    closings: [
-        "¡Muchas gracias! 🙌",
-        "¡Saludos! 🤝",
-        "¡Muchas gracias por tu apoyo! ✨",
-        "¡Bonito día! ☀️",
-        "SOMA.",
-        "Cordialmente.",
-        "¡Un saludo! ✅",
-    ],
-    fineStructures: [
-        "{greeting}. {fineIntro}\n\n{debt_list}\n\n🚨 *Total a pagar: {total}*\n\n{fineInstruction} {closing}",
-        "{greeting}, {fineIntro}\n\n{debt_list}\n\n🚨 *Total a pagar: {total}*\n\n{fineInstruction} {closing}",
-    ],
-    fineIntros: [
-        "te informamos que se aplicó una multa por mora sobre los siguientes valores:",
-        "queremos avisarte que tienes valores con multa por atraso en el pago:",
-        "se generó un recargo por mora en tu cuenta, te detallamos los valores:",
-    ],
-    fineInstructions: [
-        "Te recomendamos regularizar a la brevedad para evitar que la multa siga incrementando.",
-        "Mientras más pronto se regularice, menor será el recargo acumulado. Quedamos atentos.",
-        "Por favor acércate con la administración para coordinar el pago y evitar más recargos.",
-    ],
-};
 
 // Nombre completo (apellidos primero, como en cédula): apellido, segundo apellido, nombre,
 // segundo nombre. Se usa para MOSTRAR (no solo nombre+apellido) y para buscar.
@@ -120,26 +31,12 @@ const matchesNameQuery = (searchable: string, query: string): boolean => {
     return tokens.every(t => searchable.includes(t));
 };
 
-type Category = 'payment_reminder' | 'fine_notice';
-
-interface CandidateMember {
-    id: string;
-    name: string;
-    firstName: string;
-    total: number;
-    message: string;
-    category: Category;
-    count: number;
-    phone: string;
-    period: string;
-}
-
 interface LogRow {
     id: string;
     user_id?: string | null;
     member_name: string;
     phone: string;
-    category: Category | 'custom' | 'consolidated';
+    category: 'payment_reminder' | 'fine_notice' | 'custom' | 'consolidated';
     period: string | null;
     message: string;
     status: 'queued' | 'sent' | 'failed' | 'simulated';
@@ -149,8 +46,19 @@ interface LogRow {
     notice_kind?: string | null;
 }
 
-export default function NotificationsPanel({ members, allMembers, onSetNotificationMode, fees, groupConfig, currentTime, groupId, loans = [] }: NotificationsPanelProps) {
-    const [view, setView] = useState<'enviar' | 'historial' | 'automatizacion'>('enviar');
+interface PreviewItem {
+    recipientName: string;
+    phone: string;
+    message: string;
+    contributors: string[];
+}
+
+const currentPeriodKey = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+export default function NotificationsPanel({ allMembers, onSetNotificationMode, groupId }: NotificationsPanelProps) {
     const [automation, setAutomation] = useState<{
         enabled: boolean;
         day1_reminder_enabled: boolean;
@@ -163,328 +71,50 @@ export default function NotificationsPanel({ members, allMembers, onSetNotificat
     const [loadingAutomation, setLoadingAutomation] = useState(false);
     const [savingAutomation, setSavingAutomation] = useState(false);
     const [runningNow, setRunningNow] = useState(false);
-    const [randomSeed, setRandomSeed] = useState(0);
-    const [categoryFilter, setCategoryFilter] = useState<'all' | Category>('all');
-    const [searchQuery, setSearchQuery] = useState('');
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [sending, setSending] = useState(false);
-    const [logs, setLogs] = useState<LogRow[]>([]);
-    const [loadingLogs, setLoadingLogs] = useState(false);
+    const [previewLoading, setPreviewLoading] = useState(false);
+    const [previewItems, setPreviewItems] = useState<PreviewItem[] | null>(null);
     const [queueSize, setQueueSize] = useState(0);
     const [showAutomation, setShowAutomation] = useState(false);
     const [showRecipients, setShowRecipients] = useState(false);
-    const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(currentTime.getFullYear(), currentTime.getMonth(), 1));
+    const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date());
     const [logsByUser, setLogsByUser] = useState<Record<string, LogRow[]>>({});
     const [detailUser, setDetailUser] = useState<{ id: string; name: string } | null>(null);
     const [confirm, setConfirm] = useState<null | { title: string; message: string; confirmLabel: string; tone: 'emerald' | 'amber'; onConfirm: () => void }>(null);
 
-    const availableMonths = useMemo(() => {
-        const months = [];
-        const currentYear = currentTime.getFullYear();
-        for (let i = 0; i < 12; i++) {
-            const d = new Date(currentYear, i, 1);
-            const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-            const label = d.toLocaleString('es-ES', { month: 'long', year: 'numeric' })
-                .replace(/^\w/, c => c.toUpperCase())
-                .replace(' de ', ' De ');
-            months.push({ label, value: val, date: new Date(d) });
-        }
-        return months;
-    }, [currentTime]);
+    const [sendQuery, setSendQuery] = useState('');
+    const [sendSelectedIds, setSendSelectedIds] = useState<Set<string>>(new Set());
+    const [sendClearDupes, setSendClearDupes] = useState(false);
 
-    const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => {
-        const currentVal = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
-        const idx = availableMonths.findIndex(m => m.value === currentVal);
-        return idx !== -1 ? idx : currentTime.getMonth();
-    });
+    const sendCandidates = useMemo(() => {
+        return allMembers
+            .map(m => ({ id: m.user_id || m.id, name: getMemberFullName(m) || 'Socio', phone: m.telefono || m.phone || '', searchable: memberSearchable(m) }))
+            .filter(m => matchesNameQuery(m.searchable, sendQuery))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [allMembers, sendQuery]);
 
-    const selectedMonthObj = availableMonths[selectedMonthIndex];
-    const selectedMonth = selectedMonthObj.value;
-
-
-    const getTypeLabel = (type: string) => {
-        switch (type) {
-            case 'fee': case 'Cuota': return 'Aporte';
-            case 'agasajo': case 'Agasajo': return 'Agasajo';
-            case 'adminFee': case 'admin_fee': case 'Gestión': return 'Gestión';
-            case 'loan_payment': return 'Préstamo';
-            default: return type;
-        }
-    };
-
-    // Genera, para cada socio con deuda, DOS candidatos posibles: uno de recordatorio de pago
-    // (solo el monto pendiente) y uno de aviso de multa (solo si tiene multa > 0).
-    //
-    // La multa de un cargo vencido se calcula EN VIVO (días de atraso x config), igual que en
-    // Préstamos/Pagos -- fine_amount en la base solo se llena cuando el cargo ya se pagó, así
-    // que no sirve para detectar multas de cargos todavía pendientes.
-    const candidates = useMemo(() => {
-        const loansMap = new Map(loans.map((l: any) => [l.id, l]));
-        const userActiveLoanMap = new Map();
-        loans.forEach((l: any) => {
-            if (l.status === 'active' || l.status === 'approved') {
-                userActiveLoanMap.set(l.user_id, l);
-            }
-        });
-
-        // Devuelve no solo el monto de la multa, sino la base y los días usados para calcularla,
-        // para poder explicarle al socio de dónde sale ese número (igual que el modal "Detalle
-        // de Multa" que ya usan los admins en Préstamos/Pagos).
-        const fineDetailsFor = (f: Fee) => {
-            const config = getFineConfig(f.type, groupConfig);
-            if (!checkOverdue(f, currentTime)) {
-                return { fine: Number(f.fine_amount || 0), base: Number(f.amount), days: 0, config };
-            }
-            let base = Number(f.amount);
-            if (f.type === 'loan_payment') {
-                const loanId = (f as any).loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
-                const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(f.user_id);
-                if (loan && Number(loan.amount) > 0) {
-                    base = Number(loan.amount) * (Number(loan.interest_rate) / 100);
-                }
-            }
-            const days = calculateDaysOverdue(new Date(f.due_date), currentTime);
-            const fine = calculateFineFromDays(base, days, config);
-            return { fine, base, days, config };
-        };
-
-        type FeeWithFine = Fee & { liveFine: number; fineBase: number; fineDays: number; fineConfig: ReturnType<typeof getFineConfig> };
-        const userDebtsMap: Record<string, FeeWithFine[]> = {};
-        fees.forEach(f => {
-            if (f.status !== 'paid' && (f.period || '') <= selectedMonth) {
-                const pending = Number(f.amount) - Number(f.paid_amount || 0);
-                if (pending > 0) {
-                    if (!userDebtsMap[f.user_id]) userDebtsMap[f.user_id] = [];
-                    const details = fineDetailsFor(f);
-                    userDebtsMap[f.user_id].push({
-                        ...f,
-                        liveFine: details.fine,
-                        fineBase: details.base,
-                        fineDays: details.days,
-                        fineConfig: details.config,
-                    });
-                }
-            }
-        });
-
-        const result: CandidateMember[] = [];
-
-        members.forEach((m, index) => {
-            const pendingFees = userDebtsMap[m.user_id || m.id] || [];
-            if (pendingFees.length === 0) return;
-
-            const sortedPending = [...pendingFees].sort((a, b) => (a.period || '').localeCompare(b.period || ''));
-            const firstName = m.first_name || 'Miembro';
-            const phone = m.phone || m.telefono || '';
-            const monthSeed = selectedMonth.split('-').reduce((acc, val) => acc + Number(val), 0);
-            const s = index + randomSeed + monthSeed;
-
-            const finedFees = sortedPending.filter(f => f.liveFine > 0);
-            const unfinedFees = sortedPending;
-
-            // Explica de dónde sale el monto de la multa (mismo desglose que ve el admin en el
-            // modal "Detalle de Multa"), para que el socio no tenga que preguntar por qué es ese valor.
-            const buildFineBreakdownLine = (f: typeof sortedPending[number]): string => {
-                const { fineBase: base, fineDays: days, fineConfig: config, liveFine: fine } = f;
-                const fineType = config.fineType || 'none';
-                switch (fineType) {
-                    case 'fixed':
-                        return `   ↳ Multa fija: $${(parseFloat(String(config.fineAmount)) || 0).toFixed(2)}`;
-                    case 'percentage_fixed': {
-                        const pct = parseFloat(String(config.finePercentage)) || 0;
-                        return `   ↳ Multa: $${base.toFixed(2)} × ${pct}% = $${fine.toFixed(2)}`;
-                    }
-                    case 'daily_simple': {
-                        const dailyPct = parseFloat(String(config.fineDailyPercentage)) || 0;
-                        return `   ↳ Multa: $${base.toFixed(2)} × ${dailyPct}%/día × ${days} días = $${fine.toFixed(2)}`;
-                    }
-                    case 'step_cumulative': {
-                        const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
-                        const dailyPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
-                        const extraDays = Math.max(0, days - 1);
-                        const initialAmt = (base * initialPct / 100);
-                        const dailyRate = (base * dailyPct / 100);
-                        // El acumulado se calcula como (fine - initialAmt), no dailyRate*extraDays,
-                        // para que los montos mostrados sumen exacto al total (sin desfase de
-                        // redondeo al multiplicar la tasa diaria ya redondeada a 2 decimales).
-                        const accruedAmt = fine - initialAmt;
-                        return `   ↳ Multa: $${initialAmt.toFixed(2)} inicial (${initialPct}%) + $${accruedAmt.toFixed(2)} por atraso (${dailyPct}%/día × ${extraDays} días, ≈ $${dailyRate.toFixed(2)}/día) = $${fine.toFixed(2)}`;
-                    }
-                    default:
-                        return '';
-                }
-            };
-
-            const buildDebtList = (list: typeof sortedPending, withBreakdown = false) => {
-                let debtList = "";
-                let total = 0;
-
-                const MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-                const periodAbbr = (period: string) => {
-                    const p = period?.split('-') || [];
-                    return p.length >= 2 ? (MESES[parseInt(p[1]) - 1] ?? p[1]) : (period || '');
-                };
-                // includeYear: muestra el año solo en el primer grupo para establecer contexto
-                const formatPeriods = (periods: string[], includeYear = false) => {
-                    if (periods.length === 0) return '';
-                    const sorted = [...new Set(periods)].sort();
-                    const year = sorted[0].split('-')[0];
-                    const abbrs = sorted.map(p => periodAbbr(p));
-                    const nums = sorted.map(p => parseInt(p.split('-')[1] || '0'));
-                    const consecutive = nums.length >= 3 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
-                    const yearSuffix = includeYear ? ` ${year}` : '';
-                    if (consecutive) return `${abbrs[0]}-${abbrs[abbrs.length - 1]}${yearSuffix}`;
-                    return abbrs.join(', ') + yearSuffix;
-                };
-
-                // Agrupar todos los ítems por tipo (con y sin multa juntos)
-                type Group = { pending: number; fines: number; count: number; concept: string; periods: string[]; fineItems: typeof list };
-                const groups = new Map<string, Group>();
-                list.forEach(f => {
-                    const pending = Number(f.amount) - Number(f.paid_amount || 0);
-                    const fine = f.liveFine;
-                    if (!groups.has(f.type)) {
-                        groups.set(f.type, { pending: 0, fines: 0, count: 0, concept: getTypeLabel(f.type), periods: [], fineItems: [] });
-                    }
-                    const g = groups.get(f.type)!;
-                    g.pending += pending;
-                    g.fines += fine;
-                    g.count += 1;
-                    if (f.period) g.periods.push(f.period);
-                    if (fine > 0) g.fineItems.push(f);
-                    total += pending + fine;
-                });
-
-                for (const [, g] of groups) {
-                    const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
-                    const meta = [periodsLabel, g.count > 1 ? `${g.count} cuotas` : ''].filter(Boolean).join(' · ');
-                    const metaStr = meta ? ` (${meta})` : '';
-                    const fineLabel = g.fines > 0 ? ` + $${g.fines.toFixed(2)} multa` : '';
-                    debtList += `• ${g.concept}${metaStr}: $${g.pending.toFixed(2)}${fineLabel}\n`;
-
-                    // Desglose completo de fórmula por cada cuota con multa, prefijado con el mes
-                    if (withBreakdown && g.fineItems.length > 0) {
-                        g.fineItems.forEach(f => {
-                            const mes = f.period ? periodAbbr(f.period) : '';
-                            let dueLabel = '';
-                            if (f.due_date) {
-                                try {
-                                    const p = f.due_date.split('T')[0].split('-');
-                                    if (p.length === 3) dueLabel = ` (venc. ${p[2]}/${p[1]})`;
-                                } catch { /* ignore */ }
-                            }
-                            const breakdown = buildFineBreakdownLine(f);
-                            if (breakdown) {
-                                const label = mes ? `${mes}${dueLabel}` : '';
-                                const prefixed = label ? breakdown.replace('↳ Multa', `↳ ${label}`) : breakdown;
-                                debtList += `${prefixed}\n`;
-                            }
-                        });
-                    }
-                }
-
-                return { debtList: debtList.trim(), total };
-            };
-
-            // Mensaje consolidado: UN solo mensaje por persona que combina el bloque de
-            // recordatorio de pago + el bloque de multa (solo si tiene multas activas).
-            // Si pagan sus multas el bloque de multa desaparece automáticamente.
-            const greeting = MATRIX.greetings[s % MATRIX.greetings.length].replace('{name}', firstName);
-            const closing = MATRIX.closings[s % MATRIX.closings.length];
-
-            const blocks: string[] = [greeting];
-
-            // Lista unificada: desglose de multa inline bajo el ítem correspondiente
-            const { debtList: paymentDebtList, total: paymentTotal } = buildDebtList(sortedPending, true);
-            const year = selectedMonth.split('-')[0] ?? new Date().getFullYear().toString();
-            const intro = MATRIX.intros[s % MATRIX.intros.length].replace('{year}', year);
-            const policy = MATRIX.policies[s % MATRIX.policies.length];
-            const instruction = MATRIX.instructions[s % MATRIX.instructions.length];
-            blocks.push(`${intro}\n\n${paymentDebtList}\n\n💰 *Total a pagar: $${paymentTotal.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
-
-            // Si hay multas activas, agregar una línea de aviso antes del cierre
-            if (finedFees.length > 0) {
-                const fineInstruction = MATRIX.fineInstructions[s % MATRIX.fineInstructions.length];
-                blocks.push(`🚨 ${fineInstruction}`);
-            }
-
-            blocks.push(closing);
-            const consolidatedMessage = blocks.join('\n\n').trim();
-
-            result.push({
-                id: `${m.user_id || m.id}-consolidated`,
-                name: getMemberFullName(m),
-                firstName,
-                total: paymentTotal,
-                message: consolidatedMessage,
-                category: finedFees.length > 0 ? 'fine_notice' : 'payment_reminder',
-                count: sortedPending.length,
-                phone,
-                period: selectedMonth,
-            });
-        });
-
-        return result.sort((a, b) => a.name.localeCompare(b.name));
-    }, [members, fees, randomSeed, selectedMonth, loans, groupConfig, currentTime]);
-
-    const filteredCandidates = useMemo(() => {
-        let result = categoryFilter === 'all' ? candidates : candidates.filter(c => c.category === categoryFilter);
-        if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase();
-            result = result.filter(c => c.name.toLowerCase().includes(q));
-        }
-        return result;
-    }, [candidates, categoryFilter, searchQuery]);
-
-    // Selección por defecto: todos los visibles según el filtro actual
-    useEffect(() => {
-        setSelectedIds(new Set(filteredCandidates.map(c => c.id)));
-    }, [selectedMonth, categoryFilter, randomSeed]);
-
-    const toggleSelected = (id: string) => {
-        setSelectedIds(prev => {
+    const toggleSendId = (id: string) => {
+        setSendSelectedIds(prev => {
             const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
+            if (next.has(id)) next.delete(id); else next.add(id);
             return next;
         });
     };
 
-    const toggleSelectAll = () => {
-        if (selectedIds.size === filteredCandidates.length) {
-            setSelectedIds(new Set());
+    const toggleSendSelectAll = () => {
+        if (sendSelectedIds.size === sendCandidates.length) {
+            setSendSelectedIds(new Set());
         } else {
-            setSelectedIds(new Set(filteredCandidates.map(c => c.id)));
+            setSendSelectedIds(new Set(sendCandidates.map(m => m.id)));
         }
     };
 
-    const shuffleMessages = () => {
-        setRandomSeed(prev => prev + 1);
-        toast.info('Mensajes variados');
-    };
-
-    const fetchLogs = async () => {
-        if (!groupId) return;
-        setLoadingLogs(true);
-        try {
-            const res = await fetch(`/api/admin/groups/${groupId}/notifications/logs`);
-            if (!res.ok) throw new Error('Failed');
-            const data = await res.json();
-            setLogs(Array.isArray(data) ? data : []);
-        } catch (err) {
-            console.error(err);
-            toast.error('No se pudo cargar el historial');
-        } finally {
-            setLoadingLogs(false);
-        }
-    };
-
-    // Trae los envíos del mes seleccionado y los agrupa por socio, para el badge de
+    // Trae los envíos del período actual y los agrupa por socio, para el badge de
     // "veces enviado" y el detalle por tarjeta.
     const fetchMonthLogs = async () => {
         if (!groupId) return;
         try {
-            const res = await fetch(`/api/admin/groups/${groupId}/notifications/logs?period=${selectedMonth}`);
+            const res = await fetch(`/api/admin/groups/${groupId}/notifications/logs?period=${currentPeriodKey()}`);
             if (!res.ok) return;
             const data: LogRow[] = await res.json();
             const map: Record<string, LogRow[]> = {};
@@ -577,11 +207,6 @@ export default function NotificationsPanel({ members, allMembers, onSetNotificat
     };
 
     useEffect(() => {
-        if (view === 'historial') fetchLogs();
-        if (view === 'automatizacion' && !automation) fetchAutomation();
-    }, [view, groupId]);
-
-    useEffect(() => {
         fetchQueueSize();
         const interval = setInterval(fetchQueueSize, 15000);
         return () => clearInterval(interval);
@@ -589,69 +214,17 @@ export default function NotificationsPanel({ members, allMembers, onSetNotificat
 
     useEffect(() => {
         fetchMonthLogs();
-    }, [groupId, selectedMonth]);
-
-    const handleSend = async () => {
-        if (!groupId) return;
-        const selected = filteredCandidates.filter(c => selectedIds.has(c.id));
-        if (selected.length === 0) {
-            toast.error('Selecciona al menos un socio');
-            return;
-        }
-
-        setSending(true);
-        try {
-            const recipients = selected.map(c => ({
-                userId: c.id.replace(/-(payment|fine|consolidated)$/, ''),
-                name: c.name,
-                phone: c.phone,
-                message: c.message,
-                category: c.category,
-                period: c.period,
-            }));
-
-            const res = await fetch(`/api/admin/groups/${groupId}/notifications/send`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ recipients, dryRun: false }),
-            });
-            if (!res.ok) throw new Error('Failed to send');
-
-            toast.success(`${selected.length} notificaciones encoladas para envío`);
-            fetchQueueSize();
-            setSelectedIds(new Set());
-            setTimeout(fetchMonthLogs, 1500);
-        } catch (err) {
-            console.error(err);
-            toast.error('Error al enviar las notificaciones');
-        } finally {
-            setSending(false);
-        }
-    };
-
-    const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }, [groupId]);
 
     const openAutomation = () => {
         setShowAutomation(true);
         if (!automation) fetchAutomation();
     };
 
-    // Confirmación antes de disparar envíos reales (ya no hay modo simulación).
-    const requestSend = () => {
-        const n = selectedIds.size;
-        setConfirm({
-            title: `Enviar ${n} ${n === 1 ? 'mensaje' : 'mensajes'}`,
-            message: `Se enviarán mensajes reales por WhatsApp a ${n} ${n === 1 ? 'socio seleccionado' : 'socios seleccionados'}. Saldrán de forma escalonada (20–90s cada uno) para cuidar el número. ¿Continuar?`,
-            confirmLabel: 'Sí, enviar',
-            tone: 'emerald',
-            onConfirm: () => { setConfirm(null); handleSend(); },
-        });
-    };
-
     const requestRun = () => {
         setConfirm({
             title: 'Ejecutar automatización ahora',
-            message: 'Esto evaluará a TODOS los socios con deuda de hoy y les enviará notificaciones reales por WhatsApp (uno por persona). No hay simulación. ¿Continuar?',
+            message: 'Esto evaluará a TODOS los socios con deuda de hoy y les enviará notificaciones reales por WhatsApp (uno por persona, o combinado si tienen jefe de familia asignado). No hay simulación. ¿Continuar?',
             confirmLabel: 'Sí, ejecutar',
             tone: 'amber',
             onConfirm: () => { setConfirm(null); runAutomationNow(); },
@@ -659,19 +232,51 @@ export default function NotificationsPanel({ members, allMembers, onSetNotificat
     };
 
     // Corre EXACTAMENTE la misma lógica de automatización (estructura de mensaje, dedup,
-    // gatillos de multa/pago) pero solo para los socios elegidos -- para poder probar el
-    // comportamiento real con WhatsApp real sin avisarle a todo el grupo.
-    const requestRunTest = (userIds: string[], names: string[], clearTodayDuplicates: boolean) => {
-        if (userIds.length === 0) return;
+    // gatillos de multa/pago, enrutamiento a cabeza de familia) pero solo para los socios
+    // elegidos -- esto reemplaza al viejo envío manual, que armaba un mensaje simplificado
+    // en el navegador y podía terminar distinto al real.
+    const requestSendSelected = () => {
+        const n = sendSelectedIds.size;
+        if (n === 0) return;
+        const ids = Array.from(sendSelectedIds);
         setConfirm({
-            title: `Probar con ${userIds.length} ${userIds.length === 1 ? 'socio' : 'socios'}`,
-            message: clearTodayDuplicates
-                ? `Se borrará el registro de HOY de estos socios y se ejecutará la automatización real (mismo mensaje y reglas del cron) SOLO para: ${names.join(', ')}. Se enviará un WhatsApp real a cada uno si les corresponde algún aviso hoy. ¿Continuar?`
-                : `Se ejecutará la automatización real (mismo mensaje y reglas del cron) SOLO para: ${names.join(', ')}. Si ya recibieron un aviso hoy, se les saltará (no habrá reenvío). ¿Continuar?`,
-            confirmLabel: 'Sí, probar',
-            tone: 'amber',
-            onConfirm: () => { setConfirm(null); runAutomationNow(userIds, clearTodayDuplicates); },
+            title: `Enviar a ${n} ${n === 1 ? 'socio' : 'socios'}`,
+            message: sendClearDupes
+                ? `Se borrará el registro de HOY de estos socios y se enviará un WhatsApp real (mismas reglas del cron) a quien tenga algo pendiente hoy. Saldrán de forma escalonada (20–90s). ¿Continuar?`
+                : `Se enviará un WhatsApp real (mismas reglas del cron) a quien de los seleccionados tenga algo pendiente hoy. Quien ya haya recibido aviso hoy se salta. Saldrán de forma escalonada (20–90s). ¿Continuar?`,
+            confirmLabel: 'Sí, enviar',
+            tone: 'emerald',
+            onConfirm: async () => {
+                setConfirm(null);
+                setSending(true);
+                await runAutomationNow(ids, sendClearDupes);
+                setSending(false);
+                setSendSelectedIds(new Set());
+                setTimeout(fetchMonthLogs, 1500);
+            },
         });
+    };
+
+    // Pide al servidor el/los mensaje(s) reales que se generarían para los seleccionados
+    // AHORA MISMO, sin enviar nada -- para poder revisar antes de confirmar.
+    const requestPreview = async () => {
+        if (!groupId || sendSelectedIds.size === 0) return;
+        setPreviewLoading(true);
+        try {
+            const res = await fetch(`/api/admin/groups/${groupId}/notifications/automation/preview`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userIds: Array.from(sendSelectedIds) }),
+            });
+            if (!res.ok) throw new Error('Failed');
+            const data = await res.json();
+            setPreviewItems(Array.isArray(data) ? data : []);
+        } catch (err) {
+            console.error(err);
+            toast.error('No se pudo generar la vista previa');
+        } finally {
+            setPreviewLoading(false);
+        }
     };
 
     // Espejo EXACTO del algoritmo del backend (computeFineDays + anclas de pago):
@@ -695,20 +300,7 @@ export default function NotificationsPanel({ members, allMembers, onSetNotificat
         return { payment, fine, lastDay };
     };
 
-    const statusBadge = (status: LogRow['status']) => {
-        const map: Record<LogRow['status'], { label: string; cls: string }> = {
-            queued: { label: 'En cola', cls: 'bg-amber-50 text-amber-700 border-amber-100' },
-            sent: { label: 'Enviado', cls: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
-            failed: { label: 'Falló', cls: 'bg-rose-50 text-rose-700 border-rose-100' },
-            simulated: { label: 'Simulado', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
-        };
-        const conf = map[status] || map.queued;
-        return (
-            <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full border ${conf.cls}`}>
-                {conf.label}
-            </span>
-        );
-    };
+    const allSelected = sendCandidates.length > 0 && sendSelectedIds.size === sendCandidates.length;
 
     return (
         <div className="space-y-6">
@@ -722,245 +314,160 @@ export default function NotificationsPanel({ members, allMembers, onSetNotificat
                     <p className="text-slate-500 font-medium mt-1">Recordatorios de pago y avisos de multa por WhatsApp.</p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 flex-wrap">
                     {queueSize > 0 && (
                         <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-100 rounded-2xl text-amber-700 text-xs font-bold">
                             <Clock className="w-4 h-4" />
                             {queueSize} en cola de envío
                         </div>
                     )}
-                    {allMembers && onSetNotificationMode && (
-                        <button
-                            onClick={() => setShowRecipients(true)}
-                            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider shadow-sm transition-all active:scale-95"
-                        >
-                            <Users className="w-4 h-4 text-violet-600" /> Destinatarios
-                        </button>
-                    )}
+                    <button
+                        onClick={() => setShowRecipients(true)}
+                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider shadow-sm transition-all active:scale-95"
+                    >
+                        <Users className="w-4 h-4 text-violet-600" /> Destinatarios
+                    </button>
                     <button
                         onClick={openAutomation}
-                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-black text-white text-xs font-black uppercase tracking-wider shadow-lg transition-all active:scale-95"
+                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider shadow-sm transition-all active:scale-95"
                     >
-                        <Zap className="w-4 h-4" /> Automatización
+                        <Zap className="w-4 h-4 text-emerald-600" /> Automatización
+                    </button>
+                    <button
+                        onClick={requestRun}
+                        disabled={runningNow}
+                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-black text-white text-xs font-black uppercase tracking-wider shadow-lg transition-all active:scale-95 disabled:opacity-50"
+                    >
+                        {runningNow ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                        Ejecutar ahora
                     </button>
                 </div>
             </div>
 
-            {view === 'enviar' ? (
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                    {/* Toolbar: mes centrado + variar mensajes */}
-                    <div className="px-6 py-4 border-b border-slate-100 grid grid-cols-3 items-center gap-4 bg-slate-50/50">
-                        <div />
-                        <div className="flex items-center justify-center gap-2">
-                            <button
-                                onClick={() => selectedMonthIndex > 0 && setSelectedMonthIndex(p => p - 1)}
-                                disabled={selectedMonthIndex === 0}
-                                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 transition-all disabled:opacity-20"
-                            >
-                                <ChevronLeft className="w-5 h-5" />
-                            </button>
-                            <div className="flex items-center gap-2 px-5 py-2.5 bg-white rounded-xl border border-slate-200 shadow-sm min-w-[190px] justify-center">
-                                <Calendar className="w-4 h-4 text-emerald-600" />
-                                <span className="text-sm font-black text-slate-800">{selectedMonthObj.label}</span>
-                            </div>
-                            <button
-                                onClick={() => selectedMonthIndex < availableMonths.length - 1 && setSelectedMonthIndex(p => p + 1)}
-                                disabled={selectedMonthIndex === availableMonths.length - 1}
-                                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 transition-all disabled:opacity-20"
-                            >
-                                <ChevronRight className="w-5 h-5" />
-                            </button>
-                        </div>
-                        <div className="flex justify-end">
-                            <button
-                                onClick={shuffleMessages}
-                                className="px-4 py-2.5 bg-white rounded-xl text-slate-500 hover:text-emerald-600 hover:shadow-sm border border-slate-200 transition-all flex items-center gap-2 text-xs font-bold"
-                            >
-                                <RefreshCw className="w-4 h-4" /> Variar Mensajes
-                            </button>
-                        </div>
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                {/* Búsqueda + seleccionar todos */}
+                <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                    <div className="relative flex-1 min-w-[220px] w-full sm:w-auto">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                            type="text"
+                            value={sendQuery}
+                            onChange={e => setSendQuery(e.target.value)}
+                            placeholder="Buscar socio (nombre completo, cualquier orden)..."
+                            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all"
+                        />
                     </div>
+                    <button
+                        onClick={toggleSendSelectAll}
+                        className="px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all border bg-white text-slate-500 border-slate-200 hover:border-slate-400 hover:text-slate-700 shrink-0"
+                    >
+                        {allSelected ? 'Deseleccionar todos' : 'Seleccionar todos'}
+                    </button>
+                </div>
 
-                    {/* Barra de búsqueda */}
-                    <div className="px-6 pt-4 pb-0">
-                        <div className="relative">
-                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={e => setSearchQuery(e.target.value)}
-                                placeholder="Buscar persona..."
-                                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all"
-                            />
-                        </div>
-                    </div>
-
-                    {/* Filtros + selección + envío */}
-                    <div className="px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <button
-                                onClick={() => setCategoryFilter('all')}
-                                className={`px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all border ${categoryFilter === 'all' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:border-slate-400 hover:text-slate-700'}`}
-                            >
-                                Todos
-                            </button>
-                            <button
-                                onClick={() => setCategoryFilter('fine_notice')}
-                                className={`px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all border flex items-center gap-1.5 ${categoryFilter === 'fine_notice' ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:border-rose-300 hover:text-rose-600'}`}
-                            >
-                                <AlertTriangle className="w-3.5 h-3.5" /> Con Multas
-                            </button>
-                            <button
-                                onClick={toggleSelectAll}
-                                className="px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all border bg-white text-slate-500 border-slate-200 hover:border-slate-400 hover:text-slate-700"
-                            >
-                                {selectedIds.size === filteredCandidates.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
-                            </button>
-                        </div>
+                {/* Ignorar duplicados + acciones */}
+                <div className="px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                        <input
+                            type="checkbox"
+                            checked={sendClearDupes}
+                            onChange={(e) => setSendClearDupes(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded accent-emerald-600"
+                        />
+                        <span className="text-[11.5px] font-semibold text-slate-600">
+                            Ignorar duplicados de hoy <span className="text-slate-400 font-normal">(borra su registro de hoy antes de enviar, para poder reenviar)</span>
+                        </span>
+                    </label>
+                    <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-bold text-slate-400">{sendSelectedIds.size} seleccionado{sendSelectedIds.size === 1 ? '' : 's'}</span>
                         <button
-                            onClick={requestSend}
-                            disabled={sending || selectedIds.size === 0}
-                            className="px-8 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-lg shadow-emerald-200 transition-all active:scale-95 disabled:opacity-40 flex items-center gap-2.5"
+                            onClick={requestPreview}
+                            disabled={previewLoading || sendSelectedIds.size === 0}
+                            className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-black hover:text-slate-900 hover:border-slate-300 transition-all flex items-center gap-2 disabled:opacity-40"
+                        >
+                            {previewLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
+                            Vista previa
+                        </button>
+                        <button
+                            onClick={requestSendSelected}
+                            disabled={sending || sendSelectedIds.size === 0}
+                            className="px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-lg shadow-emerald-200 transition-all active:scale-95 disabled:opacity-40 flex items-center gap-2"
                         >
                             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                            Enviar ({selectedIds.size})
+                            Enviar ({sendSelectedIds.size})
                         </button>
                     </div>
+                </div>
 
-                    {/* List */}
-                    <div className="p-6 bg-slate-50/30 space-y-3 max-h-[600px] overflow-y-auto">
-                        {filteredCandidates.length === 0 ? (
-                            <div className="py-20 text-center text-slate-400">
-                                <Calculator className="w-16 h-16 mx-auto mb-4 opacity-20" />
-                                <p className="text-lg font-bold">Sin candidatos para este filtro.</p>
-                            </div>
-                        ) : (
-                            filteredCandidates.map((c) => {
-                                const uid = c.id.replace(/-consolidated$/, '');
-                                const sends = logsByUser[uid] || [];
-                                const sendCount = sends.length;
-                                return (
-                                <div key={c.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden transition-all ${selectedIds.has(c.id) ? 'border-emerald-200' : 'border-slate-100 opacity-60'}`}>
-                                    <div className="p-4 flex items-center justify-between gap-3 bg-white border-b border-slate-50">
-                                        <div className="flex items-center gap-3">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedIds.has(c.id)}
-                                                onChange={() => toggleSelected(c.id)}
-                                                className="w-4 h-4 rounded accent-emerald-600"
-                                            />
-                                            <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border-2 border-white shadow-sm font-black text-slate-500 text-xs">
-                                                {c.name.split(' ').filter(n => n.length > 0).map(n => n[0]).slice(0, 2).join('')}
-                                            </div>
-                                            <div>
-                                                <p className="font-bold text-slate-800 text-sm leading-none flex items-center gap-2">
-                                                    {c.name}
-                                                    {c.category === 'fine_notice' ? (
-                                                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-100">Multa</span>
-                                                    ) : (
-                                                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100">Pago</span>
-                                                    )}
-                                                </p>
-                                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-tighter mt-1">
-                                                    {fmt(c.total)} • {c.count} RECIBOS {!c.phone && '• SIN TELÉFONO'}
-                                                </p>
-                                            </div>
+                {/* Lista de socios */}
+                <div className="p-6 bg-slate-50/30 space-y-2 max-h-[600px] overflow-y-auto">
+                    {sendCandidates.length === 0 ? (
+                        <div className="py-20 text-center text-slate-400">
+                            <Users className="w-16 h-16 mx-auto mb-4 opacity-20" />
+                            <p className="text-lg font-bold">Sin resultados.</p>
+                        </div>
+                    ) : (
+                        sendCandidates.map((m) => {
+                            const sends = logsByUser[m.id] || [];
+                            const sendCount = sends.length;
+                            const selected = sendSelectedIds.has(m.id);
+                            return (
+                                <div key={m.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden transition-all flex items-center justify-between gap-3 p-4 ${selected ? 'border-emerald-200' : 'border-slate-100 opacity-70'}`}>
+                                    <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={selected}
+                                            onChange={() => toggleSendId(m.id)}
+                                            className="w-4 h-4 rounded accent-emerald-600 shrink-0"
+                                        />
+                                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border-2 border-white shadow-sm font-black text-slate-500 text-xs shrink-0">
+                                            {m.name.split(' ').filter(n => n.length > 0).map(n => n[0]).slice(0, 2).join('')}
                                         </div>
-                                        <button
-                                            onClick={() => setDetailUser({ id: uid, name: c.name })}
-                                            title="Ver registro de envíos de esta persona"
-                                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-black transition-all shrink-0 ${sendCount > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-400 hover:border-slate-300'}`}
-                                        >
-                                            <Send className="w-3 h-3" />
-                                            {sendCount > 0 ? `${sendCount} ${sendCount === 1 ? 'envío' : 'envíos'}` : 'Sin envíos'}
-                                        </button>
-                                    </div>
-                                    <div className="p-4 bg-slate-50/50">
-                                        <div className="bg-emerald-50/50 border border-emerald-100/50 rounded-xl p-3 text-[13px] text-slate-600 whitespace-pre-wrap font-medium leading-relaxed italic">
-                                            {c.message}
+                                        <div className="min-w-0">
+                                            <p className="font-bold text-slate-800 text-sm leading-none truncate">{m.name}</p>
+                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-tighter mt-1">
+                                                {m.phone || 'SIN TELÉFONO'}
+                                            </p>
                                         </div>
-                                    </div>
+                                    </label>
+                                    <button
+                                        onClick={() => setDetailUser({ id: m.id, name: m.name })}
+                                        title="Ver registro de envíos de esta persona"
+                                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-black transition-all shrink-0 ${sendCount > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-400 hover:border-slate-300'}`}
+                                    >
+                                        <Send className="w-3 h-3" />
+                                        {sendCount > 0 ? `${sendCount} ${sendCount === 1 ? 'envío' : 'envíos'}` : 'Sin envíos'}
+                                    </button>
                                 </div>
-                                );
-                            })
-                        )}
-                    </div>
+                            );
+                        })
+                    )}
                 </div>
-            ) : view === 'historial' ? (
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-                        <h3 className="text-sm font-black text-slate-700 uppercase tracking-wide">Historial de Notificaciones</h3>
-                        <button onClick={fetchLogs} className="text-xs font-bold text-slate-400 hover:text-slate-600 flex items-center gap-1.5">
-                            <RefreshCw className="w-3.5 h-3.5" /> Actualizar
-                        </button>
-                    </div>
-                    <div className="overflow-x-auto">
-                        {loadingLogs ? (
-                            <div className="py-20 flex justify-center">
-                                <Loader2 className="w-8 h-8 text-slate-300 animate-spin" />
-                            </div>
-                        ) : logs.length === 0 ? (
-                            <div className="py-20 text-center text-slate-400">
-                                <History className="w-16 h-16 mx-auto mb-4 opacity-20" />
-                                <p className="text-lg font-bold">Aún no se ha enviado ninguna notificación.</p>
-                            </div>
-                        ) : (
-                            <table className="w-full text-left">
-                                <thead className="bg-slate-50 text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                                    <tr>
-                                        <th className="px-6 py-3">Socio</th>
-                                        <th className="px-6 py-3">Categoría</th>
-                                        <th className="px-6 py-3">Período</th>
-                                        <th className="px-6 py-3">Estado</th>
-                                        <th className="px-6 py-3">Fecha</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-50 text-sm">
-                                    {logs.map(log => (
-                                        <tr key={log.id} className="hover:bg-slate-50/50">
-                                            <td className="px-6 py-3 font-bold text-slate-700 flex items-center gap-2">
-                                                <User className="w-4 h-4 text-slate-300" /> {log.member_name}
-                                            </td>
-                                            <td className="px-6 py-3 text-slate-500">
-                                                {log.category === 'fine_notice' ? 'Aviso de Multa' : log.category === 'payment_reminder' ? 'Recordatorio de Pago' : log.category === 'consolidated' ? 'Automático (Consolidado)' : 'Personalizado'}
-                                            </td>
-                                            <td className="px-6 py-3 text-slate-500">{log.period || '—'}</td>
-                                            <td className="px-6 py-3">{statusBadge(log.status)}</td>
-                                            <td className="px-6 py-3 text-slate-400 text-xs">
-                                                {new Date(log.created_at).toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        )}
-                    </div>
-                </div>
-            ) : null}
+            </div>
 
             {showAutomation && (
                 <AutomationModal
                     automation={automation}
                     loading={loadingAutomation}
                     saving={savingAutomation}
-                    running={runningNow}
                     previewMonth={previewMonth}
                     setPreviewMonth={setPreviewMonth}
                     computeMonthSchedule={computeMonthSchedule}
                     onSave={saveAutomation}
-                    onRun={requestRun}
                     onClose={() => setShowAutomation(false)}
-                    members={members}
-                    onRunTest={requestRunTest}
                 />
             )}
 
-            {showRecipients && allMembers && onSetNotificationMode && (
+            {showRecipients && (
                 <RecipientsModal
                     allMembers={allMembers}
                     onSetNotificationMode={onSetNotificationMode}
                     onClose={() => setShowRecipients(false)}
                 />
+            )}
+
+            {previewItems !== null && (
+                <PreviewModal items={previewItems} onClose={() => setPreviewItems(null)} />
             )}
 
             {confirm && (
@@ -1012,6 +519,58 @@ function ConfirmDialog({ title, message, confirmLabel, tone, onConfirm, onCancel
                     <button onClick={onConfirm} className={`flex-1 py-3 rounded-2xl text-white font-black text-sm shadow-lg transition-all active:scale-95 ${toneCls.btn}`}>
                         {confirmLabel}
                     </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modal de vista previa: mensajes reales generados por el servidor para los
+// socios seleccionados, SIN enviarlos ni tocar la base de datos.
+// ─────────────────────────────────────────────────────────────────────────────
+function PreviewModal({ items, onClose }: { items: PreviewItem[]; onClose: () => void }) {
+    return (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
+            <div className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-4 px-6 py-5 border-b border-slate-100 bg-gradient-to-b from-slate-50 to-white">
+                    <div className="w-11 h-11 rounded-2xl grid place-items-center bg-blue-100 text-blue-700 border border-blue-200 shrink-0">
+                        <Eye className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <h2 className="text-lg font-black text-slate-800 tracking-tight leading-tight">Vista previa</h2>
+                        <p className="text-xs text-slate-500 font-medium">Nada de esto se envió ni se registró todavía</p>
+                    </div>
+                    <button onClick={onClose} className="ml-auto w-9 h-9 rounded-xl grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all" aria-label="Cerrar">
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+
+                <div className="p-6 max-h-[65vh] overflow-y-auto space-y-3 bg-slate-50/40">
+                    {items.length === 0 ? (
+                        <div className="py-16 text-center text-slate-400">
+                            <Eye className="w-12 h-12 mx-auto mb-3 opacity-20" />
+                            <p className="font-bold">Nadie de los seleccionados recibiría un mensaje hoy.</p>
+                            <p className="text-xs mt-1">Puede ser que ya se les notificó hoy, o que no tienen ningún aviso pendiente en este momento.</p>
+                        </div>
+                    ) : (
+                        items.map((it, i) => (
+                            <div key={i} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                                <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-50 flex-wrap">
+                                    <span className="text-[12.5px] font-black text-slate-800">{it.recipientName}</span>
+                                    <span className="text-[11px] font-bold text-slate-400">{it.phone || 'sin teléfono'}</span>
+                                    {it.contributors.length > 1 && (
+                                        <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-violet-50 text-violet-600 border border-violet-200">
+                                            Incluye: {it.contributors.join(', ')}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="p-4">
+                                    <p className="text-[12.5px] text-slate-600 whitespace-pre-wrap leading-relaxed">{it.message}</p>
+                                </div>
+                            </div>
+                        ))
+                    )}
                 </div>
             </div>
         </div>
@@ -1092,8 +651,8 @@ function SendHistoryModal({ name, logs, onClose }: { name: string; logs: LogRow[
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Modal de Automatización — controles + previsualización del calendario del mes.
-// Los cambios se guardan en vivo (onSave persiste cada toggle).
+// Modal de Automatización — solo configuración (días fijos, multa, calendario).
+// "Ejecutar ahora" y el envío a socios específicos viven en la página principal.
 // ─────────────────────────────────────────────────────────────────────────────
 interface AutomationState {
     enabled: boolean;
@@ -1109,15 +668,11 @@ interface AutomationModalProps {
     automation: AutomationState | null;
     loading: boolean;
     saving: boolean;
-    running: boolean;
     previewMonth: Date;
     setPreviewMonth: React.Dispatch<React.SetStateAction<Date>>;
     computeMonthSchedule: (year: number, month0: number) => { payment: Set<number>; fine: Set<number>; lastDay: number };
     onSave: (patch: Partial<AutomationState>) => void;
-    onRun: () => void;
     onClose: () => void;
-    members: Member[];
-    onRunTest: (userIds: string[], names: string[], clearTodayDuplicates: boolean) => void;
 }
 
 const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -1138,40 +693,15 @@ function Switch({ checked, onClick, tone = 'emerald' }: { checked: boolean; onCl
 }
 
 function AutomationModal({
-    automation, loading, saving, running,
+    automation, loading, saving,
     previewMonth, setPreviewMonth, computeMonthSchedule,
-    onSave, onRun, onClose, members, onRunTest,
+    onSave, onClose,
 }: AutomationModalProps) {
     const enabled = !!automation?.enabled;
     const fineOn = !!automation?.fine_notice_enabled;
     const interval = automation?.fine_notice_interval_days || 1;
     const anchors = [...(automation?.payment_days || [])].sort((a, b) => a - b);
     const MAX_ANCHORS = 4;
-
-    const [testOpen, setTestOpen] = useState(false);
-    const [testQuery, setTestQuery] = useState('');
-    const [testIds, setTestIds] = useState<Set<string>>(new Set());
-    const [testClearDupes, setTestClearDupes] = useState(false);
-
-    const testCandidates = useMemo(() => {
-        return members
-            .map(m => ({ id: m.user_id || m.id, name: getMemberFullName(m) || 'Socio', searchable: memberSearchable(m) }))
-            .filter(m => matchesNameQuery(m.searchable, testQuery))
-            .sort((a, b) => a.name.localeCompare(b.name));
-    }, [members, testQuery]);
-
-    const toggleTestId = (id: string) => {
-        setTestIds(prev => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id); else next.add(id);
-            return next;
-        });
-    };
-
-    const handleRunTest = () => {
-        const chosen = members.filter(m => testIds.has(m.user_id || m.id));
-        onRunTest(chosen.map(m => m.user_id || m.id), chosen.map(m => m.first_name || 'Socio'), testClearDupes);
-    };
 
     // Alterna un día como fijo (recordatorio). Máx 4, mínimo 1.
     const toggleAnchor = (day: number) => {
@@ -1402,97 +932,18 @@ function AutomationModal({
                     </div>
                 )}
 
-                {/* Modo prueba: correr la automatización real solo para socios elegidos */}
-                {!loading && automation && (
-                    <div className="border-t border-slate-100">
-                        <button
-                            onClick={() => setTestOpen(o => !o)}
-                            className="w-full flex items-center gap-2 px-6 py-3 text-left hover:bg-slate-50 transition-all"
-                        >
-                            <ShieldCheck className="w-4 h-4 text-violet-600 shrink-0" />
-                            <span className="text-[11px] font-black uppercase tracking-widest text-slate-500">
-                                Modo prueba — probar con socios específicos
-                            </span>
-                            <span className="ml-auto text-[10px] font-bold text-slate-400">{testOpen ? 'Ocultar' : 'Mostrar'}</span>
-                        </button>
-                        {testOpen && (
-                            <div className="px-6 pb-5">
-                                <p className="text-[11px] text-slate-400 leading-relaxed mb-3">
-                                    Corre la MISMA lógica del cron (estructura de mensaje, gatillos de multa/pago, control de duplicados) pero envía WhatsApp real solo a los socios que marques abajo — así puedes revisar el resultado sin avisarle a todo el grupo.
-                                </p>
-                                <div className="relative mb-2">
-                                    <Search className="w-3.5 h-3.5 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2" />
-                                    <input
-                                        value={testQuery}
-                                        onChange={(e) => setTestQuery(e.target.value)}
-                                        placeholder="Buscar socio..."
-                                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-[12px] font-medium focus:outline-none focus:ring-2 focus:ring-violet-200"
-                                    />
-                                </div>
-                                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
-                                    {testCandidates.length === 0 ? (
-                                        <p className="p-3 text-[12px] text-slate-400 italic">Sin resultados.</p>
-                                    ) : testCandidates.map(m => (
-                                        <label key={m.id} className="flex items-center gap-2.5 px-3 py-2 cursor-pointer hover:bg-slate-50">
-                                            <input
-                                                type="checkbox"
-                                                checked={testIds.has(m.id)}
-                                                onChange={() => toggleTestId(m.id)}
-                                                className="w-3.5 h-3.5 rounded accent-violet-600"
-                                            />
-                                            <span className="text-[12.5px] font-semibold text-slate-700">{m.name}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                                <label className="flex items-center gap-2.5 mt-3 cursor-pointer select-none">
-                                    <input
-                                        type="checkbox"
-                                        checked={testClearDupes}
-                                        onChange={(e) => setTestClearDupes(e.target.checked)}
-                                        className="w-3.5 h-3.5 rounded accent-violet-600"
-                                    />
-                                    <span className="text-[11.5px] font-semibold text-slate-600">
-                                        Ignorar duplicados de hoy <span className="text-slate-400 font-normal">(borra su registro de hoy antes de probar, para poder reenviar)</span>
-                                    </span>
-                                </label>
-                                <div className="flex items-center gap-3 mt-3">
-                                    <span className="text-[11px] font-bold text-slate-400">{testIds.size} seleccionado{testIds.size === 1 ? '' : 's'}</span>
-                                    <button
-                                        onClick={handleRunTest}
-                                        disabled={running || testIds.size === 0}
-                                        className="ml-auto px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black uppercase tracking-wide shadow-lg shadow-violet-200 transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none flex items-center gap-2"
-                                    >
-                                        {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                                        Probar con seleccionados
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                )}
-
                 {/* Footer */}
                 <div className="flex items-center gap-3 flex-wrap px-6 py-4 border-t border-slate-100 bg-slate-50/70">
                     <div className="flex items-center gap-2 text-[11px] text-slate-500">
                         <Clock className="w-4 h-4 text-emerald-600" />
                         Evaluación diaria · <b className="text-slate-700 font-black">09:00 hora Ecuador</b> <span className="text-slate-400">(independiente del reloj simulado)</span>
                     </div>
-                    <div className="ml-auto flex items-center gap-2">
-                        <button
-                            onClick={onRun}
-                            disabled={running || !automation}
-                            className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-black hover:text-slate-900 hover:border-slate-300 transition-all flex items-center gap-2 disabled:opacity-50"
-                        >
-                            {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                            Ejecutar ahora
-                        </button>
-                        <button
-                            onClick={onClose}
-                            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-lg shadow-emerald-200 transition-all active:scale-95"
-                        >
-                            Listo
-                        </button>
-                    </div>
+                    <button
+                        onClick={onClose}
+                        className="ml-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-lg shadow-emerald-200 transition-all active:scale-95"
+                    >
+                        Listo
+                    </button>
                 </div>
             </div>
         </div>
