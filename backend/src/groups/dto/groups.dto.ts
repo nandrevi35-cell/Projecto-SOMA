@@ -27,6 +27,11 @@ export class AssignFamilyHeadDto {
     headId: string | null;
 }
 
+export class SetNotificationModeDto {
+    @IsIn(['own', 'head_only', 'both'])
+    mode: 'own' | 'head_only' | 'both';
+}
+
 export class GenerateFeesDto {
     @IsNumber()
     year: number;
