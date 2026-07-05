@@ -17,7 +17,7 @@ export const ALREADY_VERIFIED_COMPONENTS = {
     ],
     greetings: [
         "Hola {name}",
-        "Estimado {name}",
+        "Qué tal {name}",
         "{name}",
         "Buenas tardes {name}",
         "Buenas {name}",
@@ -73,9 +73,9 @@ export const SUCCESS_COMPONENTS = {
     ],
     greetings: [
         "Hola {name}",
-        "Estimado {name}",
+        "Qué tal {name}",
         "{name}",
-        "Bienvenido {name}",
+        "Te damos la bienvenida {name}",
         "Saludos {name}",
         "Buenas {name}",
         "Gracias por registrarte {name}",
@@ -128,7 +128,7 @@ export const NOT_FOUND_COMPONENTS = {
     ],
     greetings: [
         "Hola",
-        "Estimado usuario",
+        "Estimado/a usuario",
         "Atención",
         "Aviso",
         "Información importante"
@@ -172,9 +172,9 @@ export const APPROVAL_WELCOME_COMPONENTS = {
     ],
     greetings: [
         "Hola {name}",
-        "Estimado {name}",
+        "Qué tal {name}",
         "{name}",
-        "Bienvenido {name}",
+        "Te damos la bienvenida {name}",
         "Felicidades {name}",
         "Buenas noticias {name}",
         "Saludos {name}",
@@ -220,7 +220,7 @@ export const APPROVAL_WELCOME_COMPONENTS = {
         "nos alegra que formes parte de SOMA"
     ],
     closings: [
-        "Bienvenido a SOMA.",
+        "Te damos la bienvenida a SOMA.",
         "Gracias por tu confianza.",
         "Saludos cordiales.",
         "SOMA.",
@@ -244,7 +244,7 @@ export const PASSWORD_RECOVERY_COMPONENTS = {
     ],
     greetings: [
         "Hola {name}",
-        "Estimado {name}",
+        "Qué tal {name}",
         "{name}",
         "Saludos {name}",
         "Buenas {name}",

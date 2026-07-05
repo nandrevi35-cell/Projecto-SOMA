@@ -10,7 +10,7 @@ const GREETINGS = [
     "Buen día {name}, te escribimos de la administración de SOMA 💼",
     "¡Hola {name}! ¿Cómo vas? Te hablamos desde SOMA 📈",
     "Hola {name}, es un gusto saludarte de parte de SOMA 😊",
-    "Estimado {name}, te saludamos desde SOMA 🤝",
+    "Qué tal {name}, te saludamos desde SOMA 🤝",
     "Hola {name}, te contactamos de SOMA para saludarte 👋",
     "¡Qué tal {name}! Recibe un saludo de parte de SOMA 🌟",
     "Hola {name}, te escribimos de SOMA con la información de este mes 📋",
