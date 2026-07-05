@@ -131,10 +131,27 @@ export class NotificationAutomationService {
      * Si se pasa `userIds`, solo se evalúan y notifican esos socios -- permite probar el
      * comportamiento real de la automatización (estructura del mensaje, dedup, etc.) sin
      * disparar envíos reales al resto del grupo.
+     *
+     * `clearTodayDuplicates` borra, antes de evaluar, los registros de HOY (calendario
+     * Ecuador) de esos socios -- así el modo prueba no queda bloqueado por el dedup diario
+     * cuando se quiere repetir la prueba varias veces en el mismo día.
      */
-    async runNow(groupId: string, userIds?: string[]) {
+    async runNow(groupId: string, userIds?: string[], clearTodayDuplicates?: boolean) {
         const config = await this.getConfig(groupId);
+        if (clearTodayDuplicates && userIds && userIds.length > 0) {
+            await this.clearTodayLogs(groupId, userIds);
+        }
         return this.evaluateGroup(groupId, config, true, userIds);
+    }
+
+    private async clearTodayLogs(groupId: string, userIds: string[]) {
+        const ec = this.ecuadorParts(new Date());
+        const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
+        const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+        await this.db.query(
+            `DELETE FROM notification_logs WHERE group_id = $1 AND user_id = ANY($2) AND category = 'consolidated' AND created_at >= $3 AND created_at < $4`,
+            [groupId, userIds, dayStart, dayEnd]
+        );
     }
 
     private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[]) {
