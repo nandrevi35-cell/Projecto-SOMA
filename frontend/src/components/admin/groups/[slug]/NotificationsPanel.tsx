@@ -104,6 +104,11 @@ const MATRIX = {
     ],
 };
 
+// Nombre completo (apellidos primero, como en cédula): apellido, segundo apellido, nombre,
+// segundo nombre. Se usa para MOSTRAR (no solo nombre+apellido) y para buscar.
+const getMemberFullName = (m: Member) =>
+    `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+
 // Búsqueda flexible por nombre: separa la consulta en palabras y exige que TODAS aparezcan
 // en algún lugar del nombre completo (nombre, segundo nombre, apellido, segundo apellido),
 // sin importar el orden -- así "vera je" o "je vera" encuentran a "Jenniffer Vera" igual.
@@ -196,9 +201,6 @@ export default function NotificationsPanel({ members, allMembers, onSetNotificat
     const selectedMonthObj = availableMonths[selectedMonthIndex];
     const selectedMonth = selectedMonthObj.value;
 
-    const getMemberFullName = (m: Member) => {
-        return `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
-    };
 
     const getTypeLabel = (type: string) => {
         switch (type) {
@@ -1153,7 +1155,7 @@ function AutomationModal({
 
     const testCandidates = useMemo(() => {
         return members
-            .map(m => ({ id: m.user_id || m.id, name: `${m.first_name || ''} ${m.last_name || ''}`.trim() || 'Socio', searchable: memberSearchable(m) }))
+            .map(m => ({ id: m.user_id || m.id, name: getMemberFullName(m) || 'Socio', searchable: memberSearchable(m) }))
             .filter(m => matchesNameQuery(m.searchable, testQuery))
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [members, testQuery]);
@@ -1518,7 +1520,7 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onClose }: {
     const [searchQuery, setSearchQuery] = useState('');
     const [savingId, setSavingId] = useState<string | null>(null);
 
-    const fullName = (m: Member) => `${m.first_name} ${m.last_name}`.trim().toLowerCase().replace(/\b\w/g, s => s.toUpperCase());
+    const fullName = (m: Member) => getMemberFullName(m) || 'Socio';
 
     const dependentsOf = (headId: string) => allMembers.filter(m => m.family_head_id === headId);
 
