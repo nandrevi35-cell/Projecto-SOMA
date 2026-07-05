@@ -98,7 +98,9 @@ export const buildFineBreakdownLine = (base: number, days: number, config: FineC
             const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
             const dailyPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
             const extraDays = Math.max(0, days - 1);
-            return `   ↳ Multa: ${initialPct}% inicial + ${dailyPct}%/día × ${extraDays} días adicionales = $${fine.toFixed(2)}`;
+            const initialAmt = base * initialPct / 100;
+            const dailyRate = base * dailyPct / 100;
+            return `   ↳ Multa: $${initialAmt.toFixed(2)} inicial (${initialPct}%) + $${dailyRate.toFixed(2)}/día (${dailyPct}%) × ${extraDays} días = $${fine.toFixed(2)}`;
         }
         default:
             return '';
