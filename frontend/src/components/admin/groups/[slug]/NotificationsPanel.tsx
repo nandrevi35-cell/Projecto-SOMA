@@ -288,7 +288,11 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                         const extraDays = Math.max(0, days - 1);
                         const initialAmt = (base * initialPct / 100);
                         const dailyRate = (base * dailyPct / 100);
-                        return `   ↳ Multa: $${initialAmt.toFixed(2)} inicial (${initialPct}%) + $${dailyRate.toFixed(2)}/día (${dailyPct}%) × ${extraDays} días = $${fine.toFixed(2)}`;
+                        // El acumulado se calcula como (fine - initialAmt), no dailyRate*extraDays,
+                        // para que los montos mostrados sumen exacto al total (sin desfase de
+                        // redondeo al multiplicar la tasa diaria ya redondeada a 2 decimales).
+                        const accruedAmt = fine - initialAmt;
+                        return `   ↳ Multa: $${initialAmt.toFixed(2)} inicial (${initialPct}%) + $${accruedAmt.toFixed(2)} por atraso (${dailyPct}%/día × ${extraDays} días, ≈ $${dailyRate.toFixed(2)}/día) = $${fine.toFixed(2)}`;
                     }
                     default:
                         return '';
