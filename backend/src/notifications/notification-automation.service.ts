@@ -407,10 +407,21 @@ export class NotificationAutomationService {
             // Nº de envíos previos este mes a ESTE destinatario -> avanza la variante para no
             // repetir el texto (mismo criterio de antes, solo que ahora es por destinatario
             // final en vez de por dueño de la deuda).
-            const priorRes = await this.db.query(
-                `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`,
-                [groupId, recipientUserId, currentMonthKey]
-            );
+            //
+            // Si `ignoreDedup` está activo (vista previa con "Ignorar duplicados" marcado), el
+            // envío real que sigue va a BORRAR el registro de hoy antes de contar (vía
+            // clearTodayDuplicates) -- para que la vista previa muestre exactamente el mismo
+            // texto que se va a enviar, acá se excluye el registro de hoy del conteo también,
+            // sin borrar nada de verdad.
+            let variantQuery = `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`;
+            const variantParams: any[] = [groupId, recipientUserId, currentMonthKey];
+            if (ignoreDedup) {
+                const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
+                const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+                variantQuery += ` AND (created_at < $4 OR created_at >= $5)`;
+                variantParams.push(dayStart, dayEnd);
+            }
+            const priorRes = await this.db.query(variantQuery, variantParams);
             const variant = Number(priorRes.rows[0]?.n) || 0;
             const seed = recipientUserId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + ec.day;
 
