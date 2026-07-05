@@ -54,6 +54,6 @@ export class NotificationsController {
     @Roles('admin')
     @Post('automation/preview')
     previewAutomation(@Param('groupId') groupId: string, @Body() body: PreviewAutomationDto) {
-        return this.automationService.previewGroup(groupId, body.userIds);
+        return this.automationService.previewGroup(groupId, body.userIds, body.ignoreDedup);
     }
 }
