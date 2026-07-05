@@ -100,7 +100,11 @@ export const buildFineBreakdownLine = (base: number, days: number, config: FineC
             const extraDays = Math.max(0, days - 1);
             const initialAmt = base * initialPct / 100;
             const dailyRate = base * dailyPct / 100;
-            return `   ↳ Multa: $${initialAmt.toFixed(2)} inicial (${initialPct}%) + $${dailyRate.toFixed(2)}/día (${dailyPct}%) × ${extraDays} días = $${fine.toFixed(2)}`;
+            // El acumulado por atraso se calcula como (fine - initialAmt) en vez de
+            // dailyRate*extraDays: así los montos mostrados SIEMPRE suman exacto al total,
+            // sin el desfase de redondeo que da multiplicar la tasa diaria ya redondeada.
+            const accruedAmt = fine - initialAmt;
+            return `   ↳ Multa: $${initialAmt.toFixed(2)} inicial (${initialPct}%) + $${accruedAmt.toFixed(2)} por atraso (${dailyPct}%/día × ${extraDays} días, ≈ $${dailyRate.toFixed(2)}/día) = $${fine.toFixed(2)}`;
         }
         default:
             return '';
