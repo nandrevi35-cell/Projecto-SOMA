@@ -16,13 +16,13 @@ const getTypeLabel = (type: string): string => {
     }
 };
 
-const formatDueDateInfo = (dueDate: string | Date | null): string => {
+const formatDueShort = (dueDate: string | Date | null): string => {
     if (!dueDate) return '';
     const d = new Date(dueDate);
     if (isNaN(d.getTime())) return '';
     const dd = String(d.getDate()).padStart(2, '0');
     const mm = String(d.getMonth() + 1).padStart(2, '0');
-    return ` *(Límite: ${dd}/${mm}/${d.getFullYear()})*`;
+    return ` (venc. ${dd}/${mm})`;
 };
 
 export interface AutomationConfig {
@@ -189,7 +189,7 @@ export class NotificationAutomationService {
                     concept: getTypeLabel(c.type),
                     pending,
                     fine: 0,
-                    dueDateInfo: formatDueDateInfo(c.due_date),
+                    period: c.period || undefined,
                 };
 
                 // Gestión/Agasajo: nunca disparan, solo se listan como informativo.
@@ -220,6 +220,7 @@ export class NotificationAutomationService {
                 const fineLine: DebtLine = {
                     ...line,
                     fine,
+                    dueShort: formatDueShort(c.due_date),
                     breakdownLine: buildFineBreakdownLine(base, days, fineConfig, fine),
                 };
                 // Arrastrada = el cargo vencido es de un período anterior al mes en curso.
@@ -258,14 +259,11 @@ export class NotificationAutomationService {
             const dayContext: DayContext = dayOfMonth === 15 ? 'day15' : dayOfMonth === 1 ? 'day1' : 'other';
             // sendPaymentBlock/sendFineBlock deciden SOLO si se notifica hoy (el gatillo).
             // Una vez que se decide escribirle a la persona, el mensaje siempre lleva TODO lo
-            // pendiente (vencido y no vencido) para que no piense que le ocultamos algo.
+            // pendiente (vencido y no vencido) en UNA sola lista agrupada, con la misma
+            // estructura fija que el envío manual (ver message-builder.ts).
             const message = buildConsolidatedMessage({
                 firstName: member.first_name || 'Socio',
-                dayContext,
-                paymentItems,
-                fineFresh,
-                fineCarried,
-                infoItems,
+                items: [...paymentItems, ...fineFresh, ...fineCarried, ...infoItems],
                 seed,
                 variant,
             });
