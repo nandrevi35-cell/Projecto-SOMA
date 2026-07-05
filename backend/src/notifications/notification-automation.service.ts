@@ -232,8 +232,9 @@ export class NotificationAutomationService {
             // Gestión/Agasajo solos (infoItems) nunca disparan una notificación.
             if (!sendPaymentBlock && !sendFineBlock) continue;
 
-            // Evitar duplicados de envíos el mismo día.
-            const dayStart = new Date(currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate());
+            // Evitar duplicados de envíos el mismo día (en calendario de Ecuador, no el del
+            // servidor -- Ecuador es UTC-5 fijo, sin horario de verano).
+            const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
             const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
             const dupRes = await this.db.query(
                 `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
