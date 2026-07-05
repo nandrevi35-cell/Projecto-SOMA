@@ -1,6 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 
+// Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
+// acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
+// microscópicamente distinto del total exacto (ej. 99.99999999999999 en vez de 100), lo
+// que hace que "pagado >= total" falle y el cargo quede en 'partial' para siempre aunque
+// esté saldado en la práctica.
+const roundCents = (n: number): number => Math.round(n * 100) / 100;
+
 @Injectable()
 export class ChargesService {
     constructor(private db: DatabaseService) { }
@@ -180,7 +187,7 @@ export class ChargesService {
             let finalPaidAmount = previouslyPaid;
 
             if (paidAmount !== undefined) {
-                finalPaidAmount = previouslyPaid + Number(paidAmount);
+                finalPaidAmount = roundCents(previouslyPaid + Number(paidAmount));
                 if (finalPaidAmount >= totalToPay) {
                     newStatus = 'paid';
                 } else if (finalPaidAmount > 0) {
@@ -320,7 +327,7 @@ export class ChargesService {
             const charge = chargeRes.rows[0];
             const totalAmount = Number(charge.amount);
             const currentPaid = Number(charge.paid_amount || 0);
-            const newPaid = Math.max(0, currentPaid - amountToRemove);
+            const newPaid = roundCents(Math.max(0, currentPaid - amountToRemove));
 
             let newStatus = 'pending';
             if (newPaid >= totalAmount) newStatus = 'paid';
@@ -430,7 +437,7 @@ export class ChargesService {
 
                 const currentPaidAmount = parseFloat(charge.paid_amount || '0');
                 const allocAmount = parseFloat(allocation.amount || '0');
-                const newPaidAmount = Math.max(0, currentPaidAmount - allocAmount);
+                const newPaidAmount = roundCents(Math.max(0, currentPaidAmount - allocAmount));
 
                 let newStatus = 'pending';
                 if (newPaidAmount > 0) {
@@ -584,7 +591,7 @@ export class ChargesService {
                 const previouslyPaid = Number(charge.paid_amount || 0);
                 const paymentAmount = Number(item.amount);
 
-                const finalPaidAmount = previouslyPaid + paymentAmount;
+                const finalPaidAmount = roundCents(previouslyPaid + paymentAmount);
 
                 let newStatus = 'partial';
                 if (finalPaidAmount >= totalToPay) {
