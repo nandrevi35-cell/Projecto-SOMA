@@ -271,7 +271,7 @@ export class NotificationAutomationService {
         const memberInfo = new Map<string, MemberInfo>();
         for (const row of membersRes.rows) {
             memberInfo.set(row.user_id, {
-                firstName: row.first_name || 'Socio',
+                firstName: (row.first_name || '').trim() || 'Socio',
                 phone: row.telefono || '',
                 familyHeadId: row.family_head_id,
                 mode: row.notification_mode || 'own',
