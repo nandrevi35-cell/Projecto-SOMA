@@ -22,9 +22,16 @@ async function getSessionToken(): Promise<string | undefined> {
     }
 }
 
+const RETRY_DELAYS_MS = [300, 900];
+
 /**
  * Llama al backend NestJS adjuntando el JWT de la sesión actual (si existe)
  * como header Authorization. Úsalo cuando necesites la Response cruda.
+ *
+ * Reintenta en caso de error de red (ECONNREFUSED/socket colgado): la VIP de
+ * Docker Swarm queda momentáneamente sin tarea detrás durante un redeploy del
+ * backend, y Node puede reusar un socket keep-alive ya muerto hacia esa VIP.
+ * Un segundo intento fuerza una conexión nueva y normalmente se recupera solo.
  */
 export async function backendFetch(path: string, options: RequestInit = {}): Promise<Response> {
     const token = await getSessionToken();
@@ -34,7 +41,19 @@ export async function backendFetch(path: string, options: RequestInit = {}): Pro
     };
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    return fetch(`${BACKEND_URL}${path}`, { ...options, headers });
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+        try {
+            return await fetch(`${BACKEND_URL}${path}`, { ...options, headers, cache: 'no-store' });
+        } catch (error) {
+            lastError = error;
+            const delay = RETRY_DELAYS_MS[attempt];
+            if (delay === undefined) break;
+            console.warn(`[backendFetch] intento ${attempt + 1} falló para ${path}, reintentando en ${delay}ms:`, error);
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+    }
+    throw lastError;
 }
 
 /**
