@@ -6,5 +6,6 @@ export async function POST(
     context: { params: Promise<{ slug: string }> }
 ) {
     const { slug } = await context.params;
-    return proxyJsonToBackend(`/groups/${slug}/notifications/automation/run`, 'POST', {});
+    const body = await request.json().catch(() => ({}));
+    return proxyJsonToBackend(`/groups/${slug}/notifications/automation/run`, 'POST', body);
 }
