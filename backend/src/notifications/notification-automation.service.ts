@@ -4,7 +4,7 @@ import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, ChargeLike } from './fine-utils';
-import { buildConsolidatedMessage, DebtLine, DayContext } from './message-builder';
+import { buildFamilyMessage, DebtLine, DayContext } from './message-builder';
 
 const getTypeLabel = (type: string): string => {
     switch (type) {
@@ -193,12 +193,33 @@ export class NotificationAutomationService {
             byUser.get(c.user_id)!.push(c);
         }
 
-        let sent = 0;
-
         // Tipos que SÍ generan multa y disparan notificación por sí solos.
         const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment';
 
         const userIdFilter = userIds && userIds.length > 0 ? new Set(userIds) : null;
+
+        // Info de cada socio del grupo (teléfono, jefe de familia y modo de notificación) en
+        // una sola consulta -- se necesita tanto para el dueño de la deuda como para su
+        // eventual jefe de familia (que puede no tener cargos propios este mes).
+        const membersRes = await this.db.query(
+            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode
+             FROM group_members gm JOIN users u ON u.id = gm.user_id
+             WHERE gm.group_id = $1`,
+            [groupId]
+        );
+        interface MemberInfo { firstName: string; phone: string; familyHeadId: string | null; mode: 'own' | 'head_only' | 'both'; }
+        const memberInfo = new Map<string, MemberInfo>();
+        for (const row of membersRes.rows) {
+            memberInfo.set(row.user_id, {
+                firstName: row.first_name || 'Socio',
+                phone: row.telefono || '',
+                familyHeadId: row.family_head_id,
+                mode: row.notification_mode || 'own',
+            });
+        }
+
+        interface Candidate { userId: string; firstName: string; items: DebtLine[]; noticeKind: string; }
+        const candidates: Candidate[] = [];
 
         for (const [userId, charges] of byUser) {
             if (userIdFilter && !userIdFilter.has(userId)) continue;
@@ -258,7 +279,8 @@ export class NotificationAutomationService {
             if (!sendPaymentBlock && !sendFineBlock) continue;
 
             // Evitar duplicados de envíos el mismo día (en calendario de Ecuador, no el del
-            // servidor -- Ecuador es UTC-5 fijo, sin horario de verano).
+            // servidor -- Ecuador es UTC-5 fijo, sin horario de verano). Se sigue chequeando
+            // por el DUEÑO de la deuda, sin importar a qué teléfono termine yendo el mensaje.
             const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
             const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
             const dupRes = await this.db.query(
@@ -267,52 +289,98 @@ export class NotificationAutomationService {
             );
             if (dupRes.rows.length > 0) continue;
 
-            const memberRes = await this.db.query(`SELECT first_name, telefono FROM users WHERE id = $1`, [userId]);
-            if (memberRes.rows.length === 0) continue;
-            const member = memberRes.rows[0];
-            const phone = member.telefono || '';
-
-            // Nº de envíos previos este mes -> avanza la variante para no repetir el texto.
-            const priorRes = await this.db.query(
-                `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`,
-                [groupId, userId, currentMonthKey]
-            );
-            const variant = Number(priorRes.rows[0]?.n) || 0;
-            const seed = userId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + ec.day;
+            const info = memberInfo.get(userId);
+            if (!info) continue;
 
             const dayContext: DayContext = dayOfMonth === 15 ? 'day15' : dayOfMonth === 1 ? 'day1' : 'other';
+            const kinds: string[] = [];
+            if (sendPaymentBlock) kinds.push(dayContext === 'day15' ? 'day15' : 'day1');
+            if (sendFineBlock) kinds.push('fine');
+
             // sendPaymentBlock/sendFineBlock deciden SOLO si se notifica hoy (el gatillo).
             // Una vez que se decide escribirle a la persona, el mensaje siempre lleva TODO lo
             // pendiente (vencido y no vencido) en UNA sola lista agrupada, con la misma
             // estructura fija que el envío manual (ver message-builder.ts).
-            const message = buildConsolidatedMessage({
-                firstName: member.first_name || 'Socio',
+            candidates.push({
+                userId,
+                firstName: info.firstName,
                 items: [...paymentItems, ...fineFresh, ...fineCarried, ...infoItems],
+                noticeKind: kinds.join('+'),
+            });
+        }
+
+        // Resolver destinatario final de cada candidato según su modo de notificación. Esto NO
+        // es automático por tener family_head_id asignado (ese vínculo puede existir solo para
+        // Préstamos, con dependientes adultos que quieren seguir recibiendo lo suyo) -- solo se
+        // redirige si el modo es explícitamente 'head_only' o 'both'.
+        interface RecipientGroup { phone: string; contributors: { debtorUserId: string; label: string; items: DebtLine[] }[]; }
+        const groups = new Map<string, RecipientGroup>(); // key = recipientUserId
+
+        const addToGroup = (recipientUserId: string, debtorUserId: string, label: string, items: DebtLine[]) => {
+            const recipientInfo = memberInfo.get(recipientUserId);
+            if (!recipientInfo || !recipientInfo.phone) return;
+            if (!groups.has(recipientUserId)) groups.set(recipientUserId, { phone: recipientInfo.phone, contributors: [] });
+            groups.get(recipientUserId)!.contributors.push({ debtorUserId, label, items });
+        };
+
+        for (const c of candidates) {
+            const info = memberInfo.get(c.userId)!;
+            if (info.mode === 'head_only' && info.familyHeadId) {
+                addToGroup(info.familyHeadId, c.userId, c.firstName, c.items);
+            } else if (info.mode === 'both' && info.familyHeadId) {
+                addToGroup(info.familyHeadId, c.userId, c.firstName, c.items);
+                addToGroup(c.userId, c.userId, 'Tu cuenta', c.items);
+            } else {
+                addToGroup(c.userId, c.userId, 'Tu cuenta', c.items);
+            }
+        }
+
+        let sent = 0;
+        for (const [recipientUserId, group] of groups) {
+            const recipientInfo = memberInfo.get(recipientUserId)!;
+
+            // Nº de envíos previos este mes a ESTE destinatario -> avanza la variante para no
+            // repetir el texto (mismo criterio de antes, solo que ahora es por destinatario
+            // final en vez de por dueño de la deuda).
+            const priorRes = await this.db.query(
+                `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`,
+                [groupId, recipientUserId, currentMonthKey]
+            );
+            const variant = Number(priorRes.rows[0]?.n) || 0;
+            const seed = recipientUserId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + ec.day;
+
+            // El aportante propio del destinatario (si está incluido) va primero.
+            const contributors = [...group.contributors].sort((a, b) =>
+                (a.debtorUserId === recipientUserId ? -1 : 0) - (b.debtorUserId === recipientUserId ? -1 : 0)
+            );
+
+            const message = buildFamilyMessage({
+                recipientFirstName: recipientInfo.firstName,
+                contributors: contributors.map(c => ({ label: c.label, items: c.items })),
                 seed,
                 variant,
             });
 
-            const kinds: string[] = [];
-            if (sendPaymentBlock) kinds.push(dayContext === 'day15' ? 'day15' : 'day1');
-            if (sendFineBlock) kinds.push('fine');
-            const noticeKind = kinds.join('+');
+            const logIds: string[] = [];
+            for (const contributor of contributors) {
+                const debtor = candidates.find(c => c.userId === contributor.debtorUserId)!;
+                const logRes = await this.db.query(
+                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status, notice_kind)
+                     VALUES ($1, $2, $3, $4, 'consolidated', $5, $6, 'queued', $7) RETURNING id`,
+                    [groupId, contributor.debtorUserId, debtor.firstName, group.phone, currentMonthKey, message, debtor.noticeKind]
+                );
+                logIds.push(logRes.rows[0].id);
+            }
 
-            const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status, notice_kind)
-                 VALUES ($1, $2, $3, $4, 'consolidated', $5, $6, 'queued', $7) RETURNING id`,
-                [groupId, userId, member.first_name || 'Socio', phone, currentMonthKey, message, noticeKind]
-            );
-            const logId = logRes.rows[0].id;
-
-            if (phone) {
-                this.queue.enqueue(phone, message, async (success, error) => {
+            this.queue.enqueue(group.phone, message, async (success, error) => {
+                for (const logId of logIds) {
                     await this.db.query(
                         `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                         [success ? 'sent' : 'failed', error || null, logId]
                     );
-                });
-            }
-            sent++;
+                }
+            });
+            sent += contributors.length;
         }
 
         const evaluated = userIdFilter

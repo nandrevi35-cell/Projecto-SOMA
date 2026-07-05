@@ -151,29 +151,65 @@ const renderDebtList = (items: DebtLine[]): { text: string; total: number } => {
     return { text: text.trim(), total };
 };
 
+export interface FamilyContributor {
+    label: string;        // nombre de pila; se ignora si es el único aportante del mensaje
+    items: DebtLine[];
+}
+
+export interface BuildFamilyMessageArgs {
+    recipientFirstName: string;   // a quién se saluda (el dueño real del teléfono)
+    contributors: FamilyContributor[]; // 1 = mensaje normal de una sola persona; 2+ = combinado
+    seed: number;
+    variant: number;
+}
+
 /**
- * Construye UN solo mensaje consolidado por persona, con la misma estructura fija que el
- * envío manual: saludo, intro + lista de deuda agrupada + total + política + instrucción,
- * una línea de aviso de multa (si aplica) y cierre. Un único seed decide todas las frases
- * para que el mensaje suene como escrito por una sola persona, no como bloques pegados.
+ * Construye UN solo mensaje con la misma estructura fija que el envío manual: saludo, intro +
+ * lista(s) de deuda + total + política + instrucción, una línea de aviso de multa (si aplica)
+ * y cierre. Un único seed decide todas las frases para que suene como escrito por una sola
+ * persona. Si `contributors` trae más de una persona (ej. un jefe de familia que recibe además
+ * las deudas de sus dependientes), cada bloque se etiqueta con el nombre de esa persona; si es
+ * un solo aportante, no se agrega ninguna etiqueta (mensaje idéntico al de siempre).
  */
-export function buildConsolidatedMessage(args: BuildMessageArgs): string {
-    const { firstName, items } = args;
+export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
+    const { recipientFirstName, contributors } = args;
     const s = args.seed + args.variant;
 
-    const greeting = pick(GREETINGS, s).replace('{name}', firstName);
+    const greeting = pick(GREETINGS, s).replace('{name}', recipientFirstName);
     const intro = pick(INTROS, s);
     const policy = pick(POLICIES, s);
     const instruction = pick(INSTRUCTIONS, s);
     const closing = pick(CLOSINGS, s);
 
-    const { text, total } = renderDebtList(items);
-    const hasFine = items.some(i => i.fine > 0);
+    let grandTotal = 0;
+    let hasFine = false;
+    const sections: string[] = [];
+    const labeled = contributors.length > 1;
+    for (const c of contributors) {
+        const { text, total } = renderDebtList(c.items);
+        if (!text) continue;
+        grandTotal += total;
+        if (c.items.some(i => i.fine > 0)) hasFine = true;
+        sections.push(labeled ? `*${c.label}:*\n${text}` : text);
+    }
 
     const blocks: string[] = [greeting];
-    blocks.push(`${intro}\n\n${text}\n\n💰 *Total a pagar: $${total.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
+    blocks.push(`${intro}\n\n${sections.join('\n\n')}\n\n💰 *Total a pagar: $${grandTotal.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
     if (hasFine) blocks.push(`🚨 ${pick(FINE_INSTRUCTIONS, s)}`);
     blocks.push(closing);
 
     return blocks.join('\n\n').trim();
+}
+
+/**
+ * Construye el mensaje de UNA sola persona (caso por defecto, sin enrutar a cabeza de
+ * familia). Envoltorio delgado sobre buildFamilyMessage con un único aportante.
+ */
+export function buildConsolidatedMessage(args: BuildMessageArgs): string {
+    return buildFamilyMessage({
+        recipientFirstName: args.firstName,
+        contributors: [{ label: args.firstName, items: args.items }],
+        seed: args.seed,
+        variant: args.variant,
+    });
 }

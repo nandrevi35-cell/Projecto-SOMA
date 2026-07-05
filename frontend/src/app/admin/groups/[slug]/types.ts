@@ -18,6 +18,7 @@ export interface Member {
     is_admin?: boolean;
     family_head_id?: string;
     family_head_name?: string;
+    notification_mode?: 'own' | 'head_only' | 'both';
 
     // Additional properties used in OverviewTab
     fecha_nacimiento?: string;

@@ -3,7 +3,7 @@ import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
 
 @Controller('groups')
 export class GroupsController {
@@ -68,6 +68,16 @@ export class GroupsController {
         @Body() body: AssignFamilyHeadDto
     ) {
         return this.groupsService.assignFamilyHead(groupId, userId, body.headId);
+    }
+
+    @Roles('admin')
+    @Post(':id/members/:userId/notification-mode')
+    setNotificationMode(
+        @Param('id') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: SetNotificationModeDto
+    ) {
+        return this.groupsService.setNotificationMode(groupId, userId, body.mode);
     }
 
     @Roles('admin')
