@@ -48,4 +48,8 @@ export class PreviewAutomationDto {
     @IsArray()
     @IsString({ each: true })
     userIds: string[];
+
+    @IsOptional()
+    @IsBoolean()
+    ignoreDedup?: boolean;
 }

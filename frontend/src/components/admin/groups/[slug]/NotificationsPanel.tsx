@@ -266,7 +266,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
             const res = await fetch(`/api/admin/groups/${groupId}/notifications/automation/preview`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userIds: Array.from(sendSelectedIds) }),
+                body: JSON.stringify({ userIds: Array.from(sendSelectedIds), ignoreDedup: sendClearDupes }),
             });
             if (!res.ok) throw new Error('Failed');
             const data = await res.json();

@@ -151,10 +151,15 @@ export class NotificationAutomationService {
      * Calcula qué mensajes se generarían para `userIds` AHORA MISMO (misma lógica real:
      * gatillos, dedup, enrutamiento a cabeza de familia) pero sin insertar en
      * notification_logs ni encolar ningún envío -- para el botón "Vista previa".
+     *
+     * `ignoreDedup` simula "Ignorar duplicados de hoy" SIN borrar nada de verdad (a
+     * diferencia de `clearTodayDuplicates` en el envío real) -- la vista previa nunca debe
+     * tocar la base de datos, así que si el checkbox está marcado, el chequeo de dedup
+     * simplemente se salta al calcular, en vez de borrar el registro y luego calcular.
      */
-    async previewGroup(groupId: string, userIds: string[]) {
+    async previewGroup(groupId: string, userIds: string[], ignoreDedup = false) {
         const config = await this.getConfig(groupId);
-        const { messages } = await this.resolveMessages(groupId, config, true, userIds);
+        const { messages } = await this.resolveMessages(groupId, config, true, userIds, ignoreDedup);
         return messages.map(m => ({
             recipientName: m.recipientName,
             phone: m.phone,
@@ -209,7 +214,7 @@ export class NotificationAutomationService {
      * destinatario -- SIN tocar la base de datos ni la cola de envío. Reutilizado tanto por
      * el envío real (`evaluateGroup`) como por la vista previa (`previewGroup`).
      */
-    private async resolveMessages(groupId: string, config: AutomationConfig, force = false, userIds?: string[]) {
+    private async resolveMessages(groupId: string, config: AutomationConfig, force = false, userIds?: string[], ignoreDedup = false) {
         // Hora REAL de Ecuador, nunca el reloj simulado: así al simular fechas para otras
         // pruebas no se disparan envíos de WhatsApp sin querer.
         const currentTime = new Date();
@@ -336,13 +341,17 @@ export class NotificationAutomationService {
             // Evitar duplicados de envíos el mismo día (en calendario de Ecuador, no el del
             // servidor -- Ecuador es UTC-5 fijo, sin horario de verano). Se sigue chequeando
             // por el DUEÑO de la deuda, sin importar a qué teléfono termine yendo el mensaje.
-            const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
-            const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-            const dupRes = await this.db.query(
-                `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
-                [groupId, userId, dayStart, dayEnd]
-            );
-            if (dupRes.rows.length > 0) continue;
+            // `ignoreDedup` (vista previa con "Ignorar duplicados" marcado) se salta este
+            // chequeo sin borrar nada -- solo el envío real (`clearTodayDuplicates`) borra.
+            if (!ignoreDedup) {
+                const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
+                const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+                const dupRes = await this.db.query(
+                    `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
+                    [groupId, userId, dayStart, dayEnd]
+                );
+                if (dupRes.rows.length > 0) continue;
+            }
 
             const info = memberInfo.get(userId);
             if (!info) continue;
