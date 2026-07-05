@@ -255,12 +255,15 @@ export class NotificationAutomationService {
             const seed = userId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + ec.day;
 
             const dayContext: DayContext = dayOfMonth === 15 ? 'day15' : dayOfMonth === 1 ? 'day1' : 'other';
+            // sendPaymentBlock/sendFineBlock deciden SOLO si se notifica hoy (el gatillo).
+            // Una vez que se decide escribirle a la persona, el mensaje siempre lleva TODO lo
+            // pendiente (vencido y no vencido) para que no piense que le ocultamos algo.
             const message = buildConsolidatedMessage({
                 firstName: member.first_name || 'Socio',
                 dayContext,
-                paymentItems: sendPaymentBlock ? paymentItems : [],
-                fineFresh: sendFineBlock ? fineFresh : [],
-                fineCarried: sendFineBlock ? fineCarried : [],
+                paymentItems,
+                fineFresh,
+                fineCarried,
                 infoItems,
                 seed,
                 variant,
