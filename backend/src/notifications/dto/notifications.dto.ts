@@ -32,3 +32,10 @@ export class SendNotificationsDto {
     @IsBoolean()
     dryRun?: boolean;
 }
+
+export class RunAutomationDto {
+    @IsOptional()
+    @IsArray()
+    @IsString({ each: true })
+    userIds?: string[];
+}

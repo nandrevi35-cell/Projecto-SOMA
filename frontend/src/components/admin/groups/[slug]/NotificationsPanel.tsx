@@ -535,14 +535,18 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
         }
     };
 
-    const runAutomationNow = async () => {
+    const runAutomationNow = async (userIds?: string[]) => {
         if (!groupId) return;
         setRunningNow(true);
         try {
-            const res = await fetch(`/api/admin/groups/${groupId}/notifications/automation/run`, { method: 'POST' });
+            const res = await fetch(`/api/admin/groups/${groupId}/notifications/automation/run`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(userIds && userIds.length > 0 ? { userIds } : {}),
+            });
             if (!res.ok) throw new Error('Failed');
             const data = await res.json();
-            toast.success(`Evaluados ${data.evaluated} socios con deuda, ${data.sent} notificaciones generadas`);
+            toast.success(`Evaluados ${data.evaluated} socio${data.evaluated === 1 ? '' : 's'}${userIds ? ' seleccionado' + (data.evaluated === 1 ? '' : 's') : ' con deuda'}, ${data.sent} notificaciones generadas`);
             fetchQueueSize();
         } catch (err) {
             console.error(err);
@@ -631,6 +635,20 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
             confirmLabel: 'Sí, ejecutar',
             tone: 'amber',
             onConfirm: () => { setConfirm(null); runAutomationNow(); },
+        });
+    };
+
+    // Corre EXACTAMENTE la misma lógica de automatización (estructura de mensaje, dedup,
+    // gatillos de multa/pago) pero solo para los socios elegidos -- para poder probar el
+    // comportamiento real con WhatsApp real sin avisarle a todo el grupo.
+    const requestRunTest = (userIds: string[], names: string[]) => {
+        if (userIds.length === 0) return;
+        setConfirm({
+            title: `Probar con ${userIds.length} ${userIds.length === 1 ? 'socio' : 'socios'}`,
+            message: `Se ejecutará la automatización real (mismo mensaje y reglas del cron) SOLO para: ${names.join(', ')}. Se enviará un WhatsApp real a cada uno si les corresponde algún aviso hoy. ¿Continuar?`,
+            confirmLabel: 'Sí, probar',
+            tone: 'amber',
+            onConfirm: () => { setConfirm(null); runAutomationNow(userIds); },
         });
     };
 
@@ -902,6 +920,8 @@ export default function NotificationsPanel({ members, fees, groupConfig, current
                     onSave={saveAutomation}
                     onRun={requestRun}
                     onClose={() => setShowAutomation(false)}
+                    members={members}
+                    onRunTest={requestRunTest}
                 />
             )}
 
@@ -1058,6 +1078,8 @@ interface AutomationModalProps {
     onSave: (patch: Partial<AutomationState>) => void;
     onRun: () => void;
     onClose: () => void;
+    members: Member[];
+    onRunTest: (userIds: string[], names: string[]) => void;
 }
 
 const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -1080,13 +1102,38 @@ function Switch({ checked, onClick, tone = 'emerald' }: { checked: boolean; onCl
 function AutomationModal({
     automation, loading, saving, running,
     previewMonth, setPreviewMonth, computeMonthSchedule,
-    onSave, onRun, onClose,
+    onSave, onRun, onClose, members, onRunTest,
 }: AutomationModalProps) {
     const enabled = !!automation?.enabled;
     const fineOn = !!automation?.fine_notice_enabled;
     const interval = automation?.fine_notice_interval_days || 1;
     const anchors = [...(automation?.payment_days || [])].sort((a, b) => a - b);
     const MAX_ANCHORS = 4;
+
+    const [testOpen, setTestOpen] = useState(false);
+    const [testQuery, setTestQuery] = useState('');
+    const [testIds, setTestIds] = useState<Set<string>>(new Set());
+
+    const testCandidates = useMemo(() => {
+        const q = testQuery.trim().toLowerCase();
+        return members
+            .map(m => ({ id: m.user_id || m.id, name: `${m.first_name || ''} ${m.last_name || ''}`.trim() || 'Socio' }))
+            .filter(m => !q || m.name.toLowerCase().includes(q))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [members, testQuery]);
+
+    const toggleTestId = (id: string) => {
+        setTestIds(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id); else next.add(id);
+            return next;
+        });
+    };
+
+    const handleRunTest = () => {
+        const chosen = members.filter(m => testIds.has(m.user_id || m.id));
+        onRunTest(chosen.map(m => m.user_id || m.id), chosen.map(m => m.first_name || 'Socio'));
+    };
 
     // Alterna un día como fijo (recordatorio). Máx 4, mínimo 1.
     const toggleAnchor = (day: number) => {
@@ -1314,6 +1361,64 @@ function AutomationModal({
                                 )}
                             </div>
                         </div>
+                    </div>
+                )}
+
+                {/* Modo prueba: correr la automatización real solo para socios elegidos */}
+                {!loading && automation && (
+                    <div className="border-t border-slate-100">
+                        <button
+                            onClick={() => setTestOpen(o => !o)}
+                            className="w-full flex items-center gap-2 px-6 py-3 text-left hover:bg-slate-50 transition-all"
+                        >
+                            <ShieldCheck className="w-4 h-4 text-violet-600 shrink-0" />
+                            <span className="text-[11px] font-black uppercase tracking-widest text-slate-500">
+                                Modo prueba — probar con socios específicos
+                            </span>
+                            <span className="ml-auto text-[10px] font-bold text-slate-400">{testOpen ? 'Ocultar' : 'Mostrar'}</span>
+                        </button>
+                        {testOpen && (
+                            <div className="px-6 pb-5">
+                                <p className="text-[11px] text-slate-400 leading-relaxed mb-3">
+                                    Corre la MISMA lógica del cron (estructura de mensaje, gatillos de multa/pago, control de duplicados) pero envía WhatsApp real solo a los socios que marques abajo — así puedes revisar el resultado sin avisarle a todo el grupo.
+                                </p>
+                                <div className="relative mb-2">
+                                    <Search className="w-3.5 h-3.5 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2" />
+                                    <input
+                                        value={testQuery}
+                                        onChange={(e) => setTestQuery(e.target.value)}
+                                        placeholder="Buscar socio..."
+                                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-[12px] font-medium focus:outline-none focus:ring-2 focus:ring-violet-200"
+                                    />
+                                </div>
+                                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                                    {testCandidates.length === 0 ? (
+                                        <p className="p-3 text-[12px] text-slate-400 italic">Sin resultados.</p>
+                                    ) : testCandidates.map(m => (
+                                        <label key={m.id} className="flex items-center gap-2.5 px-3 py-2 cursor-pointer hover:bg-slate-50">
+                                            <input
+                                                type="checkbox"
+                                                checked={testIds.has(m.id)}
+                                                onChange={() => toggleTestId(m.id)}
+                                                className="w-3.5 h-3.5 rounded accent-violet-600"
+                                            />
+                                            <span className="text-[12.5px] font-semibold text-slate-700">{m.name}</span>
+                                        </label>
+                                    ))}
+                                </div>
+                                <div className="flex items-center gap-3 mt-3">
+                                    <span className="text-[11px] font-bold text-slate-400">{testIds.size} seleccionado{testIds.size === 1 ? '' : 's'}</span>
+                                    <button
+                                        onClick={handleRunTest}
+                                        disabled={running || testIds.size === 0}
+                                        className="ml-auto px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black uppercase tracking-wide shadow-lg shadow-violet-200 transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none flex items-center gap-2"
+                                    >
+                                        {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                                        Probar con seleccionados
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </div>
                 )}
 
