@@ -1,10 +1,8 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import FineExplanationModal from './FineExplanationModal';
-import ReceiptOCRModal from './ReceiptOCRModal';
-import MemberPaymentPanel from './MemberPaymentPanel';
-import VoucherHistoryModal from './VoucherHistoryModal';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, Receipt, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle } from 'lucide-react';
+import RevisarPagosModal from './RevisarPagosModal';
+import { CreditCard, Search, ArrowLeft, Calendar, ClipboardCheck, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle } from 'lucide-react';
 
 interface PagosTabProps {
     fees: Fee[];
@@ -34,12 +32,8 @@ export default function PagosTab({
     setFineExplanation,
 }: PagosTabProps) {
     const [searchQuery, setSearchQuery] = useState('');
-    const [showReceiptModal, setShowReceiptModal] = useState(false);
-    const [showMemberPanel, setShowMemberPanel] = useState(false);
-    const [receiptData, setReceiptData] = useState<any>(null);
-    const [receiptImage, setReceiptImage] = useState<string | null>(null);
+    const [showRevisarPagos, setShowRevisarPagos] = useState(false);
     const [voucherRefreshTrigger, setVoucherRefreshTrigger] = useState(0);
-    const [showHistoryModal, setShowHistoryModal] = useState(false);
     // Local fine explanation for this tab's own modal
     const [localFineExplanation, setLocalFineExplanation] = useState<any>(null);
     // Monthly collection summary from voucher data
@@ -50,8 +44,6 @@ export default function PagosTab({
         if (fetchFees) fetchFees();
         setVoucherRefreshTrigger(prev => prev + 1);
         setCollectionsRefresh(prev => prev + 1);
-        setReceiptData(null);
-        setReceiptImage(null);
     };
 
     // Helpers
@@ -271,18 +263,11 @@ export default function PagosTab({
                         </div>
                         <div className="flex items-center gap-3">
                             <button
-                                onClick={() => setShowHistoryModal(true)}
-                                className="flex items-center gap-2 bg-white text-slate-700 hover:text-slate-900 border border-slate-200 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-slate-300 transition-all active:scale-95"
-                            >
-                                <FileText className="w-5 h-5 text-slate-400" />
-                                Historial
-                            </button>
-                            <button
-                                onClick={() => setShowReceiptModal(true)}
+                                onClick={() => setShowRevisarPagos(true)}
                                 className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-6 py-3 rounded-2xl font-black shadow-xl shadow-slate-900/20 transition-all hover:scale-[1.02] active:scale-95"
                             >
-                                <Receipt className="w-5 h-5" />
-                                Realizar Pago
+                                <ClipboardCheck className="w-5 h-5" />
+                                Revisar Pagos
                             </button>
                         </div>
                     </div>
@@ -513,46 +498,19 @@ export default function PagosTab({
                 groupConfig={groupConfig}
             />
 
-            <ReceiptOCRModal
-                isOpen={showReceiptModal}
-                onClose={() => setShowReceiptModal(false)}
-                onDataExtracted={(data, imageFile) => {
-                    setReceiptData(data);
-                    if (imageFile) {
-                        const reader = new FileReader();
-                        reader.onloadend = () => setReceiptImage(reader.result as string);
-                        reader.readAsDataURL(imageFile);
-                    } else {
-                        setReceiptImage(null);
-                    }
-                    setShowMemberPanel(true);
-                }}
-            />
-
-            <MemberPaymentPanel
-                isOpen={showMemberPanel}
-                onClose={() => setShowMemberPanel(false)}
-                receiptData={receiptData}
-                fees={fees}
+            <RevisarPagosModal
+                isOpen={showRevisarPagos}
+                onClose={() => setShowRevisarPagos(false)}
+                groupId={groupId}
                 members={members}
+                fees={fees}
                 groupConfig={groupConfig}
                 currentTime={currentTime}
-                currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
-                onPaymentComplete={handlePaymentComplete}
-                groupId={groupId}
-                receiptImage={receiptImage}
                 loans={loans}
+                getAvatarColor={getAvatarColor}
+                onPaymentComplete={handlePaymentComplete}
+                voucherRefreshTrigger={voucherRefreshTrigger}
             />
-
-            {groupId && (
-                <VoucherHistoryModal
-                    isOpen={showHistoryModal}
-                    onClose={() => setShowHistoryModal(false)}
-                    groupId={groupId}
-                    refreshTrigger={voucherRefreshTrigger}
-                    currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
-                />
-            )}
 
         </div>
     );
