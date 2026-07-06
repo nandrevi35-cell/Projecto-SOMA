@@ -6,7 +6,7 @@ import { DatabaseService } from '../database.service';
 // microscópicamente distinto del total exacto (ej. 99.99999999999999 en vez de 100), lo
 // que hace que "pagado >= total" falle y el cargo quede en 'partial' para siempre aunque
 // esté saldado en la práctica.
-const roundCents = (n: number): number => Math.round(n * 100) / 100;
+export const roundCents = (n: number): number => Math.round(n * 100) / 100;
 
 @Injectable()
 export class ChargesService {

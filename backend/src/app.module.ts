@@ -13,6 +13,7 @@ import { HumanizationModule } from './humanization/humanization.module';
 import { LoansModule } from './loans/loans.module';
 import { ExtraActivitiesModule } from './extra-activities/extra-activities.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ReceiptsModule } from './receipts/receipts.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 
@@ -25,7 +26,7 @@ import { RolesGuard } from './common/guards/roles.guard';
       secret: process.env.JWT_SECRET,
       signOptions: { expiresIn: '12h' },
     }),
-    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule,
+    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule, ReceiptsModule,
   ],
   controllers: [AppController],
   providers: [
