@@ -28,6 +28,11 @@ export interface AllocationResult {
     strategy: AllocationStrategy;
 }
 
+function periodKeyOf(dateLike: string | Date): string {
+    const d = new Date(dateLike);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 interface OutstandingCharge {
     id: string;
     type: string;
@@ -37,12 +42,13 @@ interface OutstandingCharge {
     overdue: boolean;
 }
 
-// Tope defensivo: la búsqueda de combinaciones exactas es 2^n. Un miembro real nunca
-// debería tener más de un puñado de cargos pendientes a la vez (aporte/gestión/agasajo
-// del período actual, y quizás alguno atrasado) -- si por algún motivo hay más de esto
-// pendiente (mora acumulada de varios meses), se salta la búsqueda de combinaciones y
-// se va directo al reparto secuencial, en vez de arriesgar una búsqueda costosa.
-const MAX_CHARGES_FOR_EXACT_MATCH_SEARCH = 15;
+// Tope defensivo: la búsqueda de combinaciones exactas es 2^n sobre los CANDIDATOS
+// (vencidos o del período actual, ver más abajo) -- no sobre el total de cargos
+// pendientes. Un grupo genera cargos de varios meses por adelantado (visto en
+// producción: un miembro con 16 cargos pendientes por futuros períodos), así que
+// filtrar candidatos primero es lo que mantiene esto acotado, este tope es solo una
+// defensa adicional por si el filtro de período no alcanzara a acotar lo suficiente.
+const MAX_CHARGES_FOR_EXACT_MATCH_SEARCH = 20;
 
 @Injectable()
 export class AllocationService {
@@ -81,13 +87,23 @@ export class AllocationService {
 
         const targetCents = Math.round(roundCents(amount) * 100);
 
+        // Candidatos para la búsqueda de combinación exacta: solo vencidos o del período
+        // actual. Un cargo generado para dentro de varios meses (los grupos generan
+        // cargos por adelantado) no es algo que un socio esté pagando hoy -- incluirlo
+        // en la búsqueda solo diluye las combinaciones reales y, sin este filtro, un
+        // miembro con muchos meses generados por adelantado haría que la búsqueda se
+        // saltara entera por superar MAX_CHARGES_FOR_EXACT_MATCH_SEARCH (bug real
+        // encontrado en producción: 16 cargos pendientes por meses futuros).
+        const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const exactMatchCandidates = outstandingCharges.filter((c) => periodKeyOf(c.due_date) <= currentPeriodKey);
+
         // Estrategia preferida: si el monto del comprobante coincide EXACTO con la suma
         // de uno o varios cargos pendientes, cubrirlos completos -- esto es lo que evita
         // el caso descrito (un gestión viejo chico "comiéndose" parte de un aporte
         // pagado exacto y dejándolo en partial, generando una multa espuria). Un pago
         // parcial nunca es preferible a uno exacto si existe la combinación.
-        if (outstandingCharges.length > 0 && outstandingCharges.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH) {
-            const exactSubset = findBestExactSubset(outstandingCharges, targetCents);
+        if (exactMatchCandidates.length > 0 && exactMatchCandidates.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH) {
+            const exactSubset = findBestExactSubset(exactMatchCandidates, targetCents);
             if (exactSubset) {
                 const allocations = exactSubset.map((charge) =>
                     this.toFullyCoveredAllocation(charge, moduleConfig, now),

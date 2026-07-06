@@ -21,7 +21,7 @@ function charge(overrides: Partial<{ id: string; type: string; amount: number; p
         type: 'fees',
         amount: 20,
         paid_amount: 0,
-        due_date: '2099-01-01', // futuro por defecto -- no vencido, sin multa
+        due_date: '2026-07-31', // fin del período actual por defecto -- no vencido, sin multa, pero sigue siendo "candidato" para la búsqueda de combinación exacta (no es un período futuro lejano)
         status: 'pending',
         ...overrides,
     };
@@ -185,6 +185,36 @@ describe('AllocationService.buildAllocation', () => {
             const result = await service.buildAllocation('user-1', 'group-1', 20, NOW);
 
             expect(result.fullyCoveredChargeIds).toEqual(['vencido']);
+        });
+
+        it('encuentra la combinación exacta del período actual aunque haya muchos cargos de meses futuros generados por adelantado', async () => {
+            // Bug real de producción: un miembro con cargos generados varios meses por
+            // adelantado (16 cargos pendientes en total) hacía que la búsqueda de
+            // combinación exacta se saltara entera por superar el tope defensivo de
+            // cantidad de cargos -- cayendo al reparto secuencial ciego, que tomaba dos
+            // "gestión" viejas de $0.50 y dejaba el aporte de $20 en partial. El fix:
+            // acotar los candidatos a vencidos/período actual, no al total de pendientes.
+            const futureCharges = Array.from({ length: 11 }, (_, i) => {
+                const d = new Date(2026, 8 + i, 15); // Date maneja el overflow de mes solo (sep-2026 .. jul-2027)
+                const dueDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-15`;
+                return charge({ id: `futuro-${i}`, type: 'fees', amount: 20, due_date: dueDate });
+            });
+            const db = makeDb([
+                charge({ id: 'gestion-mayo', type: 'adminFee', amount: 0.5, due_date: '2026-05-15' }),
+                charge({ id: 'gestion-junio', type: 'adminFee', amount: 0.5, due_date: '2026-06-15' }),
+                charge({ id: 'aporte-julio', type: 'fees', amount: 20, due_date: '2026-07-15' }),
+                charge({ id: 'prestamo-julio', type: 'loan_payment', amount: 60, due_date: '2026-07-15' }),
+                charge({ id: 'gestion-julio', type: 'adminFee', amount: 0.5, due_date: '2026-07-15' }),
+                ...futureCharges, // 11 cargos de meses futuros (sep-2026 a jul-2027) -- no deberían participar
+            ]);
+            const service = new AllocationService(db);
+
+            const result = await service.buildAllocation('user-1', 'group-1', 20, NOW);
+
+            expect(result.strategy).toBe('exact_match');
+            expect(result.fullyCoveredChargeIds).toEqual(['aporte-julio']);
+            expect(result.allocations.find((a) => a.chargeId === 'gestion-mayo')).toBeUndefined();
+            expect(result.allocations.find((a) => a.chargeId === 'gestion-junio')).toBeUndefined();
         });
     });
 });
