@@ -1,0 +1,146 @@
+import { classifyReceipt, parseReceiptText } from './receipt-parser';
+
+// Fixtures basados en la estructura de comprobantes reales recibidos por el grupo
+// (nombres y montos representativos; cuentas/números de comprobante inventados a
+// propósito para no dejar identificadores financieros reales en el repo).
+
+const PICHINCHA_APP = `
+BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 20,50
+A Andrade Velez Nixon Josue
+El 06 de julio de 2026
+De Andrade Leones Jenny Maribel
+Cuenta destino
+*** *** 0824
+Banco destino
+Banco Pichincha
+Cuenta origen
+1111 22 3333
+N. de comprobante
+40000001
+Verificar la transacción con este QR.
+`;
+
+const PHYSICAL_DEPOSIT = `
+BANCO PICHINCHA C.A.
+DEPOSITO
+CUENTA DE AHORROS
+Nombre CNB: COPITIENDA EXPRESS
+RUC CNB...: 1799999999001
+Cuenta...: 22XXXXXX24
+Nombre...: ANDRADE VELEZ NIXON JOSUE
+Efectivo.: 119.50
+Moneda...: USD
+Documento: 040001
+Fecha....: 2026/jun./13 12:38
+Control..: 40000002
+**GUARDE SU RECIBO**
+*Cuidar la clave es su responsabilidad
+Client
+`;
+
+const GUAYAQUIL_APP = `
+Banco Guayaquil
+No.0000040003
+$40.50
+TRANSFERENCIA A OTRAS INSTITUCIONES FINANCIERAS
+15/02/2026 16:26:31
+Tu transferencia llegará de forma inmediata
+Ponce Mendoza Johanna Elizabeth
+Ahorros - 002XXX3135
+Andrade Velez Nixon Josue
+Banco Pichincha Ahorros - 220XXX0824
+Comisión
+$0.41
+Valor debitado
+$40.91
+`;
+
+const PRODUBANCO_APP = `
+Produbanco
+Transferencia exitosa
+Te han transferido $20,00 a tu cuenta XXX824 de BANCO PICHINCHA
+Motivo:
+Pago
+Fecha:
+07-09-2025
+Referencia:
+40000004
+¡Únete al plan be!
+`;
+
+describe('parseReceiptText', () => {
+    it('extrae monto, fecha, banco y nombres de una app (Pichincha) con formato "A/De <nombre>"', () => {
+        const parsed = parseReceiptText(PICHINCHA_APP);
+
+        expect(parsed.amount).toBe(20.5);
+        expect(parsed.date).toBe('2026-07-06');
+        expect(parsed.bankName).toBe('Banco Pichincha');
+        expect(parsed.transactionId).toBe('40000001');
+        expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
+        expect(parsed.originName).toBe('Andrade Leones Jenny Maribel');
+    });
+
+    it('extrae el monto de un depósito físico (formato recibo POS) usando la etiqueta "Efectivo"', () => {
+        const parsed = parseReceiptText(PHYSICAL_DEPOSIT);
+
+        expect(parsed.amount).toBe(119.5);
+        expect(parsed.date).toBe('2026-06-13');
+        expect(parsed.transactionId).toBe('040001');
+    });
+
+    it('usa el monto transferido, no el valor debitado, cuando hay comisión (Banco Guayaquil)', () => {
+        const parsed = parseReceiptText(GUAYAQUIL_APP);
+
+        // Bug real encontrado en el parser original (frontend): tomaba el número más
+        // grande de la imagen (40.91, el debitado con comisión incluida) en vez del
+        // monto realmente transferido (40.50).
+        expect(parsed.amount).toBe(40.5);
+        expect(parsed.date).toBe('2026-02-15');
+        expect(parsed.bankName).toBe('Banco Guayaquil');
+    });
+
+    it('extrae nombres de origen/destino sin ninguna etiqueta cercana (líneas sueltas de Guayaquil)', () => {
+        const parsed = parseReceiptText(GUAYAQUIL_APP);
+
+        expect(parsed.originName).toBe('Ponce Mendoza Johanna Elizabeth');
+        expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
+    });
+
+    it('parsea un comprobante sin nombre de remitente (notificación del banco receptor)', () => {
+        const parsed = parseReceiptText(PRODUBANCO_APP);
+
+        expect(parsed.amount).toBe(20);
+        expect(parsed.date).toBe('2025-09-07');
+        expect(parsed.bankName).toBe('Produbanco');
+        // Ningún nombre extraíble — el matching debe apoyarse en el teléfono de WhatsApp.
+        expect(parsed.originName).toBe('');
+    });
+});
+
+describe('classifyReceipt', () => {
+    it('clasifica una captura de app con campos completos como app_screenshot de alta confianza', () => {
+        const parsed = parseReceiptText(GUAYAQUIL_APP);
+        const classification = classifyReceipt(GUAYAQUIL_APP, parsed);
+
+        expect(classification.receiptType).toBe('app_screenshot');
+        expect(classification.confidenceScore).toBeGreaterThan(0.9);
+    });
+
+    it('clasifica una foto de depósito físico como physical_photo con confianza intermedia', () => {
+        const parsed = parseReceiptText(PHYSICAL_DEPOSIT);
+        const classification = classifyReceipt(PHYSICAL_DEPOSIT, parsed);
+
+        expect(classification.receiptType).toBe('physical_photo');
+        expect(classification.confidenceScore).toBeGreaterThan(0.4);
+        expect(classification.confidenceScore).toBeLessThan(1);
+    });
+
+    it('baja la confianza cuando faltan campos clave (comprobante sin nombre de remitente)', () => {
+        const parsed = parseReceiptText(PRODUBANCO_APP);
+        const classification = classifyReceipt(PRODUBANCO_APP, parsed);
+
+        expect(classification.confidenceScore).toBeLessThan(1);
+    });
+});
