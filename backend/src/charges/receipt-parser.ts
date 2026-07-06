@@ -232,12 +232,31 @@ export function parseReceiptText(text: string): ParsedReceipt {
         if (bareNameLines.length >= 2) destinationName = bareNameLines[1];
     }
 
+    // Bug real (encontrado corriendo los tests, no al trazarlos a mano): en una
+    // transferencia entre bancos distintos, el texto menciona tanto el banco emisor
+    // (el que generó el comprobante, ej. "Banco Guayaquil" en el encabezado) como el
+    // banco destino (ej. "Banco Pichincha" en la cuenta de destino). Un orden de
+    // prioridad fijo por nombre de banco elegía mal apenas el banco destino coincidía
+    // con uno de mayor prioridad. Ahora se toma el que aparece primero en el texto,
+    // porque el logo/encabezado de la app siempre precede a la mención del destino.
+    const BANK_MARKERS: Array<[string[], string]> = [
+        [['pichincha'], 'Banco Pichincha'],
+        [['guayaquil'], 'Banco Guayaquil'],
+        [['produbanco'], 'Produbanco'],
+        [['pacifico', 'pacífico'], 'Banco del Pacífico'],
+        [['internacional'], 'Banco Internacional'],
+    ];
     let bankName = '';
-    if (lowerText.includes('pichincha')) bankName = 'Banco Pichincha';
-    else if (lowerText.includes('guayaquil')) bankName = 'Banco Guayaquil';
-    else if (lowerText.includes('produbanco')) bankName = 'Produbanco';
-    else if (lowerText.includes('pacifico') || lowerText.includes('pacífico')) bankName = 'Banco del Pacífico';
-    else if (lowerText.includes('internacional')) bankName = 'Banco Internacional';
+    let bankNameIndex = Infinity;
+    for (const [keywords, label] of BANK_MARKERS) {
+        for (const keyword of keywords) {
+            const idx = lowerText.indexOf(keyword);
+            if (idx !== -1 && idx < bankNameIndex) {
+                bankNameIndex = idx;
+                bankName = label;
+            }
+        }
+    }
 
     const txRegex = /(?:documento|comprobante|transacci[oó]n|referencia|no\.)[:\s]*(\d+)/i;
     const txMatch = text.match(txRegex);
