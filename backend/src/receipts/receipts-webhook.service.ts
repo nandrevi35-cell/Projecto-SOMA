@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { DatabaseService } from '../database.service';
 import { WhatsappReceiptWebhookDto } from './dto/whatsapp-receipt-webhook.dto';
+import { ShadowModeService } from './shadow-mode.service';
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB — una foto de comprobante nunca debería pesar más que esto
 
@@ -24,7 +25,10 @@ export class ReceiptsWebhookService {
     private readonly logger = new Logger(ReceiptsWebhookService.name);
     private readonly storagePath = process.env.RECEIPTS_STORAGE_PATH || '/app/storage/receipts';
 
-    constructor(private readonly db: DatabaseService) { }
+    constructor(
+        private readonly db: DatabaseService,
+        private readonly shadowMode: ShadowModeService,
+    ) { }
 
     async ingest(dto: WhatsappReceiptWebhookDto): Promise<IngestResult> {
         // Dedupe primero: si n8n reintenta el mismo mensaje (timeout, retry de webhook),
@@ -72,6 +76,14 @@ export class ReceiptsWebhookService {
         }
 
         this.logger.log(`Comprobante ingerido: ${dto.messageId} (${dto.phone}) -> ${imagePath}`);
-        return { intakeId: inserted.rows[0].id, deduped: false };
+
+        const intakeId = inserted.rows[0].id;
+        // Modo sombra: corre en segundo plano, no bloquea la respuesta a n8n (OCR puede
+        // tardar unos segundos) y una falla acá nunca debe tumbar la ingesta en sí.
+        this.shadowMode.processIntake(intakeId).catch((error) => {
+            this.logger.error(`Modo sombra falló para intake ${intakeId}: ${error}`);
+        });
+
+        return { intakeId, deduped: false };
     }
 }

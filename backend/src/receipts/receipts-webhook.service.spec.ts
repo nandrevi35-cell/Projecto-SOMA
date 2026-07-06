@@ -21,6 +21,10 @@ function makeDb(overrides: Partial<{ existingRows: any[]; insertRows: any[] }> =
     return { query } as any;
 }
 
+function makeShadowMode() {
+    return { processIntake: jest.fn().mockResolvedValue(undefined) } as any;
+}
+
 function baseDto(overrides: Partial<{ imageBase64: string; mimetype: string }> = {}) {
     return {
         messageId: 'msg-1',
@@ -36,9 +40,10 @@ describe('ReceiptsWebhookService', () => {
         jest.clearAllMocks();
     });
 
-    it('guarda la imagen y crea la fila de ingesta cuando el mensaje es nuevo', async () => {
+    it('guarda la imagen, crea la fila de ingesta y dispara el modo sombra en segundo plano', async () => {
         const db = makeDb();
-        const service = new ReceiptsWebhookService(db);
+        const shadowMode = makeShadowMode();
+        const service = new ReceiptsWebhookService(db, shadowMode);
 
         const result = await service.ingest(baseDto());
 
@@ -46,26 +51,31 @@ describe('ReceiptsWebhookService', () => {
         expect(mkdir).toHaveBeenCalled();
         expect(writeFile).toHaveBeenCalled();
         expect(db.query).toHaveBeenCalledTimes(2);
+        expect(shadowMode.processIntake).toHaveBeenCalledWith('intake-1');
     });
 
-    it('no vuelve a escribir el archivo si el message_id ya fue ingerido (dedupe)', async () => {
+    it('no vuelve a escribir el archivo ni dispara el modo sombra si el message_id ya fue ingerido (dedupe)', async () => {
         const db = makeDb({ existingRows: [{ id: 'intake-existing' }] });
-        const service = new ReceiptsWebhookService(db);
+        const shadowMode = makeShadowMode();
+        const service = new ReceiptsWebhookService(db, shadowMode);
 
         const result = await service.ingest(baseDto());
 
         expect(result).toEqual({ intakeId: 'intake-existing', deduped: true });
         expect(writeFile).not.toHaveBeenCalled();
         expect(db.query).toHaveBeenCalledTimes(1);
+        expect(shadowMode.processIntake).not.toHaveBeenCalled();
     });
 
     it('rechaza una imagen que supera el tamaño máximo permitido', async () => {
         const db = makeDb();
-        const service = new ReceiptsWebhookService(db);
+        const shadowMode = makeShadowMode();
+        const service = new ReceiptsWebhookService(db, shadowMode);
 
         const oversized = Buffer.alloc(16 * 1024 * 1024, 1).toString('base64'); // 16MB > límite de 15MB
 
         await expect(service.ingest(baseDto({ imageBase64: oversized }))).rejects.toThrow(PayloadTooLargeException);
         expect(writeFile).not.toHaveBeenCalled();
+        expect(shadowMode.processIntake).not.toHaveBeenCalled();
     });
 });
