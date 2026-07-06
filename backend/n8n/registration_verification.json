@@ -1,317 +1,961 @@
 {
-    "name": "My workflow",
-    "nodes": [
+    [1m"updatedAt"[0m: [32m"2026-07-06T03:11:56.848Z"[0m,
+    [1m"createdAt"[0m: [32m"2025-12-14T17:24:44.476Z"[0m,
+    [1m"id"[0m: [32m"iRDPfCwytdD8sFgc"[0m,
+    [1m"name"[0m: [32m"Verificaci\u00f3n Humanizada SOMA (Fixed)"[0m,
+    [1m"description"[0m: [1;34mnull[0m,
+    [1m"active"[0m: [1;34mtrue[0m,
+    [1m"isArchived"[0m: [1;34mfalse[0m,
+    [1m"nodes"[0m: [
         {
-            "parameters": {
-                "httpMethod": "POST",
-                "path": "SOMA",
-                "options": {}
-            },
-            "name": "Webhook",
-            "type": "n8n-nodes-base.webhook",
-            "typeVersion": 2,
-            "position": [
-                -1136,
-                128
+            [1m"id"[0m: [32m"92dd9aa1-37fc-4049-b970-6b0ecce3144b"[0m,
+            [1m"name"[0m: [32m"Webhook"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.webhook"[0m,
+            [1m"position"[0m: [
+                [33m-4368[0m,
+                [33m1072[0m
             ],
-            "id": "bafc450d-d9fd-474d-ab93-2110245d262c",
-            "webhookId": "d5753f9c-6785-4f2b-aab1-fe3df98c3b6f"
+            [1m"webhookId"[0m: [32m"d5753f9c-6785-4f2b-aab1-fe3df98c3b6f"[0m,
+            [1m"parameters"[0m: {
+                [1m"path"[0m: [32m"SOMA"[0m,
+                [1m"options"[0m: {},
+                [1m"httpMethod"[0m: [32m"POST"[0m
+            },
+            [1m"typeVersion"[0m: [33m2[0m
         },
         {
-            "parameters": {
-                "mode": "runOnceForEachItem",
-                "jsCode": "const body = $input.item.json.body || $input.item.json;\nlet data = body.data || body;\nif (Array.isArray(data)) data = data[0];\n\nconst msg = data.message?.conversation || data.message?.extendedTextMessage?.text || data.content || '';\nconst regex = /Mi c[eé]dula es[:\\s]*(\\d{10})/i;\nconst match = msg.match(regex);\n\nif (match && match[1]) {\n  const sender = data.key?.remoteJid || data.from || '';\n  return { json: { cedula: match[1], sender: sender.replace('@s.whatsapp.net', '') } };\n}\nreturn null;"
-            },
-            "name": "Extraer Cedula",
-            "type": "n8n-nodes-base.code",
-            "typeVersion": 2,
-            "position": [
-                -912,
-                128
+            [1m"id"[0m: [32m"4d7fe739-8bb9-45d6-bf64-f376e1ac4529"[0m,
+            [1m"name"[0m: [32m"Extraer Cedula"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.code"[0m,
+            [1m"position"[0m: [
+                [33m-4144[0m,
+                [33m1072[0m
             ],
-            "id": "4a5a1afe-d14b-4760-89f8-79de926a11d2"
+            [1m"parameters"[0m: {
+                [1m"mode"[0m: [32m"runOnceForEachItem"[0m,
+                [1m"jsCode"[0m: [32m"const body = $input.item.json.body || $input.item.json;\nlet data = body.data || body;\nif (Array.isArray(data)) data = data[0];\n\nconst msg = data.message?.conversation || data.message?.extendedTextMessage?.text || data.content || '';\nconst regex = /Mi c[e\u00e9]dula es[:\\s]*(\\d{10})/i;\nconst match = msg.match(regex);\n\nif (match && match[1]) {\n  const sender = data.key?.remoteJid || data.from || '';\n  return { json: { cedula: match[1], sender: sender.replace('@s.whatsapp.net', '') } };\n}\nreturn null;"[0m
+            },
+            [1m"typeVersion"[0m: [33m2[0m
         },
         {
-            "parameters": {
-                "operation": "executeQuery",
-                "query": "=SELECT id, first_name, second_name, whatsapp_verified FROM users WHERE cedula = '{{ $json.cedula }}'",
-                "options": {}
-            },
-            "name": "Consultar Usuario",
-            "type": "n8n-nodes-base.postgres",
-            "typeVersion": 2.5,
-            "position": [
-                -688,
-                128
+            [1m"id"[0m: [32m"bc9c419f-af8a-4d2c-8575-05a8f3656d31"[0m,
+            [1m"name"[0m: [32m"Consultar Usuario"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.postgres"[0m,
+            [1m"position"[0m: [
+                [33m-3920[0m,
+                [33m1072[0m
             ],
-            "alwaysOutputData": true,
-            "id": "62f2f325-43e6-49ab-8293-800c0a5c1fe8",
-            "credentials": {
-                "postgres": {
-                    "id": "UNqdO5VQo6014V9u",
-                    "name": "Postgres account"
+            [1m"parameters"[0m: {
+                [1m"query"[0m: [32m"=SELECT id, first_name, second_name, whatsapp_verified FROM users WHERE cedula = '{{ $json.cedula }}'"[0m,
+                [1m"options"[0m: {},
+                [1m"operation"[0m: [32m"executeQuery"[0m
+            },
+            [1m"credentials"[0m: {
+                [1m"postgres"[0m: {
+                    [1m"id"[0m: [32m"e151ad5e-ea4a-4673-914e-2a37db664c74"[0m,
+                    [1m"name"[0m: [32m"Postgres account"[0m
                 }
-            }
+            },
+            [1m"typeVersion"[0m: [33m2.5[0m,
+            [1m"alwaysOutputData"[0m: [1;34mtrue[0m
         },
         {
-            "parameters": {
-                "conditions": {
-                    "options": {
-                        "caseSensitive": true,
-                        "leftValue": "",
-                        "typeValidation": "strict"
+            [1m"id"[0m: [32m"cc4dc700-38d4-4d46-b9c7-2af729342c1c"[0m,
+            [1m"name"[0m: [32m"Usuario Existe?"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.if"[0m,
+            [1m"position"[0m: [
+                [33m-3712[0m,
+                [33m1072[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"options"[0m: {},
+                [1m"conditions"[0m: {
+                    [1m"options"[0m: {
+                        [1m"leftValue"[0m: [32m""[0m,
+                        [1m"caseSensitive"[0m: [1;34mtrue[0m,
+                        [1m"typeValidation"[0m: [32m"strict"[0m
                     },
-                    "conditions": [
+                    [1m"combinator"[0m: [32m"and"[0m,
+                    [1m"conditions"[0m: [
                         {
-                            "id": "c1",
-                            "leftValue": "={{ $json.id }}",
-                            "rightValue": "",
-                            "operator": {
-                                "type": "string",
-                                "operation": "exists"
-                            }
+                            [1m"id"[0m: [32m"c1"[0m,
+                            [1m"operator"[0m: {
+                                [1m"type"[0m: [32m"string"[0m,
+                                [1m"operation"[0m: [32m"exists"[0m
+                            },
+                            [1m"leftValue"[0m: [32m"={{ $json.id }}"[0m,
+                            [1m"rightValue"[0m: [32m""[0m
                         }
-                    ],
-                    "combinator": "and"
-                },
-                "options": {}
-            },
-            "name": "Usuario Existe?",
-            "type": "n8n-nodes-base.if",
-            "typeVersion": 2,
-            "position": [
-                -480,
-                128
-            ],
-            "id": "1000fbac-6846-41c3-b7e6-55b4e25e170f"
-        },
-        {
-            "parameters": {
-                "conditions": {
-                    "options": {
-                        "caseSensitive": true,
-                        "leftValue": "",
-                        "typeValidation": "strict"
-                    },
-                    "conditions": [
-                        {
-                            "id": "c2",
-                            "leftValue": "={{ $json.whatsapp_verified }}",
-                            "rightValue": true,
-                            "operator": {
-                                "type": "boolean",
-                                "operation": "equals"
-                            }
-                        }
-                    ],
-                    "combinator": "and"
-                },
-                "options": {}
-            },
-            "name": "Ya Verificado?",
-            "type": "n8n-nodes-base.if",
-            "typeVersion": 2,
-            "position": [
-                -256,
-                32
-            ],
-            "id": "afa88ffb-3c51-4895-9240-bee978a4214e"
-        },
-        {
-            "parameters": {
-                "operation": "executeQuery",
-                "query": "=UPDATE users SET whatsapp_verified = true, updated_at = NOW() WHERE cedula = '{{ $('Extraer Cedula').item.json.cedula }}' RETURNING id, first_name, second_name",
-                "options": {}
-            },
-            "name": "Verificar Usuario",
-            "type": "n8n-nodes-base.postgres",
-            "typeVersion": 2.5,
-            "position": [
-                -32,
-                128
-            ],
-            "id": "180183e2-2990-4271-810d-153eda9ddc1b",
-            "credentials": {
-                "postgres": {
-                    "id": "UNqdO5VQo6014V9u",
-                    "name": "Postgres account"
+                    ]
                 }
-            }
+            },
+            [1m"typeVersion"[0m: [33m2[0m
         },
         {
-            "parameters": {
-                "method": "POST",
-                "url": "http://evolution_api:8080/message/sendText/SOMA",
-                "sendHeaders": true,
-                "headerParameters": {
-                    "parameters": [
+            [1m"id"[0m: [32m"ccb7a00f-e307-47fd-9994-6d54c070e309"[0m,
+            [1m"name"[0m: [32m"Ya Verificado?"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.if"[0m,
+            [1m"position"[0m: [
+                [33m-3488[0m,
+                [33m976[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"options"[0m: {},
+                [1m"conditions"[0m: {
+                    [1m"options"[0m: {
+                        [1m"leftValue"[0m: [32m""[0m,
+                        [1m"caseSensitive"[0m: [1;34mtrue[0m,
+                        [1m"typeValidation"[0m: [32m"strict"[0m
+                    },
+                    [1m"combinator"[0m: [32m"and"[0m,
+                    [1m"conditions"[0m: [
                         {
-                            "name": "apikey",
-                            "value": "black-duty"
+                            [1m"id"[0m: [32m"c2"[0m,
+                            [1m"operator"[0m: {
+                                [1m"type"[0m: [32m"boolean"[0m,
+                                [1m"operation"[0m: [32m"equals"[0m
+                            },
+                            [1m"leftValue"[0m: [32m"={{ $json.whatsapp_verified }}"[0m,
+                            [1m"rightValue"[0m: [1;34mtrue[0m
                         }
                     ]
-                },
-                "sendBody": true,
-                "specifyBody": "json",
-                "jsonBody": "={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"✅ ¡Identidad Validada, {{ $json.first_name }}{{ $json.second_name ? ' ' + $json.second_name : '' }}!\\n\\nTu cuenta ahora espera aprobación del administrador.\"\n}",
-                "options": {}
+                }
             },
-            "name": "Responder Nuevo",
-            "type": "n8n-nodes-base.httpRequest",
-            "typeVersion": 4.2,
-            "position": [
-                192,
-                128
-            ],
-            "id": "ae31f582-cea4-4821-bc8c-89b7523e3f2c"
+            [1m"typeVersion"[0m: [33m2[0m
         },
         {
-            "parameters": {
-                "method": "POST",
-                "url": "http://evolution_api:8080/message/sendText/SOMA",
-                "sendHeaders": true,
-                "headerParameters": {
-                    "parameters": [
-                        {
-                            "name": "apikey",
-                            "value": "black-duty"
-                        }
-                    ]
-                },
-                "sendBody": true,
-                "specifyBody": "json",
-                "jsonBody": "={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"ℹ️ Tu WhatsApp ya fue verificado anteriormente.\\n\\nSolo espera que un administrador apruebe tu cuenta.\"\n}",
-                "options": {}
-            },
-            "name": "Responder Ya Verificado",
-            "type": "n8n-nodes-base.httpRequest",
-            "typeVersion": 4.2,
-            "position": [
-                -32,
-                -80
+            [1m"id"[0m: [32m"a2c4df29-e58a-4653-ba97-d852c8c1a0cc"[0m,
+            [1m"name"[0m: [32m"Verificar Usuario"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.postgres"[0m,
+            [1m"position"[0m: [
+                [33m-3264[0m,
+                [33m1072[0m
             ],
-            "id": "16c8eae1-b918-4b85-8f06-42478d96d4fb"
+            [1m"parameters"[0m: {
+                [1m"query"[0m: [32m"=UPDATE users SET whatsapp_verified = true, updated_at = NOW() WHERE cedula = '{{ $('Extraer Cedula').item.json.cedula }}' RETURNING id, first_name, second_name"[0m,
+                [1m"options"[0m: {},
+                [1m"operation"[0m: [32m"executeQuery"[0m
+            },
+            [1m"credentials"[0m: {
+                [1m"postgres"[0m: {
+                    [1m"id"[0m: [32m"e151ad5e-ea4a-4673-914e-2a37db664c74"[0m,
+                    [1m"name"[0m: [32m"Postgres account"[0m
+                }
+            },
+            [1m"typeVersion"[0m: [33m2.5[0m
         },
         {
-            "parameters": {
-                "method": "POST",
-                "url": "http://evolution_api:8080/message/sendText/SOMA",
-                "sendHeaders": true,
-                "headerParameters": {
-                    "parameters": [
+            [1m"id"[0m: [32m"6ff3cc61-1a15-4067-9479-e58a8c052bb7"[0m,
+            [1m"name"[0m: [32m"Generar Respuesta Humana (Nuevo)"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+            [1m"position"[0m: [
+                [33m-3040[0m,
+                [33m1072[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"url"[0m: [32m"=http://app-index-digital-driver-zv1w89:3001/humanization/verification?name={{ $json.first_name }}&lastName={{ $json.second_name }}&status=new"[0m,
+                [1m"options"[0m: {}
+            },
+            [1m"typeVersion"[0m: [33m4.2[0m
+        },
+        {
+            [1m"id"[0m: [32m"29e493fa-6842-421c-bbca-eb305f09ed64"[0m,
+            [1m"name"[0m: [32m"Generar Respuesta Humana (Ya Verif)"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+            [1m"position"[0m: [
+                [33m-3040[0m,
+                [33m864[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"url"[0m: [32m"=http://app-index-digital-driver-zv1w89:3001/humanization/verification?name={{ $json.first_name }}&lastName={{ $json.second_name }}&status=verified"[0m,
+                [1m"options"[0m: {}
+            },
+            [1m"typeVersion"[0m: [33m4.2[0m
+        },
+        {
+            [1m"id"[0m: [32m"8060b19e-4617-4165-8eba-320f4f2378b3"[0m,
+            [1m"name"[0m: [32m"Generar Respuesta Humana (No Existe)"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+            [1m"position"[0m: [
+                [33m-3488[0m,
+                [33m1184[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"url"[0m: [32m"http://app-index-digital-driver-zv1w89:3001/humanization/verification?status=not_found"[0m,
+                [1m"options"[0m: {}
+            },
+            [1m"typeVersion"[0m: [33m4.2[0m
+        },
+        {
+            [1m"id"[0m: [32m"ab3bc2c3-9e74-44f3-a363-e7367d2e088b"[0m,
+            [1m"name"[0m: [32m"Espera Humana"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.wait"[0m,
+            [1m"position"[0m: [
+                [33m-2816[0m,
+                [33m976[0m
+            ],
+            [1m"webhookId"[0m: [32m"b47f88b3-f759-4963-982a-799f16ee5809"[0m,
+            [1m"parameters"[0m: {
+                [1m"unit"[0m: [32m"seconds"[0m,
+                [1m"amount"[0m: [32m"={{ $json.delaySeconds }}"[0m
+            },
+            [1m"typeVersion"[0m: [33m1[0m
+        },
+        {
+            [1m"id"[0m: [32m"0503da41-df80-4b49-8483-06b5152cc209"[0m,
+            [1m"name"[0m: [32m"Enviar WhatsApp Final"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+            [1m"position"[0m: [
+                [33m-2592[0m,
+                [33m976[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"url"[0m: [32m"http://app-bypass-cross-platform-firewall-2xp4ap:8080/message/sendText/SOMA"[0m,
+                [1m"method"[0m: [32m"POST"[0m,
+                [1m"options"[0m: {},
+                [1m"jsonBody"[0m: [32m"={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"{{ $json.text }}\"\n}"[0m,
+                [1m"sendBody"[0m: [1;34mtrue[0m,
+                [1m"sendHeaders"[0m: [1;34mtrue[0m,
+                [1m"specifyBody"[0m: [32m"json"[0m,
+                [1m"headerParameters"[0m: {
+                    [1m"parameters"[0m: [
                         {
-                            "name": "apikey",
-                            "value": "black-duty"
+                            [1m"name"[0m: [32m"apikey"[0m,
+                            [1m"value"[0m: [32m"KNNQ9Ryfr8AU1FjLW66epXhOPLzm"[0m
                         }
                     ]
-                },
-                "sendBody": true,
-                "specifyBody": "json",
-                "jsonBody": "={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"❌ No encontramos una cuenta con esa cédula.\\n\\nRegístrate primero en la web.\"\n}",
-                "options": {}
+                }
             },
-            "name": "Responder No Existe",
-            "type": "n8n-nodes-base.httpRequest",
-            "typeVersion": 4.2,
-            "position": [
-                -256,
-                240
+            [1m"typeVersion"[0m: [33m4.2[0m
+        },
+        {
+            [1m"id"[0m: [32m"7436dba5-57c1-4ac0-9bb7-15849dc7a65b"[0m,
+            [1m"name"[0m: [32m"Detectar Comprobante"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.code"[0m,
+            [1m"position"[0m: [
+                [33m-4144[0m,
+                [33m1300[0m
             ],
-            "id": "7b169b83-dfa2-4e8f-83e4-d684de7bb71b"
+            [1m"parameters"[0m: {
+                [1m"mode"[0m: [32m"runOnceForEachItem"[0m,
+                [1m"jsCode"[0m: [32m"const body = $input.item.json.body || $input.item.json;\nlet data = body.data || body;\nif (Array.isArray(data)) data = data[0];\n\nconst img = data.message?.imageMessage;\nif (!img) return null;\n\nconst key = data.key || {};\n// Prioridad: participantAlt (telefono real cuando WhatsApp usa LID de privacidad\n// en el grupo) > participant (telefono real en grupos sin LID) > remoteJid (chats\n// 1:1, donde no hay participant/participantAlt y remoteJid YA es el telefono).\nconst senderJid = key.participantAlt || key.participant || key.remoteJid || '';\nconst phone = senderJid.replace(/@.*/, '');\n\nreturn {\n  json: {\n    messageId: key.id || '',\n    remoteJid: key.remoteJid || '',\n    fromMe: !!key.fromMe,\n    phone,\n    caption: img.caption || '',\n    mimetype: img.mimetype || 'image/jpeg',\n  }\n};"[0m
+            },
+            [1m"typeVersion"[0m: [33m2[0m
+        },
+        {
+            [1m"id"[0m: [32m"90304b9f-b6bb-4aa1-bc68-f66381eac98a"[0m,
+            [1m"name"[0m: [32m"Descifrar Imagen"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+            [1m"position"[0m: [
+                [33m-3900[0m,
+                [33m1300[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"url"[0m: [32m"http://app-bypass-cross-platform-firewall-2xp4ap:8080/chat/getBase64FromMediaMessage/SOMA"[0m,
+                [1m"method"[0m: [32m"POST"[0m,
+                [1m"options"[0m: {},
+                [1m"jsonBody"[0m: [32m"={\n  \"message\": {\n    \"key\": {\n      \"id\": \"{{ $json.messageId }}\",\n      \"fromMe\": {{ $json.fromMe }},\n      \"remoteJid\": \"{{ $json.remoteJid }}\"\n    }\n  }\n}"[0m,
+                [1m"sendBody"[0m: [1;34mtrue[0m,
+                [1m"sendHeaders"[0m: [1;34mtrue[0m,
+                [1m"specifyBody"[0m: [32m"json"[0m,
+                [1m"headerParameters"[0m: {
+                    [1m"parameters"[0m: [
+                        {
+                            [1m"name"[0m: [32m"apikey"[0m,
+                            [1m"value"[0m: [32m"KNNQ9Ryfr8AU1FjLW66epXhOPLzm"[0m
+                        }
+                    ]
+                }
+            },
+            [1m"typeVersion"[0m: [33m4.2[0m
+        },
+        {
+            [1m"id"[0m: [32m"ddb2a7f2-fc5e-44ba-b04c-b7379af75d4f"[0m,
+            [1m"name"[0m: [32m"Enviar a Backend"[0m,
+            [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+            [1m"position"[0m: [
+                [33m-3650[0m,
+                [33m1300[0m
+            ],
+            [1m"parameters"[0m: {
+                [1m"url"[0m: [32m"http://app-index-digital-driver-zv1w89:3001/webhooks/whatsapp-receipt"[0m,
+                [1m"method"[0m: [32m"POST"[0m,
+                [1m"options"[0m: {},
+                [1m"jsonBody"[0m: [32m"={\n  \"messageId\": \"{{ $('Detectar Comprobante').item.json.messageId }}\",\n  \"phone\": \"{{ $('Detectar Comprobante').item.json.phone }}\",\n  \"caption\": \"{{ $('Detectar Comprobante').item.json.caption }}\",\n  \"imageBase64\": \"{{ $json.base64 }}\",\n  \"mimetype\": \"{{ $json.mimetype }}\"\n}"[0m,
+                [1m"sendBody"[0m: [1;34mtrue[0m,
+                [1m"sendHeaders"[0m: [1;34mtrue[0m,
+                [1m"specifyBody"[0m: [32m"json"[0m,
+                [1m"headerParameters"[0m: {
+                    [1m"parameters"[0m: [
+                        {
+                            [1m"name"[0m: [32m"x-webhook-secret"[0m,
+                            [1m"value"[0m: [32m"f7367c510abbf0f7631dbdfbc6d74401e978251a92ef38e2f150d999e5be4b48"[0m
+                        }
+                    ]
+                }
+            },
+            [1m"typeVersion"[0m: [33m4.2[0m
         }
     ],
-    "pinData": {},
-    "connections": {
-        "Webhook": {
-            "main": [
+    [1m"connections"[0m: {
+        [1m"Webhook"[0m: {
+            [1m"main"[0m: [
                 [
                     {
-                        "node": "Extraer Cedula",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Extraer Cedula"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
+                    },
+                    {
+                        [1m"node"[0m: [32m"Detectar Comprobante"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ]
             ]
         },
-        "Extraer Cedula": {
-            "main": [
+        [1m"Extraer Cedula"[0m: {
+            [1m"main"[0m: [
                 [
                     {
-                        "node": "Consultar Usuario",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Consultar Usuario"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ]
             ]
         },
-        "Consultar Usuario": {
-            "main": [
+        [1m"Consultar Usuario"[0m: {
+            [1m"main"[0m: [
                 [
                     {
-                        "node": "Usuario Existe?",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Usuario Existe?"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ]
             ]
         },
-        "Usuario Existe?": {
-            "main": [
+        [1m"Usuario Existe?"[0m: {
+            [1m"main"[0m: [
                 [
                     {
-                        "node": "Ya Verificado?",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Ya Verificado?"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ],
                 [
                     {
-                        "node": "Responder No Existe",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Generar Respuesta Humana (No Existe)"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ]
             ]
         },
-        "Ya Verificado?": {
-            "main": [
+        [1m"Ya Verificado?"[0m: {
+            [1m"main"[0m: [
                 [
                     {
-                        "node": "Responder Ya Verificado",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Generar Respuesta Humana (Ya Verif)"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ],
                 [
                     {
-                        "node": "Verificar Usuario",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Verificar Usuario"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ]
             ]
         },
-        "Verificar Usuario": {
-            "main": [
+        [1m"Verificar Usuario"[0m: {
+            [1m"main"[0m: [
                 [
                     {
-                        "node": "Responder Nuevo",
-                        "type": "main",
-                        "index": 0
+                        [1m"node"[0m: [32m"Generar Respuesta Humana (Nuevo)"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
+                    }
+                ]
+            ]
+        },
+        [1m"Generar Respuesta Humana (Nuevo)"[0m: {
+            [1m"main"[0m: [
+                [
+                    {
+                        [1m"node"[0m: [32m"Espera Humana"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
+                    }
+                ]
+            ]
+        },
+        [1m"Generar Respuesta Humana (Ya Verif)"[0m: {
+            [1m"main"[0m: [
+                [
+                    {
+                        [1m"node"[0m: [32m"Espera Humana"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
+                    }
+                ]
+            ]
+        },
+        [1m"Generar Respuesta Humana (No Existe)"[0m: {
+            [1m"main"[0m: [
+                [
+                    {
+                        [1m"node"[0m: [32m"Espera Humana"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
+                    }
+                ]
+            ]
+        },
+        [1m"Espera Humana"[0m: {
+            [1m"main"[0m: [
+                [
+                    {
+                        [1m"node"[0m: [32m"Enviar WhatsApp Final"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
+                    }
+                ]
+            ]
+        },
+        [1m"Detectar Comprobante"[0m: {
+            [1m"main"[0m: [
+                [
+                    {
+                        [1m"node"[0m: [32m"Descifrar Imagen"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
+                    }
+                ]
+            ]
+        },
+        [1m"Descifrar Imagen"[0m: {
+            [1m"main"[0m: [
+                [
+                    {
+                        [1m"node"[0m: [32m"Enviar a Backend"[0m,
+                        [1m"type"[0m: [32m"main"[0m,
+                        [1m"index"[0m: [33m0[0m
                     }
                 ]
             ]
         }
     },
-    "active": true,
-    "settings": {
-        "executionOrder": "v1"
+    [1m"settings"[0m: {
+        [1m"executionOrder"[0m: [32m"v1"[0m
     },
-    "versionId": "f1cd08bc-f72b-46ff-88a8-d32488a4e8b8",
-    "meta": {
-        "templateCredsSetupCompleted": true,
-        "instanceId": "63923d3b1546553500603716177216e4b1a3a07d9da84952714f5fdc971a4c87"
+    [1m"staticData"[0m: [1;34mnull[0m,
+    [1m"meta"[0m: {
+        [1m"templateCredsSetupCompleted"[0m: [1;34mtrue[0m
     },
-    "id": "iRDPfCwytdD8sFgc",
-    "tags": []
+    [1m"nodeGroups"[0m: [],
+    [1m"pinData"[0m: {},
+    [1m"versionId"[0m: [32m"7e8b208a-3a6c-4e0b-89ef-eff28ee87466"[0m,
+    [1m"activeVersionId"[0m: [32m"7e8b208a-3a6c-4e0b-89ef-eff28ee87466"[0m,
+    [1m"versionCounter"[0m: [33m30[0m,
+    [1m"triggerCount"[0m: [33m1[0m,
+    [1m"sourceWorkflowId"[0m: [1;34mnull[0m,
+    [1m"shared"[0m: [
+        {
+            [1m"updatedAt"[0m: [32m"2026-06-25T21:44:10.804Z"[0m,
+            [1m"createdAt"[0m: [32m"2026-06-25T21:44:10.804Z"[0m,
+            [1m"role"[0m: [32m"workflow:owner"[0m,
+            [1m"workflowId"[0m: [32m"iRDPfCwytdD8sFgc"[0m,
+            [1m"projectId"[0m: [32m"CAHUqZKRVasKKceC"[0m,
+            [1m"project"[0m: {
+                [1m"updatedAt"[0m: [32m"2026-07-06T01:33:21.639Z"[0m,
+                [1m"createdAt"[0m: [32m"2026-06-25T20:26:49.634Z"[0m,
+                [1m"id"[0m: [32m"CAHUqZKRVasKKceC"[0m,
+                [1m"name"[0m: [32m"Nixon Andrade <elnixjo@gmail.com>"[0m,
+                [1m"type"[0m: [32m"personal"[0m,
+                [1m"icon"[0m: [1;34mnull[0m,
+                [1m"description"[0m: [1;34mnull[0m,
+                [1m"customTelemetryTags"[0m: [],
+                [1m"creatorId"[0m: [32m"724bda70-224f-4729-a753-18831f9e4c5c"[0m
+            }
+        }
+    ],
+    [1m"tags"[0m: [],
+    [1m"activeVersion"[0m: {
+        [1m"updatedAt"[0m: [32m"2026-07-06T03:11:56.852Z"[0m,
+        [1m"createdAt"[0m: [32m"2026-07-06T03:11:56.852Z"[0m,
+        [1m"versionId"[0m: [32m"7e8b208a-3a6c-4e0b-89ef-eff28ee87466"[0m,
+        [1m"workflowId"[0m: [32m"iRDPfCwytdD8sFgc"[0m,
+        [1m"nodes"[0m: [
+            {
+                [1m"id"[0m: [32m"92dd9aa1-37fc-4049-b970-6b0ecce3144b"[0m,
+                [1m"name"[0m: [32m"Webhook"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.webhook"[0m,
+                [1m"position"[0m: [
+                    [33m-4368[0m,
+                    [33m1072[0m
+                ],
+                [1m"webhookId"[0m: [32m"d5753f9c-6785-4f2b-aab1-fe3df98c3b6f"[0m,
+                [1m"parameters"[0m: {
+                    [1m"path"[0m: [32m"SOMA"[0m,
+                    [1m"options"[0m: {},
+                    [1m"httpMethod"[0m: [32m"POST"[0m
+                },
+                [1m"typeVersion"[0m: [33m2[0m
+            },
+            {
+                [1m"id"[0m: [32m"4d7fe739-8bb9-45d6-bf64-f376e1ac4529"[0m,
+                [1m"name"[0m: [32m"Extraer Cedula"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.code"[0m,
+                [1m"position"[0m: [
+                    [33m-4144[0m,
+                    [33m1072[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"mode"[0m: [32m"runOnceForEachItem"[0m,
+                    [1m"jsCode"[0m: [32m"const body = $input.item.json.body || $input.item.json;\nlet data = body.data || body;\nif (Array.isArray(data)) data = data[0];\n\nconst msg = data.message?.conversation || data.message?.extendedTextMessage?.text || data.content || '';\nconst regex = /Mi c[e\u00e9]dula es[:\\s]*(\\d{10})/i;\nconst match = msg.match(regex);\n\nif (match && match[1]) {\n  const sender = data.key?.remoteJid || data.from || '';\n  return { json: { cedula: match[1], sender: sender.replace('@s.whatsapp.net', '') } };\n}\nreturn null;"[0m
+                },
+                [1m"typeVersion"[0m: [33m2[0m
+            },
+            {
+                [1m"id"[0m: [32m"bc9c419f-af8a-4d2c-8575-05a8f3656d31"[0m,
+                [1m"name"[0m: [32m"Consultar Usuario"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.postgres"[0m,
+                [1m"position"[0m: [
+                    [33m-3920[0m,
+                    [33m1072[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"query"[0m: [32m"=SELECT id, first_name, second_name, whatsapp_verified FROM users WHERE cedula = '{{ $json.cedula }}'"[0m,
+                    [1m"options"[0m: {},
+                    [1m"operation"[0m: [32m"executeQuery"[0m
+                },
+                [1m"credentials"[0m: {
+                    [1m"postgres"[0m: {
+                        [1m"id"[0m: [32m"e151ad5e-ea4a-4673-914e-2a37db664c74"[0m,
+                        [1m"name"[0m: [32m"Postgres account"[0m
+                    }
+                },
+                [1m"typeVersion"[0m: [33m2.5[0m,
+                [1m"alwaysOutputData"[0m: [1;34mtrue[0m
+            },
+            {
+                [1m"id"[0m: [32m"cc4dc700-38d4-4d46-b9c7-2af729342c1c"[0m,
+                [1m"name"[0m: [32m"Usuario Existe?"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.if"[0m,
+                [1m"position"[0m: [
+                    [33m-3712[0m,
+                    [33m1072[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"options"[0m: {},
+                    [1m"conditions"[0m: {
+                        [1m"options"[0m: {
+                            [1m"leftValue"[0m: [32m""[0m,
+                            [1m"caseSensitive"[0m: [1;34mtrue[0m,
+                            [1m"typeValidation"[0m: [32m"strict"[0m
+                        },
+                        [1m"combinator"[0m: [32m"and"[0m,
+                        [1m"conditions"[0m: [
+                            {
+                                [1m"id"[0m: [32m"c1"[0m,
+                                [1m"operator"[0m: {
+                                    [1m"type"[0m: [32m"string"[0m,
+                                    [1m"operation"[0m: [32m"exists"[0m
+                                },
+                                [1m"leftValue"[0m: [32m"={{ $json.id }}"[0m,
+                                [1m"rightValue"[0m: [32m""[0m
+                            }
+                        ]
+                    }
+                },
+                [1m"typeVersion"[0m: [33m2[0m
+            },
+            {
+                [1m"id"[0m: [32m"ccb7a00f-e307-47fd-9994-6d54c070e309"[0m,
+                [1m"name"[0m: [32m"Ya Verificado?"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.if"[0m,
+                [1m"position"[0m: [
+                    [33m-3488[0m,
+                    [33m976[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"options"[0m: {},
+                    [1m"conditions"[0m: {
+                        [1m"options"[0m: {
+                            [1m"leftValue"[0m: [32m""[0m,
+                            [1m"caseSensitive"[0m: [1;34mtrue[0m,
+                            [1m"typeValidation"[0m: [32m"strict"[0m
+                        },
+                        [1m"combinator"[0m: [32m"and"[0m,
+                        [1m"conditions"[0m: [
+                            {
+                                [1m"id"[0m: [32m"c2"[0m,
+                                [1m"operator"[0m: {
+                                    [1m"type"[0m: [32m"boolean"[0m,
+                                    [1m"operation"[0m: [32m"equals"[0m
+                                },
+                                [1m"leftValue"[0m: [32m"={{ $json.whatsapp_verified }}"[0m,
+                                [1m"rightValue"[0m: [1;34mtrue[0m
+                            }
+                        ]
+                    }
+                },
+                [1m"typeVersion"[0m: [33m2[0m
+            },
+            {
+                [1m"id"[0m: [32m"a2c4df29-e58a-4653-ba97-d852c8c1a0cc"[0m,
+                [1m"name"[0m: [32m"Verificar Usuario"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.postgres"[0m,
+                [1m"position"[0m: [
+                    [33m-3264[0m,
+                    [33m1072[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"query"[0m: [32m"=UPDATE users SET whatsapp_verified = true, updated_at = NOW() WHERE cedula = '{{ $('Extraer Cedula').item.json.cedula }}' RETURNING id, first_name, second_name"[0m,
+                    [1m"options"[0m: {},
+                    [1m"operation"[0m: [32m"executeQuery"[0m
+                },
+                [1m"credentials"[0m: {
+                    [1m"postgres"[0m: {
+                        [1m"id"[0m: [32m"e151ad5e-ea4a-4673-914e-2a37db664c74"[0m,
+                        [1m"name"[0m: [32m"Postgres account"[0m
+                    }
+                },
+                [1m"typeVersion"[0m: [33m2.5[0m
+            },
+            {
+                [1m"id"[0m: [32m"6ff3cc61-1a15-4067-9479-e58a8c052bb7"[0m,
+                [1m"name"[0m: [32m"Generar Respuesta Humana (Nuevo)"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+                [1m"position"[0m: [
+                    [33m-3040[0m,
+                    [33m1072[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"url"[0m: [32m"=http://app-index-digital-driver-zv1w89:3001/humanization/verification?name={{ $json.first_name }}&lastName={{ $json.second_name }}&status=new"[0m,
+                    [1m"options"[0m: {}
+                },
+                [1m"typeVersion"[0m: [33m4.2[0m
+            },
+            {
+                [1m"id"[0m: [32m"29e493fa-6842-421c-bbca-eb305f09ed64"[0m,
+                [1m"name"[0m: [32m"Generar Respuesta Humana (Ya Verif)"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+                [1m"position"[0m: [
+                    [33m-3040[0m,
+                    [33m864[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"url"[0m: [32m"=http://app-index-digital-driver-zv1w89:3001/humanization/verification?name={{ $json.first_name }}&lastName={{ $json.second_name }}&status=verified"[0m,
+                    [1m"options"[0m: {}
+                },
+                [1m"typeVersion"[0m: [33m4.2[0m
+            },
+            {
+                [1m"id"[0m: [32m"8060b19e-4617-4165-8eba-320f4f2378b3"[0m,
+                [1m"name"[0m: [32m"Generar Respuesta Humana (No Existe)"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+                [1m"position"[0m: [
+                    [33m-3488[0m,
+                    [33m1184[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"url"[0m: [32m"http://app-index-digital-driver-zv1w89:3001/humanization/verification?status=not_found"[0m,
+                    [1m"options"[0m: {}
+                },
+                [1m"typeVersion"[0m: [33m4.2[0m
+            },
+            {
+                [1m"id"[0m: [32m"ab3bc2c3-9e74-44f3-a363-e7367d2e088b"[0m,
+                [1m"name"[0m: [32m"Espera Humana"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.wait"[0m,
+                [1m"position"[0m: [
+                    [33m-2816[0m,
+                    [33m976[0m
+                ],
+                [1m"webhookId"[0m: [32m"b47f88b3-f759-4963-982a-799f16ee5809"[0m,
+                [1m"parameters"[0m: {
+                    [1m"unit"[0m: [32m"seconds"[0m,
+                    [1m"amount"[0m: [32m"={{ $json.delaySeconds }}"[0m
+                },
+                [1m"typeVersion"[0m: [33m1[0m
+            },
+            {
+                [1m"id"[0m: [32m"0503da41-df80-4b49-8483-06b5152cc209"[0m,
+                [1m"name"[0m: [32m"Enviar WhatsApp Final"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+                [1m"position"[0m: [
+                    [33m-2592[0m,
+                    [33m976[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"url"[0m: [32m"http://app-bypass-cross-platform-firewall-2xp4ap:8080/message/sendText/SOMA"[0m,
+                    [1m"method"[0m: [32m"POST"[0m,
+                    [1m"options"[0m: {},
+                    [1m"jsonBody"[0m: [32m"={\n  \"number\": \"{{ $('Extraer Cedula').item.json.sender }}\",\n  \"text\": \"{{ $json.text }}\"\n}"[0m,
+                    [1m"sendBody"[0m: [1;34mtrue[0m,
+                    [1m"sendHeaders"[0m: [1;34mtrue[0m,
+                    [1m"specifyBody"[0m: [32m"json"[0m,
+                    [1m"headerParameters"[0m: {
+                        [1m"parameters"[0m: [
+                            {
+                                [1m"name"[0m: [32m"apikey"[0m,
+                                [1m"value"[0m: [32m"KNNQ9Ryfr8AU1FjLW66epXhOPLzm"[0m
+                            }
+                        ]
+                    }
+                },
+                [1m"typeVersion"[0m: [33m4.2[0m
+            },
+            {
+                [1m"id"[0m: [32m"7436dba5-57c1-4ac0-9bb7-15849dc7a65b"[0m,
+                [1m"name"[0m: [32m"Detectar Comprobante"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.code"[0m,
+                [1m"position"[0m: [
+                    [33m-4144[0m,
+                    [33m1300[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"mode"[0m: [32m"runOnceForEachItem"[0m,
+                    [1m"jsCode"[0m: [32m"const body = $input.item.json.body || $input.item.json;\nlet data = body.data || body;\nif (Array.isArray(data)) data = data[0];\n\nconst img = data.message?.imageMessage;\nif (!img) return null;\n\nconst key = data.key || {};\n// Prioridad: participantAlt (telefono real cuando WhatsApp usa LID de privacidad\n// en el grupo) > participant (telefono real en grupos sin LID) > remoteJid (chats\n// 1:1, donde no hay participant/participantAlt y remoteJid YA es el telefono).\nconst senderJid = key.participantAlt || key.participant || key.remoteJid || '';\nconst phone = senderJid.replace(/@.*/, '');\n\nreturn {\n  json: {\n    messageId: key.id || '',\n    remoteJid: key.remoteJid || '',\n    fromMe: !!key.fromMe,\n    phone,\n    caption: img.caption || '',\n    mimetype: img.mimetype || 'image/jpeg',\n  }\n};"[0m
+                },
+                [1m"typeVersion"[0m: [33m2[0m
+            },
+            {
+                [1m"id"[0m: [32m"90304b9f-b6bb-4aa1-bc68-f66381eac98a"[0m,
+                [1m"name"[0m: [32m"Descifrar Imagen"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+                [1m"position"[0m: [
+                    [33m-3900[0m,
+                    [33m1300[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"url"[0m: [32m"http://app-bypass-cross-platform-firewall-2xp4ap:8080/chat/getBase64FromMediaMessage/SOMA"[0m,
+                    [1m"method"[0m: [32m"POST"[0m,
+                    [1m"options"[0m: {},
+                    [1m"jsonBody"[0m: [32m"={\n  \"message\": {\n    \"key\": {\n      \"id\": \"{{ $json.messageId }}\",\n      \"fromMe\": {{ $json.fromMe }},\n      \"remoteJid\": \"{{ $json.remoteJid }}\"\n    }\n  }\n}"[0m,
+                    [1m"sendBody"[0m: [1;34mtrue[0m,
+                    [1m"sendHeaders"[0m: [1;34mtrue[0m,
+                    [1m"specifyBody"[0m: [32m"json"[0m,
+                    [1m"headerParameters"[0m: {
+                        [1m"parameters"[0m: [
+                            {
+                                [1m"name"[0m: [32m"apikey"[0m,
+                                [1m"value"[0m: [32m"KNNQ9Ryfr8AU1FjLW66epXhOPLzm"[0m
+                            }
+                        ]
+                    }
+                },
+                [1m"typeVersion"[0m: [33m4.2[0m
+            },
+            {
+                [1m"id"[0m: [32m"ddb2a7f2-fc5e-44ba-b04c-b7379af75d4f"[0m,
+                [1m"name"[0m: [32m"Enviar a Backend"[0m,
+                [1m"type"[0m: [32m"n8n-nodes-base.httpRequest"[0m,
+                [1m"position"[0m: [
+                    [33m-3650[0m,
+                    [33m1300[0m
+                ],
+                [1m"parameters"[0m: {
+                    [1m"url"[0m: [32m"http://app-index-digital-driver-zv1w89:3001/webhooks/whatsapp-receipt"[0m,
+                    [1m"method"[0m: [32m"POST"[0m,
+                    [1m"options"[0m: {},
+                    [1m"jsonBody"[0m: [32m"={\n  \"messageId\": \"{{ $('Detectar Comprobante').item.json.messageId }}\",\n  \"phone\": \"{{ $('Detectar Comprobante').item.json.phone }}\",\n  \"caption\": \"{{ $('Detectar Comprobante').item.json.caption }}\",\n  \"imageBase64\": \"{{ $json.base64 }}\",\n  \"mimetype\": \"{{ $json.mimetype }}\"\n}"[0m,
+                    [1m"sendBody"[0m: [1;34mtrue[0m,
+                    [1m"sendHeaders"[0m: [1;34mtrue[0m,
+                    [1m"specifyBody"[0m: [32m"json"[0m,
+                    [1m"headerParameters"[0m: {
+                        [1m"parameters"[0m: [
+                            {
+                                [1m"name"[0m: [32m"x-webhook-secret"[0m,
+                                [1m"value"[0m: [32m"f7367c510abbf0f7631dbdfbc6d74401e978251a92ef38e2f150d999e5be4b48"[0m
+                            }
+                        ]
+                    }
+                },
+                [1m"typeVersion"[0m: [33m4.2[0m
+            }
+        ],
+        [1m"connections"[0m: {
+            [1m"Webhook"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Extraer Cedula"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        },
+                        {
+                            [1m"node"[0m: [32m"Detectar Comprobante"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Extraer Cedula"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Consultar Usuario"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Consultar Usuario"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Usuario Existe?"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Usuario Existe?"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Ya Verificado?"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ],
+                    [
+                        {
+                            [1m"node"[0m: [32m"Generar Respuesta Humana (No Existe)"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Ya Verificado?"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Generar Respuesta Humana (Ya Verif)"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ],
+                    [
+                        {
+                            [1m"node"[0m: [32m"Verificar Usuario"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Verificar Usuario"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Generar Respuesta Humana (Nuevo)"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Generar Respuesta Humana (Nuevo)"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Espera Humana"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Generar Respuesta Humana (Ya Verif)"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Espera Humana"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Generar Respuesta Humana (No Existe)"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Espera Humana"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Espera Humana"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Enviar WhatsApp Final"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Detectar Comprobante"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Descifrar Imagen"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            },
+            [1m"Descifrar Imagen"[0m: {
+                [1m"main"[0m: [
+                    [
+                        {
+                            [1m"node"[0m: [32m"Enviar a Backend"[0m,
+                            [1m"type"[0m: [32m"main"[0m,
+                            [1m"index"[0m: [33m0[0m
+                        }
+                    ]
+                ]
+            }
+        },
+        [1m"nodeGroups"[0m: [],
+        [1m"authors"[0m: [32m"Nixon Andrade"[0m,
+        [1m"name"[0m: [1;34mnull[0m,
+        [1m"description"[0m: [1;34mnull[0m,
+        [1m"autosaved"[0m: [1;34mfalse[0m,
+        [1m"workflowPublishHistory"[0m: [
+            {
+                [1m"createdAt"[0m: [32m"2026-07-06T03:11:57.089Z"[0m,
+                [1m"id"[0m: [33m3[0m,
+                [1m"workflowId"[0m: [32m"iRDPfCwytdD8sFgc"[0m,
+                [1m"versionId"[0m: [32m"7e8b208a-3a6c-4e0b-89ef-eff28ee87466"[0m,
+                [1m"event"[0m: [32m"deactivated"[0m,
+                [1m"userId"[0m: [32m"724bda70-224f-4729-a753-18831f9e4c5c"[0m
+            },
+            {
+                [1m"createdAt"[0m: [32m"2026-07-06T03:11:57.135Z"[0m,
+                [1m"id"[0m: [33m4[0m,
+                [1m"workflowId"[0m: [32m"iRDPfCwytdD8sFgc"[0m,
+                [1m"versionId"[0m: [32m"7e8b208a-3a6c-4e0b-89ef-eff28ee87466"[0m,
+                [1m"event"[0m: [32m"activated"[0m,
+                [1m"userId"[0m: [32m"724bda70-224f-4729-a753-18831f9e4c5c"[0m
+            }
+        ]
+    }
 }
