@@ -152,9 +152,11 @@ function extractAmount(cleanLines: string[]): number | undefined {
 
 const KNOWN_BANK_MARKERS = ['pichincha', 'guayaquil', 'produbanco', 'pacífico', 'pacifico', 'internacional', 'banco'];
 
-// Una línea consiste enteramente en 2 a 4 palabras con inicial mayúscula ("Ponce Mendoza
-// Johanna Elizabeth") — heurística para bancos (ej. Guayaquil) que listan nombres de
-// origen/destino sueltos, sin ninguna etiqueta "nombre"/"origen"/"destino" cerca.
+// 1 a 4 palabras con inicial mayúscula y sin dígitos ("Ponce Mendoza Johanna Elizabeth",
+// "Andrade Velez Nixon Josue") — forma común a un nombre de persona en estos comprobantes.
+// Se usa tanto para el fallback de "líneas de nombre sueltas" (Guayaquil) como para
+// validar que lo que sigue a "De "/"A " realmente sea un nombre y no una frase.
+const NAME_WORDS = /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){0,3}$/;
 const BARE_NAME_LINE = /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,3}$/;
 
 export function parseReceiptText(text: string): ParsedReceipt {
@@ -190,12 +192,17 @@ export function parseReceiptText(text: string): ParsedReceipt {
             }
         }
 
-        // Formato "A <nombre>" / "De <nombre>" (ej. app de Banco Pichincha)
-        if (/^de\s+\S/i.test(cleanLines[i]) && !originName) {
-            originName = cleanLines[i].replace(/^de\s+/i, '').trim();
+        // Formato "A <nombre>" / "De <nombre>" (ej. app de Banco Pichincha). Exige que lo
+        // que sigue "parezca" un nombre (palabras con mayúscula inicial, sin dígitos) —
+        // si no, es una frase ("de ahorros... perteneciente a", "del Pacífico") y hay que
+        // dejar el campo vacío en vez de guardar basura con apariencia de dato válido.
+        const deMatch = cleanLines[i].match(/^de\s+(.+)$/i);
+        if (deMatch && !originName && NAME_WORDS.test(deMatch[1].trim())) {
+            originName = deMatch[1].trim();
         }
-        if (/^a\s+\S/i.test(cleanLines[i]) && !destinationName) {
-            destinationName = cleanLines[i].replace(/^a\s+/i, '').trim();
+        const aMatch = cleanLines[i].match(/^a\s+(.+)$/i);
+        if (aMatch && !destinationName && NAME_WORDS.test(aMatch[1].trim())) {
+            destinationName = aMatch[1].trim();
         }
 
         if (line.includes('cuenta') || (line.includes('mero') && !line.includes('correo'))) {
@@ -249,7 +256,10 @@ export function parseReceiptText(text: string): ParsedReceipt {
     };
 }
 
-const APP_SCREENSHOT_MARKERS = ['transferencia exitosa', 'transferencia a otras', 'te han transferido', 'verificar la transacción'];
+const APP_SCREENSHOT_MARKERS = [
+    'transferencia exitosa', 'transferencia a otras', 'te han transferido', 'verificar la transacción',
+    'envío realizado', 'ha enviado',
+];
 const PHYSICAL_PHOTO_MARKERS = ['cnb', 'ruc cnb', 'control', 'documento', 'guarde su recibo', 'cuidar', 'cuenta de ahorros'];
 
 export function classifyReceipt(text: string, parsed: ParsedReceipt): ReceiptClassification {
@@ -262,14 +272,19 @@ export function classifyReceipt(text: string, parsed: ParsedReceipt): ReceiptCla
     if (appMarkerHits > physicalMarkerHits && appMarkerHits > 0) receiptType = 'app_screenshot';
     else if (physicalMarkerHits > 0) receiptType = 'physical_photo';
 
-    const fieldsPresent = [
-        parsed.amount !== undefined,
-        !!parsed.date,
-        !!parsed.bankName,
-        !!parsed.transactionId,
-        !!(parsed.originName || parsed.destinationName),
+    // Monto y nombre pesan más que banco/N° de comprobante: son los campos que
+    // realmente importan para aplicar el pago y para cruzar contra el teléfono de
+    // WhatsApp — un comprobante sin nombre no debería calificar como alta confianza
+    // solo porque el banco y el N° de comprobante sí se identificaron.
+    const weightedFields: Array<[boolean, number]> = [
+        [parsed.amount !== undefined, 2],
+        [!!parsed.date, 1],
+        [!!(parsed.originName || parsed.destinationName), 2],
+        [!!parsed.bankName, 0.5],
+        [!!parsed.transactionId, 0.5],
     ];
-    const fieldScore = fieldsPresent.filter(Boolean).length / fieldsPresent.length;
+    const totalWeight = weightedFields.reduce((sum, [, w]) => sum + w, 0);
+    const fieldScore = weightedFields.reduce((sum, [present, w]) => sum + (present ? w : 0), 0) / totalWeight;
 
     // Las capturas de apps siguen un layout predecible por banco: si se identificó el
     // banco y el tipo de comprobante, la extracción es más confiable que una foto física

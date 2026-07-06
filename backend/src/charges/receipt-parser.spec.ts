@@ -57,6 +57,18 @@ Valor debitado
 $40.91
 `;
 
+// Formato "frase corrida" (Banco del Pacífico) — no contemplado al diseñar el parser,
+// usado para probar qué pasa con un banco/layout nunca visto.
+const PACIFICO_APP = `
+Envío realizado
+Maria Riasco ha enviado $4.00 a la cuenta
+de ahorros 105...8132 perteneciente a
+Nuñez Caisapanta Maria Belen de Banco
+del Pacífico
+Sábado, 13 jun 2026 - 10:10
+Número de comprobante: 7622937
+`;
+
 const PRODUBANCO_APP = `
 Produbanco
 Transferencia exitosa
@@ -117,6 +129,24 @@ describe('parseReceiptText', () => {
         // Ningún nombre extraíble — el matching debe apoyarse en el teléfono de WhatsApp.
         expect(parsed.originName).toBe('');
     });
+
+    it('no inventa un nombre incorrecto en un banco/formato no contemplado (frase corrida, Banco del Pacífico)', () => {
+        const parsed = parseReceiptText(PACIFICO_APP);
+
+        // Monto, fecha, banco y N° de comprobante se extraen bien con heurísticas
+        // genéricas incluso en un formato nunca visto.
+        expect(parsed.amount).toBe(4);
+        expect(parsed.date).toBe('2026-06-13');
+        expect(parsed.bankName).toBe('Banco del Pacífico');
+        expect(parsed.transactionId).toBe('7622937');
+
+        // Bug real encontrado: la línea "de ahorros 105...8132 perteneciente a" empieza
+        // con "de " (la misma pista usada para el formato "De <nombre>" de Pichincha), y
+        // el parser original habría tomado el resto de la línea como si fuera un nombre.
+        // Es preferible dejar el campo vacío a guardar basura con apariencia de dato real.
+        expect(parsed.originName).toBe('');
+        expect(parsed.destinationName).toBe('');
+    });
 });
 
 describe('classifyReceipt', () => {
@@ -135,6 +165,16 @@ describe('classifyReceipt', () => {
         expect(classification.receiptType).toBe('physical_photo');
         expect(classification.confidenceScore).toBeGreaterThan(0.4);
         expect(classification.confidenceScore).toBeLessThan(1);
+    });
+
+    it('mantiene la confianza por debajo del umbral de auto-aplicación cuando falta el nombre, aun con banco/monto/fecha correctos', () => {
+        const parsed = parseReceiptText(PACIFICO_APP);
+        const classification = classifyReceipt(PACIFICO_APP, parsed);
+
+        // El nombre pesa más que banco/N° de comprobante en el score justamente para
+        // que un comprobante sin forma de cruzar identidad no califique como alta
+        // confianza solo porque el resto de los campos se extrajeron bien.
+        expect(classification.confidenceScore).toBeLessThan(0.7);
     });
 
     it('baja la confianza cuando faltan campos clave (comprobante sin nombre de remitente)', () => {
