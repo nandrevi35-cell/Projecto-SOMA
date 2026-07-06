@@ -1,8 +1,17 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import FineExplanationModal from './FineExplanationModal';
-import RevisarPagosModal from './RevisarPagosModal';
-import { CreditCard, Search, ArrowLeft, Calendar, ClipboardCheck, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle } from 'lucide-react';
+import VoucherHistoryModal from './VoucherHistoryModal';
+import MemberPaymentPanel from './MemberPaymentPanel';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle } from 'lucide-react';
+
+interface PendingReceiptSummary {
+    userId: string;
+    intakeId: string;
+    confidenceScore: number | null;
+    parsedAmount: number | null;
+    receiptType: string | null;
+}
 
 interface PagosTabProps {
     fees: Fee[];
@@ -32,7 +41,9 @@ export default function PagosTab({
     setFineExplanation,
 }: PagosTabProps) {
     const [searchQuery, setSearchQuery] = useState('');
-    const [showRevisarPagos, setShowRevisarPagos] = useState(false);
+    const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+    const [pendingReceipts, setPendingReceipts] = useState<PendingReceiptSummary[]>([]);
     const [voucherRefreshTrigger, setVoucherRefreshTrigger] = useState(0);
     // Local fine explanation for this tab's own modal
     const [localFineExplanation, setLocalFineExplanation] = useState<any>(null);
@@ -44,7 +55,20 @@ export default function PagosTab({
         if (fetchFees) fetchFees();
         setVoucherRefreshTrigger(prev => prev + 1);
         setCollectionsRefresh(prev => prev + 1);
+        setSelectedMemberId(null);
     };
+
+    // Comprobantes de WhatsApp detectados y sin resolver, para el badge "Comprobante
+    // detectado" por miembro -- mismo endpoint que usaba RevisarPagosModal.
+    useEffect(() => {
+        if (!groupId) return;
+        let cancelled = false;
+        fetch(`/api/admin/receipt-review/pending-for-group/${groupId}`, { cache: 'no-store' })
+            .then(res => (res.ok ? res.json() : []))
+            .then(data => { if (!cancelled) setPendingReceipts(Array.isArray(data) ? data : []); })
+            .catch(() => { if (!cancelled) setPendingReceipts([]); });
+        return () => { cancelled = true; };
+    }, [groupId, voucherRefreshTrigger]);
 
     // Helpers
     const getMemberFullName = (member: Member | undefined) => {
@@ -168,27 +192,51 @@ export default function PagosTab({
         return filtered;
     }, [members, searchQuery, selectedMonthDate, loans]);
 
-    // Group rows by member for rowSpan rendering
+    // Roster completo: a diferencia de antes (solo miembros con algo pendiente), ahora
+    // se agrupa TODO el roster -- un miembro sin cargos pendientes aparece con `rows: []`
+    // y se renderiza como una única fila "Pagado", en vez de desaparecer de la tabla.
     const groupedByMember = useMemo(() => {
-        const groups: { memberId: string; memberName: string; firstName: string; lastName: string; rows: typeof pendingRows }[] = [];
-        let currentGroup: typeof groups[0] | null = null;
+        const groups: { memberId: string; memberName: string; firstName: string; lastName: string; rows: typeof pendingRows; pendingReceipt: PendingReceiptSummary | null }[] = [];
+        const groupByMemberId = new Map<string, typeof groups[0]>();
 
         pendingRows.forEach(row => {
-            if (!currentGroup || currentGroup.memberId !== row.memberId) {
-                currentGroup = {
+            let group = groupByMemberId.get(row.memberId);
+            if (!group) {
+                group = {
                     memberId: row.memberId,
                     memberName: row.memberName,
                     firstName: row.firstName,
                     lastName: row.lastName,
                     rows: [],
+                    pendingReceipt: pendingReceipts.find(p => p.userId === row.memberId) || null,
                 };
-                groups.push(currentGroup);
+                groupByMemberId.set(row.memberId, group);
+                groups.push(group);
             }
-            currentGroup.rows.push(row);
+            group.rows.push(row);
         });
 
+        const lowerQuery = searchQuery.toLowerCase();
+        members.forEach((m: any) => {
+            const memberId = m.user_id || m.id;
+            if (groupByMemberId.has(memberId)) return; // ya tiene cargos pendientes, ya está en la lista
+
+            const memberName = getMemberFullName(m);
+            if (searchQuery && !memberName.toLowerCase().includes(lowerQuery)) return;
+
+            groups.push({
+                memberId,
+                memberName,
+                firstName: m.first_name || '',
+                lastName: m.last_name || '',
+                rows: [],
+                pendingReceipt: pendingReceipts.find(p => p.userId === memberId) || null,
+            });
+        });
+
+        groups.sort((a, b) => a.memberName.localeCompare(b.memberName));
         return groups;
-    }, [pendingRows]);
+    }, [pendingRows, members, searchQuery, pendingReceipts]);
 
     // Fetch monthly collections from voucher data (real payment dates)
     const selectedMonthString = `${selectedMonthDate.getFullYear()}-${String(selectedMonthDate.getMonth() + 1).padStart(2, '0')}`;
@@ -263,11 +311,11 @@ export default function PagosTab({
                         </div>
                         <div className="flex items-center gap-3">
                             <button
-                                onClick={() => setShowRevisarPagos(true)}
-                                className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-6 py-3 rounded-2xl font-black shadow-xl shadow-slate-900/20 transition-all hover:scale-[1.02] active:scale-95"
+                                onClick={() => setShowHistoryModal(true)}
+                                className="flex items-center gap-2 bg-white text-slate-700 hover:text-slate-900 border border-slate-200 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-slate-300 transition-all active:scale-95"
                             >
-                                <ClipboardCheck className="w-5 h-5" />
-                                Revisar Pagos
+                                <FileText className="w-5 h-5 text-slate-400" />
+                                Historial
                             </button>
                         </div>
                     </div>
@@ -374,17 +422,60 @@ export default function PagosTab({
                                     <td colSpan={4} className="py-24 text-center">
                                         <div className="flex flex-col items-center opacity-30">
                                             <Wallet className="w-16 h-16 mb-4" />
-                                            <p className="text-xl font-bold">Sin pagos pendientes</p>
-                                            <p className="text-sm font-medium">Todos los miembros están al día este mes.</p>
+                                            <p className="text-xl font-bold">Sin miembros en este grupo</p>
                                         </div>
                                     </td>
                                 </tr>
                             ) : (
-                                groupedByMember.map((group) => (
+                                groupedByMember.map((group) => {
+                                    const avatarColor = getAvatarColor(group.firstName, group.lastName);
+                                    const memberCell = (rowSpan: number) => (
+                                        <td className="py-6 px-8" rowSpan={rowSpan}>
+                                            <button
+                                                onClick={() => setSelectedMemberId(group.memberId)}
+                                                className="flex items-center gap-4 text-left w-full group/name"
+                                            >
+                                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm shadow-sm border-2 border-white shrink-0 ${avatarColor}`}>
+                                                    {group.firstName[0]}{group.lastName[0]}
+                                                </div>
+                                                <div>
+                                                    <div className="font-bold text-slate-900 group-hover/name:text-emerald-600 transition-colors">
+                                                        {group.memberName}
+                                                    </div>
+                                                    {group.pendingReceipt && (
+                                                        <div className="flex items-center gap-1 mt-1 text-indigo-600 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-lg w-fit">
+                                                            <MessageCircle className="w-3 h-3" />
+                                                            <span className="text-[10px] font-black uppercase tracking-wider">
+                                                                Comprobante detectado
+                                                                {group.pendingReceipt.parsedAmount !== null && ` · $${group.pendingReceipt.parsedAmount.toFixed(2)}`}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </button>
+                                        </td>
+                                    );
+
+                                    if (group.rows.length === 0) {
+                                        return (
+                                            <tr key={group.memberId} className="hover:bg-slate-50/80 transition-all border-t border-slate-100">
+                                                {memberCell(1)}
+                                                <td className="py-5 px-6 text-center text-slate-300">—</td>
+                                                <td className="py-5 px-8 text-center bg-slate-50/30 text-slate-300">—</td>
+                                                <td className="py-5 px-6 text-center align-middle">
+                                                    <div className="mx-auto w-fit px-4 py-1.5 rounded-xl flex items-center gap-2 shadow-sm border bg-emerald-50 text-emerald-700 border-emerald-100">
+                                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                                        <span className="text-xs font-black uppercase tracking-wider">Pagado</span>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    }
+
+                                    return (
                                     <React.Fragment key={group.memberId}>
                                         {group.rows.map((row, idx) => {
                                             const isFirst = idx === 0;
-                                            const avatarColor = getAvatarColor(group.firstName, group.lastName);
 
                                             // Status: overdue, partial, pending
                                             const isOverdue = row.status === 'overdue' || (row.daysOverdue > 0);
@@ -395,20 +486,7 @@ export default function PagosTab({
                                                     key={`${group.memberId}-${row.chargeId}`}
                                                     className={`hover:bg-slate-50/80 transition-all cursor-default group/row ${isFirst ? 'border-t border-slate-100' : 'border-t border-slate-50'}`}
                                                 >
-                                                    {isFirst && (
-                                                        <td className="py-6 px-8" rowSpan={group.rows.length}>
-                                                            <div className="flex items-center gap-4">
-                                                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm shadow-sm border-2 border-white shrink-0 ${avatarColor}`}>
-                                                                    {group.firstName[0]}{group.lastName[0]}
-                                                                </div>
-                                                                <div>
-                                                                    <div className="font-bold text-slate-900 group-hover/row:text-emerald-600 transition-colors">
-                                                                        {group.memberName}
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </td>
-                                                    )}
+                                                    {isFirst && memberCell(group.rows.length)}
 
                                                     {/* Concept */}
                                                     <td className="py-5 px-6 text-center group/fee">
@@ -484,7 +562,8 @@ export default function PagosTab({
                                             );
                                         })}
                                     </React.Fragment>
-                                ))
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
@@ -498,18 +577,28 @@ export default function PagosTab({
                 groupConfig={groupConfig}
             />
 
-            <RevisarPagosModal
-                isOpen={showRevisarPagos}
-                onClose={() => setShowRevisarPagos(false)}
-                groupId={groupId}
-                members={members}
+            {groupId && (
+                <VoucherHistoryModal
+                    isOpen={showHistoryModal}
+                    onClose={() => setShowHistoryModal(false)}
+                    groupId={groupId}
+                    refreshTrigger={voucherRefreshTrigger}
+                    currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
+                />
+            )}
+
+            <MemberPaymentPanel
+                isOpen={!!selectedMemberId}
+                initialMemberId={selectedMemberId || undefined}
+                onClose={() => setSelectedMemberId(null)}
+                onPaymentComplete={handlePaymentComplete}
                 fees={fees}
+                members={members}
                 groupConfig={groupConfig}
                 currentTime={currentTime}
+                currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
+                groupId={groupId}
                 loans={loans}
-                getAvatarColor={getAvatarColor}
-                onPaymentComplete={handlePaymentComplete}
-                voucherRefreshTrigger={voucherRefreshTrigger}
             />
 
         </div>
