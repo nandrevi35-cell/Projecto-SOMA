@@ -19,6 +19,18 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @Get('pending-for-group/:groupId')
+    async pendingForGroup(@Param('groupId') groupId: string) {
+        return this.receiptReviewService.listPendingForGroup(groupId);
+    }
+
+    @Roles('admin')
+    @Get('pending-for-member/:groupId/:userId')
+    async pendingForMember(@Param('groupId') groupId: string, @Param('userId') userId: string) {
+        return this.receiptReviewService.getPendingForMember(groupId, userId);
+    }
+
+    @Roles('admin')
     @Get(':intakeId/image')
     async getImage(@Param('intakeId') intakeId: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
         const { imagePath, mimetype } = await this.receiptReviewService.getImagePath(intakeId);

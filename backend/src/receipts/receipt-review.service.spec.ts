@@ -5,10 +5,23 @@ function makeDb(rows: any[]) {
     return { query: jest.fn().mockResolvedValue({ rows }) } as any;
 }
 
+function makeAllocation(overrides: any = {}) {
+    return {
+        buildAllocation: jest.fn().mockResolvedValue({
+            allocations: [{ chargeId: 'charge-1', amount: 20.5, fine: 0 }],
+            leftoverAmount: 0,
+            fullyCoveredChargeIds: ['charge-1'],
+            partiallyCoveredChargeId: null,
+            strategy: 'exact_match',
+            ...overrides,
+        }),
+    } as any;
+}
+
 describe('ReceiptReviewService', () => {
     it('lista las decisiones recientes con el límite pedido', async () => {
         const db = makeDb([{ intake_id: 'intake-1' }]);
-        const service = new ReceiptReviewService(db);
+        const service = new ReceiptReviewService(db, makeAllocation());
 
         const result = await service.listRecent(10);
 
@@ -18,7 +31,7 @@ describe('ReceiptReviewService', () => {
 
     it('devuelve la ruta y el mimetype de la imagen de un intake existente', async () => {
         const db = makeDb([{ image_path: '/app/storage/receipts/2026-07-06/x.jpg', mimetype: 'image/jpeg' }]);
-        const service = new ReceiptReviewService(db);
+        const service = new ReceiptReviewService(db, makeAllocation());
 
         const result = await service.getImagePath('intake-1');
 
@@ -27,8 +40,87 @@ describe('ReceiptReviewService', () => {
 
     it('lanza NotFoundException si el intake no existe', async () => {
         const db = makeDb([]);
-        const service = new ReceiptReviewService(db);
+        const service = new ReceiptReviewService(db, makeAllocation());
 
         await expect(service.getImagePath('no-existe')).rejects.toThrow(NotFoundException);
+    });
+
+    describe('listPendingForGroup', () => {
+        it('mapea las filas a PendingReceiptSummary', async () => {
+            const db = makeDb([
+                { matched_user_id: 'user-1', intake_id: 'intake-1', confidence_score: '0.9500', parsed_amount: '20.50', receipt_type: 'app_screenshot' },
+            ]);
+            const service = new ReceiptReviewService(db, makeAllocation());
+
+            const result = await service.listPendingForGroup('group-1');
+
+            expect(result).toEqual([
+                { userId: 'user-1', intakeId: 'intake-1', confidenceScore: 0.95, parsedAmount: 20.5, receiptType: 'app_screenshot' },
+            ]);
+            expect(db.query).toHaveBeenCalledWith(expect.stringContaining('voucher_id IS NULL'), ['group-1']);
+        });
+    });
+
+    describe('getPendingForMember', () => {
+        const RECEIPT_TEXT = [
+            'BANCO PICHINCHA',
+            '¡Transferencia exitosa!',
+            '$ 20,50',
+            'A Andrade Velez Nixon Josue',
+            'El 06 de julio de 2026',
+            'De Andrade Leones Jenny Maribel',
+            'N. de comprobante',
+            '40000001',
+        ].join('\n');
+
+        it('devuelve null si no hay ningún intake sin resolver para ese miembro', async () => {
+            const db = makeDb([]);
+            const service = new ReceiptReviewService(db, makeAllocation());
+
+            const result = await service.getPendingForMember('group-1', 'user-1');
+
+            expect(result).toBeNull();
+        });
+
+        it('re-parsea el texto crudo guardado y recalcula la asignación en vivo con el monto extraído', async () => {
+            const db = makeDb([
+                { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-1', image_path: '/app/storage/receipts/2026-07-06/x.jpg' },
+            ]);
+            const allocation = makeAllocation();
+            const service = new ReceiptReviewService(db, allocation);
+
+            const result = await service.getPendingForMember('group-1', 'user-1');
+
+            expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20.5);
+            expect(result).toMatchObject({
+                intakeId: 'intake-1',
+                imagePath: '/app/storage/receipts/2026-07-06/x.jpg',
+                parsed: {
+                    amount: 20.5,
+                    bankName: 'Banco Pichincha',
+                    transactionId: '40000001',
+                    destinationName: 'Andrade Velez Nixon Josue',
+                    originName: 'Andrade Leones Jenny Maribel',
+                },
+                allocation: {
+                    strategy: 'exact_match',
+                    leftoverAmount: 0,
+                },
+            });
+        });
+
+        it('no llama a buildAllocation si no se pudo extraer un monto del texto', async () => {
+            const db = makeDb([
+                { raw_ocr_text: 'texto sin ningún monto reconocible', intake_id: 'intake-1', image_path: '/x.jpg' },
+            ]);
+            const allocation = makeAllocation();
+            const service = new ReceiptReviewService(db, allocation);
+
+            const result = await service.getPendingForMember('group-1', 'user-1');
+
+            expect(allocation.buildAllocation).not.toHaveBeenCalled();
+            expect(result?.allocation.strategy).toBe('none');
+            expect(result?.parsed.amount).toBeNull();
+        });
     });
 });

@@ -1,5 +1,35 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { AllocationService } from '../charges/allocation.service';
+import { parseReceiptText } from '../charges/receipt-parser';
 import { DatabaseService } from '../database.service';
+
+export interface PendingReceiptSummary {
+    userId: string;
+    intakeId: string;
+    confidenceScore: number | null;
+    parsedAmount: number | null;
+    receiptType: string | null;
+}
+
+export interface PendingReceiptDetail {
+    intakeId: string;
+    imagePath: string;
+    parsed: {
+        amount: number | null;
+        date: string | null;
+        bankName: string | null;
+        transactionId: string | null;
+        originName: string | null;
+        originAccount: string | null;
+        destinationName: string | null;
+        destinationAccount: string | null;
+    };
+    allocation: {
+        strategy: string;
+        allocations: Array<{ chargeId: string; amount: number; fine: number }>;
+        leftoverAmount: number;
+    };
+}
 
 // Vista de lo que el modo sombra decidiría para cada comprobante recibido -- hoy es
 // puramente informativa (nada de esto se aplica solo, ver ShadowModeService), pensada
@@ -7,7 +37,75 @@ import { DatabaseService } from '../database.service';
 // pueda calibrar el umbral de confianza antes de activar la autonomía real (Fase 8).
 @Injectable()
 export class ReceiptReviewService {
-    constructor(private readonly db: DatabaseService) { }
+    constructor(
+        private readonly db: DatabaseService,
+        private readonly allocation: AllocationService,
+    ) { }
+
+    // "Sin resolver" = matcheó a exactamente un miembro (no ambiguo) y todavía no se
+    // aplicó ningún voucher para ese intake (voucher_id IS NULL) -- una vez que
+    // processBatchPayment marca voucher_id, deja de aparecer acá.
+    async listPendingForGroup(groupId: string): Promise<PendingReceiptSummary[]> {
+        const res = await this.db.query(
+            `SELECT d.matched_user_id, i.id AS intake_id, d.confidence_score, d.parsed_amount, d.receipt_type
+             FROM shadow_voucher_decisions d
+             JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
+             WHERE d.matched_group_id = $1 AND d.phone_match_count = 1 AND i.voucher_id IS NULL
+             ORDER BY i.received_at DESC`,
+            [groupId],
+        );
+        return res.rows.map((row: any) => ({
+            userId: row.matched_user_id,
+            intakeId: row.intake_id,
+            confidenceScore: row.confidence_score !== null ? Number(row.confidence_score) : null,
+            parsedAmount: row.parsed_amount !== null ? Number(row.parsed_amount) : null,
+            receiptType: row.receipt_type,
+        }));
+    }
+
+    async getPendingForMember(groupId: string, userId: string): Promise<PendingReceiptDetail | null> {
+        const res = await this.db.query(
+            `SELECT d.raw_ocr_text, i.id AS intake_id, i.image_path
+             FROM shadow_voucher_decisions d
+             JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
+             WHERE d.matched_group_id = $1 AND d.matched_user_id = $2
+               AND d.phone_match_count = 1 AND i.voucher_id IS NULL
+             ORDER BY i.received_at DESC
+             LIMIT 1`,
+            [groupId, userId],
+        );
+        if (res.rows.length === 0) return null;
+
+        const row = res.rows[0];
+        // Se re-parsea el texto crudo en vez de confiar en las columnas ya guardadas en
+        // shadow_voucher_decisions -- esas solo tienen un subconjunto de campos (no
+        // origin/destination name/account), y así se evita duplicar el almacenamiento.
+        const parsed = parseReceiptText(row.raw_ocr_text || '');
+
+        const allocationResult = parsed.amount !== undefined
+            ? await this.allocation.buildAllocation(userId, groupId, parsed.amount)
+            : { strategy: 'none' as const, allocations: [], leftoverAmount: 0, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null };
+
+        return {
+            intakeId: row.intake_id,
+            imagePath: row.image_path,
+            parsed: {
+                amount: parsed.amount ?? null,
+                date: parsed.date || null,
+                bankName: parsed.bankName || null,
+                transactionId: parsed.transactionId || null,
+                originName: parsed.originName || null,
+                originAccount: parsed.originAccount || null,
+                destinationName: parsed.destinationName || null,
+                destinationAccount: parsed.destinationAccount || null,
+            },
+            allocation: {
+                strategy: allocationResult.strategy,
+                allocations: allocationResult.allocations,
+                leftoverAmount: allocationResult.leftoverAmount,
+            },
+        };
+    }
 
     async listRecent(limit = 50) {
         const res = await this.db.query(
