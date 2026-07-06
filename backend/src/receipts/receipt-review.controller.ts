@@ -1,0 +1,37 @@
+import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
+import { createReadStream } from 'fs';
+import { resolve } from 'path';
+import type { Response } from 'express';
+import { Roles } from '../common/decorators/roles.decorator';
+import { ReceiptReviewService } from './receipt-review.service';
+
+const RECEIPTS_STORAGE_PATH = resolve(process.env.RECEIPTS_STORAGE_PATH || '/app/storage/receipts');
+
+@Controller('receipt-review')
+export class ReceiptReviewController {
+    constructor(private readonly receiptReviewService: ReceiptReviewService) { }
+
+    @Roles('admin')
+    @Get('pending')
+    async listPending(@Query('limit') limit?: string) {
+        const parsedLimit = Math.min(Number(limit) || 50, 200);
+        return this.receiptReviewService.listRecent(parsedLimit);
+    }
+
+    @Roles('admin')
+    @Get(':intakeId/image')
+    async getImage(@Param('intakeId') intakeId: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+        const { imagePath, mimetype } = await this.receiptReviewService.getImagePath(intakeId);
+
+        // Defensa en profundidad: image_path lo genera nuestro propio código de ingesta,
+        // nunca el usuario directamente, pero igual se verifica que resuelva dentro del
+        // volumen de comprobantes antes de abrirlo.
+        const resolvedPath = resolve(imagePath);
+        if (!resolvedPath.startsWith(RECEIPTS_STORAGE_PATH)) {
+            throw new Error('Ruta de imagen fuera del volumen de comprobantes');
+        }
+
+        res.set({ 'Content-Type': mimetype || 'application/octet-stream' });
+        return new StreamableFile(createReadStream(resolvedPath));
+    }
+}
