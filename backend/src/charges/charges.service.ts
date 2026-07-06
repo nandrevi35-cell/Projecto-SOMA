@@ -545,7 +545,8 @@ export class ChargesService {
         destinationAccount?: string,
         bankName?: string,
         rawText?: string,
-        groupId?: string
+        groupId?: string,
+        intakeId?: string
     }) {
         const client = await this.db.getClient();
         try {
@@ -553,15 +554,36 @@ export class ChargesService {
 
             const voucherDate = dto.paidAt ? new Date(dto.paidAt) : new Date();
 
+            // Solo cuando el pago viene de un comprobante de WhatsApp ya detectado por
+            // el sistema automático (Revisar Pagos -> "comprobante detectado") se
+            // clasifica distinto y se guarda la imagen ya recibida. En cualquier otro
+            // caso -- el 100% de los pagos manuales, igual que siempre -- quedan
+            // exactamente los mismos valores que ya se usaban (sin imagen, manual/
+            // admin_manual), no cambia nada del comportamiento existente.
+            let imageUrl: string | null = null;
+            let source = 'admin_manual';
+            let status = 'manual';
+            if (dto.intakeId) {
+                const intakeRes = await client.query(
+                    'SELECT image_path FROM whatsapp_receipt_intakes WHERE id = $1',
+                    [dto.intakeId],
+                );
+                if (intakeRes.rows.length > 0) {
+                    imageUrl = intakeRes.rows[0].image_path;
+                    source = 'whatsapp_auto';
+                    status = 'auto_matched';
+                }
+            }
+
             const vRes = await client.query(
                 `INSERT INTO vouchers (
-                    url, amount, notes, date, 
-                    transaction_id, origin_name, origin_account, 
+                    url, amount, notes, date,
+                    transaction_id, origin_name, origin_account,
                     destination_name, destination_account, bank_name, raw_text,
-                    group_id,
+                    group_id, image_url, source, status,
                     created_at
-                ) 
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW()) 
+                )
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
                  RETURNING id`,
                 [
                     null, // dto.voucherUrl || '' --> Stop storing voucher images
@@ -575,7 +597,10 @@ export class ChargesService {
                     dto.destinationAccount || null,
                     dto.bankName || null,
                     null, // dto.rawText || null --> Stop storing OCR raw text
-                    dto.groupId || null
+                    dto.groupId || null,
+                    imageUrl,
+                    source,
+                    status,
                 ]
             );
             const voucherId = vRes.rows[0].id;
@@ -621,6 +646,15 @@ export class ChargesService {
                 params.push(item.id);
 
                 await client.query(updateQuery, params);
+            }
+
+            if (dto.intakeId) {
+                // Marca el comprobante como resuelto -- deja de aparecer como
+                // pendiente en el roster de "Revisar Pagos" la próxima vez.
+                await client.query(
+                    'UPDATE whatsapp_receipt_intakes SET voucher_id = $1 WHERE id = $2',
+                    [voucherId, dto.intakeId],
+                );
             }
 
             await client.query('COMMIT');

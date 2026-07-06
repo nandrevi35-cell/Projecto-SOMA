@@ -92,6 +92,14 @@ export class BatchPayDto {
     @IsOptional()
     @IsUUID()
     groupId?: string;
+
+    // Presente solo cuando el pago viene de un comprobante de WhatsApp ya detectado y
+    // matcheado por el sistema automático (ver ReceiptReviewService.getPendingForMember) --
+    // permite marcar ese intake como resuelto y clasificar el voucher como whatsapp_auto
+    // en vez del manual/admin_manual por defecto.
+    @IsOptional()
+    @IsUUID()
+    intakeId?: string;
 }
 
 export class UpdateChargeStatusDto {
