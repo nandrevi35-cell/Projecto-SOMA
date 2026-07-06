@@ -28,7 +28,7 @@ function charge(overrides: Partial<{ id: string; type: string; amount: number; p
 }
 
 describe('AllocationService.buildAllocation', () => {
-    it('cubre exacto un único cargo pendiente sin dejar resto', async () => {
+    it('cubre exacto un único cargo pendiente sin dejar resto (estrategia exact_match)', async () => {
         const db = makeDb([charge({ amount: 20 })]);
         const service = new AllocationService(db);
 
@@ -38,9 +38,10 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.leftoverAmount).toBe(0);
         expect(result.fullyCoveredChargeIds).toEqual(['charge-1']);
         expect(result.partiallyCoveredChargeId).toBeNull();
+        expect(result.strategy).toBe('exact_match');
     });
 
-    it('deja un cargo como parcialmente cubierto cuando el monto no alcanza', async () => {
+    it('deja un cargo como parcialmente cubierto cuando el monto no alcanza y no hay combinación exacta', async () => {
         const db = makeDb([charge({ id: 'charge-1', amount: 50 })]);
         const service = new AllocationService(db);
 
@@ -50,9 +51,10 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.leftoverAmount).toBe(0);
         expect(result.fullyCoveredChargeIds).toEqual([]);
         expect(result.partiallyCoveredChargeId).toBe('charge-1');
+        expect(result.strategy).toBe('sequential_fill');
     });
 
-    it('aplica el monto a los cargos más antiguos primero, repartiendo entre varios', async () => {
+    it('reparte por antigüedad cuando no hay ninguna combinación exacta posible', async () => {
         const db = makeDb([
             charge({ id: 'charge-old', amount: 15, due_date: '2026-01-01' }),
             charge({ id: 'charge-new', amount: 30, due_date: '2026-06-01' }),
@@ -68,6 +70,7 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.fullyCoveredChargeIds).toEqual(['charge-old']);
         expect(result.partiallyCoveredChargeId).toBe('charge-new');
         expect(result.leftoverAmount).toBe(0);
+        expect(result.strategy).toBe('sequential_fill');
     });
 
     it('deja como sobrante lo que excede los cargos pendientes, sin inventar a qué aplicarlo', async () => {
@@ -81,7 +84,7 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.fullyCoveredChargeIds).toEqual(['charge-1']);
     });
 
-    it('calcula la multa en vivo solo cuando el pago deja el cargo saldado, usando modules_config del grupo', async () => {
+    it('calcula la multa en vivo cuando el pago exacto deja el cargo saldado, usando modules_config del grupo', async () => {
         const db = makeDb(
             [charge({ amount: 20, due_date: '2026-06-01', type: 'fees' })], // vencido respecto a NOW (2026-07-06)
             { fees: { fineType: 'fixed', fineAmount: '5' } },
@@ -91,6 +94,7 @@ describe('AllocationService.buildAllocation', () => {
         const result = await service.buildAllocation('user-1', 'group-1', 20, NOW);
 
         expect(result.allocations).toEqual([{ chargeId: 'charge-1', amount: 20, fine: 5 }]);
+        expect(result.strategy).toBe('exact_match');
     });
 
     it('no calcula multa si el pago solo cubre parcialmente el cargo, aunque esté vencido', async () => {
@@ -125,5 +129,62 @@ describe('AllocationService.buildAllocation', () => {
 
         expect(result.allocations).toEqual([]);
         expect(result.leftoverAmount).toBe(20);
+        expect(result.strategy).toBe('none');
+    });
+
+    describe('escenario: un cargo viejo chico no debe "comerse" un pago exacto de otro cargo', () => {
+        it('paga completo el aporte del período actual y deja intacto (sin tocar) un gestión viejo pendiente', async () => {
+            // Exactamente el caso descrito: gestión de un mes anterior sin pagar ($0.50,
+            // más antiguo) + aporte de julio ($20, más nuevo). El socio manda $20 exactos
+            // pensando que cubre solo su aporte. Un reparto ciego por antigüedad tomaría
+            // $0.50 del gestión primero y dejaría el aporte en partial ($19.50/$20),
+            // generando una multa espuria sobre el aporte por culpa del gestión viejo.
+            const db = makeDb([
+                charge({ id: 'gestion-viejo', type: 'adminFee', amount: 0.5, due_date: '2026-06-01' }),
+                charge({ id: 'aporte-julio', type: 'fees', amount: 20, due_date: '2026-07-15' }),
+            ]);
+            const service = new AllocationService(db);
+
+            const result = await service.buildAllocation('user-1', 'group-1', 20, NOW);
+
+            expect(result.strategy).toBe('exact_match');
+            expect(result.allocations).toEqual([{ chargeId: 'aporte-julio', amount: 20, fine: 0 }]);
+            expect(result.fullyCoveredChargeIds).toEqual(['aporte-julio']);
+            expect(result.partiallyCoveredChargeId).toBeNull();
+            expect(result.leftoverAmount).toBe(0);
+            // El gestión viejo NO aparece en las asignaciones -- queda tal cual estaba.
+            expect(result.allocations.find((a) => a.chargeId === 'gestion-viejo')).toBeUndefined();
+        });
+
+        it('cubre ambos cargos completos cuando el comprobante es exactamente la suma de los dos (aporte + gestión)', async () => {
+            const db = makeDb([
+                charge({ id: 'gestion-viejo', type: 'adminFee', amount: 0.5, due_date: '2026-06-01' }),
+                charge({ id: 'aporte-julio', type: 'fees', amount: 20, due_date: '2026-07-15' }),
+            ]);
+            const service = new AllocationService(db);
+
+            const result = await service.buildAllocation('user-1', 'group-1', 20.5, NOW);
+
+            expect(result.strategy).toBe('exact_match');
+            expect(result.fullyCoveredChargeIds.sort()).toEqual(['aporte-julio', 'gestion-viejo']);
+            expect(result.partiallyCoveredChargeId).toBeNull();
+            expect(result.leftoverAmount).toBe(0);
+        });
+
+        it('cuando hay varias combinaciones exactas posibles, prefiere la que cubre el cargo ya vencido', async () => {
+            // Dos cargos de $20 (mismo monto): uno vencido (más antiguo) y uno futuro sin
+            // vencer, más un tercero de $20 no relacionado. Un pago de $20 podría cubrir
+            // cualquiera de los dos primeros con el mismo resultado numérico, pero debe
+            // preferir el que ya está vencido/en riesgo de multa.
+            const db = makeDb([
+                charge({ id: 'vencido', amount: 20, due_date: '2026-01-01' }), // vencido
+                charge({ id: 'futuro', amount: 20, due_date: '2099-01-01' }), // no vencido
+            ]);
+            const service = new AllocationService(db);
+
+            const result = await service.buildAllocation('user-1', 'group-1', 20, NOW);
+
+            expect(result.fullyCoveredChargeIds).toEqual(['vencido']);
+        });
     });
 });
