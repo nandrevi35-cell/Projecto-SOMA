@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useMemo, useCallback } from 'react';
-import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2 } from 'lucide-react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2, Upload, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig } from '@/utils/financialUtils';
+import ReceiptOCRModal from './ReceiptOCRModal';
 
 interface ExtractedReceiptData {
     transactionId: string;
@@ -21,7 +22,6 @@ interface ExtractedReceiptData {
 interface MemberPaymentPanelProps {
     isOpen: boolean;
     onClose: () => void;
-    receiptData: ExtractedReceiptData | null;
     fees: Fee[];
     members: Member[];
     groupConfig: any;
@@ -29,8 +29,10 @@ interface MemberPaymentPanelProps {
     currentPeriod: string;
     onPaymentComplete?: () => void;
     groupId?: string;
-    receiptImage?: string | null;
     loans?: any[];
+    // Al venir de "Revisar Pagos" el miembro ya está elegido -- salta la pantalla de
+    // selección y dispara el auto-fetch de un comprobante de WhatsApp pendiente.
+    initialMemberId?: string;
 }
 
 interface PaymentAllocation {
@@ -42,7 +44,6 @@ interface PaymentAllocation {
 export default function MemberPaymentPanel({
     isOpen,
     onClose,
-    receiptData,
     fees,
     members,
     groupConfig,
@@ -50,8 +51,8 @@ export default function MemberPaymentPanel({
     currentPeriod,
     onPaymentComplete,
     groupId,
-    receiptImage,
     loans = [],
+    initialMemberId,
 }: MemberPaymentPanelProps) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -61,7 +62,58 @@ export default function MemberPaymentPanel({
     const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
     const [editAmount, setEditAmount] = useState('');
 
+    // El comprobante ya no llega como prop desde PagosTab: o se auto-detecta (comprobante
+    // de WhatsApp pendiente para el miembro preseleccionado) o el admin lo sube a mano
+    // acá mismo con "Subir comprobante" -- ver los dos efectos/handlers más abajo.
+    const [receiptData, setReceiptData] = useState<ExtractedReceiptData | null>(null);
+    const [receiptImage, setReceiptImage] = useState<string | null>(null);
+    const [intakeId, setIntakeId] = useState<string | null>(null);
+    const [showReceiptModal, setShowReceiptModal] = useState(false);
+    const [isLoadingPendingReceipt, setIsLoadingPendingReceipt] = useState(false);
+
     const receiptAmount = receiptData?.amount || 0;
+
+    // Al abrir con un miembro ya elegido (desde "Revisar Pagos"): saltar la pantalla de
+    // selección y buscar si el sistema automático ya detectó un comprobante de WhatsApp
+    // para esa persona en este grupo -- si lo hay, se pre-llena todo (monto, banco,
+    // imagen, asignación ya calculada) y el admin solo tiene que confirmar.
+    useEffect(() => {
+        if (!isOpen || !initialMemberId || !groupId) return;
+        setSelectedMemberId(initialMemberId);
+
+        let cancelled = false;
+        setIsLoadingPendingReceipt(true);
+
+        fetch(`/api/admin/receipt-review/pending-for-member?groupId=${groupId}&userId=${initialMemberId}`, { cache: 'no-store' })
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => {
+                if (cancelled || !data) return;
+
+                setReceiptData({
+                    transactionId: data.parsed.transactionId || '',
+                    amount: data.parsed.amount ?? undefined,
+                    date: data.parsed.date || '',
+                    originName: data.parsed.originName || '',
+                    originAccount: data.parsed.originAccount || '',
+                    destinationName: data.parsed.destinationName || '',
+                    destinationAccount: data.parsed.destinationAccount || '',
+                    bankName: data.parsed.bankName || '',
+                    rawText: '',
+                });
+                setReceiptImage(`/api/admin/receipt-review/${data.intakeId}/image`);
+                setIntakeId(data.intakeId);
+
+                const preAllocations: Record<string, PaymentAllocation> = {};
+                (data.allocation?.allocations || []).forEach((a: { chargeId: string; amount: number; fine: number }) => {
+                    preAllocations[a.chargeId] = { feeId: a.chargeId, amount: a.amount, maxAmount: a.amount + a.fine };
+                });
+                if (Object.keys(preAllocations).length > 0) setAllocations(preAllocations);
+            })
+            .catch(() => { /* sin comprobante detectado -- el admin sigue manual, no es un error */ })
+            .finally(() => { if (!cancelled) setIsLoadingPendingReceipt(false); });
+
+        return () => { cancelled = true; };
+    }, [isOpen, initialMemberId, groupId]);
 
     // Fine calculation logic moved to src/utils/financialUtils.ts
 
@@ -356,12 +408,17 @@ export default function MemberPaymentPanel({
         setExpandedPeriods(new Set());
         setAllocations({});
         setEditingFeeId(null);
+        setReceiptData(null);
+        setReceiptImage(null);
+        setIntakeId(null);
+        setShowReceiptModal(false);
         onClose();
     };
 
-    if (!isOpen || !receiptData) return null;
+    if (!isOpen) return null;
 
     return (
+        <>
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={handleClose}>
             <div
                 className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
@@ -373,7 +430,7 @@ export default function MemberPaymentPanel({
                         <div className="flex items-center gap-3">
                             {selectedMemberId && (
                                 <button
-                                    onClick={() => { setSelectedMemberId(null); setAllocations({}); setEditingFeeId(null); }}
+                                    onClick={() => { setSelectedMemberId(null); setAllocations({}); setEditingFeeId(null); setReceiptData(null); setReceiptImage(null); setIntakeId(null); }}
                                     className="p-2 hover:bg-white rounded-lg transition-colors"
                                 >
                                     <ArrowLeft className="w-5 h-5 text-slate-500" />
@@ -389,22 +446,51 @@ export default function MemberPaymentPanel({
                     </div>
 
                     {/* Receipt mini-summary */}
-                    <div className="flex items-center gap-5 bg-white rounded-xl px-5 py-3 border border-emerald-100">
-                        <div>
-                            <span className="text-xs text-slate-400 font-bold">Comprobante</span>
-                            <p className="text-slate-800 font-black text-base">{receiptData.transactionId || '—'}</p>
+                    {selectedMemberId && (
+                        <div className="flex items-center gap-4 bg-white rounded-xl px-5 py-3 border border-emerald-100 min-h-[4.25rem]">
+                            {isLoadingPendingReceipt ? (
+                                <div className="flex items-center gap-2 text-slate-400 text-sm font-bold py-1">
+                                    <Loader2 className="w-4 h-4 animate-spin" /> Buscando comprobante de WhatsApp...
+                                </div>
+                            ) : receiptData ? (
+                                <>
+                                    {receiptImage && (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img src={receiptImage} alt="Comprobante" className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0" />
+                                    )}
+                                    <div>
+                                        <span className="text-xs text-slate-400 font-bold">Comprobante</span>
+                                        <p className="text-slate-800 font-black text-base">{receiptData.transactionId || '—'}</p>
+                                    </div>
+                                    <div className="w-px h-10 bg-slate-100" />
+                                    <div>
+                                        <span className="text-xs text-slate-400 font-bold">Monto</span>
+                                        <p className="text-emerald-700 font-black text-base">${receiptData.amount?.toFixed(2) || '—'}</p>
+                                    </div>
+                                    <div className="w-px h-10 bg-slate-100" />
+                                    <div className="flex-1 min-w-0">
+                                        <span className="text-xs text-slate-400 font-bold">Origen</span>
+                                        <p className="text-slate-700 font-bold text-base truncate">{receiptData.originName || '—'}</p>
+                                    </div>
+                                    {intakeId && (
+                                        <div className="flex items-center gap-1 text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full text-xs font-bold shrink-0">
+                                            <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <div className="flex items-center justify-between w-full gap-3">
+                                    <p className="text-sm text-slate-400 font-medium">Sin comprobante detectado — podés registrar el pago manualmente.</p>
+                                    <button
+                                        onClick={() => setShowReceiptModal(true)}
+                                        className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-white text-xs font-bold rounded-xl hover:bg-slate-900 transition-colors shrink-0"
+                                    >
+                                        <Upload className="w-3.5 h-3.5" /> Subir comprobante
+                                    </button>
+                                </div>
+                            )}
                         </div>
-                        <div className="w-px h-10 bg-slate-100" />
-                        <div>
-                            <span className="text-xs text-slate-400 font-bold">Monto</span>
-                            <p className="text-emerald-700 font-black text-base">${receiptData.amount?.toFixed(2) || '—'}</p>
-                        </div>
-                        <div className="w-px h-10 bg-slate-100" />
-                        <div className="flex-1 min-w-0">
-                            <span className="text-xs text-slate-400 font-bold">Origen</span>
-                            <p className="text-slate-700 font-bold text-base truncate">{receiptData.originName || '—'}</p>
-                        </div>
-                    </div>
+                    )}
                 </div>
 
                 {/* Body */}
@@ -431,7 +517,7 @@ export default function MemberPaymentPanel({
                                     return (
                                         <button
                                             key={member.id}
-                                            onClick={() => setSelectedMemberId(member.id)}
+                                            onClick={() => { setSelectedMemberId(member.id); setReceiptData(null); setReceiptImage(null); setIntakeId(null); }}
                                             className="w-full px-6 py-4 flex items-center gap-4 hover:bg-emerald-50/40 transition-all text-left group"
                                         >
                                             <div className="relative flex-shrink-0">
@@ -747,7 +833,8 @@ export default function MemberPaymentPanel({
                                         destinationAccount: receiptData?.destinationAccount,
                                         bankName: receiptData?.bankName,
                                         rawText: null,
-                                        groupId: groupId
+                                        groupId: groupId,
+                                        intakeId: intakeId ?? undefined
                                     };
 
                                     const res = await fetch('/api/admin/charges/batch-pay', {
@@ -788,5 +875,23 @@ export default function MemberPaymentPanel({
                 )}
             </div>
         </div>
+
+        <ReceiptOCRModal
+            isOpen={showReceiptModal}
+            onClose={() => setShowReceiptModal(false)}
+            onDataExtracted={(data, imageFile) => {
+                setReceiptData(data);
+                setIntakeId(null); // subida manual, no está ligado a un comprobante de WhatsApp
+                if (imageFile) {
+                    const reader = new FileReader();
+                    reader.onloadend = () => setReceiptImage(reader.result as string);
+                    reader.readAsDataURL(imageFile);
+                } else {
+                    setReceiptImage(null);
+                }
+                setShowReceiptModal(false);
+            }}
+        />
+        </>
     );
 }
