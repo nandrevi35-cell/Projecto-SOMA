@@ -559,7 +559,7 @@ export class ChargesService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            });
+            }, { priority: 'high' });
         } catch (error) {
             this.logger.error(`notifyVoucherDeleted falló para usuario ${userId}`, error as Error);
         }
@@ -1521,7 +1521,7 @@ export class ChargesService {
             const pendingAmount = roundCents(Number(pendingRes.rows[0].pending));
 
             const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
-            const { text: baseText } = this.humanization.getResponse(subtype, {
+            const { text: baseText, delaySeconds } = this.humanization.getResponse(subtype, {
                 firstName: firstName || 'Usuario',
                 amount: paidAmount,
                 pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
@@ -1561,7 +1561,7 @@ export class ChargesService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            });
+            }, { priority: 'high', delaySeconds: Math.min(45, delaySeconds) });
 
             await this.db.query('UPDATE whatsapp_receipt_intakes SET notified_at = NOW() WHERE id = $1', [intakeId]);
         } catch (error) {
