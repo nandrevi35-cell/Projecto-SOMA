@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2, Upload, MessageCircle } from 'lucide-react';
+import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2, Upload, MessageCircle, ZoomIn } from 'lucide-react';
 import { toast } from 'sonner';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig } from '@/utils/financialUtils';
 import ReceiptOCRModal from './ReceiptOCRModal';
+import ImageLightbox from '@/components/common/ImageLightbox';
 
 interface ExtractedReceiptData {
     transactionId: string;
@@ -70,6 +71,7 @@ export default function MemberPaymentPanel({
     const [intakeId, setIntakeId] = useState<string | null>(null);
     const [showReceiptModal, setShowReceiptModal] = useState(false);
     const [isLoadingPendingReceipt, setIsLoadingPendingReceipt] = useState(false);
+    const [showImageLightbox, setShowImageLightbox] = useState(false);
 
     const receiptAmount = receiptData?.amount || 0;
 
@@ -455,8 +457,18 @@ export default function MemberPaymentPanel({
                             ) : receiptData ? (
                                 <>
                                     {receiptImage && (
-                                        // eslint-disable-next-line @next/next/no-img-element
-                                        <img src={receiptImage} alt="Comprobante" className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0" />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowImageLightbox(true)}
+                                            className="relative w-14 h-14 rounded-lg overflow-hidden border border-slate-200 shrink-0 group/thumb"
+                                            title="Ver comprobante completo"
+                                        >
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img src={receiptImage} alt="Comprobante" className="w-full h-full object-cover" />
+                                            <div className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/40 flex items-center justify-center transition-all">
+                                                <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover/thumb:opacity-100 transition-opacity" />
+                                            </div>
+                                        </button>
                                     )}
                                     <div>
                                         <span className="text-xs text-slate-400 font-bold">Comprobante</span>
@@ -875,6 +887,12 @@ export default function MemberPaymentPanel({
                 )}
             </div>
         </div>
+
+        <ImageLightbox
+            isOpen={showImageLightbox && !!receiptImage}
+            onClose={() => setShowImageLightbox(false)}
+            src={receiptImage || ''}
+        />
 
         <ReceiptOCRModal
             isOpen={showReceiptModal}

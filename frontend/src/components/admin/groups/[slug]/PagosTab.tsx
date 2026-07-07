@@ -3,7 +3,7 @@ import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import FineExplanationModal from './FineExplanationModal';
 import VoucherHistoryModal from './VoucherHistoryModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle } from 'lucide-react';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X } from 'lucide-react';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -50,6 +50,23 @@ export default function PagosTab({
     // Monthly collection summary from voucher data
     const [monthlySummary, setMonthlySummary] = useState({ cuotas: 0, gestion: 0, agasajo: 0, capital: 0, interes: 0, multas: 0 });
     const [collectionsRefresh, setCollectionsRefresh] = useState(0);
+
+    // Descarte auditable de un comprobante detectado por error (duplicado, ilegible, de
+    // otro grupo) -- nunca se borra el registro, solo deja de aparecer como pendiente.
+    const handleDismissReceipt = async (intakeId: string) => {
+        const reason = window.prompt('Motivo del descarte (ej. duplicado, ilegible, no corresponde a este grupo):', '');
+        if (reason === null) return;
+        try {
+            const res = await fetch(`/api/admin/receipt-review/${intakeId}/dismiss`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason: reason || 'Sin motivo especificado' }),
+            });
+            if (res.ok) setVoucherRefreshTrigger(prev => prev + 1);
+        } catch (err) {
+            console.error('Failed to dismiss receipt:', err);
+        }
+    };
 
     const handlePaymentComplete = () => {
         if (fetchFees) fetchFees();
@@ -442,17 +459,25 @@ export default function PagosTab({
                                                     <div className="font-bold text-slate-900 group-hover/name:text-emerald-600 transition-colors">
                                                         {group.memberName}
                                                     </div>
-                                                    {group.pendingReceipt && (
-                                                        <div className="flex items-center gap-1 mt-1 text-indigo-600 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-lg w-fit">
-                                                            <MessageCircle className="w-3 h-3" />
-                                                            <span className="text-[10px] font-black uppercase tracking-wider">
-                                                                Comprobante detectado
-                                                                {group.pendingReceipt.parsedAmount !== null && ` · $${group.pendingReceipt.parsedAmount.toFixed(2)}`}
-                                                            </span>
-                                                        </div>
-                                                    )}
                                                 </div>
                                             </button>
+                                            {group.pendingReceipt && (
+                                                <div className="flex items-center gap-1 mt-1 ml-16 text-indigo-600 bg-indigo-50 border border-indigo-100 pl-2 pr-1 py-0.5 rounded-lg w-fit">
+                                                    <MessageCircle className="w-3 h-3" />
+                                                    <span className="text-[10px] font-black uppercase tracking-wider">
+                                                        Comprobante detectado
+                                                        {group.pendingReceipt.parsedAmount !== null && ` · $${group.pendingReceipt.parsedAmount.toFixed(2)}`}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDismissReceipt(group.pendingReceipt!.intakeId)}
+                                                        className="ml-1 text-indigo-400 hover:text-rose-600 transition-colors"
+                                                        title="Descartar comprobante"
+                                                    >
+                                                        <X className="w-3 h-3" />
+                                                    </button>
+                                                </div>
+                                            )}
                                         </td>
                                     );
 
