@@ -157,7 +157,8 @@ export class GroupsService {
                             'created_at', u.created_at,
                             'family_head_id', gm.family_head_id,
                             'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END,
-                            'notification_mode', gm.notification_mode
+                            'notification_mode', gm.notification_mode,
+                            'is_group_admin', gm.is_group_admin
                         ) ORDER BY u.second_name ASC
                     ) FILTER (WHERE u.id IS NOT NULL), 
                     '[]'
@@ -291,6 +292,45 @@ export class GroupsService {
             console.error('Error setting notification mode:', error);
             throw new BadRequestException('Error al configurar el modo de notificación');
         }
+    }
+
+    // "Administrador del grupo" (Fase 8C): en vez de un número de WhatsApp fijo por
+    // variable de entorno, cualquier miembro ya existente puede marcarse como
+    // encargado de recibir las alertas de casos dudosos de ESE grupo -- la misma
+    // persona puede ser admin en un grupo y miembro normal en otro.
+    async setGroupAdmin(slugOrId: string, userId: string, isGroupAdmin: boolean) {
+        if (!slugOrId || !userId) throw new BadRequestException('Datos incompletos');
+
+        let groupId = slugOrId;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
+            groupId = groupRes.rows[0].id;
+        }
+
+        try {
+            await this.db.query(
+                `UPDATE group_members SET is_group_admin = $1 WHERE group_id = $2 AND user_id = $3`,
+                [isGroupAdmin, groupId, userId]
+            );
+            return { success: true };
+        } catch (error) {
+            console.error('Error setting group admin:', error);
+            throw new BadRequestException('Error al asignar administrador de grupo');
+        }
+    }
+
+    // Reusado por AutoApplyService/ShadowModeService para saber a quién alertar por
+    // WhatsApp cuando un caso queda dudoso -- puede devolver 0, 1 o varios teléfonos.
+    async getGroupAdminPhones(groupId: string): Promise<string[]> {
+        const res = await this.db.query(
+            `SELECT u.telefono FROM group_members gm
+             JOIN users u ON u.id = gm.user_id
+             WHERE gm.group_id = $1 AND gm.is_group_admin = true AND u.telefono IS NOT NULL AND u.telefono != ''`,
+            [groupId],
+        );
+        return res.rows.map((r: any) => r.telefono);
     }
 
     async generateFees(slugOrId: string, data: { year: number, months: string[], members: string[], baseAmount: number, adminFee: number, agasajoAmount: number, dueDateDay: number }) {

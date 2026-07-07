@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
     Bell, Send, ChevronLeft, ChevronRight,
     Loader2, Clock, Play, Search,
-    X, Zap, ShieldCheck, Users, UserCheck, Eye
+    X, Zap, ShieldCheck, Users, UserCheck, Eye, Shield
 } from 'lucide-react';
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
@@ -12,6 +12,9 @@ import { toast } from 'sonner';
 interface NotificationsPanelProps {
     allMembers: Member[];
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
+    // Fase 8C: marca/desmarca a un miembro como administrador del grupo (recibe las
+    // alertas de casos dudosos del sistema automático de pagos por WhatsApp).
+    onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     groupId?: string;
     getAvatarColor: (first: string, last: string) => string;
 }
@@ -63,7 +66,7 @@ const currentPeriodKey = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function NotificationsPanel({ allMembers, onSetNotificationMode, groupId, getAvatarColor }: NotificationsPanelProps) {
+export default function NotificationsPanel({ allMembers, onSetNotificationMode, onSetGroupAdmin, groupId, getAvatarColor }: NotificationsPanelProps) {
     const [automation, setAutomation] = useState<{
         enabled: boolean;
         day1_reminder_enabled: boolean;
@@ -474,6 +477,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                 <RecipientsModal
                     allMembers={allMembers}
                     onSetNotificationMode={onSetNotificationMode}
+                    onSetGroupAdmin={onSetGroupAdmin}
                     onClose={() => setShowRecipients(false)}
                     getAvatarColor={getAvatarColor}
                 />
@@ -977,14 +981,16 @@ const NOTIFICATION_MODES: { value: 'own' | 'head_only' | 'both'; label: string; 
     { value: 'both', label: 'Ambos', hint: 'Jefe y dependiente reciben' },
 ];
 
-function RecipientsModal({ allMembers, onSetNotificationMode, onClose, getAvatarColor }: {
+function RecipientsModal({ allMembers, onSetNotificationMode, onSetGroupAdmin, onClose, getAvatarColor }: {
     allMembers: Member[];
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
+    onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     onClose: () => void;
     getAvatarColor: (first: string, last: string) => string;
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [savingId, setSavingId] = useState<string | null>(null);
+    const [savingAdminId, setSavingAdminId] = useState<string | null>(null);
 
     const fullName = (m: Member) => displayMemberName(m);
 
@@ -1010,6 +1016,36 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onClose, getAvatar
         } finally {
             setSavingId(null);
         }
+    };
+
+    const handleToggleGroupAdmin = async (memberId: string, current: boolean) => {
+        setSavingAdminId(memberId);
+        try {
+            await onSetGroupAdmin(memberId, !current);
+        } finally {
+            setSavingAdminId(null);
+        }
+    };
+
+    const AdminBadge = ({ member }: { member: Member }) => {
+        const memberId = member.user_id || member.id;
+        const isAdmin = !!member.is_group_admin;
+        const saving = savingAdminId === memberId;
+        return (
+            <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleToggleGroupAdmin(memberId, isAdmin)}
+                title={isAdmin ? 'Administrador del grupo -- recibe alertas del sistema automático de pagos' : 'Marcar como administrador del grupo'}
+                className={`shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-[9.5px] font-black uppercase tracking-wide transition-all disabled:opacity-50 ${isAdmin
+                    ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    : 'bg-slate-100 text-slate-400 border border-transparent hover:text-slate-600'
+                    }`}
+            >
+                {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Shield className="w-3 h-3" />}
+                Admin
+            </button>
+        );
     };
 
     return (
@@ -1063,12 +1099,13 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onClose, getAvatar
                                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shadow-sm border-2 border-white shrink-0 ${getAvatarColor(head.first_name || '', head.last_name || '')}`}>
                                         {head.first_name?.[0]}{head.last_name?.[0]}
                                     </div>
-                                    <div className="min-w-0">
+                                    <div className="min-w-0 flex-1">
                                         <div className="font-bold text-slate-800 text-sm truncate capitalize">{fullName(head)}</div>
                                         <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest flex items-center gap-1">
                                             <UserCheck className="w-3 h-3" /> {dependents.length > 0 ? 'Jefe de familia' : 'Independiente'}
                                         </div>
                                     </div>
+                                    <AdminBadge member={head} />
                                 </div>
 
                                 {dependents.length > 0 && (
@@ -1102,6 +1139,7 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onClose, getAvatar
                                                             </button>
                                                         ))}
                                                     </div>
+                                                    <AdminBadge member={dep} />
                                                 </div>
                                             );
                                         })}
