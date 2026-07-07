@@ -758,6 +758,29 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    // Fase 8C: marca/desmarca a un miembro como administrador del grupo -- recibe por
+    // WhatsApp las alertas de casos dudosos que el sistema automático de pagos no
+    // puede resolver solo.
+    const handleSetGroupAdmin = async (memberId: string, isGroupAdmin: boolean) => {
+        try {
+            const res = await fetch(`/api/admin/groups/${params.slug}/members/${memberId}/group-admin`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ isGroupAdmin })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || "Error asignando administrador de grupo");
+            }
+            await fetchGroupDetails();
+            return { success: true };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || "Error asignando administrador de grupo");
+            return { success: false };
+        }
+    };
+
     // --- LOANS LOGIC ---
     const fetchLoans = async () => {
         if (!params.slug) return;
@@ -1321,6 +1344,7 @@ export const useGroupPageLogic = () => {
         handleConfirmVoucher,
         handleAssignFamilyHead,
         handleSetNotificationMode,
+        handleSetGroupAdmin,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,
 

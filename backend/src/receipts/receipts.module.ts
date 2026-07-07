@@ -10,9 +10,10 @@ import { ShadowModeService } from './shadow-mode.service';
 import { AutoApplyService } from './auto-apply.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HumanizationModule } from '../humanization/humanization.module';
+import { GroupsModule } from '../groups/groups.module';
 
 @Module({
-    imports: [ChargesModule, NotificationsModule, HumanizationModule],
+    imports: [ChargesModule, NotificationsModule, HumanizationModule, GroupsModule],
     controllers: [ReceiptsWebhookController, ReceiptReviewController],
     providers: [ReceiptsWebhookService, PhoneResolutionService, ShadowModeService, AutoApplyService, ReceiptReviewService, DatabaseService],
     exports: [PhoneResolutionService, ShadowModeService],

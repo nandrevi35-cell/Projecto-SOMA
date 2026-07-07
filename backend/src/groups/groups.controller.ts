@@ -3,7 +3,7 @@ import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
 
 @Controller('groups')
 export class GroupsController {
@@ -78,6 +78,18 @@ export class GroupsController {
         @Body() body: SetNotificationModeDto
     ) {
         return this.groupsService.setNotificationMode(groupId, userId, body.mode);
+    }
+
+    // "Administrador del grupo" (Fase 8C): un miembro marcado así recibe por WhatsApp
+    // las alertas de casos dudosos que el sistema automático no puede resolver solo.
+    @Roles('admin')
+    @Post(':id/members/:userId/group-admin')
+    setGroupAdmin(
+        @Param('id') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: SetGroupAdminDto
+    ) {
+        return this.groupsService.setGroupAdmin(groupId, userId, body.isGroupAdmin);
     }
 
     @Roles('admin')
