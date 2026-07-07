@@ -15,7 +15,6 @@ import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
 import LoansTab from '@/components/admin/groups/[slug]/LoansTab';
 import ExtraActivityTab from '@/components/admin/groups/[slug]/ExtraActivityTab';
 import NotificationsPanel from '@/components/admin/groups/[slug]/NotificationsPanel';
-import EventsTab from '@/components/admin/groups/[slug]/EventsTab';
 import GroupHeader from '@/components/admin/groups/[slug]/GroupHeader';
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
@@ -122,7 +121,7 @@ export default function GroupDetailPage() {
             <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} enabledModules={enabledModules} />
 
             <div className={`flex-1 transition-all duration-300 ${collapsed ? 'ml-[80px]' : 'ml-[280px]'}`}>
-                <div className={`p-8 ${['aportes', 'overview', 'prestamos', 'actividad-extra', 'notificaciones', 'eventos'].includes(activeTab) ? 'max-w-none px-12' : 'max-w-[1200px] mx-auto'}`}>
+                <div className={`p-8 ${['aportes', 'overview', 'prestamos', 'actividad-extra', 'notificaciones'].includes(activeTab) ? 'max-w-none px-12' : 'max-w-[1200px] mx-auto'}`}>
 
                     <GroupHeader savingConfig={savingConfig} />
 
@@ -249,12 +248,6 @@ export default function GroupDetailPage() {
                             onSetGroupAdmin={handleSetGroupAdmin}
                             groupId={group.id}
                             getAvatarColor={getAvatarColor}
-                        />
-                    ) : activeTab === 'eventos' ? (
-                        <EventsTab
-                            groupId={group.id}
-                            selectedMonthDate={selectedMonthDate}
-                            navigateMonth={navigateMonth}
                         />
                     ) : null}
                 </div>
