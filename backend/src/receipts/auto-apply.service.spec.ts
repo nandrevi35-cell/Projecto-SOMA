@@ -11,15 +11,15 @@ function makeClient(overrides: Partial<{ dailyCount: number }> = {}) {
     return { query, release: jest.fn() };
 }
 
-function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string }> = {}) {
+function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string }> = {}) {
     const client = overrides.client ?? makeClient();
     return {
         query: jest.fn().mockImplementation((sql: string) => {
             if (sql.includes('FROM auto_payment_config')) {
                 return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
             }
-            if (sql.includes('SELECT first_name FROM users')) {
-                return Promise.resolve({ rows: [{ first_name: overrides.userFirstName ?? 'Nixon' }] });
+            if (sql.includes('FROM users WHERE id')) {
+                return Promise.resolve({ rows: [{ first_name: overrides.userFirstName ?? 'Nixon', second_name: overrides.userLastName ?? 'Andrade' }] });
             }
             if (sql.includes('INSERT INTO notification_logs')) {
                 return Promise.resolve({ rows: [{ id: 'log-1' }] });
