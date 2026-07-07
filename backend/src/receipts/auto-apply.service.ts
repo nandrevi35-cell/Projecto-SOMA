@@ -2,6 +2,17 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
 import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
+import { GroupsService } from '../groups/groups.service';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+
+const REASON_LABELS: Record<string, string> = {
+    strategy_not_exact_match: 'no hay una combinación exacta de cargos para el monto',
+    strategy_changed_on_recheck: 'la combinación exacta ya no aplica (cambió justo antes de confirmar)',
+    missing_transaction_id: 'el comprobante no trae un N° de documento legible',
+    date_out_of_range: 'la fecha del comprobante no coincide con el período actual',
+    daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
+    duplicate_receipt: 'el N° de comprobante ya fue usado antes',
+};
 
 export interface AutoApplyInput {
     intakeId: string;
@@ -45,17 +56,19 @@ export class AutoApplyService {
         private readonly db: DatabaseService,
         private readonly allocation: AllocationService,
         private readonly charges: ChargesService,
+        private readonly groups: GroupsService,
+        private readonly notificationQueue: NotificationQueueService,
     ) { }
 
     async tryApply(input: AutoApplyInput): Promise<AutoApplyOutcome> {
         if (input.allocationResult.strategy !== 'exact_match') {
-            return { applied: false, reason: 'strategy_not_exact_match' };
+            return this.reject(input, 'strategy_not_exact_match');
         }
         if (!input.transactionId) {
-            return { applied: false, reason: 'missing_transaction_id' };
+            return this.reject(input, 'missing_transaction_id');
         }
         if (!this.isDateWithinProximity(input.receiptDate)) {
-            return { applied: false, reason: 'date_out_of_range' };
+            return this.reject(input, 'date_out_of_range');
         }
 
         const configRes = await this.db.query(
@@ -64,6 +77,7 @@ export class AutoApplyService {
         );
         const config = configRes.rows[0] || { enabled: true, daily_cap: 30 };
         if (!config.enabled) {
+            // Interruptor de apagado deliberado -- no es un caso dudoso, no se alerta a nadie.
             return { applied: false, reason: 'auto_apply_disabled' };
         }
 
@@ -85,7 +99,7 @@ export class AutoApplyService {
             if (Number(appliedTodayRes.rows[0].n) >= config.daily_cap) {
                 await client.query('ROLLBACK');
                 this.logger.warn(`Tope diario de auto-aplicación alcanzado para grupo ${input.groupId} (${config.daily_cap}/día)`);
-                return { applied: false, reason: 'daily_cap_reached' };
+                return this.reject(input, 'daily_cap_reached');
             }
 
             // Relectura protegida por el lock -- nunca se reusa el allocationResult
@@ -97,7 +111,7 @@ export class AutoApplyService {
 
             if (freshAllocation.strategy !== 'exact_match') {
                 await client.query('ROLLBACK');
-                return { applied: false, reason: 'strategy_changed_on_recheck' };
+                return this.reject(input, 'strategy_changed_on_recheck');
             }
 
             const dto: BatchPaymentInput = {
@@ -131,10 +145,13 @@ export class AutoApplyService {
             await client.query('ROLLBACK');
             if (error instanceof ConflictException) {
                 // Comprobante duplicado -- caso dudoso, no un bug: se trata como gate
-                // fallido (Fase 8C escala esto a un administrador real).
+                // fallido y se escala a un administrador real.
                 this.logger.warn(`Auto-apply rechazado por comprobante duplicado (intake ${input.intakeId}): ${error.message}`);
-                return { applied: false, reason: 'duplicate_receipt' };
+                return this.reject(input, 'duplicate_receipt');
             }
+            // Error interno real (no un criterio del gate) -- se loggea pero no se
+            // escala como "caso dudoso" al admin, para no confundir un bug con algo
+            // que el admin tenga que decidir; queda igual disponible en Pagos.
             this.logger.error(`Auto-apply falló para intake ${input.intakeId}`, error as Error);
             return { applied: false, reason: 'internal_error' };
         } finally {
@@ -149,5 +166,50 @@ export class AutoApplyService {
         const now = new Date();
         const monthDiff = Math.abs((now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth()));
         return monthDiff <= DATE_PROXIMITY_MONTHS;
+    }
+
+    // Un "caso dudoso" (falló alguno de los criterios 3-6, no 1-2) se sabe QUIÉN es
+    // pero no CÓMO aplicar con confianza -- se avisa a cada administrador del grupo
+    // por WhatsApp con el detalle concreto, en vez de dejarlo en silencio esperando
+    // a que el admin lo note solo revisando el panel de Pagos.
+    private reject(input: AutoApplyInput, reason: string): AutoApplyOutcome {
+        this.escalateToAdmin(input, reason).catch((err) => {
+            this.logger.error(`Fallo al escalar a administrador (intake ${input.intakeId})`, err);
+        });
+        return { applied: false, reason };
+    }
+
+    private async escalateToAdmin(input: AutoApplyInput, reason: string): Promise<void> {
+        const adminPhones = await this.groups.getGroupAdminPhones(input.groupId);
+        if (adminPhones.length === 0) {
+            this.logger.warn(`Grupo ${input.groupId} no tiene ningún administrador asignado -- no se pudo alertar el caso dudoso del intake ${input.intakeId}`);
+            return;
+        }
+
+        const userRes = await this.db.query('SELECT first_name FROM users WHERE id = $1', [input.userId]);
+        const firstName = userRes.rows[0]?.first_name || 'un socio';
+        const reasonLabel = REASON_LABELS[reason] || reason;
+        const message = `⚠️ Comprobante de ${firstName} por $${input.amount.toFixed(2)} necesita revisión manual: ${reasonLabel}. Podés resolverlo desde el panel de Pagos.`;
+
+        for (const phone of adminPhones) {
+            const logRes = await this.db.query(
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
+                [input.groupId, input.userId, firstName, phone, message],
+            );
+            const logId = logRes.rows[0].id;
+            this.notificationQueue.enqueue(phone, message, async (success, error) => {
+                try {
+                    await this.db.query(
+                        `UPDATE notification_logs
+                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                         WHERE id = $3`,
+                        [success ? 'sent' : 'failed', error || null, logId],
+                    );
+                } catch (err) {
+                    this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+                }
+            });
+        }
     }
 }

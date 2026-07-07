@@ -7,5 +7,6 @@ import { TimeService } from '../time/time.service';
 @Module({
     controllers: [GroupsController],
     providers: [GroupsService, DatabaseService, TimeService],
+    exports: [GroupsService],
 })
 export class GroupsModule { }
