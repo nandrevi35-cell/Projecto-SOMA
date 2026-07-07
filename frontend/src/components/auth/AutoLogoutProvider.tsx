@@ -3,7 +3,7 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 
-const TIMEOUT_MS = 20 * 60 * 1000; // 20 Minutes
+const TIMEOUT_MS = 15 * 60 * 1000; // 15 minutos de inactividad
 
 export function AutoLogoutProvider({ children }: { children: React.ReactNode }) {
     const router = useRouter();
