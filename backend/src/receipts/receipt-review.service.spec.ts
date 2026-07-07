@@ -1,8 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { ReceiptReviewService } from './receipt-review.service';
 
-function makeDb(rows: any[]) {
-    return { query: jest.fn().mockResolvedValue({ rows }) } as any;
+function makeDb(rows: any[], rowCount?: number) {
+    return { query: jest.fn().mockResolvedValue({ rows, rowCount: rowCount ?? rows.length }) } as any;
 }
 
 function makeAllocation(overrides: any = {}) {
@@ -121,6 +121,30 @@ describe('ReceiptReviewService', () => {
             expect(allocation.buildAllocation).not.toHaveBeenCalled();
             expect(result?.allocation.strategy).toBe('none');
             expect(result?.parsed.amount).toBeNull();
+        });
+    });
+
+    describe('dismissIntake', () => {
+        it('marca el intake como descartado y devuelve true cuando afecta una fila', async () => {
+            const db = makeDb([], 1);
+            const service = new ReceiptReviewService(db, makeAllocation());
+
+            const result = await service.dismissIntake('intake-1', 'admin', 'Duplicado');
+
+            expect(result).toBe(true);
+            expect(db.query).toHaveBeenCalledWith(
+                expect.stringContaining('dismissed_at = NOW()'),
+                ['intake-1', 'admin', 'Duplicado'],
+            );
+        });
+
+        it('devuelve false si el intake ya estaba resuelto o descartado (no afecta ninguna fila)', async () => {
+            const db = makeDb([], 0);
+            const service = new ReceiptReviewService(db, makeAllocation());
+
+            const result = await service.dismissIntake('intake-1', 'admin', 'Duplicado');
+
+            expect(result).toBe(false);
         });
     });
 });
