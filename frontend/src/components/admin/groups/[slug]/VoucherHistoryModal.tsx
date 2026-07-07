@@ -9,10 +9,9 @@ interface VoucherHistoryModalProps {
     onClose: () => void;
     groupId: string;
     refreshTrigger: number;
-    currentPeriod: string;
 }
 
-export default function VoucherHistoryModal({ isOpen, onClose, groupId, refreshTrigger, currentPeriod }: VoucherHistoryModalProps) {
+export default function VoucherHistoryModal({ isOpen, onClose, groupId, refreshTrigger }: VoucherHistoryModalProps) {
     if (!isOpen) return null;
 
     return (
@@ -25,7 +24,7 @@ export default function VoucherHistoryModal({ isOpen, onClose, groupId, refreshT
                         </div>
                         <div>
                             <h2 className="text-xl font-bold text-slate-800">Historial de Pagos</h2>
-                            <p className="text-sm text-slate-500 font-medium">Registro de comprobantes y asignaciones</p>
+                            <p className="text-sm text-slate-500 font-medium">Registro completo de comprobantes y asignaciones</p>
                         </div>
                     </div>
                     <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all">
@@ -33,7 +32,7 @@ export default function VoucherHistoryModal({ isOpen, onClose, groupId, refreshT
                     </button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50">
-                    <VoucherHistory groupId={groupId} refreshTrigger={refreshTrigger} initialPeriod={currentPeriod} />
+                    <VoucherHistory groupId={groupId} refreshTrigger={refreshTrigger} />
                 </div>
             </div>
         </div>
