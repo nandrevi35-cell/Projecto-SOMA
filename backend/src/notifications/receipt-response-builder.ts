@@ -59,7 +59,7 @@ export interface PartialMatchArgs {
 
 export function buildPartialMatchMessage(args: PartialMatchArgs): string {
     const greeting = pick(PARTIAL_MATCH_GREETINGS, args.seed).replace('{name}', args.firstName);
-    const due = args.dueDateLabel ? `, tenés plazo hasta el ${args.dueDateLabel}` : '';
+    const due = args.dueDateLabel ? `, tienes plazo hasta el ${args.dueDateLabel}` : '';
     const body = pick(PARTIAL_MATCH_BODIES, args.seed)
         .replace('{applied}', args.applied.toFixed(2))
         .replace('{remaining}', args.remaining.toFixed(2))

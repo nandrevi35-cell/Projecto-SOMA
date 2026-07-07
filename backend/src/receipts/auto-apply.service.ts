@@ -189,7 +189,7 @@ export class AutoApplyService {
         const userRes = await this.db.query('SELECT first_name FROM users WHERE id = $1', [input.userId]);
         const firstName = userRes.rows[0]?.first_name || 'un socio';
         const reasonLabel = REASON_LABELS[reason] || reason;
-        const message = `⚠️ Comprobante de ${firstName} por $${input.amount.toFixed(2)} necesita revisión manual: ${reasonLabel}. Podés resolverlo desde el panel de Pagos.`;
+        const message = `⚠️ Comprobante de ${firstName} por $${input.amount.toFixed(2)} necesita revisión manual: ${reasonLabel}. Puedes resolverlo desde el panel de Pagos.`;
         const now = new Date();
         const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 

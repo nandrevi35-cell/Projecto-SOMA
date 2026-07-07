@@ -127,7 +127,7 @@ export default function MemberPaymentPanel({
             const monthDiff = Math.abs((cy - ry) * 12 + (cm - rm));
             if (monthDiff > 1) {
                 const label = receiptDateObj.toLocaleDateString('es-EC', { day: '2-digit', month: 'long', year: 'numeric' });
-                receiptDateWarning = `La fecha del comprobante (${label}) no coincide con el período seleccionado -- revisá antes de confirmar.`;
+                receiptDateWarning = `La fecha del comprobante (${label}) no coincide con el período seleccionado -- revisa antes de confirmar.`;
             }
         }
     }
@@ -624,7 +624,7 @@ export default function MemberPaymentPanel({
                                 </>
                             ) : (
                                 <div className="flex items-center justify-between w-full gap-3">
-                                    <p className="text-sm text-slate-400 font-medium">Sin comprobante detectado — podés registrar el pago manualmente.</p>
+                                    <p className="text-sm text-slate-400 font-medium">Sin comprobante detectado — puedes registrar el pago manualmente.</p>
                                     <button
                                         onClick={() => setShowReceiptModal(true)}
                                         className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-white text-xs font-bold rounded-xl hover:bg-slate-900 transition-colors shrink-0"
