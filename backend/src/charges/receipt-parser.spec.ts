@@ -147,6 +147,39 @@ describe('parseReceiptText', () => {
         expect(parsed.originName).toBe('');
         expect(parsed.destinationName).toBe('');
     });
+
+    it('extrae el N° de comprobante incluso cuando tesseract corrompe la palabra "comprobante" (caso real, Pichincha)', () => {
+        // Texto real capturado en producción (intake ec2af535, jul-2026): tesseract lee
+        // "comprobante" como "comprobarie"/"comprobarte"/"comprabarie" según la imagen,
+        // pero el prefijo "compr" siempre sobrevive.
+        const OCR_GARBLED_PICHINCHA = `
+1 BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 80.00
+A Andrade Velez Nixon Josue
+El 12 de mayo de 2026
+De Andrade Velez Nixon Josue
+Cuerracestiro 7 0824
+Barco cestiro Banco Pichincha
+Cirio ariger 35815
+N co comprobarie 26139426
+Verificar la transacción con este OR.
+`;
+        const parsed = parseReceiptText(OCR_GARBLED_PICHINCHA);
+        expect(parsed.transactionId).toBe('26139426');
+    });
+
+    it('no inventa un N° de comprobante cuando el texto no menciona nada parecido a "comprobante"', () => {
+        const NO_TX_ID_TEXT = `
+BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 20.00
+A Andrade Velez Nixon Josue
+El 06 de julio de 2026
+`;
+        const parsed = parseReceiptText(NO_TX_ID_TEXT);
+        expect(parsed.transactionId).toBe('');
+    });
 });
 
 describe('classifyReceipt', () => {
