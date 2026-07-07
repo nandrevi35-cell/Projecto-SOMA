@@ -4,6 +4,8 @@ import { AllocationService } from '../charges/allocation.service';
 import { OcrService } from '../charges/ocr.service';
 import { classifyReceipt, parseReceiptText } from '../charges/receipt-parser';
 import { PhoneResolutionService } from './phone-resolution.service';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { HumanizationService } from '../humanization/humanization.service';
 
 // Modo sombra: corre el pipeline completo (OCR -> parseo -> resolución de teléfono ->
 // asignación propuesta) para un comprobante ya ingerido, pero SOLO registra la decisión
@@ -19,6 +21,8 @@ export class ShadowModeService {
         private readonly ocr: OcrService,
         private readonly phoneResolution: PhoneResolutionService,
         private readonly allocation: AllocationService,
+        private readonly notificationQueue: NotificationQueueService,
+        private readonly humanization: HumanizationService,
     ) { }
 
     async processIntake(intakeId: string): Promise<void> {
@@ -53,6 +57,13 @@ export class ShadowModeService {
             allocationStrategy = allocationResult.strategy;
             proposedAllocations = allocationResult.allocations;
             leftoverAmount = allocationResult.leftoverAmount;
+        } else if (matches.length === 1 && parsed.amount === undefined) {
+            // El teléfono SÍ resuelve a un único miembro pero el OCR no logró extraer
+            // un monto -- falla de procesamiento genuina (no un problema de identidad,
+            // así que hay a quién avisarle). Si un número no matchea a nadie o es
+            // ambiguo, deliberadamente no se notifica nada -- no hay una identidad
+            // clara y evita filtrarle información de la app a un número desconocido.
+            await this.notifyProcessingFailure(intake.phone, matches[0].userId);
         }
 
         await this.db.query(
@@ -86,5 +97,65 @@ export class ShadowModeService {
             `Modo sombra: intake ${intake.id} -> ${matches.length} match(es) de teléfono, ` +
             `confianza ${classification.confidenceScore}, estrategia ${allocationStrategy || 'ninguna'}`,
         );
+    }
+
+    // Se llama ANTES de insertar la decisión de este intake, para que
+    // countConsecutiveFailures solo vea el historial previo -- así la 1ra falla manda
+    // "reenviá" y recién la 2da (o más) consecutiva escala a un administrador. Nunca
+    // lanza: un problema notificando no debe afectar el resto del pipeline.
+    private async notifyProcessingFailure(phone: string, userId: string): Promise<void> {
+        try {
+            const userRes = await this.db.query('SELECT first_name FROM users WHERE id = $1', [userId]);
+            const firstName = userRes.rows[0]?.first_name || 'Usuario';
+
+            const priorFailures = await this.countConsecutiveFailures(phone);
+            const subtype = priorFailures >= 1 ? 'receipt_escalated' : 'receipt_processing_failed';
+            const { text } = this.humanization.getResponse(subtype, { firstName });
+
+            const logRes = await this.db.query(
+                `INSERT INTO notification_logs (user_id, phone, member_name, category, message, status)
+                 VALUES ($1, $2, $3, 'receipt_status', $4, 'queued') RETURNING id`,
+                [userId, phone, firstName, text],
+            );
+            const logId = logRes.rows[0].id;
+
+            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+                try {
+                    await this.db.query(
+                        `UPDATE notification_logs
+                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                         WHERE id = $3`,
+                        [success ? 'sent' : 'failed', error || null, logId],
+                    );
+                } catch (err) {
+                    this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+                }
+            });
+        } catch (error) {
+            this.logger.error(`notifyProcessingFailure falló para ${phone}`, error as Error);
+        }
+    }
+
+    // Cuenta fallas de OCR consecutivas para este teléfono, empezando por la más
+    // reciente, hasta toparse con un comprobante que sí se registró con éxito
+    // (voucher_id) o con uno que sí tuvo un monto legible (aunque no se haya aplicado)
+    // -- cualquiera de los dos corta la racha de "no se puede leer nada de este número".
+    private async countConsecutiveFailures(phone: string): Promise<number> {
+        const res = await this.db.query(
+            `SELECT d.parsed_amount, i.voucher_id
+             FROM shadow_voucher_decisions d
+             JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
+             WHERE i.phone = $1
+             ORDER BY i.received_at DESC`,
+            [phone],
+        );
+
+        let count = 0;
+        for (const row of res.rows) {
+            if (row.voucher_id) break;
+            if (row.parsed_amount === null) count++;
+            else break;
+        }
+        return count;
     }
 }
