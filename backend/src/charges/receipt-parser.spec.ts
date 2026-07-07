@@ -169,6 +169,28 @@ Verificar la transacción con este OR.
         expect(parsed.transactionId).toBe('26139426');
     });
 
+    it('extrae el N° de comprobante por posición cuando ni el prefijo "compr" sobrevive (caso real, Pichincha)', () => {
+        // Texto real capturado en producción (intake 230e649d, jul-2026): tesseract lee
+        // "N° de comprobante" como "N cocamprobarte" -- ni "comprobante" ni "compr"
+        // sobreviven, pero la línea "Verificar la transacción..." sí se lee bien y
+        // siempre viene justo después del N° de comprobante en este formato.
+        const OCR_HEAVILY_GARBLED_PICHINCHA = `
+' BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 145.00
+A Andrade Velez Nixon Josue
+El 01 de julio de 2026
+De Andrade Leones Nilson Ruben
+Cuerracestiro 7 0824
+Barco cestira Banco Pichincha
+CLEriro ariger 2:57 2000
+N cocamprobarte 74527382
+Verificar la transacción con este OR.
+`;
+        const parsed = parseReceiptText(OCR_HEAVILY_GARBLED_PICHINCHA);
+        expect(parsed.transactionId).toBe('74527382');
+    });
+
     it('no inventa un N° de comprobante cuando el texto no menciona nada parecido a "comprobante"', () => {
         const NO_TX_ID_TEXT = `
 BANCO PICHINCHA

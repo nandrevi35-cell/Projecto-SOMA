@@ -186,10 +186,12 @@ export class AutoApplyService {
             return;
         }
 
-        const userRes = await this.db.query('SELECT first_name FROM users WHERE id = $1', [input.userId]);
-        const firstName = userRes.rows[0]?.first_name || 'un socio';
+        const userRes = await this.db.query('SELECT first_name, second_name FROM users WHERE id = $1', [input.userId]);
+        const memberName = userRes.rows[0]
+            ? `${userRes.rows[0].first_name} ${userRes.rows[0].second_name || ''}`.trim()
+            : 'un socio';
         const reasonLabel = REASON_LABELS[reason] || reason;
-        const message = `⚠️ Comprobante de ${firstName} por $${input.amount.toFixed(2)} necesita revisión manual: ${reasonLabel}. Puedes resolverlo desde el panel de Pagos.`;
+        const message = `⚠️ Comprobante de ${memberName} por $${input.amount.toFixed(2)} necesita revisión manual: ${reasonLabel}. Puedes resolverlo desde el panel de Pagos.`;
         const now = new Date();
         const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
@@ -197,7 +199,7 @@ export class AutoApplyService {
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
                  VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'admin_alert', $6) RETURNING id`,
-                [input.groupId, input.userId, firstName, phone, message, currentPeriodKey],
+                [input.groupId, input.userId, memberName, phone, message, currentPeriodKey],
             );
             const logId = logRes.rows[0].id;
             this.notificationQueue.enqueue(phone, message, async (success, error) => {
