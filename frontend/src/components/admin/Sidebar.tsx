@@ -16,8 +16,7 @@ import {
     GripVertical,
     CreditCard,
     PartyPopper,
-    Bell,
-    Activity
+    Bell
 } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -64,7 +63,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     const currentSlug = isGroupView ? pathname.split('/')[3] : '';
 
     // Navigation items order state
-    const defaultOrder = ['miembros', 'configuracion', 'resumen', 'aportes', 'pagos', 'prestamos', 'actividad-extra', 'notificaciones', 'eventos'];
+    const defaultOrder = ['miembros', 'configuracion', 'resumen', 'aportes', 'pagos', 'prestamos', 'actividad-extra', 'notificaciones'];
     const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
 
     // Load saved order from localStorage
@@ -194,7 +193,6 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                             'prestamos': { icon: Banknote, label: 'Préstamos', tab: 'prestamos', condition: enabledModules.includes('loans') },
                                             'actividad-extra': { icon: PartyPopper, label: 'Actividad Extra', tab: 'actividad-extra', condition: enabledModules.includes('extraActivity') },
                                             'notificaciones': { icon: Bell, label: 'Notificaciones', tab: 'notificaciones', condition: enabledModules.includes('fees') },
-                                            'eventos': { icon: Activity, label: 'Eventos', tab: 'eventos', condition: enabledModules.includes('fees') },
                                         };
 
                                         const item = navItems[itemId];

@@ -2,8 +2,9 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import FineExplanationModal from './FineExplanationModal';
 import VoucherHistoryModal from './VoucherHistoryModal';
+import EventsModal from './EventsModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X } from 'lucide-react';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity } from 'lucide-react';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -42,6 +43,7 @@ export default function PagosTab({
 }: PagosTabProps) {
     const [searchQuery, setSearchQuery] = useState('');
     const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [showEventsModal, setShowEventsModal] = useState(false);
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
     const [pendingReceipts, setPendingReceipts] = useState<PendingReceiptSummary[]>([]);
     const [voucherRefreshTrigger, setVoucherRefreshTrigger] = useState(0);
@@ -336,6 +338,13 @@ export default function PagosTab({
                                 <FileText className="w-5 h-5 text-slate-400" />
                                 Historial
                             </button>
+                            <button
+                                onClick={() => setShowEventsModal(true)}
+                                className="flex items-center gap-2 bg-white text-slate-700 hover:text-slate-900 border border-slate-200 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-slate-300 transition-all active:scale-95"
+                            >
+                                <Activity className="w-5 h-5 text-slate-400" />
+                                Eventos
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -610,7 +619,16 @@ export default function PagosTab({
                     onClose={() => setShowHistoryModal(false)}
                     groupId={groupId}
                     refreshTrigger={voucherRefreshTrigger}
-                    currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
+                />
+            )}
+
+            {groupId && (
+                <EventsModal
+                    isOpen={showEventsModal}
+                    onClose={() => setShowEventsModal(false)}
+                    groupId={groupId}
+                    selectedMonthDate={selectedMonthDate}
+                    navigateMonth={navigateMonth}
                 />
             )}
 
