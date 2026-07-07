@@ -1,8 +1,9 @@
 import { ChargesService } from './charges.service';
 
-function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[] }> = {}) {
+function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; duplicateVoucherRows: any[] }> = {}) {
     const intakeRows = overrides.intakeRows ?? [];
     const chargeRows = overrides.chargeRows ?? [{ amount: '20.00', paid_amount: '0' }];
+    const duplicateVoucherRows = overrides.duplicateVoucherRows ?? [];
 
     const query = jest.fn((sql: string) => {
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) {
@@ -10,6 +11,9 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[] }>
         }
         if (sql.includes('SELECT image_path FROM whatsapp_receipt_intakes')) {
             return Promise.resolve({ rows: intakeRows });
+        }
+        if (sql.includes('SELECT id, amount, date FROM vouchers')) {
+            return Promise.resolve({ rows: duplicateVoucherRows });
         }
         if (sql.includes('INSERT INTO vouchers')) {
             return Promise.resolve({ rows: [{ id: 'voucher-1' }] });
@@ -47,7 +51,7 @@ function makeHumanization() {
     return { getResponse: jest.fn().mockReturnValue({ text: 'mock', delaySeconds: 15, type: 'receipt_registered_full' }) } as any;
 }
 
-function baseDto(overrides: Partial<{ intakeId: string }> = {}) {
+function baseDto(overrides: Partial<{ intakeId: string; transactionId: string; bankName: string; receiptDate: string }> = {}) {
     return {
         charges: [{ id: 'charge-1', amount: 20, fine: 0 }],
         voucherUrl: '',
@@ -108,5 +112,54 @@ describe('ChargesService.processBatchPayment', () => {
         // que no rompe aunque la fila no exista (UPDATE sin match no falla).
         const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id'));
         expect(intakeUpdateCall).toBeDefined();
+    });
+
+    describe('comprobante único (anti-duplicado)', () => {
+        it('rechaza el pago si ya existe un voucher con el mismo N° de comprobante y banco', async () => {
+            const client = makeClient({
+                duplicateVoucherRows: [{ id: 'voucher-viejo', amount: '20.00', date: '2026-06-01T00:00:00.000Z' }],
+            });
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            await expect(
+                service.processBatchPayment(baseDto({ transactionId: '40000001', bankName: 'Banco Pichincha' })),
+            ).rejects.toThrow(/ya fue registrado/);
+
+            // Nunca llega a insertar un voucher nuevo, y la transacción se revierte.
+            const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers'));
+            expect(insertCall).toBeUndefined();
+            expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        });
+
+        it('permite el pago si el N° de comprobante coincide pero el banco es distinto', async () => {
+            const client = makeClient({ duplicateVoucherRows: [] }); // COALESCE(bank_name,'') = COALESCE($2,'') ya filtra por banco en la query real
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            const result = await service.processBatchPayment(baseDto({ transactionId: '40000001', bankName: 'Banco Guayaquil' }));
+
+            expect(result.success).toBe(true);
+        });
+
+        it('no valida nada si no viene N° de comprobante (comportamiento sin cambios para pagos manuales)', async () => {
+            const client = makeClient();
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            const result = await service.processBatchPayment(baseDto());
+
+            expect(result.success).toBe(true);
+            const dupCheckCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('SELECT id, amount, date FROM vouchers'));
+            expect(dupCheckCall).toBeUndefined();
+        });
+
+        it('guarda receipt_date en el voucher cuando viene en el DTO', async () => {
+            const client = makeClient();
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            await service.processBatchPayment(baseDto({ receiptDate: '2026-07-05' }));
+
+            const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers'));
+            const params = insertCall[1];
+            expect(params[15]).toBe('2026-07-05'); // receipt_date
+        });
     });
 });
