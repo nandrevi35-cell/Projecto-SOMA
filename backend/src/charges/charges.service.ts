@@ -25,7 +25,13 @@ export interface BatchPaymentInput {
     rawText?: string,
     groupId?: string,
     intakeId?: string,
-    receiptDate?: string
+    receiptDate?: string,
+    // Solo lo setea AutoApplyService (Fase 8B) -- distingue en vouchers.source un pago
+    // que de verdad se aplicó sin intervención humana, de uno que el admin confirmó a
+    // mano desde el panel aunque haya venido de un comprobante de WhatsApp
+    // (source='whatsapp_auto' de siempre). Necesario para el tope diario de seguridad
+    // y para el panel de Eventos (Fase 8G), que quiere distinguir ambos casos.
+    autoApplied?: boolean
 }
 
 @Injectable()
@@ -617,8 +623,8 @@ export class ChargesService {
             );
             if (intakeRes.rows.length > 0) {
                 imageUrl = intakeRes.rows[0].image_path;
-                source = 'whatsapp_auto';
-                status = 'auto_matched';
+                source = dto.autoApplied ? 'auto_applied' : 'whatsapp_auto';
+                status = dto.autoApplied ? 'auto_applied' : 'auto_matched';
             }
         }
 
