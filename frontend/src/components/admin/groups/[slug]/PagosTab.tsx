@@ -668,6 +668,7 @@ export default function PagosTab({
                     onClose={() => setShowHistoryModal(false)}
                     groupId={groupId}
                     refreshTrigger={voucherRefreshTrigger}
+                    onVoucherDeleted={() => handlePaymentComplete(true)}
                 />
             )}
 
@@ -678,6 +679,7 @@ export default function PagosTab({
                     groupId={groupId}
                     selectedMonthDate={selectedMonthDate}
                     navigateMonth={navigateMonth}
+                    refreshTrigger={voucherRefreshTrigger}
                 />
             )}
 
