@@ -11,7 +11,7 @@ N. de comprobante
 40000001
 `;
 
-function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; failureHistoryRows: any[] }> = {}) {
+function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[] }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
         if (sql.includes('FROM whatsapp_receipt_intakes')) {
             return Promise.resolve({ rows: intakeRows });
@@ -22,8 +22,8 @@ function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; f
         if (sql.includes('UPDATE whatsapp_receipt_intakes')) {
             return Promise.resolve({ rows: [] });
         }
-        if (sql.includes('SELECT first_name FROM users')) {
-            return Promise.resolve({ rows: [{ first_name: overrides.userFirstName ?? 'Jenny' }] });
+        if (sql.includes('FROM users WHERE id')) {
+            return Promise.resolve({ rows: [{ first_name: overrides.userFirstName ?? 'Jenny', second_name: overrides.userLastName ?? 'Andrade' }] });
         }
         if (sql.includes('FROM shadow_voucher_decisions d')) {
             return Promise.resolve({ rows: overrides.failureHistoryRows ?? [] });

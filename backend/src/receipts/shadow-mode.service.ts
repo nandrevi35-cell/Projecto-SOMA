@@ -136,8 +136,11 @@ export class ShadowModeService {
     // lanza: un problema notificando no debe afectar el resto del pipeline.
     private async notifyProcessingFailure(phone: string, userId: string, groupId: string): Promise<void> {
         try {
-            const userRes = await this.db.query('SELECT first_name FROM users WHERE id = $1', [userId]);
+            const userRes = await this.db.query('SELECT first_name, second_name FROM users WHERE id = $1', [userId]);
             const firstName = userRes.rows[0]?.first_name || 'Usuario';
+            const fullName = userRes.rows[0]
+                ? `${userRes.rows[0].first_name} ${userRes.rows[0].second_name || ''}`.trim()
+                : firstName;
 
             const priorFailures = await this.countConsecutiveFailures(phone);
             const isEscalation = priorFailures >= 1;
@@ -169,28 +172,28 @@ export class ShadowModeService {
             // 2da falla consecutiva -- ya no alcanza con avisarle al miembro que un
             // humano lo va a atender, hay que avisarle a un humano de verdad.
             if (isEscalation) {
-                await this.escalateToAdmin(groupId, userId, firstName);
+                await this.escalateToAdmin(groupId, userId, fullName);
             }
         } catch (error) {
             this.logger.error(`notifyProcessingFailure falló para ${phone}`, error as Error);
         }
     }
 
-    private async escalateToAdmin(groupId: string, userId: string, firstName: string): Promise<void> {
+    private async escalateToAdmin(groupId: string, userId: string, memberName: string): Promise<void> {
         const adminPhones = await this.groups.getGroupAdminPhones(groupId);
         if (adminPhones.length === 0) {
-            this.logger.warn(`Grupo ${groupId} no tiene ningún administrador asignado -- no se pudo alertar la falla repetida de OCR de ${firstName}`);
+            this.logger.warn(`Grupo ${groupId} no tiene ningún administrador asignado -- no se pudo alertar la falla repetida de OCR de ${memberName}`);
             return;
         }
 
-        const message = `⚠️ ${firstName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revísalo en el panel de Pagos.`;
+        const message = `⚠️ ${memberName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revísalo en el panel de Pagos.`;
         const now = new Date();
         const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         for (const phone of adminPhones) {
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status, subtype, period)
                  VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'admin_alert', $6) RETURNING id`,
-                [groupId, userId, phone, firstName, message, currentPeriodKey],
+                [groupId, userId, phone, memberName, message, currentPeriodKey],
             );
             const logId = logRes.rows[0].id;
             this.notificationQueue.enqueue(phone, message, async (success, error) => {
