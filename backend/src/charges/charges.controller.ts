@@ -4,7 +4,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, UpdateDueDateByPeriodDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -104,8 +104,12 @@ export class ChargesController {
 
     @Roles('admin')
     @Delete('voucher/:id')
-    deleteVoucherById(@Param('id') id: string) {
-        return this.chargesService.deleteVoucherById(id);
+    deleteVoucherById(
+        @Param('id') id: string,
+        @Body() body: DeleteVoucherReasonDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.deleteVoucherById(id, body?.reason, currentUser.sub);
     }
 
     @Roles('admin')
