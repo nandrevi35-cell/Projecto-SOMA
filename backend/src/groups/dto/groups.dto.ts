@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class CreateGroupDto {
     @IsString()
@@ -30,6 +30,11 @@ export class AssignFamilyHeadDto {
 export class SetNotificationModeDto {
     @IsIn(['own', 'head_only', 'both'])
     mode: 'own' | 'head_only' | 'both';
+}
+
+export class SetGroupAdminDto {
+    @IsBoolean()
+    isGroupAdmin: boolean;
 }
 
 export class GenerateFeesDto {

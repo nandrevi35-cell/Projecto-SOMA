@@ -11,18 +11,37 @@ function makeClient(overrides: Partial<{ dailyCount: number }> = {}) {
     return { query, release: jest.fn() };
 }
 
-function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient> }> = {}) {
+function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string }> = {}) {
     const client = overrides.client ?? makeClient();
     return {
         query: jest.fn().mockImplementation((sql: string) => {
             if (sql.includes('FROM auto_payment_config')) {
                 return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
             }
+            if (sql.includes('SELECT first_name FROM users')) {
+                return Promise.resolve({ rows: [{ first_name: overrides.userFirstName ?? 'Nixon' }] });
+            }
+            if (sql.includes('INSERT INTO notification_logs')) {
+                return Promise.resolve({ rows: [{ id: 'log-1' }] });
+            }
+            if (sql.includes('UPDATE notification_logs')) {
+                return Promise.resolve({ rows: [] });
+            }
             throw new Error(`Unexpected pool query: ${sql}`);
         }),
         getClient: jest.fn().mockResolvedValue(client),
     } as any;
 }
+
+function makeGroups(adminPhones: string[] = []) {
+    return { getGroupAdminPhones: jest.fn().mockResolvedValue(adminPhones) } as any;
+}
+
+function makeNotificationQueue() {
+    return { enqueue: jest.fn() } as any;
+}
+
+const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
 
 function makeAllocation(strategy: 'exact_match' | 'sequential_fill' | 'none' = 'exact_match') {
     return {
@@ -72,7 +91,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb();
         const allocation = makeAllocation();
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput());
 
@@ -88,7 +107,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb();
         const allocation = makeAllocation();
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput({
             allocationResult: { allocations: [], leftoverAmount: 0, fullyCoveredChargeIds: [], partiallyCoveredChargeId: 'charge-1', strategy: 'sequential_fill' },
@@ -102,7 +121,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb();
         const allocation = makeAllocation();
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput({ transactionId: undefined }));
 
@@ -114,7 +133,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb();
         const allocation = makeAllocation();
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput({ receiptDate: '2020-01-15' }));
 
@@ -127,7 +146,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb({ configRows: [{ enabled: true, daily_cap: 30 }], client });
         const allocation = makeAllocation();
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput());
 
@@ -140,7 +159,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb({ configRows: [{ enabled: false, daily_cap: 30 }] });
         const allocation = makeAllocation();
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput());
 
@@ -152,7 +171,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb();
         const allocation = makeAllocation();
         const charges = makeCharges({ applyError: new ConflictException('Este comprobante ya fue registrado') });
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput());
 
@@ -163,7 +182,7 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb();
         const allocation = makeAllocation();
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         await service.tryApply(baseInput());
 
@@ -176,11 +195,60 @@ describe('AutoApplyService.tryApply', () => {
         const db = makeDb();
         const allocation = makeAllocation('sequential_fill'); // lo que devuelve la relectura DENTRO del lock
         const charges = makeCharges();
-        const service = new AutoApplyService(db, allocation, charges);
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
         const result = await service.tryApply(baseInput()); // input.allocationResult (pre-lock) sigue diciendo exact_match
 
         expect(result).toEqual({ applied: false, reason: 'strategy_changed_on_recheck' });
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    });
+
+    describe('escalado a administrador de grupo', () => {
+        it('alerta a cada administrador del grupo cuando un caso queda dudoso (falla un criterio 3-6)', async () => {
+            const db = makeDb();
+            const allocation = makeAllocation();
+            const charges = makeCharges();
+            const groups = makeGroups(['0991234567', '0997654321']);
+            const notificationQueue = makeNotificationQueue();
+            const service = new AutoApplyService(db, allocation, charges, groups, notificationQueue);
+
+            await service.tryApply(baseInput({ transactionId: undefined }));
+            await flushMicrotasks();
+
+            expect(groups.getGroupAdminPhones).toHaveBeenCalledWith('group-1');
+            expect(notificationQueue.enqueue).toHaveBeenCalledTimes(2);
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Nixon'), expect.any(Function));
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0997654321', expect.stringContaining('Nixon'), expect.any(Function));
+        });
+
+        it('no alerta a nadie cuando la autonomía está apagada a propósito (auto_apply_disabled)', async () => {
+            const db = makeDb({ configRows: [{ enabled: false, daily_cap: 30 }] });
+            const allocation = makeAllocation();
+            const charges = makeCharges();
+            const groups = makeGroups(['0991234567']);
+            const notificationQueue = makeNotificationQueue();
+            const service = new AutoApplyService(db, allocation, charges, groups, notificationQueue);
+
+            await service.tryApply(baseInput());
+            await flushMicrotasks();
+
+            expect(groups.getGroupAdminPhones).not.toHaveBeenCalled();
+            expect(notificationQueue.enqueue).not.toHaveBeenCalled();
+        });
+
+        it('no rompe nada si el grupo no tiene ningún administrador asignado todavía', async () => {
+            const db = makeDb();
+            const allocation = makeAllocation();
+            const charges = makeCharges();
+            const groups = makeGroups([]); // sin administradores
+            const notificationQueue = makeNotificationQueue();
+            const service = new AutoApplyService(db, allocation, charges, groups, notificationQueue);
+
+            const result = await service.tryApply(baseInput({ transactionId: undefined }));
+            await flushMicrotasks();
+
+            expect(result).toEqual({ applied: false, reason: 'missing_transaction_id' });
+            expect(notificationQueue.enqueue).not.toHaveBeenCalled();
+        });
     });
 });

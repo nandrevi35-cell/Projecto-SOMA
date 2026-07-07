@@ -7,6 +7,7 @@ import { PhoneResolutionService } from './phone-resolution.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
 import { AutoApplyService } from './auto-apply.service';
+import { GroupsService } from '../groups/groups.service';
 
 // Modo sombra: corre el pipeline completo (OCR -> parseo -> resolución de teléfono ->
 // asignación propuesta) para un comprobante ya ingerido, pero SOLO registra la decisión
@@ -25,6 +26,7 @@ export class ShadowModeService {
         private readonly notificationQueue: NotificationQueueService,
         private readonly humanization: HumanizationService,
         private readonly autoApply: AutoApplyService,
+        private readonly groups: GroupsService,
     ) { }
 
     async processIntake(intakeId: string): Promise<void> {
@@ -87,7 +89,7 @@ export class ShadowModeService {
             // así que hay a quién avisarle). Si un número no matchea a nadie o es
             // ambiguo, deliberadamente no se notifica nada -- no hay una identidad
             // clara y evita filtrarle información de la app a un número desconocido.
-            await this.notifyProcessingFailure(intake.phone, matches[0].userId);
+            await this.notifyProcessingFailure(intake.phone, matches[0].userId, matches[0].groupId);
         }
 
         await this.db.query(
@@ -132,19 +134,20 @@ export class ShadowModeService {
     // countConsecutiveFailures solo vea el historial previo -- así la 1ra falla manda
     // "reenviá" y recién la 2da (o más) consecutiva escala a un administrador. Nunca
     // lanza: un problema notificando no debe afectar el resto del pipeline.
-    private async notifyProcessingFailure(phone: string, userId: string): Promise<void> {
+    private async notifyProcessingFailure(phone: string, userId: string, groupId: string): Promise<void> {
         try {
             const userRes = await this.db.query('SELECT first_name FROM users WHERE id = $1', [userId]);
             const firstName = userRes.rows[0]?.first_name || 'Usuario';
 
             const priorFailures = await this.countConsecutiveFailures(phone);
-            const subtype = priorFailures >= 1 ? 'receipt_escalated' : 'receipt_processing_failed';
+            const isEscalation = priorFailures >= 1;
+            const subtype = isEscalation ? 'receipt_escalated' : 'receipt_processing_failed';
             const { text } = this.humanization.getResponse(subtype, { firstName });
 
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (user_id, phone, member_name, category, message, status)
-                 VALUES ($1, $2, $3, 'receipt_status', $4, 'queued') RETURNING id`,
-                [userId, phone, firstName, text],
+                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
+                [groupId, userId, phone, firstName, text],
             );
             const logId = logRes.rows[0].id;
 
@@ -160,8 +163,44 @@ export class ShadowModeService {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
             });
+
+            // 2da falla consecutiva -- ya no alcanza con avisarle al miembro que un
+            // humano lo va a atender, hay que avisarle a un humano de verdad.
+            if (isEscalation) {
+                await this.escalateToAdmin(groupId, userId, firstName);
+            }
         } catch (error) {
             this.logger.error(`notifyProcessingFailure falló para ${phone}`, error as Error);
+        }
+    }
+
+    private async escalateToAdmin(groupId: string, userId: string, firstName: string): Promise<void> {
+        const adminPhones = await this.groups.getGroupAdminPhones(groupId);
+        if (adminPhones.length === 0) {
+            this.logger.warn(`Grupo ${groupId} no tiene ningún administrador asignado -- no se pudo alertar la falla repetida de OCR de ${firstName}`);
+            return;
+        }
+
+        const message = `⚠️ ${firstName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revisalo en el panel de Pagos.`;
+        for (const phone of adminPhones) {
+            const logRes = await this.db.query(
+                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
+                [groupId, userId, phone, firstName, message],
+            );
+            const logId = logRes.rows[0].id;
+            this.notificationQueue.enqueue(phone, message, async (success, error) => {
+                try {
+                    await this.db.query(
+                        `UPDATE notification_logs
+                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                         WHERE id = $3`,
+                        [success ? 'sent' : 'failed', error || null, logId],
+                    );
+                } catch (err) {
+                    this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+                }
+            });
         }
     }
 
