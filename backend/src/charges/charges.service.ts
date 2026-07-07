@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
@@ -9,6 +10,23 @@ import { HumanizationService } from '../humanization/humanization.service';
 // que hace que "pagado >= total" falle y el cargo quede en 'partial' para siempre aunque
 // esté saldado en la práctica.
 export const roundCents = (n: number): number => Math.round(n * 100) / 100;
+
+export interface BatchPaymentInput {
+    charges: { id: string, amount: number, fine?: number }[],
+    voucherUrl: string,
+    notes: string,
+    paidAt: string,
+    transactionId?: string,
+    originName?: string,
+    originAccount?: string,
+    destinationName?: string,
+    destinationAccount?: string,
+    bankName?: string,
+    rawText?: string,
+    groupId?: string,
+    intakeId?: string,
+    receiptDate?: string
+}
 
 @Injectable()
 export class ChargesService {
@@ -541,156 +559,11 @@ export class ChargesService {
         }
     }
 
-    async processBatchPayment(dto: {
-        charges: { id: string, amount: number, fine?: number }[],
-        voucherUrl: string,
-        notes: string,
-        paidAt: string,
-        transactionId?: string,
-        originName?: string,
-        originAccount?: string,
-        destinationName?: string,
-        destinationAccount?: string,
-        bankName?: string,
-        rawText?: string,
-        groupId?: string,
-        intakeId?: string,
-        receiptDate?: string
-    }) {
+    async processBatchPayment(dto: BatchPaymentInput) {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-
-            const voucherDate = dto.paidAt ? new Date(dto.paidAt) : new Date();
-
-            // Solo cuando el pago viene de un comprobante de WhatsApp ya detectado por
-            // el sistema automático (Revisar Pagos -> "comprobante detectado") se
-            // clasifica distinto y se guarda la imagen ya recibida. En cualquier otro
-            // caso -- el 100% de los pagos manuales, igual que siempre -- quedan
-            // exactamente los mismos valores que ya se usaban (sin imagen, manual/
-            // admin_manual), no cambia nada del comportamiento existente.
-            let imageUrl: string | null = null;
-            let source = 'admin_manual';
-            let status = 'manual';
-            if (dto.intakeId) {
-                const intakeRes = await client.query(
-                    'SELECT image_path FROM whatsapp_receipt_intakes WHERE id = $1',
-                    [dto.intakeId],
-                );
-                if (intakeRes.rows.length > 0) {
-                    imageUrl = intakeRes.rows[0].image_path;
-                    source = 'whatsapp_auto';
-                    status = 'auto_matched';
-                }
-            }
-
-            // Comprobante único: el mismo N° de comprobante (del mismo banco, para no
-            // confundir números de referencia que coincidan por casualidad entre bancos
-            // distintos) no puede aplicarse dos veces -- es la defensa real contra
-            // reenviar un comprobante ya usado para que quede "pagado" más de una vez.
-            // Nunca corre para pagos manuales sin N° de comprobante (comportamiento sin
-            // cambios), y no valida nada contra el historial: solo compara un voucher
-            // NUEVO contra los que ya existen, así que vouchers viejos sin este dato no
-            // generan ningún falso conflicto.
-            if (dto.transactionId) {
-                const dupRes = await client.query(
-                    `SELECT id, amount, date FROM vouchers
-                     WHERE transaction_id = $1 AND COALESCE(bank_name, '') = COALESCE($2, '')
-                     LIMIT 1`,
-                    [dto.transactionId, dto.bankName || null],
-                );
-                if (dupRes.rows.length > 0) {
-                    const existing = dupRes.rows[0];
-                    const existingDate = new Date(existing.date).toLocaleDateString('es-EC');
-                    throw new ConflictException(
-                        `Este comprobante (N° ${dto.transactionId}${dto.bankName ? `, ${dto.bankName}` : ''}) ya fue registrado el ${existingDate} por $${Number(existing.amount).toFixed(2)}.`,
-                    );
-                }
-            }
-
-            const vRes = await client.query(
-                `INSERT INTO vouchers (
-                    url, amount, notes, date,
-                    transaction_id, origin_name, origin_account,
-                    destination_name, destination_account, bank_name, raw_text,
-                    group_id, image_url, source, status, receipt_date,
-                    created_at
-                )
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
-                 RETURNING id`,
-                [
-                    null, // dto.voucherUrl || '' --> Stop storing voucher images
-                    dto.charges.reduce((sum, c) => sum + Number(c.amount), 0),
-                    dto.notes,
-                    voucherDate,
-                    dto.transactionId || null,
-                    dto.originName || null,
-                    dto.originAccount || null,
-                    dto.destinationName || null,
-                    dto.destinationAccount || null,
-                    dto.bankName || null,
-                    null, // dto.rawText || null --> Stop storing OCR raw text
-                    dto.groupId || null,
-                    imageUrl,
-                    source,
-                    status,
-                    dto.receiptDate || null,
-                ]
-            );
-            const voucherId = vRes.rows[0].id;
-
-            for (const item of dto.charges) {
-                // FOR UPDATE: bloquea la fila para que dos pagos en lote concurrentes
-                // sobre el mismo charge no se pisen al sumar paid_amount.
-                const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [item.id]);
-                if (chargeRes.rows.length === 0) continue;
-
-                const charge = chargeRes.rows[0];
-                const totalToPay = Number(charge.amount);
-                const previouslyPaid = Number(charge.paid_amount || 0);
-                const paymentAmount = Number(item.amount);
-
-                const finalPaidAmount = roundCents(previouslyPaid + paymentAmount);
-
-                let newStatus = 'partial';
-                if (finalPaidAmount >= totalToPay) {
-                    newStatus = 'paid';
-                }
-
-                await client.query(
-                    'INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount) VALUES ($1, $2, $3, $4)',
-                    [voucherId, item.id, paymentAmount, item.fine || 0]
-                );
-
-                let updateQuery = `
-                    UPDATE charges 
-                    SET status = $1, 
-                        paid_amount = $2, 
-                        fine_amount = $3,
-                        updated_at = NOW()
-                `;
-                const params: any[] = [newStatus, finalPaidAmount, item.fine || 0];
-
-                if (newStatus === 'paid') {
-                    updateQuery += `, paid_at = $${params.length + 1}`;
-                    params.push(voucherDate);
-                }
-
-                updateQuery += ` WHERE id = $${params.length + 1}`;
-                params.push(item.id);
-
-                await client.query(updateQuery, params);
-            }
-
-            if (dto.intakeId) {
-                // Marca el comprobante como resuelto -- deja de aparecer como
-                // pendiente en el roster de "Revisar Pagos" la próxima vez.
-                await client.query(
-                    'UPDATE whatsapp_receipt_intakes SET voucher_id = $1 WHERE id = $2',
-                    [voucherId, dto.intakeId],
-                );
-            }
-
+            const { voucherId, count } = await this.applyVoucherWithClient(client, dto);
             await client.query('COMMIT');
 
             if (dto.intakeId) {
@@ -704,7 +577,7 @@ export class ChargesService {
                 });
             }
 
-            return { success: true, voucherId, count: dto.charges.length };
+            return { success: true, voucherId, count };
 
         } catch (error) {
             await client.query('ROLLBACK');
@@ -713,6 +586,150 @@ export class ChargesService {
         } finally {
             client.release();
         }
+    }
+
+    // Cuerpo real de la aplicación de un pago (todo lo que antes vivía directo entre
+    // BEGIN/COMMIT de processBatchPayment), extraído para que un llamador que ya abrió
+    // su propia transacción (ej. AutoApplyService, que necesita tomar un advisory lock
+    // ANTES de leer/decidir la asignación) pueda reusar exactamente la misma lógica sin
+    // abrir un segundo client ni duplicar código. `client` participa en la transacción
+    // que ya haya abierto quien llama -- este método nunca hace BEGIN/COMMIT/ROLLBACK.
+    // Público (no private) -- AutoApplyService (Fase 8B) necesita llamarlo desde su
+    // propia transacción, ya abierta con un advisory lock tomado antes de decidir la
+    // asignación (ver Fase 8A). Nunca hace BEGIN/COMMIT/ROLLBACK, eso es
+    // responsabilidad exclusiva de quien abrió `client`.
+    async applyVoucherWithClient(client: PoolClient, dto: BatchPaymentInput): Promise<{ voucherId: string; count: number }> {
+        const voucherDate = dto.paidAt ? new Date(dto.paidAt) : new Date();
+
+        // Solo cuando el pago viene de un comprobante de WhatsApp ya detectado por
+        // el sistema automático (Revisar Pagos -> "comprobante detectado") se
+        // clasifica distinto y se guarda la imagen ya recibida. En cualquier otro
+        // caso -- el 100% de los pagos manuales, igual que siempre -- quedan
+        // exactamente los mismos valores que ya se usaban (sin imagen, manual/
+        // admin_manual), no cambia nada del comportamiento existente.
+        let imageUrl: string | null = null;
+        let source = 'admin_manual';
+        let status = 'manual';
+        if (dto.intakeId) {
+            const intakeRes = await client.query(
+                'SELECT image_path FROM whatsapp_receipt_intakes WHERE id = $1',
+                [dto.intakeId],
+            );
+            if (intakeRes.rows.length > 0) {
+                imageUrl = intakeRes.rows[0].image_path;
+                source = 'whatsapp_auto';
+                status = 'auto_matched';
+            }
+        }
+
+        // Comprobante único: el mismo N° de comprobante (del mismo banco, para no
+        // confundir números de referencia que coincidan por casualidad entre bancos
+        // distintos) no puede aplicarse dos veces -- es la defensa real contra
+        // reenviar un comprobante ya usado para que quede "pagado" más de una vez.
+        // Nunca corre para pagos manuales sin N° de comprobante (comportamiento sin
+        // cambios), y no valida nada contra el historial: solo compara un voucher
+        // NUEVO contra los que ya existen, así que vouchers viejos sin este dato no
+        // generan ningún falso conflicto.
+        if (dto.transactionId) {
+            const dupRes = await client.query(
+                `SELECT id, amount, date FROM vouchers
+                 WHERE transaction_id = $1 AND COALESCE(bank_name, '') = COALESCE($2, '')
+                 LIMIT 1`,
+                [dto.transactionId, dto.bankName || null],
+            );
+            if (dupRes.rows.length > 0) {
+                const existing = dupRes.rows[0];
+                const existingDate = new Date(existing.date).toLocaleDateString('es-EC');
+                throw new ConflictException(
+                    `Este comprobante (N° ${dto.transactionId}${dto.bankName ? `, ${dto.bankName}` : ''}) ya fue registrado el ${existingDate} por $${Number(existing.amount).toFixed(2)}.`,
+                );
+            }
+        }
+
+        const vRes = await client.query(
+            `INSERT INTO vouchers (
+                url, amount, notes, date,
+                transaction_id, origin_name, origin_account,
+                destination_name, destination_account, bank_name, raw_text,
+                group_id, image_url, source, status, receipt_date,
+                created_at
+            )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+             RETURNING id`,
+            [
+                null, // dto.voucherUrl || '' --> Stop storing voucher images
+                dto.charges.reduce((sum, c) => sum + Number(c.amount), 0),
+                dto.notes,
+                voucherDate,
+                dto.transactionId || null,
+                dto.originName || null,
+                dto.originAccount || null,
+                dto.destinationName || null,
+                dto.destinationAccount || null,
+                dto.bankName || null,
+                null, // dto.rawText || null --> Stop storing OCR raw text
+                dto.groupId || null,
+                imageUrl,
+                source,
+                status,
+                dto.receiptDate || null,
+            ]
+        );
+        const voucherId = vRes.rows[0].id;
+
+        for (const item of dto.charges) {
+            // FOR UPDATE: bloquea la fila para que dos pagos en lote concurrentes
+            // sobre el mismo charge no se pisen al sumar paid_amount.
+            const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [item.id]);
+            if (chargeRes.rows.length === 0) continue;
+
+            const charge = chargeRes.rows[0];
+            const totalToPay = Number(charge.amount);
+            const previouslyPaid = Number(charge.paid_amount || 0);
+            const paymentAmount = Number(item.amount);
+
+            const finalPaidAmount = roundCents(previouslyPaid + paymentAmount);
+
+            let newStatus = 'partial';
+            if (finalPaidAmount >= totalToPay) {
+                newStatus = 'paid';
+            }
+
+            await client.query(
+                'INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount) VALUES ($1, $2, $3, $4)',
+                [voucherId, item.id, paymentAmount, item.fine || 0]
+            );
+
+            let updateQuery = `
+                UPDATE charges
+                SET status = $1,
+                    paid_amount = $2,
+                    fine_amount = $3,
+                    updated_at = NOW()
+            `;
+            const params: any[] = [newStatus, finalPaidAmount, item.fine || 0];
+
+            if (newStatus === 'paid') {
+                updateQuery += `, paid_at = $${params.length + 1}`;
+                params.push(voucherDate);
+            }
+
+            updateQuery += ` WHERE id = $${params.length + 1}`;
+            params.push(item.id);
+
+            await client.query(updateQuery, params);
+        }
+
+        if (dto.intakeId) {
+            // Marca el comprobante como resuelto -- deja de aparecer como
+            // pendiente en el roster de "Revisar Pagos" la próxima vez.
+            await client.query(
+                'UPDATE whatsapp_receipt_intakes SET voucher_id = $1 WHERE id = $2',
+                [voucherId, dto.intakeId],
+            );
+        }
+
+        return { voucherId, count: dto.charges.length };
     }
 
     async getVouchersByGroup(groupId: string, period?: string) {
@@ -1407,8 +1424,9 @@ export class ChargesService {
     // Avisa por WhatsApp al miembro que su comprobante fue registrado -- completo (sin
     // nada más pendiente este período) o parcial (con saldo restante). Nunca lanza: un
     // problema acá (identidad no resuelta, número inválido) no debe afectar el pago que
-    // ya se aplicó y confirmó con éxito.
-    private async notifyReceiptStatus(intakeId: string, groupId: string, paidAmount: number): Promise<void> {
+    // ya se aplicó y confirmó con éxito. Público -- AutoApplyService (Fase 8B) lo
+    // reusa tal cual tras aplicar un pago automático, mismo mensaje que un pago manual.
+    async notifyReceiptStatus(intakeId: string, groupId: string, paidAmount: number): Promise<void> {
         try {
             const identityRes = await this.db.query(
                 `SELECT d.matched_user_id AS user_id, i.phone, u.first_name
