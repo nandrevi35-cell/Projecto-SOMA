@@ -186,6 +186,22 @@ export class AutoApplyService {
             return;
         }
 
+        // El tope diario es un techo de seguridad del grupo entero, no un problema de
+        // ESTE comprobante en particular -- sin este freno, cada recibo que llega
+        // después del cupo (30/día por defecto) dispararía una alerta nueva y casi
+        // idéntica, inundando al administrador en un día de alta recaudación. Alcanza
+        // con un aviso por grupo por día.
+        if (reason === 'daily_cap_reached') {
+            const alreadyAlertedToday = await this.db.query(
+                `SELECT 1 FROM notification_logs
+                 WHERE group_id = $1 AND subtype = 'admin_alert' AND message LIKE '%tope diario%'
+                   AND created_at >= date_trunc('day', NOW())
+                 LIMIT 1`,
+                [input.groupId],
+            );
+            if (alreadyAlertedToday.rows.length > 0) return;
+        }
+
         const userRes = await this.db.query('SELECT first_name, second_name FROM users WHERE id = $1', [input.userId]);
         const memberName = userRes.rows[0]
             ? `${userRes.rows[0].first_name} ${userRes.rows[0].second_name || ''}`.trim()

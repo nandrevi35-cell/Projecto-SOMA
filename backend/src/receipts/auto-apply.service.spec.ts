@@ -11,12 +11,15 @@ function makeClient(overrides: Partial<{ dailyCount: number }> = {}) {
     return { query, release: jest.fn() };
 }
 
-function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string }> = {}) {
+function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; alreadyAlertedToday: boolean }> = {}) {
     const client = overrides.client ?? makeClient();
     return {
         query: jest.fn().mockImplementation((sql: string) => {
             if (sql.includes('FROM auto_payment_config')) {
                 return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
+            }
+            if (sql.includes("message LIKE '%tope diario%'")) {
+                return Promise.resolve({ rows: overrides.alreadyAlertedToday ? [{ x: 1 }] : [] });
             }
             if (sql.includes('FROM users WHERE id')) {
                 return Promise.resolve({ rows: [{ first_name: overrides.userFirstName ?? 'Nixon', second_name: overrides.userLastName ?? 'Andrade' }] });
@@ -153,6 +156,20 @@ describe('AutoApplyService.tryApply', () => {
         expect(result).toEqual({ applied: false, reason: 'daily_cap_reached' });
         expect(client.query).toHaveBeenCalledWith('ROLLBACK');
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    });
+
+    it('no manda una alerta nueva de tope diario si ya se avisó al administrador hoy para este grupo', async () => {
+        const client = makeClient({ dailyCount: 30 });
+        const db = makeDb({ configRows: [{ enabled: true, daily_cap: 30 }], client, alreadyAlertedToday: true });
+        const allocation = makeAllocation();
+        const charges = makeCharges();
+        const notificationQueue = makeNotificationQueue();
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(['0991234567']), notificationQueue);
+
+        await service.tryApply(baseInput());
+        await flushMicrotasks();
+
+        expect(notificationQueue.enqueue).not.toHaveBeenCalled();
     });
 
     it('no aplica nada si auto_payment_config.enabled es false para el grupo', async () => {
