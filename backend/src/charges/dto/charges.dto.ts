@@ -65,6 +65,12 @@ export class BatchPayDto {
     @IsString()
     transactionId?: string;
 
+    // Fecha impresa dentro del comprobante (ya normalizada a ISO por receipt-parser.ts),
+    // distinta de paidAt (el momento en que el admin confirma el pago).
+    @IsOptional()
+    @IsISO8601()
+    receiptDate?: string;
+
     @IsOptional()
     @IsString()
     originName?: string;
