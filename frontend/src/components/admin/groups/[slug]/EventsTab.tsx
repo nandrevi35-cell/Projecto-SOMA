@@ -16,6 +16,7 @@ interface EventsTabProps {
     groupId?: string;
     selectedMonthDate: Date;
     navigateMonth: (direction: 'prev' | 'next') => void;
+    refreshTrigger?: number;
 }
 
 // Íconos/colores por tipo -- puramente visual, ver backend/src/events/events.service.ts
@@ -30,7 +31,7 @@ const EVENT_STYLES: Record<GroupEvent['type'], { icon: any; bg: string; text: st
     voucher_deleted: { icon: Trash2, bg: 'bg-slate-100', text: 'text-slate-600', border: 'border-slate-200' },
 };
 
-export default function EventsTab({ groupId, selectedMonthDate, navigateMonth }: EventsTabProps) {
+export default function EventsTab({ groupId, selectedMonthDate, navigateMonth, refreshTrigger }: EventsTabProps) {
     const [events, setEvents] = useState<GroupEvent[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -44,7 +45,7 @@ export default function EventsTab({ groupId, selectedMonthDate, navigateMonth }:
             .then(data => setEvents(Array.isArray(data) ? data : []))
             .catch(() => setEvents([]))
             .finally(() => setLoading(false));
-    }, [groupId, period]);
+    }, [groupId, period, refreshTrigger]);
 
     const formatTime = (iso: string) => {
         const d = new Date(iso);
