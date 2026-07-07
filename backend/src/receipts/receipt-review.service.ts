@@ -64,20 +64,27 @@ export class ReceiptReviewService {
         }));
     }
 
-    async getPendingForMember(groupId: string, userId: string): Promise<PendingReceiptDetail | null> {
+    // Devuelve TODOS los comprobantes sin resolver de ese miembro (no solo el más
+    // reciente) -- un miembro puede mandar 2 comprobantes de WhatsApp antes de que el
+    // admin resuelva el primero, y ambos deben quedar visibles en el panel de pago, no
+    // solo el último. Orden ascendente (el más viejo primero) para no dejar
+    // comprobantes envejeciendo sin resolver si el admin siempre atiende el primero de
+    // la lista.
+    async getPendingForMember(groupId: string, userId: string): Promise<PendingReceiptDetail[]> {
         const res = await this.db.query(
             `SELECT d.raw_ocr_text, i.id AS intake_id, i.image_path
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.matched_user_id = $2
                AND d.phone_match_count = 1 AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
-             ORDER BY i.received_at DESC
-             LIMIT 1`,
+             ORDER BY i.received_at ASC`,
             [groupId, userId],
         );
-        if (res.rows.length === 0) return null;
 
-        const row = res.rows[0];
+        return Promise.all(res.rows.map((row: any) => this.buildPendingReceiptDetail(userId, groupId, row)));
+    }
+
+    private async buildPendingReceiptDetail(userId: string, groupId: string, row: any): Promise<PendingReceiptDetail> {
         // Se re-parsea el texto crudo en vez de confiar en las columnas ya guardadas en
         // shadow_voucher_decisions -- esas solo tienen un subconjunto de campos (no
         // origin/destination name/account), y así se evita duplicar el almacenamiento.
