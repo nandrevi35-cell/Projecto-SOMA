@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { roundCents } from './charges.service';
 import {
@@ -58,11 +59,19 @@ export class AllocationService {
     // (checkboxes en MemberPaymentPanel). No decide NADA sobre a qué cargo de OTRO
     // usuario aplicar (ej. dependientes) -- eso es una decisión explícita de una fase
     // posterior, esto solo resuelve la asignación dentro de los cargos de un usuario.
-    async buildAllocation(userId: string, groupId: string, amount: number, now: Date = new Date()): Promise<AllocationResult> {
-        const groupRes = await this.db.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+    //
+    // `client` opcional: si quien llama ya abrió una transacción propia (ej.
+    // AutoApplyService, que toma un advisory lock por usuario ANTES de decidir la
+    // asignación, para que un 2do comprobante casi simultáneo del mismo usuario espere
+    // y lea cargos ya actualizados), se puede pasar ese mismo client para que esta
+    // lectura participe de esa transacción en vez de usar el pool compartido. Default
+    // sin cambios: si no se pasa nada, se comporta exactamente igual que antes.
+    async buildAllocation(userId: string, groupId: string, amount: number, now: Date = new Date(), client?: PoolClient): Promise<AllocationResult> {
+        const runner = client ?? this.db;
+        const groupRes = await runner.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
         const moduleConfig = groupRes.rows[0]?.modules_config || {};
 
-        const chargesRes = await this.db.query(
+        const chargesRes = await runner.query(
             `SELECT id, type, amount, paid_amount, due_date, status
              FROM charges
              WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial')
