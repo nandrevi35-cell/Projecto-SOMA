@@ -7,9 +7,11 @@ import { ReceiptReviewService } from './receipt-review.service';
 import { ReceiptsWebhookController } from './receipts-webhook.controller';
 import { ReceiptsWebhookService } from './receipts-webhook.service';
 import { ShadowModeService } from './shadow-mode.service';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { HumanizationModule } from '../humanization/humanization.module';
 
 @Module({
-    imports: [ChargesModule],
+    imports: [ChargesModule, NotificationsModule, HumanizationModule],
     controllers: [ReceiptsWebhookController, ReceiptReviewController],
     providers: [ReceiptsWebhookService, PhoneResolutionService, ShadowModeService, ReceiptReviewService, DatabaseService],
     exports: [PhoneResolutionService, ShadowModeService],

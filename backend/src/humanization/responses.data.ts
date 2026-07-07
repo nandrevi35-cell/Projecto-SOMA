@@ -288,3 +288,123 @@ export const PASSWORD_RECOVERY_COMPONENTS = {
         ""
     ]
 };
+
+// --- 6. COMPROBANTE REGISTRADO COMPLETO (cubre todo lo pendiente del período) ---
+export const RECEIPT_REGISTERED_FULL_COMPONENTS = {
+    structures: [
+        "{greeting}, {confirmation}. {closing}",
+        "{confirmation}. {closing}",
+        "{greeting}. {confirmation}.",
+        "{confirmation}, {closing}"
+    ],
+    greetings: [
+        "Hola {name}",
+        "Qué tal {name}",
+        "{name}",
+        "Buenas {name}",
+        "Saludos {name}"
+    ],
+    confirmations: [
+        "registramos tu pago de ${amount} y cubre por completo tu cuota de este período",
+        "tu comprobante por ${amount} fue registrado -- quedaste al día por este período",
+        "confirmamos tu pago de ${amount}, tu cuenta queda saldada por este período",
+        "recibimos y registramos tu comprobante de ${amount}, ya no tenés pendientes este período",
+        "tu pago de ${amount} quedó registrado y cubre todo lo que debías este período",
+        "procesamos tu comprobante por ${amount} -- estás al día",
+        "tu transferencia de ${amount} ya está registrada en tu cuenta, sin pendientes",
+        "listo, tu pago de ${amount} fue aplicado y no queda nada pendiente este período"
+    ],
+    closings: [
+        "Gracias por tu pago.",
+        "Gracias.",
+        "SOMA.",
+        "",
+        ""
+    ]
+};
+
+// --- 7. COMPROBANTE REGISTRADO PARCIAL (queda un saldo pendiente) ---
+export const RECEIPT_REGISTERED_PARTIAL_COMPONENTS = {
+    structures: [
+        "{greeting}, {confirmation}. {closing}",
+        "{confirmation}. {closing}",
+        "{greeting}. {confirmation}.",
+        "{confirmation}, {closing}"
+    ],
+    greetings: [
+        "Hola {name}",
+        "Qué tal {name}",
+        "{name}",
+        "Buenas {name}",
+        "Saludos {name}"
+    ],
+    confirmations: [
+        "registramos tu pago de ${amount}, todavía queda pendiente ${pendingAmount} de este período",
+        "tu comprobante por ${amount} fue registrado -- te queda un saldo de ${pendingAmount} este período",
+        "confirmamos tu pago de ${amount}, restan ${pendingAmount} por cubrir de este período",
+        "recibimos tu pago de ${amount}, aún queda ${pendingAmount} pendiente",
+        "tu pago de ${amount} quedó registrado, con un saldo de ${pendingAmount} todavía pendiente",
+        "procesamos tu comprobante por ${amount} -- te falta cubrir ${pendingAmount} este período"
+    ],
+    closings: [
+        "Cuando puedas, completá el saldo restante.",
+        "Podés completar el saldo restante cuando puedas.",
+        "SOMA.",
+        "",
+        ""
+    ]
+};
+
+// --- 8. COMPROBANTE NO SE PUDO PROCESAR (pedir reenvío) ---
+export const RECEIPT_PROCESSING_FAILED_COMPONENTS = {
+    structures: [
+        "{greeting}, {problem}. {solution}",
+        "{problem}. {solution}",
+        "{greeting}. {problem}. {solution}"
+    ],
+    greetings: [
+        "Hola {name}",
+        "Qué tal {name}",
+        "{name}",
+        "Buenas {name}"
+    ],
+    problems: [
+        "no pudimos leer bien el comprobante que enviaste",
+        "tuvimos un problema al procesar la imagen de tu comprobante",
+        "la imagen del comprobante no se pudo procesar correctamente",
+        "no logramos extraer los datos de tu comprobante",
+        "el comprobante no se alcanzó a leer con claridad"
+    ],
+    solutions: [
+        "¿podrías reenviarlo con mejor luz o resolución?",
+        "por favor reenvialo, si podés con mejor calidad de imagen.",
+        "intentá reenviarlo asegurándote de que se vea completo y sin recortes.",
+        "reenvialo cuando puedas, así lo procesamos de nuevo.",
+        "por favor volvé a enviar el comprobante."
+    ]
+};
+
+// --- 9. FALLA REPETIDA -- SE ESCALA A UN ADMINISTRADOR ---
+export const RECEIPT_ESCALATED_COMPONENTS = {
+    structures: [
+        "{greeting}, {problem}. {solution}",
+        "{problem}. {solution}",
+        "{greeting}. {problem}. {solution}"
+    ],
+    greetings: [
+        "Hola {name}",
+        "Qué tal {name}",
+        "{name}",
+        "Buenas {name}"
+    ],
+    problems: [
+        "seguimos sin poder procesar tu comprobante",
+        "volvimos a tener un problema al leer tu comprobante",
+        "no logramos procesar el nuevo comprobante tampoco"
+    ],
+    solutions: [
+        "no te preocupes, un administrador va a revisar tu pago manualmente en breve.",
+        "quedate tranquilo, el equipo lo va a revisar a mano en breve.",
+        "un administrador se va a encargar de revisar esto directamente."
+    ]
+};

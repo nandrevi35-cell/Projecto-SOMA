@@ -11,5 +11,6 @@ import { TimeModule } from '../time/time.module';
     imports: [TimeModule],
     controllers: [NotificationsController],
     providers: [NotificationsService, NotificationAutomationService, NotificationQueueService, WhatsAppService, DatabaseService],
+    exports: [NotificationQueueService],
 })
 export class NotificationsModule { }

@@ -1,5 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { HumanizationService } from '../humanization/humanization.service';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -10,7 +12,13 @@ export const roundCents = (n: number): number => Math.round(n * 100) / 100;
 
 @Injectable()
 export class ChargesService {
-    constructor(private db: DatabaseService) { }
+    private readonly logger = new Logger(ChargesService.name);
+
+    constructor(
+        private db: DatabaseService,
+        private notificationQueue: NotificationQueueService,
+        private humanization: HumanizationService,
+    ) { }
 
     async migrateVoucherUrl() {
         console.log('Running Migration: Adding voucher_url to charges table...');
@@ -658,6 +666,18 @@ export class ChargesService {
             }
 
             await client.query('COMMIT');
+
+            if (dto.intakeId) {
+                // Fire-and-forget: un problema notificando al miembro (número inválido,
+                // cola llena, etc.) nunca debe hacer fallar la respuesta del pago, que ya
+                // se aplicó y confirmó exitosamente -- notifyReceiptStatus atrapa sus
+                // propios errores, este .catch es una defensa adicional.
+                const paidAmount = dto.charges.reduce((sum, c) => sum + Number(c.amount), 0);
+                this.notifyReceiptStatus(dto.intakeId, dto.groupId || '', paidAmount).catch((err) => {
+                    this.logger.error('Fallo al notificar estado de comprobante', err);
+                });
+            }
+
             return { success: true, voucherId, count: dto.charges.length };
 
         } catch (error) {
@@ -1356,6 +1376,68 @@ export class ChargesService {
             threshold: Math.round(threshold * 100) / 100,
             distribution: distribution.sort((a: any, b: any) => b.interestGenerated - a.interestGenerated),
         };
+    }
+
+    // Avisa por WhatsApp al miembro que su comprobante fue registrado -- completo (sin
+    // nada más pendiente este período) o parcial (con saldo restante). Nunca lanza: un
+    // problema acá (identidad no resuelta, número inválido) no debe afectar el pago que
+    // ya se aplicó y confirmó con éxito.
+    private async notifyReceiptStatus(intakeId: string, groupId: string, paidAmount: number): Promise<void> {
+        try {
+            const identityRes = await this.db.query(
+                `SELECT d.matched_user_id AS user_id, i.phone, u.first_name
+                 FROM whatsapp_receipt_intakes i
+                 LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
+                 LEFT JOIN users u ON u.id = d.matched_user_id
+                 WHERE i.id = $1`,
+                [intakeId],
+            );
+            if (identityRes.rows.length === 0) return;
+
+            const { user_id: userId, phone, first_name: firstName } = identityRes.rows[0];
+            if (!userId || !phone) return; // sin identidad clara, no hay a quién avisar
+
+            const now = new Date();
+            const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            const pendingRes = await this.db.query(
+                `SELECT COALESCE(SUM(amount - COALESCE(paid_amount, 0)), 0) AS pending
+                 FROM charges
+                 WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial') AND period <= $3`,
+                [userId, groupId, currentPeriodKey],
+            );
+            const pendingAmount = roundCents(Number(pendingRes.rows[0].pending));
+
+            const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
+            const { text } = this.humanization.getResponse(subtype, {
+                firstName: firstName || 'Usuario',
+                amount: paidAmount,
+                pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
+            });
+
+            const logRes = await this.db.query(
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
+                [groupId, userId, firstName || null, phone, text],
+            );
+            const logId = logRes.rows[0].id;
+
+            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+                try {
+                    await this.db.query(
+                        `UPDATE notification_logs
+                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                         WHERE id = $3`,
+                        [success ? 'sent' : 'failed', error || null, logId],
+                    );
+                } catch (err) {
+                    this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+                }
+            });
+
+            await this.db.query('UPDATE whatsapp_receipt_intakes SET notified_at = NOW() WHERE id = $1', [intakeId]);
+        } catch (error) {
+            this.logger.error(`notifyReceiptStatus falló para intake ${intakeId}`, error as Error);
+        }
     }
 }
 
