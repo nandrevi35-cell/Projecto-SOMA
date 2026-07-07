@@ -143,11 +143,13 @@ export class ShadowModeService {
             const isEscalation = priorFailures >= 1;
             const subtype = isEscalation ? 'receipt_escalated' : 'receipt_processing_failed';
             const { text, delaySeconds } = this.humanization.getResponse(subtype, { firstName });
+            const now = new Date();
+            const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status)
-                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
-                [groupId, userId, phone, firstName, text],
+                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status, subtype, period)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', $6, $7) RETURNING id`,
+                [groupId, userId, phone, firstName, text, subtype, currentPeriodKey],
             );
             const logId = logRes.rows[0].id;
 
@@ -182,11 +184,13 @@ export class ShadowModeService {
         }
 
         const message = `⚠️ ${firstName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revisalo en el panel de Pagos.`;
+        const now = new Date();
+        const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         for (const phone of adminPhones) {
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status)
-                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
-                [groupId, userId, phone, firstName, message],
+                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status, subtype, period)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'admin_alert', $6) RETURNING id`,
+                [groupId, userId, phone, firstName, message, currentPeriodKey],
             );
             const logId = logRes.rows[0].id;
             this.notificationQueue.enqueue(phone, message, async (success, error) => {
