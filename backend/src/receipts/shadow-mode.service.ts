@@ -6,6 +6,7 @@ import { classifyReceipt, parseReceiptText } from '../charges/receipt-parser';
 import { PhoneResolutionService } from './phone-resolution.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
+import { AutoApplyService } from './auto-apply.service';
 
 // Modo sombra: corre el pipeline completo (OCR -> parseo -> resolución de teléfono ->
 // asignación propuesta) para un comprobante ya ingerido, pero SOLO registra la decisión
@@ -23,6 +24,7 @@ export class ShadowModeService {
         private readonly allocation: AllocationService,
         private readonly notificationQueue: NotificationQueueService,
         private readonly humanization: HumanizationService,
+        private readonly autoApply: AutoApplyService,
     ) { }
 
     async processIntake(intakeId: string): Promise<void> {
@@ -45,6 +47,7 @@ export class ShadowModeService {
         let allocationStrategy: string | null = null;
         let proposedAllocations: unknown[] = [];
         let leftoverAmount: number | null = null;
+        let autoApplyOutcome: { applied: boolean; reason?: string } | null = null;
 
         // Solo se propone una asignación si el teléfono resuelve a EXACTAMENTE un
         // miembro (no ambiguo) y se pudo extraer un monto del comprobante -- en
@@ -57,6 +60,27 @@ export class ShadowModeService {
             allocationStrategy = allocationResult.strategy;
             proposedAllocations = allocationResult.allocations;
             leftoverAmount = allocationResult.leftoverAmount;
+
+            // Autonomía real (Fase 8B): si califica, se aplica el pago de verdad acá
+            // mismo -- ver AutoApplyService para los criterios concretos y el blindaje
+            // de concurrencia (advisory lock por usuario).
+            const result = await this.autoApply.tryApply({
+                intakeId: intake.id,
+                userId: matchedUserId,
+                groupId: matchedGroupId,
+                amount: parsed.amount,
+                transactionId: parsed.transactionId || undefined,
+                bankName: parsed.bankName || undefined,
+                originName: parsed.originName || undefined,
+                originAccount: parsed.originAccount || undefined,
+                destinationName: parsed.destinationName || undefined,
+                destinationAccount: parsed.destinationAccount || undefined,
+                receiptDate: parsed.date || undefined,
+                allocationResult,
+            });
+            autoApplyOutcome = result.applied
+                ? { applied: true }
+                : { applied: false, reason: result.reason };
         } else if (matches.length === 1 && parsed.amount === undefined) {
             // El teléfono SÍ resuelve a un único miembro pero el OCR no logró extraer
             // un monto -- falla de procesamiento genuina (no un problema de identidad,
@@ -93,9 +117,14 @@ export class ShadowModeService {
 
         await this.db.query('UPDATE whatsapp_receipt_intakes SET processed_at = NOW() WHERE id = $1', [intake.id]);
 
+        const autoApplyLog = autoApplyOutcome
+            ? autoApplyOutcome.applied
+                ? ', auto-aplicado: sí'
+                : `, auto-aplicado: no (${autoApplyOutcome.reason})`
+            : '';
         this.logger.log(
             `Modo sombra: intake ${intake.id} -> ${matches.length} match(es) de teléfono, ` +
-            `confianza ${classification.confidenceScore}, estrategia ${allocationStrategy || 'ninguna'}`,
+            `confianza ${classification.confidenceScore}, estrategia ${allocationStrategy || 'ninguna'}${autoApplyLog}`,
         );
     }
 

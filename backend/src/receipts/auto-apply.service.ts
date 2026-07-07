@@ -1,0 +1,153 @@
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
+import { AllocationService, AllocationResult } from '../charges/allocation.service';
+import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
+
+export interface AutoApplyInput {
+    intakeId: string;
+    userId: string;
+    groupId: string;
+    amount: number;
+    transactionId?: string;
+    bankName?: string;
+    originName?: string;
+    originAccount?: string;
+    destinationName?: string;
+    destinationAccount?: string;
+    receiptDate?: string;
+    // Asignación ya calculada por ShadowModeService SIN lock, solo para un pre-chequeo
+    // rápido que evita tomar el advisory lock cuando ya es obvio que no calificaría
+    // (ej. estrategia sequential_fill). La decisión real se vuelve a calcular adentro
+    // de la transacción, con el lock ya tomado -- nunca se confía en este valor para
+    // aplicar el pago de verdad.
+    allocationResult: AllocationResult;
+}
+
+export type AutoApplyOutcome =
+    | { applied: true; voucherId: string }
+    | { applied: false; reason: string };
+
+// Ventana de tolerancia para la fecha impresa en el comprobante contra hoy -- mismo
+// criterio "lógico, no exacto" que ya usa el aviso no bloqueante de la Fase 10.
+const DATE_PROXIMITY_MONTHS = 1;
+
+// Autonomía real (Fase 8B): si un comprobante cumple TODOS los criterios concretos de
+// abajo, se aplica el pago sin esperar al admin. No se basa en un score de confianza
+// (con apenas 3 decisiones históricas en shadow_voucher_decisions no hay base
+// estadística para calibrar un número) -- se basa en hechos verificables: identidad
+// sin ambigüedad, combinación exacta (nunca un reparto por antigüedad, que ya implica
+// una decisión de criterio), comprobante no duplicado, y fecha con sentido.
+@Injectable()
+export class AutoApplyService {
+    private readonly logger = new Logger(AutoApplyService.name);
+
+    constructor(
+        private readonly db: DatabaseService,
+        private readonly allocation: AllocationService,
+        private readonly charges: ChargesService,
+    ) { }
+
+    async tryApply(input: AutoApplyInput): Promise<AutoApplyOutcome> {
+        if (input.allocationResult.strategy !== 'exact_match') {
+            return { applied: false, reason: 'strategy_not_exact_match' };
+        }
+        if (!input.transactionId) {
+            return { applied: false, reason: 'missing_transaction_id' };
+        }
+        if (!this.isDateWithinProximity(input.receiptDate)) {
+            return { applied: false, reason: 'date_out_of_range' };
+        }
+
+        const configRes = await this.db.query(
+            'SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1',
+            [input.groupId],
+        );
+        const config = configRes.rows[0] || { enabled: true, daily_cap: 30 };
+        if (!config.enabled) {
+            return { applied: false, reason: 'auto_apply_disabled' };
+        }
+
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            // Serializa cualquier otro intento (auto o manual) para ESTE usuario -- un
+            // 2do comprobante casi simultáneo del mismo usuario espera acá hasta que
+            // este COMMIT/ROLLBACK, y recién ahí lee cargos ya actualizados. Sin esto,
+            // ambos podrían decidir aplicar al mismo cargo con datos viejos.
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.userId]);
+
+            const appliedTodayRes = await client.query(
+                `SELECT count(*)::int AS n FROM vouchers
+                 WHERE group_id = $1 AND source = 'auto_applied' AND created_at >= date_trunc('day', NOW())`,
+                [input.groupId],
+            );
+            if (Number(appliedTodayRes.rows[0].n) >= config.daily_cap) {
+                await client.query('ROLLBACK');
+                this.logger.warn(`Tope diario de auto-aplicación alcanzado para grupo ${input.groupId} (${config.daily_cap}/día)`);
+                return { applied: false, reason: 'daily_cap_reached' };
+            }
+
+            // Relectura protegida por el lock -- nunca se reusa el allocationResult
+            // calculado antes de tomarlo, podría estar desactualizado si otro
+            // comprobante de este mismo usuario se aplicó mientras tanto.
+            const freshAllocation = await this.allocation.buildAllocation(
+                input.userId, input.groupId, input.amount, new Date(), client,
+            );
+
+            if (freshAllocation.strategy !== 'exact_match') {
+                await client.query('ROLLBACK');
+                return { applied: false, reason: 'strategy_changed_on_recheck' };
+            }
+
+            const dto: BatchPaymentInput = {
+                charges: freshAllocation.allocations.map((a) => ({ id: a.chargeId, amount: a.amount, fine: a.fine })),
+                voucherUrl: '',
+                notes: JSON.stringify({ method: 'auto_apply', recordedAt: new Date().toISOString() }),
+                paidAt: new Date().toISOString(),
+                transactionId: input.transactionId,
+                originName: input.originName,
+                originAccount: input.originAccount,
+                destinationName: input.destinationName,
+                destinationAccount: input.destinationAccount,
+                bankName: input.bankName,
+                groupId: input.groupId,
+                intakeId: input.intakeId,
+                receiptDate: input.receiptDate,
+                autoApplied: true,
+            };
+
+            const { voucherId } = await this.charges.applyVoucherWithClient(client, dto);
+            await client.query('COMMIT');
+
+            const paidAmount = dto.charges.reduce((sum, c) => sum + Number(c.amount), 0);
+            this.charges.notifyReceiptStatus(input.intakeId, input.groupId, paidAmount).catch((err) => {
+                this.logger.error('Fallo al notificar pago auto-aplicado', err);
+            });
+
+            this.logger.log(`Auto-aplicado: intake ${input.intakeId} -> voucher ${voucherId} ($${paidAmount.toFixed(2)})`);
+            return { applied: true, voucherId };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            if (error instanceof ConflictException) {
+                // Comprobante duplicado -- caso dudoso, no un bug: se trata como gate
+                // fallido (Fase 8C escala esto a un administrador real).
+                this.logger.warn(`Auto-apply rechazado por comprobante duplicado (intake ${input.intakeId}): ${error.message}`);
+                return { applied: false, reason: 'duplicate_receipt' };
+            }
+            this.logger.error(`Auto-apply falló para intake ${input.intakeId}`, error as Error);
+            return { applied: false, reason: 'internal_error' };
+        } finally {
+            client.release();
+        }
+    }
+
+    private isDateWithinProximity(dateStr: string | undefined): boolean {
+        if (!dateStr) return true;
+        const d = new Date(`${dateStr}T00:00:00`);
+        if (isNaN(d.getTime())) return true;
+        const now = new Date();
+        const monthDiff = Math.abs((now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth()));
+        return monthDiff <= DATE_PROXIMITY_MONTHS;
+    }
+}
