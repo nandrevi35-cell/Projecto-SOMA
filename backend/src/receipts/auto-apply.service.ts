@@ -209,7 +209,7 @@ export class AutoApplyService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            });
+            }, { priority: 'high' });
         }
     }
 }
