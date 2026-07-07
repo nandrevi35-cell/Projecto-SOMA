@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Query, Res, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { createReadStream } from 'fs';
 import { resolve } from 'path';
 import type { Response } from 'express';
@@ -45,6 +45,12 @@ export class ReceiptReviewController {
             throw new BadRequestException('El comprobante ya fue procesado o descartado, no se puede descartar de nuevo');
         }
         return { success: true };
+    }
+
+    @Roles('admin')
+    @Post(':intakeId/reprocess')
+    async reprocess(@Param('intakeId') intakeId: string) {
+        return this.receiptReviewService.retryAutoApply(intakeId);
     }
 
     @Roles('admin')
