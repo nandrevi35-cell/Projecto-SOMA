@@ -18,10 +18,14 @@ function makeAllocation(overrides: any = {}) {
     } as any;
 }
 
+function makeAutoApply(outcome: any = { applied: true, voucherId: 'voucher-1' }) {
+    return { tryApply: jest.fn().mockResolvedValue(outcome) } as any;
+}
+
 describe('ReceiptReviewService', () => {
     it('lista las decisiones recientes con el límite pedido', async () => {
         const db = makeDb([{ intake_id: 'intake-1' }]);
-        const service = new ReceiptReviewService(db, makeAllocation());
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
         const result = await service.listRecent(10);
 
@@ -31,7 +35,7 @@ describe('ReceiptReviewService', () => {
 
     it('devuelve la ruta y el mimetype de la imagen de un intake existente', async () => {
         const db = makeDb([{ image_path: '/app/storage/receipts/2026-07-06/x.jpg', mimetype: 'image/jpeg' }]);
-        const service = new ReceiptReviewService(db, makeAllocation());
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
         const result = await service.getImagePath('intake-1');
 
@@ -40,7 +44,7 @@ describe('ReceiptReviewService', () => {
 
     it('lanza NotFoundException si el intake no existe', async () => {
         const db = makeDb([]);
-        const service = new ReceiptReviewService(db, makeAllocation());
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
         await expect(service.getImagePath('no-existe')).rejects.toThrow(NotFoundException);
     });
@@ -50,7 +54,7 @@ describe('ReceiptReviewService', () => {
             const db = makeDb([
                 { matched_user_id: 'user-1', intake_id: 'intake-1', confidence_score: '0.9500', parsed_amount: '20.50', receipt_type: 'app_screenshot' },
             ]);
-            const service = new ReceiptReviewService(db, makeAllocation());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
             const result = await service.listPendingForGroup('group-1');
 
@@ -75,7 +79,7 @@ describe('ReceiptReviewService', () => {
 
         it('devuelve un array vacío si no hay ningún intake sin resolver para ese miembro', async () => {
             const db = makeDb([]);
-            const service = new ReceiptReviewService(db, makeAllocation());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -87,7 +91,7 @@ describe('ReceiptReviewService', () => {
                 { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-1', image_path: '/app/storage/receipts/2026-07-06/x.jpg' },
             ]);
             const allocation = makeAllocation();
-            const service = new ReceiptReviewService(db, allocation);
+            const service = new ReceiptReviewService(db, allocation, makeAutoApply());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -115,7 +119,7 @@ describe('ReceiptReviewService', () => {
                 { raw_ocr_text: 'texto sin ningún monto reconocible', intake_id: 'intake-1', image_path: '/x.jpg' },
             ]);
             const allocation = makeAllocation();
-            const service = new ReceiptReviewService(db, allocation);
+            const service = new ReceiptReviewService(db, allocation, makeAutoApply());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -129,7 +133,7 @@ describe('ReceiptReviewService', () => {
                 { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-viejo', image_path: '/x1.jpg' },
                 { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-nuevo', image_path: '/x2.jpg' },
             ]);
-            const service = new ReceiptReviewService(db, makeAllocation());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -141,7 +145,7 @@ describe('ReceiptReviewService', () => {
     describe('dismissIntake', () => {
         it('marca el intake como descartado y devuelve true cuando afecta una fila', async () => {
             const db = makeDb([], 1);
-            const service = new ReceiptReviewService(db, makeAllocation());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
             const result = await service.dismissIntake('intake-1', 'admin', 'Duplicado');
 
@@ -154,11 +158,64 @@ describe('ReceiptReviewService', () => {
 
         it('devuelve false si el intake ya estaba resuelto o descartado (no afecta ninguna fila)', async () => {
             const db = makeDb([], 0);
-            const service = new ReceiptReviewService(db, makeAllocation());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
 
             const result = await service.dismissIntake('intake-1', 'admin', 'Duplicado');
 
             expect(result).toBe(false);
+        });
+    });
+
+    describe('retryAutoApply', () => {
+        const RECEIPT_TEXT_FIXED = [
+            'BANCO PICHINCHA',
+            '¡Transferencia exitosa!',
+            '$ 80.00',
+            'A Andrade Velez Nixon Josue',
+            'El 06 de julio de 2026',
+            'De Andrade Velez Nixon Josue',
+            'N co comprobarie 26139426',
+        ].join('\n');
+
+        it('re-parsea el texto guardado con el parser actual y reintenta tryApply con el resultado', async () => {
+            const db = makeDb([
+                { matched_user_id: 'user-1', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_FIXED },
+            ]);
+            const allocation = makeAllocation();
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-nuevo' });
+            const service = new ReceiptReviewService(db, allocation, autoApply);
+
+            const result = await service.retryAutoApply('intake-1');
+
+            expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 80);
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
+                intakeId: 'intake-1',
+                userId: 'user-1',
+                groupId: 'group-1',
+                amount: 80,
+                transactionId: '26139426',
+            }));
+            expect(result).toEqual({ applied: true, voucherId: 'voucher-nuevo' });
+        });
+
+        it('lanza NotFoundException si el intake ya no está pendiente (resuelto, descartado o ambiguo)', async () => {
+            const db = makeDb([]);
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+
+            await expect(service.retryAutoApply('intake-1')).rejects.toThrow(NotFoundException);
+        });
+
+        it('no llama a tryApply si el texto guardado no tiene ningún monto extraíble', async () => {
+            const db = makeDb([
+                { matched_user_id: 'user-1', matched_group_id: 'group-1', raw_ocr_text: 'texto sin monto' },
+            ]);
+            const autoApply = makeAutoApply();
+            const service = new ReceiptReviewService(db, makeAllocation(), autoApply);
+
+            const result = await service.retryAutoApply('intake-1');
+
+            expect(autoApply.tryApply).not.toHaveBeenCalled();
+            expect(result).toEqual({ applied: false, reason: 'no_amount_parsed' });
         });
     });
 });
