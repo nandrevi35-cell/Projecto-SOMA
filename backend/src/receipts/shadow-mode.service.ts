@@ -142,7 +142,7 @@ export class ShadowModeService {
             const priorFailures = await this.countConsecutiveFailures(phone);
             const isEscalation = priorFailures >= 1;
             const subtype = isEscalation ? 'receipt_escalated' : 'receipt_processing_failed';
-            const { text } = this.humanization.getResponse(subtype, { firstName });
+            const { text, delaySeconds } = this.humanization.getResponse(subtype, { firstName });
 
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status)
@@ -162,7 +162,7 @@ export class ShadowModeService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            });
+            }, { priority: 'high', delaySeconds: Math.min(45, delaySeconds) });
 
             // 2da falla consecutiva -- ya no alcanza con avisarle al miembro que un
             // humano lo va a atender, hay que avisarle a un humano de verdad.
@@ -200,7 +200,7 @@ export class ShadowModeService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            });
+            }, { priority: 'high' });
         }
     }
 

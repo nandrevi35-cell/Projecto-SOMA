@@ -1,11 +1,29 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { WhatsAppService } from '../whatsapp.service';
 
+export interface EnqueueOptions {
+    // 'high' salta al frente de la cola en vez de ir al final -- para mensajes que
+    // responden a algo que el usuario acaba de hacer (estado de comprobante), que no
+    // deberían quedar atrás de un envío masivo de recordatorios ya encolado.
+    priority?: 'high' | 'normal';
+    // Delay "de tipeo" ya calculado (ej. HumanizationService.getResponse) -- si se
+    // pasa, reemplaza el rango aleatorio general de la cola para ESTE mensaje puntual.
+    delaySeconds?: number;
+}
+
 interface QueuedMessage {
     phone: string;
     text: string;
     onResult: (success: boolean, error?: string) => Promise<void> | void;
+    delaySeconds?: number;
+    enqueuedAt: number;
+    priority: 'high' | 'normal';
 }
+
+// Si un mensaje de alta prioridad tarda más de esto entre que se encola y que
+// efectivamente se envía, se loggea para poder ajustar (ver Fase 8F) -- no bloquea ni
+// altera el envío, es solo visibilidad.
+const HIGH_PRIORITY_LATENCY_WARN_MS = 3 * 60 * 1000;
 
 @Injectable()
 export class NotificationQueueService {
@@ -35,9 +53,21 @@ export class NotificationQueueService {
      * "escribiendo", validación del número y cortacircuitos, para comportarse como una
      * persona y no como un bot ante los sistemas anti-spam de WhatsApp.
      */
-    enqueue(phone: string, text: string, onResult: QueuedMessage['onResult']) {
-        this.queue.push({ phone, text, onResult });
-        this.logger.log(`Notification queued for ${phone}. Queue size: ${this.queue.length}`);
+    enqueue(phone: string, text: string, onResult: QueuedMessage['onResult'], options: EnqueueOptions = {}) {
+        const message: QueuedMessage = {
+            phone,
+            text,
+            onResult,
+            delaySeconds: options.delaySeconds,
+            enqueuedAt: Date.now(),
+            priority: options.priority || 'normal',
+        };
+        if (options.priority === 'high') {
+            this.queue.unshift(message);
+        } else {
+            this.queue.push(message);
+        }
+        this.logger.log(`Notification queued for ${phone} (${message.priority}). Queue size: ${this.queue.length}`);
         if (!this.isProcessing) this.processQueue();
     }
 
@@ -85,8 +115,18 @@ export class NotificationQueueService {
 
         const message = this.queue.shift()!;
 
+        if (message.priority === 'high') {
+            const waited = Date.now() - message.enqueuedAt;
+            if (waited > HIGH_PRIORITY_LATENCY_WARN_MS) {
+                this.logger.warn(`Mensaje de alta prioridad para ${message.phone} tardó ${Math.round(waited / 1000)}s en cola antes de empezar a procesarse (umbral: ${HIGH_PRIORITY_LATENCY_WARN_MS / 1000}s).`);
+            }
+        }
+
         // Pausa entre mensajes; cada cierto número, un "descanso" más largo (más humano).
-        let delaySec = this.getRandomInt(this.MIN_DELAY_S, this.MAX_DELAY_S);
+        // Si el mensaje ya trae su propio delay "de tipeo" calculado (Fase 8F, ej.
+        // HumanizationService), se usa ese en vez del rango aleatorio general -- sigue
+        // siendo humanizado, pero acotado a esta categoría en particular.
+        let delaySec = message.delaySeconds ?? this.getRandomInt(this.MIN_DELAY_S, this.MAX_DELAY_S);
         this.processedSinceBreak++;
         if (this.processedSinceBreak >= this.BREAK_EVERY) {
             this.processedSinceBreak = 0;
