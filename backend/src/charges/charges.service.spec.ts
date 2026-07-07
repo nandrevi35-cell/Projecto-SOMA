@@ -241,6 +241,9 @@ describe('ChargesService.deleteVoucherById', () => {
             if (sql.includes('INSERT INTO voucher_deletions')) {
                 return Promise.resolve({ rows: [] });
             }
+            if (sql.includes('UPDATE whatsapp_receipt_intakes') && sql.includes('SET dismissed_at')) {
+                return Promise.resolve({ rows: [] });
+            }
             if (sql.includes('DELETE FROM voucher_allocations') || sql.includes('DELETE FROM vouchers')) {
                 return Promise.resolve({ rows: [] });
             }
@@ -310,6 +313,20 @@ describe('ChargesService.deleteVoucherById', () => {
         const auditCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
         expect(auditCall).toBeDefined();
         expect(auditCall[1]).toEqual(['voucher-1', 'group-1', 'user-1', 20, 'Comprobante duplicado', 'admin']);
+    });
+
+    it('descarta el comprobante de WhatsApp que originó el voucher, para que no vuelva a aparecer como detectado', async () => {
+        // whatsapp_receipt_intakes.voucher_id tiene ON DELETE SET NULL -- sin marcar el
+        // intake como descartado, borrar el voucher lo dejaría "pendiente" de nuevo.
+        const client = makeClientForDelete();
+        const db = makeDbForDelete(client);
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
+
+        const dismissCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes') && sql.includes('SET dismissed_at'));
+        expect(dismissCall).toBeDefined();
+        expect(dismissCall[1]).toEqual(['admin', 'Comprobante duplicado', 'voucher-1']);
     });
 
     it('usa "Sin motivo especificado" si no se pasa ningún motivo', async () => {

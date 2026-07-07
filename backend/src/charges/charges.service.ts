@@ -520,6 +520,20 @@ export class ChargesService {
                 );
             }
 
+            // El comprobante de WhatsApp que originó este voucher (si vino de ahí) no
+            // debe volver a aparecer como "detectado" -- whatsapp_receipt_intakes.voucher_id
+            // tiene ON DELETE SET NULL, así que sin esto, borrar el voucher deja el
+            // intake con voucher_id = NULL y las queries de "pendiente" (voucher_id IS
+            // NULL AND dismissed_at IS NULL) lo vuelven a mostrar como si nunca se
+            // hubiera resuelto. Se marca descartado con el mismo motivo antes de que la
+            // FK lo desvincule.
+            await client.query(
+                `UPDATE whatsapp_receipt_intakes
+                 SET dismissed_at = NOW(), dismissed_by = $1, dismissed_reason = $2
+                 WHERE voucher_id = $3 AND dismissed_at IS NULL`,
+                [deletedBy || null, reason || 'Comprobante eliminado por el administrador', id],
+            );
+
             await client.query('DELETE FROM voucher_allocations WHERE voucher_id = $1', [id]);
             await client.query('DELETE FROM vouchers WHERE id = $1', [id]);
 
