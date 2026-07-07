@@ -44,6 +44,10 @@ function makeHumanization() {
     return { getResponse: jest.fn().mockReturnValue({ text: 'mock', delaySeconds: 15, type: 'receipt_processing_failed' }) } as any;
 }
 
+function makeAutoApply(outcome: { applied: boolean; reason?: string; voucherId?: string } = { applied: false, reason: 'missing_transaction_id' }) {
+    return { tryApply: jest.fn().mockResolvedValue(outcome) } as any;
+}
+
 function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult: any }> = {}) {
     const ocr = { extractText: jest.fn().mockResolvedValue(SAMPLE_RECEIPT_TEXT) };
     const phoneResolution = { findByPhone: jest.fn().mockResolvedValue(overrides.matches ?? []) };
@@ -65,7 +69,7 @@ describe('ShadowModeService.processIntake', () => {
     it('no hace nada si el intake ya fue procesado o no existe', async () => {
         const db = makeDb([]); // el SELECT ... AND processed_at IS NULL no devuelve filas
         const { ocr, phoneResolution, allocation } = makeCollaborators();
-        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization());
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply());
 
         await service.processIntake('intake-1');
 
@@ -73,16 +77,24 @@ describe('ShadowModeService.processIntake', () => {
         expect(db.query).toHaveBeenCalledTimes(1); // solo el SELECT, nada más
     });
 
-    it('propone una asignación cuando el teléfono resuelve a exactamente un miembro', async () => {
+    it('propone una asignación cuando el teléfono resuelve a exactamente un miembro, e intenta auto-aplicar', async () => {
         const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }]);
         const { ocr, phoneResolution, allocation } = makeCollaborators({
             matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', familyHeadId: null, dependentUserIds: [] }],
         });
-        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization());
+        const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply);
 
         await service.processIntake('intake-1');
 
         expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20.5);
+        expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
+            intakeId: 'intake-1',
+            userId: 'user-1',
+            groupId: 'group-1',
+            amount: 20.5,
+            transactionId: '40000001',
+        }));
 
         const insertCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions'));
         expect(insertCall).toBeDefined();
@@ -102,7 +114,7 @@ describe('ShadowModeService.processIntake', () => {
     it('no propone ninguna asignación si el teléfono no resuelve a ningún miembro', async () => {
         const db = makeDb([{ id: 'intake-1', phone: '593000000000', image_path: '/x.jpg' }]);
         const { ocr, phoneResolution, allocation } = makeCollaborators({ matches: [] });
-        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization());
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply());
 
         await service.processIntake('intake-1');
 
@@ -123,7 +135,7 @@ describe('ShadowModeService.processIntake', () => {
                 { userId: 'user-1', groupId: 'group-2', firstName: 'A', lastName: 'B', familyHeadId: null, dependentUserIds: [] },
             ],
         });
-        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization());
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply());
 
         await service.processIntake('intake-1');
 
@@ -139,7 +151,7 @@ describe('ShadowModeService.processIntake', () => {
             matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'A', lastName: 'B', familyHeadId: null, dependentUserIds: [] }],
         });
         const ocr = { extractText: jest.fn().mockResolvedValue('texto sin ningún monto reconocible') };
-        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization());
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply());
 
         await service.processIntake('intake-1');
 
@@ -156,7 +168,7 @@ describe('ShadowModeService.processIntake', () => {
             const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
             const notificationQueue = makeNotificationQueue();
             const humanization = makeHumanization();
-            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, notificationQueue, humanization);
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, notificationQueue, humanization, makeAutoApply());
 
             await service.processIntake('intake-1');
 
@@ -171,7 +183,7 @@ describe('ShadowModeService.processIntake', () => {
             const { phoneResolution, allocation } = makeCollaborators({ matches: failedOcrMatches });
             const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
             const humanization = makeHumanization();
-            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), humanization);
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), humanization, makeAutoApply());
 
             await service.processIntake('intake-1');
 
@@ -185,7 +197,7 @@ describe('ShadowModeService.processIntake', () => {
             const { phoneResolution, allocation } = makeCollaborators({ matches: failedOcrMatches });
             const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
             const humanization = makeHumanization();
-            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), humanization);
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), humanization, makeAutoApply());
 
             await service.processIntake('intake-1');
 
@@ -198,7 +210,7 @@ describe('ShadowModeService.processIntake', () => {
             const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
             const notificationQueue = makeNotificationQueue();
             const humanization = makeHumanization();
-            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, notificationQueue, humanization);
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, notificationQueue, humanization, makeAutoApply());
 
             await service.processIntake('intake-1');
 
