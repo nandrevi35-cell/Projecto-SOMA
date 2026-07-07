@@ -4,8 +4,15 @@ import {
     ALREADY_VERIFIED_COMPONENTS,
     NOT_FOUND_COMPONENTS,
     APPROVAL_WELCOME_COMPONENTS,
-    PASSWORD_RECOVERY_COMPONENTS
+    PASSWORD_RECOVERY_COMPONENTS,
+    RECEIPT_REGISTERED_FULL_COMPONENTS,
+    RECEIPT_REGISTERED_PARTIAL_COMPONENTS,
+    RECEIPT_PROCESSING_FAILED_COMPONENTS,
+    RECEIPT_ESCALATED_COMPONENTS,
 } from './responses.data';
+
+export type ReceiptStatusType = 'receipt_registered_full' | 'receipt_registered_partial' | 'receipt_processing_failed' | 'receipt_escalated';
+type ResponseType = 'success' | 'verified' | 'notfound' | 'approval' | 'recovery' | ReceiptStatusType;
 
 @Injectable()
 export class HumanizationService implements OnModuleInit {
@@ -17,6 +24,12 @@ export class HumanizationService implements OnModuleInit {
     private deckNotFound: string[] = [];
     private deckApproval: string[] = [];
     private deckRecovery: string[] = [];
+    // Mensajes transaccionales de estado de comprobante -- pool chico (15, no 500)
+    // porque son mensajes cortos y frecuentes, no un saludo de bienvenida único.
+    private deckReceiptRegisteredFull: string[] = [];
+    private deckReceiptRegisteredPartial: string[] = [];
+    private deckReceiptProcessingFailed: string[] = [];
+    private deckReceiptEscalated: string[] = [];
 
     // Punteros para la carta actual en cada mazo
     private ptrSuccess = 0;
@@ -24,6 +37,10 @@ export class HumanizationService implements OnModuleInit {
     private ptrNotFound = 0;
     private ptrApproval = 0;
     private ptrRecovery = 0;
+    private ptrReceiptRegisteredFull = 0;
+    private ptrReceiptRegisteredPartial = 0;
+    private ptrReceiptProcessingFailed = 0;
+    private ptrReceiptEscalated = 0;
 
     onModuleInit() {
         this.generateAndShuffleDecks();
@@ -37,8 +54,12 @@ export class HumanizationService implements OnModuleInit {
         this.deckNotFound = this.generateDeck(500, () => this.buildNotFoundSentence());
         this.deckApproval = this.generateDeck(500, () => this.buildApprovalSentence());
         this.deckRecovery = this.generateDeck(500, () => this.buildRecoverySentence());
+        this.deckReceiptRegisteredFull = this.generateDeck(15, () => this.buildReceiptSentence(RECEIPT_REGISTERED_FULL_COMPONENTS, 'confirmation'));
+        this.deckReceiptRegisteredPartial = this.generateDeck(15, () => this.buildReceiptSentence(RECEIPT_REGISTERED_PARTIAL_COMPONENTS, 'confirmation'));
+        this.deckReceiptProcessingFailed = this.generateDeck(15, () => this.buildReceiptProblemSentence(RECEIPT_PROCESSING_FAILED_COMPONENTS));
+        this.deckReceiptEscalated = this.generateDeck(15, () => this.buildReceiptProblemSentence(RECEIPT_ESCALATED_COMPONENTS));
 
-        this.logger.log(`Decks generated. Success: ${this.deckSuccess.length}, Verified: ${this.deckAlreadyVerified.length}, NotFound: ${this.deckNotFound.length}, Approval: ${this.deckApproval.length}, Recovery: ${this.deckRecovery.length}`);
+        this.logger.log(`Decks generated. Success: ${this.deckSuccess.length}, Verified: ${this.deckAlreadyVerified.length}, NotFound: ${this.deckNotFound.length}, Approval: ${this.deckApproval.length}, Recovery: ${this.deckRecovery.length}, ReceiptStatus: ${this.deckReceiptRegisteredFull.length}/${this.deckReceiptRegisteredPartial.length}/${this.deckReceiptProcessingFailed.length}/${this.deckReceiptEscalated.length}`);
     }
 
     private generateDeck(count: number, builder: () => string): string[] {
@@ -140,6 +161,27 @@ export class HumanizationService implements OnModuleInit {
         return this.cleanSentence(sentence);
     }
 
+    // Comparten estructura (greeting + confirmation/problem + closing) con los otros
+    // decks -- {amount}/{pendingAmount} se reemplazan después en getResponse, una vez
+    // que se conoce el monto real de este envío puntual (no son parte del pool fijo).
+    private buildReceiptSentence(c: typeof RECEIPT_REGISTERED_FULL_COMPONENTS, confirmationKey: 'confirmation'): string {
+        const structure = this.pick(c.structures);
+        let sentence = structure
+            .replace('{greeting}', this.pick(c.greetings))
+            .replace(`{${confirmationKey}}`, this.pick(c.confirmations))
+            .replace('{closing}', this.pick(c.closings));
+        return this.cleanSentence(sentence);
+    }
+
+    private buildReceiptProblemSentence(c: typeof RECEIPT_PROCESSING_FAILED_COMPONENTS): string {
+        const structure = this.pick(c.structures);
+        let sentence = structure
+            .replace('{greeting}', this.pick(c.greetings))
+            .replace('{problem}', this.pick(c.problems))
+            .replace('{solution}', this.pick(c.solutions));
+        return this.cleanSentence(sentence);
+    }
+
     private cleanSentence(sentence: string): string {
         let cleaned = sentence
             .replace(/\s+/g, ' ')
@@ -182,8 +224,36 @@ export class HumanizationService implements OnModuleInit {
 
     // --- CONSUMIDORES ---
 
-    private getNextCard(type: 'success' | 'verified' | 'notfound' | 'approval' | 'recovery'): string {
-        if (type === 'success') {
+    private getNextCard(type: ResponseType): string {
+        if (type === 'receipt_registered_full') {
+            if (this.ptrReceiptRegisteredFull >= this.deckReceiptRegisteredFull.length) {
+                this.deckReceiptRegisteredFull = this.shuffle(this.deckReceiptRegisteredFull);
+                this.ptrReceiptRegisteredFull = 0;
+            }
+            return this.deckReceiptRegisteredFull[this.ptrReceiptRegisteredFull++];
+        }
+        else if (type === 'receipt_registered_partial') {
+            if (this.ptrReceiptRegisteredPartial >= this.deckReceiptRegisteredPartial.length) {
+                this.deckReceiptRegisteredPartial = this.shuffle(this.deckReceiptRegisteredPartial);
+                this.ptrReceiptRegisteredPartial = 0;
+            }
+            return this.deckReceiptRegisteredPartial[this.ptrReceiptRegisteredPartial++];
+        }
+        else if (type === 'receipt_processing_failed') {
+            if (this.ptrReceiptProcessingFailed >= this.deckReceiptProcessingFailed.length) {
+                this.deckReceiptProcessingFailed = this.shuffle(this.deckReceiptProcessingFailed);
+                this.ptrReceiptProcessingFailed = 0;
+            }
+            return this.deckReceiptProcessingFailed[this.ptrReceiptProcessingFailed++];
+        }
+        else if (type === 'receipt_escalated') {
+            if (this.ptrReceiptEscalated >= this.deckReceiptEscalated.length) {
+                this.deckReceiptEscalated = this.shuffle(this.deckReceiptEscalated);
+                this.ptrReceiptEscalated = 0;
+            }
+            return this.deckReceiptEscalated[this.ptrReceiptEscalated++];
+        }
+        else if (type === 'success') {
             if (this.ptrSuccess >= this.deckSuccess.length) {
                 this.deckSuccess = this.shuffle(this.deckSuccess);
                 this.ptrSuccess = 0;
@@ -222,7 +292,7 @@ export class HumanizationService implements OnModuleInit {
 
     // --- API PÚBLICA ---
 
-    public getResponse(type: 'success' | 'verified' | 'notfound' | 'approval' | 'recovery', userData: { firstName: string, lastName?: string, otp?: string }) {
+    public getResponse(type: ResponseType, userData: { firstName: string, lastName?: string, otp?: string, amount?: number, pendingAmount?: number }) {
         let template = this.getNextCard(type);
 
         // Lógica de variación de nombres
@@ -238,6 +308,13 @@ export class HumanizationService implements OnModuleInit {
         // Reemplazar OTP si es un mensaje de recuperación
         if (userData.otp) {
             text = text.replace(/{otp}/g, userData.otp);
+        }
+
+        if (userData.amount !== undefined) {
+            text = text.replace(/{amount}/g, userData.amount.toFixed(2));
+        }
+        if (userData.pendingAmount !== undefined) {
+            text = text.replace(/{pendingAmount}/g, userData.pendingAmount.toFixed(2));
         }
 
         // Cálculo de delay humanizado
