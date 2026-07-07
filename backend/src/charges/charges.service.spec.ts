@@ -217,3 +217,72 @@ describe('ChargesService.notifyReceiptStatus', () => {
         );
     });
 });
+
+describe('ChargesService.deleteVoucherById', () => {
+    function makeDbForDelete() {
+        const query = jest.fn().mockImplementation((sql: string) => {
+            if (sql.includes('SELECT * FROM vouchers WHERE id')) {
+                return Promise.resolve({ rows: [{ id: 'voucher-1', group_id: 'group-1', amount: '20.00' }] });
+            }
+            if (sql.includes('SELECT * FROM voucher_allocations WHERE voucher_id')) {
+                return Promise.resolve({ rows: [{ id: 'alloc-1', charge_id: 'charge-1', amount: '20.00' }] });
+            }
+            if (sql.includes('SELECT * FROM charges WHERE id')) {
+                return Promise.resolve({ rows: [{ id: 'charge-1', user_id: 'user-1', amount: '20.00', paid_amount: '20.00' }] });
+            }
+            if (sql.includes('UPDATE charges SET')) {
+                return Promise.resolve({ rows: [] });
+            }
+            if (sql.includes('INSERT INTO voucher_deletions')) {
+                return Promise.resolve({ rows: [] });
+            }
+            if (sql.includes('DELETE FROM voucher_allocations') || sql.includes('DELETE FROM vouchers')) {
+                return Promise.resolve({ rows: [] });
+            }
+            if (sql.includes('SELECT first_name, telefono FROM users')) {
+                return Promise.resolve({ rows: [{ first_name: 'Nixon', telefono: '593999999999' }] });
+            }
+            if (sql.includes('INSERT INTO notification_logs')) {
+                return Promise.resolve({ rows: [{ id: 'log-1' }] });
+            }
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+        return { query, getClient: jest.fn() } as any;
+    }
+
+    it('audita el borrado (voucher_deletions) con el motivo y quién lo borró antes de eliminar', async () => {
+        const db = makeDbForDelete();
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
+
+        const auditCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
+        expect(auditCall).toBeDefined();
+        expect(auditCall[1]).toEqual(['voucher-1', 'group-1', 'user-1', '20.00', 'Comprobante duplicado', 'admin']);
+    });
+
+    it('usa "Sin motivo especificado" si no se pasa ningún motivo', async () => {
+        const db = makeDbForDelete();
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await service.deleteVoucherById('voucher-1');
+
+        const auditCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
+        expect(auditCall[1][4]).toBe('Sin motivo especificado');
+    });
+
+    it('notifica al miembro afectado con el motivo del borrado', async () => {
+        const db = makeDbForDelete();
+        const notificationQueue = makeNotificationQueue();
+        const service = new ChargesService(db, notificationQueue, makeHumanization());
+
+        await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
+        await new Promise((resolve) => setImmediate(resolve)); // notifyVoucherDeleted es fire-and-forget
+
+        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
+            '593999999999',
+            expect.stringContaining('Comprobante duplicado'),
+            expect.any(Function),
+        );
+    });
+});

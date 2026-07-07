@@ -6,5 +6,8 @@ export async function DELETE(
     { params }: { params: Promise<{ id: string }> }
 ) {
     const { id } = await params;
-    return proxyToBackend(`/charges/voucher/${id}`, { method: 'DELETE' });
+    // Fase 8E: el motivo de borrado (body opcional) tiene que llegar al backend --
+    // antes este proxy lo descartaba, DELETE también puede llevar body.
+    const body = await req.json().catch(() => ({}));
+    return proxyToBackend(`/charges/voucher/${id}`, { method: 'DELETE', body: JSON.stringify(body) });
 }
