@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
@@ -554,7 +554,8 @@ export class ChargesService {
         bankName?: string,
         rawText?: string,
         groupId?: string,
-        intakeId?: string
+        intakeId?: string,
+        receiptDate?: string
     }) {
         const client = await this.db.getClient();
         try {
@@ -583,15 +584,39 @@ export class ChargesService {
                 }
             }
 
+            // Comprobante único: el mismo N° de comprobante (del mismo banco, para no
+            // confundir números de referencia que coincidan por casualidad entre bancos
+            // distintos) no puede aplicarse dos veces -- es la defensa real contra
+            // reenviar un comprobante ya usado para que quede "pagado" más de una vez.
+            // Nunca corre para pagos manuales sin N° de comprobante (comportamiento sin
+            // cambios), y no valida nada contra el historial: solo compara un voucher
+            // NUEVO contra los que ya existen, así que vouchers viejos sin este dato no
+            // generan ningún falso conflicto.
+            if (dto.transactionId) {
+                const dupRes = await client.query(
+                    `SELECT id, amount, date FROM vouchers
+                     WHERE transaction_id = $1 AND COALESCE(bank_name, '') = COALESCE($2, '')
+                     LIMIT 1`,
+                    [dto.transactionId, dto.bankName || null],
+                );
+                if (dupRes.rows.length > 0) {
+                    const existing = dupRes.rows[0];
+                    const existingDate = new Date(existing.date).toLocaleDateString('es-EC');
+                    throw new ConflictException(
+                        `Este comprobante (N° ${dto.transactionId}${dto.bankName ? `, ${dto.bankName}` : ''}) ya fue registrado el ${existingDate} por $${Number(existing.amount).toFixed(2)}.`,
+                    );
+                }
+            }
+
             const vRes = await client.query(
                 `INSERT INTO vouchers (
                     url, amount, notes, date,
                     transaction_id, origin_name, origin_account,
                     destination_name, destination_account, bank_name, raw_text,
-                    group_id, image_url, source, status,
+                    group_id, image_url, source, status, receipt_date,
                     created_at
                 )
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
                  RETURNING id`,
                 [
                     null, // dto.voucherUrl || '' --> Stop storing voucher images
@@ -609,6 +634,7 @@ export class ChargesService {
                     imageUrl,
                     source,
                     status,
+                    dto.receiptDate || null,
                 ]
             );
             const voucherId = vRes.rows[0].id;
