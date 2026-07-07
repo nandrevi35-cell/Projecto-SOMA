@@ -1,11 +1,25 @@
 import { NotificationQueueService } from './notification-queue.service';
 
-function makeWhatsApp() {
+function makeWhatsApp(overrides: Partial<{ delivered: boolean }> = {}) {
     return {
         numberExists: jest.fn().mockResolvedValue(true),
         sendText: jest.fn().mockResolvedValue(true),
+        findRecentDeliveredMessage: jest.fn().mockResolvedValue(overrides.delivered ?? false),
     } as any;
 }
+
+function makeDb(stuckRows: any[] = []) {
+    return {
+        query: jest.fn().mockImplementation((sql: string) => {
+            if (sql.includes("status = 'queued'")) return Promise.resolve({ rows: stuckRows });
+            return Promise.resolve({ rows: [] });
+        }),
+    } as any;
+}
+
+// Con fake timers activos, setImmediate/setTimeout quedan interceptados -- hay que
+// avanzarlos explícitamente en vez de esperar que resuelvan solos.
+const flushMicrotasks = () => jest.advanceTimersByTimeAsync(0);
 
 describe('NotificationQueueService', () => {
     beforeEach(() => {
@@ -18,7 +32,7 @@ describe('NotificationQueueService', () => {
 
     it('un mensaje "high" salta adelante de uno "normal" que ya estaba esperando en cola', async () => {
         const whatsapp = makeWhatsApp();
-        const service = new NotificationQueueService(whatsapp);
+        const service = new NotificationQueueService(whatsapp, makeDb());
         const sentOrder: string[] = [];
         whatsapp.sendText.mockImplementation(async (phone: string) => { sentOrder.push(phone); return true; });
 
@@ -36,7 +50,7 @@ describe('NotificationQueueService', () => {
 
     it('usa el delaySeconds explícito en vez del rango aleatorio general cuando se pasa', async () => {
         const whatsapp = makeWhatsApp();
-        const service = new NotificationQueueService(whatsapp);
+        const service = new NotificationQueueService(whatsapp, makeDb());
 
         service.enqueue('0990000001', 'hola', () => { }, { priority: 'high', delaySeconds: 5 });
 
@@ -47,7 +61,7 @@ describe('NotificationQueueService', () => {
 
     it('sin priority ni delaySeconds, se comporta exactamente igual que antes (cola FIFO normal)', async () => {
         const whatsapp = makeWhatsApp();
-        const service = new NotificationQueueService(whatsapp);
+        const service = new NotificationQueueService(whatsapp, makeDb());
         const sentOrder: string[] = [];
         whatsapp.sendText.mockImplementation(async (phone: string) => { sentOrder.push(phone); return true; });
 
@@ -57,5 +71,73 @@ describe('NotificationQueueService', () => {
         await jest.advanceTimersByTimeAsync(300_000);
 
         expect(sentOrder).toEqual(['0990000001', '0990000002']);
+    });
+
+    describe('reconciliación al arrancar (onApplicationBootstrap)', () => {
+        it('si Evolution API ya entregó el mensaje, lo marca sent sin reenviarlo', async () => {
+            const whatsapp = makeWhatsApp({ delivered: true });
+            const db = makeDb([{ id: 'log-1', phone: '0990000001', message: 'ya entregado', created_at: '2026-07-07T10:00:00Z' }]);
+            const service = new NotificationQueueService(whatsapp, db);
+
+            await service.onApplicationBootstrap();
+            await flushMicrotasks();
+
+            expect(whatsapp.findRecentDeliveredMessage).toHaveBeenCalledWith('0990000001', 'ya entregado', new Date('2026-07-07T10:00:00Z').getTime());
+            expect(whatsapp.sendText).not.toHaveBeenCalled();
+            const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes("SET status = 'sent'"));
+            expect(updateCall[1]).toEqual(['log-1']);
+        });
+
+        it('si Evolution API NO tiene registro del mensaje, lo reencola de verdad', async () => {
+            const whatsapp = makeWhatsApp({ delivered: false });
+            const db = makeDb([{ id: 'log-1', phone: '0990000001', message: 'nunca salió', created_at: '2026-07-07T10:00:00Z' }]);
+            const service = new NotificationQueueService(whatsapp, db);
+
+            await service.onApplicationBootstrap();
+            await jest.advanceTimersByTimeAsync(400_000);
+
+            expect(whatsapp.sendText).toHaveBeenCalledWith('0990000001', 'nunca salió');
+        });
+
+        it('no hace nada si no hay ninguna notificación atascada', async () => {
+            const whatsapp = makeWhatsApp();
+            const db = makeDb([]);
+            const service = new NotificationQueueService(whatsapp, db);
+
+            await service.onApplicationBootstrap();
+            await flushMicrotasks();
+
+            expect(whatsapp.findRecentDeliveredMessage).not.toHaveBeenCalled();
+            expect(whatsapp.sendText).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('apagado ordenado (onApplicationShutdown)', () => {
+        it('espera a que termine el envío en curso antes de resolver', async () => {
+            const whatsapp = makeWhatsApp();
+            let resolveSend: (v: boolean) => void;
+            whatsapp.sendText.mockImplementation(() => new Promise((resolve) => { resolveSend = resolve; }));
+            const service = new NotificationQueueService(whatsapp, makeDb());
+
+            service.enqueue('0990000001', 'hola', () => { }, { delaySeconds: 1 });
+            await jest.advanceTimersByTimeAsync(1_000); // dispara el envío, que queda colgado en sendText
+
+            let shutdownResolved = false;
+            const shutdownPromise = service.onApplicationShutdown('SIGTERM').then(() => { shutdownResolved = true; });
+
+            await flushMicrotasks();
+            expect(shutdownResolved).toBe(false); // el envío todavía no terminó
+
+            resolveSend!(true);
+            await shutdownPromise;
+            expect(shutdownResolved).toBe(true);
+        });
+
+        it('resuelve de inmediato si no hay ningún envío en curso', async () => {
+            const whatsapp = makeWhatsApp();
+            const service = new NotificationQueueService(whatsapp, makeDb());
+
+            await expect(service.onApplicationShutdown('SIGTERM')).resolves.toBeUndefined();
+        });
     });
 });
