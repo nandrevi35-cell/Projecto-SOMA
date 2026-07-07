@@ -73,13 +73,13 @@ describe('ReceiptReviewService', () => {
             '40000001',
         ].join('\n');
 
-        it('devuelve null si no hay ningún intake sin resolver para ese miembro', async () => {
+        it('devuelve un array vacío si no hay ningún intake sin resolver para ese miembro', async () => {
             const db = makeDb([]);
             const service = new ReceiptReviewService(db, makeAllocation());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
-            expect(result).toBeNull();
+            expect(result).toEqual([]);
         });
 
         it('re-parsea el texto crudo guardado y recalcula la asignación en vivo con el monto extraído', async () => {
@@ -92,7 +92,8 @@ describe('ReceiptReviewService', () => {
             const result = await service.getPendingForMember('group-1', 'user-1');
 
             expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20.5);
-            expect(result).toMatchObject({
+            expect(result).toHaveLength(1);
+            expect(result[0]).toMatchObject({
                 intakeId: 'intake-1',
                 imagePath: '/app/storage/receipts/2026-07-06/x.jpg',
                 parsed: {
@@ -119,8 +120,21 @@ describe('ReceiptReviewService', () => {
             const result = await service.getPendingForMember('group-1', 'user-1');
 
             expect(allocation.buildAllocation).not.toHaveBeenCalled();
-            expect(result?.allocation.strategy).toBe('none');
-            expect(result?.parsed.amount).toBeNull();
+            expect(result[0].allocation.strategy).toBe('none');
+            expect(result[0].parsed.amount).toBeNull();
+        });
+
+        it('devuelve TODOS los comprobantes sin resolver del miembro, no solo el más reciente', async () => {
+            const db = makeDb([
+                { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-viejo', image_path: '/x1.jpg' },
+                { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-nuevo', image_path: '/x2.jpg' },
+            ]);
+            const service = new ReceiptReviewService(db, makeAllocation());
+
+            const result = await service.getPendingForMember('group-1', 'user-1');
+
+            expect(result.map(r => r.intakeId)).toEqual(['intake-viejo', 'intake-nuevo']);
+            expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ORDER BY i.received_at ASC'), ['group-1', 'user-1']);
         });
     });
 
