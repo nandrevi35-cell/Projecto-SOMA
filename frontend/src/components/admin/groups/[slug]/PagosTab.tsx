@@ -3,6 +3,7 @@ import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import FineExplanationModal from './FineExplanationModal';
 import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
+import DismissReceiptModal from './DismissReceiptModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
 import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw } from 'lucide-react';
 
@@ -55,18 +56,25 @@ export default function PagosTab({
 
     // Descarte auditable de un comprobante detectado por error (duplicado, ilegible, de
     // otro grupo) -- nunca se borra el registro, solo deja de aparecer como pendiente.
-    const handleDismissReceipt = async (intakeId: string) => {
-        const reason = window.prompt('Motivo del descarte (ej. duplicado, ilegible, no corresponde a este grupo):', '');
-        if (reason === null) return;
+    const [dismissTargetIntakeId, setDismissTargetIntakeId] = useState<string | null>(null);
+    const [dismissing, setDismissing] = useState(false);
+    const handleDismissReceipt = async (reason: string) => {
+        if (!dismissTargetIntakeId) return;
+        setDismissing(true);
         try {
-            const res = await fetch(`/api/admin/receipt-review/${intakeId}/dismiss`, {
+            const res = await fetch(`/api/admin/receipt-review/${dismissTargetIntakeId}/dismiss`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ reason: reason || 'Sin motivo especificado' }),
+                body: JSON.stringify({ reason }),
             });
-            if (res.ok) setVoucherRefreshTrigger(prev => prev + 1);
+            if (res.ok) {
+                setVoucherRefreshTrigger(prev => prev + 1);
+                setDismissTargetIntakeId(null);
+            }
         } catch (err) {
             console.error('Failed to dismiss receipt:', err);
+        } finally {
+            setDismissing(false);
         }
     };
 
@@ -522,7 +530,7 @@ export default function PagosTab({
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        onClick={() => handleDismissReceipt(group.pendingReceipt!.intakeId)}
+                                                        onClick={() => setDismissTargetIntakeId(group.pendingReceipt!.intakeId)}
                                                         className="ml-1 text-indigo-400 hover:text-rose-600 transition-colors"
                                                         title="Descartar comprobante"
                                                     >
@@ -685,6 +693,13 @@ export default function PagosTab({
                 currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
                 groupId={groupId}
                 loans={loans}
+            />
+
+            <DismissReceiptModal
+                isOpen={!!dismissTargetIntakeId}
+                onClose={() => setDismissTargetIntakeId(null)}
+                onConfirm={handleDismissReceipt}
+                submitting={dismissing}
             />
 
         </div>
