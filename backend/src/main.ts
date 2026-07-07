@@ -13,6 +13,14 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableCors();
 
+  // Sin esto, un SIGTERM (deploy, restart) mata el proceso en seco sin avisarle a
+  // nadie -- NotificationQueueService usa este hook (OnApplicationShutdown) para
+  // esperar a que termine el envío de WhatsApp en curso antes de dejar morir el
+  // proceso, evitando el caso real encontrado en producción: un mensaje que Evolution
+  // API ya había entregado, pero cuya actualización de notification_logs a 'sent'
+  // quedó cortada a mitad de camino por el redeploy.
+  app.enableShutdownHooks();
+
   // Increase payload limit. El "verify" guarda el body crudo en req.rawBody,
   // necesario para validar la firma HMAC del webhook de GitHub.
   // @ts-ignore

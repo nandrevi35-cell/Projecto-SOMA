@@ -48,6 +48,43 @@ export class WhatsAppService {
         }
     }
 
+    /**
+     * Busca en el historial real de Evolution API si un mensaje con este texto exacto
+     * ya se le entregó a este número desde `sinceTimestampMs` -- para reconciliar
+     * notification_logs que quedaron en 'queued' por un reinicio del backend a mitad
+     * de un envío que en realidad SÍ salió (Evolution ya lo había entregado, solo la
+     * escritura a la base quedó cortada). Evita reenviar -- y por lo tanto duplicar --
+     * un mensaje que el destinatario ya recibió.
+     */
+    async findRecentDeliveredMessage(number: string, text: string, sinceTimestampMs: number): Promise<boolean> {
+        const clean = this.formatNumber(number);
+        if (!clean) return false;
+        try {
+            const res = await fetch(`${this.apiUrl}/chat/findMessages/${this.instanceName}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'apikey': this.apiKey },
+                body: JSON.stringify({ where: { key: { remoteJid: `${clean}@s.whatsapp.net`, fromMe: true } } }),
+            });
+            if (!res.ok) {
+                this.logger.warn(`No se pudo consultar historial de WhatsApp para ${clean} (status ${res.status}) -- se asume no entregado.`);
+                return false;
+            }
+            const data = await res.json();
+            const records = data?.messages?.records || [];
+            return records.some((r: any) => {
+                const msgText = r?.message?.conversation;
+                const ts = Number(r?.messageTimestamp) * 1000; // Evolution usa epoch en segundos
+                return msgText === text && ts >= sinceTimestampMs;
+            });
+        } catch (error) {
+            // Ante la duda (API caída, timeout) se asume NO entregado -- entre dejar un
+            // mensaje perdido para siempre y reenviarlo de más en un caso raro, es
+            // preferible lo segundo.
+            this.logger.error(`Fallo al consultar historial de WhatsApp para ${clean}`, error as Error);
+            return false;
+        }
+    }
+
     async sendText(number: string, text: string): Promise<boolean> {
         const cleanNumber = this.formatNumber(number);
         if (!cleanNumber) return false;
