@@ -264,10 +264,24 @@ export function parseReceiptText(text: string): ParsedReceipt {
         // Bancos como Pichincha imprimen "N° de comprobante <dígitos>", pero tesseract
         // suele corromper la palabra "comprobante" en variantes reales observadas como
         // "comprobarie", "comprobarte", "comprabarie" -- el prefijo "compr" sobrevive
-        // siempre, así que se usa como respaldo (exigiendo 5+ dígitos para no matchear
-        // ruido de otra línea, ej. un número de cuenta corto).
+        // en esos casos, así que se usa como respaldo (exigiendo 5+ dígitos para no
+        // matchear ruido de otra línea, ej. un número de cuenta corto).
         const fuzzyTxRegex = /compr\w*[:\s]+(\d{5,})/i;
         txMatch = text.match(fuzzyTxRegex);
+    }
+    if (!txMatch) {
+        // Último recurso: a veces tesseract corrompe tanto la palabra que ni el
+        // prefijo "compr" sobrevive (caso real: "N cocamprobarte 74527382"). En los
+        // comprobantes de Pichincha esa línea siempre es la anterior a "Verificar la
+        // transacción con este QR", que tesseract sí lee de forma consistente -- se
+        // usa esa frase como ancla posicional en vez de seguir adivinando variantes
+        // de la misma palabra corrompida.
+        const lines = text.split('\n');
+        const verifyIdx = lines.findIndex((line) => /verificar la transacci[oó]n/i.test(line));
+        if (verifyIdx > 0) {
+            const prevLineMatch = lines[verifyIdx - 1].match(/(\d{5,})/);
+            if (prevLineMatch) txMatch = prevLineMatch;
+        }
     }
     const transactionId = txMatch ? txMatch[1] : '';
 
