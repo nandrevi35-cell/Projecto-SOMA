@@ -33,7 +33,18 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[] }>
 }
 
 function makeDb(client: ReturnType<typeof makeClient>) {
-    return { getClient: jest.fn().mockResolvedValue(client) } as any;
+    // El fallback de `query` (además de `getClient`) es para notifyReceiptStatus, que
+    // corre fire-and-forget fuera de la transacción -- con rows: [] no encuentra
+    // identidad y no intenta notificar nada, sin romper el test.
+    return { getClient: jest.fn().mockResolvedValue(client), query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
+}
+
+function makeNotificationQueue() {
+    return { enqueue: jest.fn() } as any;
+}
+
+function makeHumanization() {
+    return { getResponse: jest.fn().mockReturnValue({ text: 'mock', delaySeconds: 15, type: 'receipt_registered_full' }) } as any;
 }
 
 function baseDto(overrides: Partial<{ intakeId: string }> = {}) {
@@ -50,7 +61,7 @@ function baseDto(overrides: Partial<{ intakeId: string }> = {}) {
 describe('ChargesService.processBatchPayment', () => {
     it('sin intakeId, guarda el voucher con los valores por defecto de siempre (comportamiento sin cambios)', async () => {
         const client = makeClient();
-        const service = new ChargesService(makeDb(client));
+        const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
 
         await service.processBatchPayment(baseDto());
 
@@ -68,7 +79,7 @@ describe('ChargesService.processBatchPayment', () => {
 
     it('con intakeId válido, clasifica el voucher como whatsapp_auto/auto_matched, guarda la imagen y marca el intake resuelto', async () => {
         const client = makeClient({ intakeRows: [{ image_path: '/app/storage/receipts/2026-07-06/x.jpg' }] });
-        const service = new ChargesService(makeDb(client));
+        const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
 
         const result = await service.processBatchPayment(baseDto({ intakeId: 'intake-1' }));
 
@@ -84,7 +95,7 @@ describe('ChargesService.processBatchPayment', () => {
 
     it('con intakeId que no existe, cae en los valores por defecto sin romper (no marca ningún intake)', async () => {
         const client = makeClient({ intakeRows: [] });
-        const service = new ChargesService(makeDb(client));
+        const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
 
         await service.processBatchPayment(baseDto({ intakeId: 'intake-inexistente' }));
 
