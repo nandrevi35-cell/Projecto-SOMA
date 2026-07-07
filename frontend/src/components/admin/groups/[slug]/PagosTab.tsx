@@ -68,11 +68,13 @@ export default function PagosTab({
         }
     };
 
-    const handlePaymentComplete = () => {
+    // keepOpen=true cuando al miembro le queda otro comprobante de WhatsApp sin
+    // resolver -- en ese caso el panel se mantiene abierto para procesarlo enseguida.
+    const handlePaymentComplete = (keepOpen?: boolean) => {
         if (fetchFees) fetchFees();
         setVoucherRefreshTrigger(prev => prev + 1);
         setCollectionsRefresh(prev => prev + 1);
-        setSelectedMemberId(null);
+        if (!keepOpen) setSelectedMemberId(null);
     };
 
     // Comprobantes de WhatsApp detectados y sin resolver, para el badge "Comprobante
