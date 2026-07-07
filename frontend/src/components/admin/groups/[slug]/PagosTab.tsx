@@ -693,6 +693,7 @@ export default function PagosTab({
                 currentPeriod={`${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`}
                 groupId={groupId}
                 loans={loans}
+                externalRefreshTrigger={voucherRefreshTrigger}
             />
 
             <DismissReceiptModal

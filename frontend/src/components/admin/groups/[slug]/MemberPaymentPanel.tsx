@@ -67,6 +67,12 @@ interface MemberPaymentPanelProps {
     // Al venir de "Revisar Pagos" el miembro ya está elegido -- salta la pantalla de
     // selección y dispara el auto-fetch de un comprobante de WhatsApp pendiente.
     initialMemberId?: string;
+    // Mismo contador que dispara el refresco de VoucherHistory/el badge "Comprobante
+    // detectado" en PagosTab -- si algo externo a este modal cambia el estado de un
+    // comprobante (ej. se borra un voucher desde Historial mientras este panel sigue
+    // abierto), sin esto el panel quedaba mostrando datos viejos hasta recargar la
+    // página entera.
+    externalRefreshTrigger?: number;
 }
 
 interface PaymentAllocation {
@@ -87,6 +93,7 @@ export default function MemberPaymentPanel({
     groupId,
     loans = [],
     initialMemberId,
+    externalRefreshTrigger,
 }: MemberPaymentPanelProps) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -204,6 +211,17 @@ export default function MemberPaymentPanel({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, initialMemberId, groupId]);
 
+    // Re-consulta los comprobantes pendientes del miembro activo cuando algo FUERA de
+    // este modal cambia el estado de un comprobante (ej. se borra un voucher desde
+    // Historial mientras este panel sigue abierto) -- mismo contador que ya usan
+    // VoucherHistory y el badge de PagosTab, así todo queda sincronizado sin depender
+    // de cerrar y reabrir el panel.
+    useEffect(() => {
+        if (!isOpen || !selectedMemberId || externalRefreshTrigger === undefined) return;
+        loadPendingReceipts(selectedMemberId);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [externalRefreshTrigger]);
+
     const [dismissTargetIntakeId, setDismissTargetIntakeId] = useState<string | null>(null);
     const [dismissingReceipt, setDismissingReceipt] = useState(false);
     const handleDismissReceipt = async (reason: string) => {
@@ -218,6 +236,11 @@ export default function MemberPaymentPanel({
             if (res.ok) {
                 await loadPendingReceipts(selectedMemberId);
                 setDismissTargetIntakeId(null);
+                // Sin esto, PagosTab (el badge "Comprobante detectado" en la tabla de
+                // atrás) y VoucherHistory quedaban con el estado viejo hasta cerrar
+                // este modal o recargar la página entera -- keepOpen=true porque el
+                // admin sigue en este panel, no hay que cerrarlo.
+                if (onPaymentComplete) onPaymentComplete(true);
             }
         } catch (err) {
             console.error('Failed to dismiss receipt:', err);
