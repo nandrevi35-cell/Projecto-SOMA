@@ -1458,11 +1458,27 @@ export class ChargesService {
             const pendingAmount = roundCents(Number(pendingRes.rows[0].pending));
 
             const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
-            const { text } = this.humanization.getResponse(subtype, {
+            const { text: baseText } = this.humanization.getResponse(subtype, {
                 firstName: firstName || 'Usuario',
                 amount: paidAmount,
                 pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
             });
+
+            // Multa cerrada con este pago: no hace falta un mensaje aparte ni un flag
+            // explícito de "multa cerrada" -- alcanza con mirar, entre los cargos que
+            // este mismo voucher acaba de saldar, cuáles tenían fine_amount > 0.
+            const fineRes = await this.db.query(
+                `SELECT COALESCE(SUM(c.fine_amount), 0) AS fine_total
+                 FROM voucher_allocations va
+                 JOIN charges c ON c.id = va.charge_id
+                 JOIN whatsapp_receipt_intakes i ON i.voucher_id = va.voucher_id
+                 WHERE i.id = $1 AND c.status = 'paid' AND c.fine_amount > 0`,
+                [intakeId],
+            );
+            const fineClosedAmount = roundCents(Number(fineRes.rows[0].fine_total));
+            const text = fineClosedAmount > 0
+                ? `${baseText} Además, tu multa de $${fineClosedAmount.toFixed(2)} quedó saldada.`
+                : baseText;
 
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status)
