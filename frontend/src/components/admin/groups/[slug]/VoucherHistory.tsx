@@ -38,6 +38,10 @@ interface VoucherHistoryProps {
     initialPeriod?: string;
 }
 
+// Motivo de borrado (Fase 8E) -- se le avisa al miembro afectado con este texto, así
+// que conviene que sean opciones claras para quien las lee del otro lado.
+const DELETE_REASON_OPTIONS = ['Comprobante duplicado', 'Comprobante ilegible o inválido', 'Error de registro', 'Otro motivo'];
+
 export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod }: VoucherHistoryProps) {
     const [vouchers, setVouchers] = useState<Voucher[]>([]);
     const [loading, setLoading] = useState(true);
@@ -45,6 +49,8 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
     const [selectedPeriod, setSelectedPeriod] = useState(initialPeriod || format(new Date(), 'yyyy-MM'));
     const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
+    const [deleteReasonOption, setDeleteReasonOption] = useState(DELETE_REASON_OPTIONS[0]);
+    const [deleteReasonCustom, setDeleteReasonCustom] = useState('');
 
     // Cache for vouchers by period
     const vouchersCache = React.useRef<Record<string, Voucher[]>>({});
@@ -139,14 +145,19 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
     const handleDelete = async (voucherId: string) => {
         setDeleting(true);
         try {
+            const reason = deleteReasonOption === 'Otro motivo' ? (deleteReasonCustom.trim() || 'Otro motivo') : deleteReasonOption;
             const res = await fetch(`/api/admin/charges/voucher/${voucherId}`, {
-                method: 'DELETE'
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason }),
             });
 
             if (!res.ok) throw new Error('Error al eliminar el comprobante');
 
             toast.success('Comprobante eliminado y pagos revertidos');
             setDeleteConfirmId(null);
+            setDeleteReasonOption(DELETE_REASON_OPTIONS[0]);
+            setDeleteReasonCustom('');
             fetchVouchers(selectedPeriod);
         } catch (error) {
             console.error('Error deleting voucher:', error);
@@ -258,6 +269,8 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
                                     <button
                                         onClick={(e) => {
                                             e.stopPropagation();
+                                            setDeleteReasonOption(DELETE_REASON_OPTIONS[0]);
+                                            setDeleteReasonCustom('');
                                             setDeleteConfirmId(voucher.id);
                                         }}
                                         className="p-2 text-rose-500 hover:bg-rose-50 rounded-full transition-colors z-10"
@@ -333,9 +346,38 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
                             <Trash2 className="w-10 h-10" />
                         </div>
                         <h3 className="text-2xl font-black text-slate-900 text-center mb-3">¿Eliminar Comprobante?</h3>
-                        <p className="text-slate-500 text-center mb-8 leading-relaxed font-medium">
-                            Esta acción es irreversible. Se revertirán todos los pagos asociados a este comprobante y los saldos de los socios volverán a estar pendientes.
+                        <p className="text-slate-500 text-center mb-6 leading-relaxed font-medium">
+                            Esta acción es irreversible. Se revertirán todos los pagos asociados a este comprobante y los saldos de los socios volverán a estar pendientes. Se le avisará al socio afectado por WhatsApp con el motivo.
                         </p>
+
+                        <div className="mb-6 text-left">
+                            <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-2">Motivo</label>
+                            <div className="grid grid-cols-2 gap-2 mb-2">
+                                {DELETE_REASON_OPTIONS.map((opt) => (
+                                    <button
+                                        key={opt}
+                                        type="button"
+                                        onClick={() => setDeleteReasonOption(opt)}
+                                        className={`px-3 py-2 rounded-xl text-xs font-bold text-left transition-all ${deleteReasonOption === opt
+                                            ? 'bg-rose-500 text-white shadow-sm'
+                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                            }`}
+                                    >
+                                        {opt}
+                                    </button>
+                                ))}
+                            </div>
+                            {deleteReasonOption === 'Otro motivo' && (
+                                <input
+                                    type="text"
+                                    value={deleteReasonCustom}
+                                    onChange={(e) => setDeleteReasonCustom(e.target.value)}
+                                    placeholder="Describí el motivo..."
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-200"
+                                />
+                            )}
+                        </div>
+
                         <div className="flex gap-4">
                             <button
                                 onClick={() => setDeleteConfirmId(null)}

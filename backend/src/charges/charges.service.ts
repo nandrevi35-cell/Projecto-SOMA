@@ -448,7 +448,7 @@ export class ChargesService {
         return res.rows[0] || null;
     }
 
-    async deleteVoucherById(id: string): Promise<{ success: boolean }> {
+    async deleteVoucherById(id: string, reason?: string, deletedBy?: string): Promise<{ success: boolean }> {
         console.log(`[ChargesService] Attempting to delete voucher: ${id}`);
         const voucher = await this.findVoucherById(id);
         if (!voucher) {
@@ -458,6 +458,11 @@ export class ChargesService {
 
         console.log(`[ChargesService] Reverting ${voucher.allocations?.length || 0} allocations for voucher ${id}`);
 
+        // El primer cargo asociado dice a qué miembro avisarle -- todas las
+        // allocations de un mismo voucher son siempre del mismo miembro/familia en la
+        // práctica actual del sistema.
+        let affectedUserId: string | null = null;
+
         // Revert associated charges
         if (voucher.allocations && voucher.allocations.length > 0) {
             for (const allocation of voucher.allocations) {
@@ -466,6 +471,7 @@ export class ChargesService {
                     console.warn(`[ChargesService] Charge ${allocation.charge_id} not found during voucher deletion`);
                     continue;
                 }
+                if (!affectedUserId) affectedUserId = charge.user_id;
 
                 const currentPaidAmount = parseFloat(charge.paid_amount || '0');
                 const allocAmount = parseFloat(allocation.amount || '0');
@@ -480,16 +486,30 @@ export class ChargesService {
                 console.log(`[ChargesService] Reverting charge ${charge.id}: ${currentPaidAmount} -> ${newPaidAmount} (Status: ${newStatus})`);
 
                 await this.db.query(
-                    `UPDATE charges SET 
-                        paid_amount = $1, 
-                        status = $2, 
+                    `UPDATE charges SET
+                        paid_amount = $1,
+                        status = $2,
                         paid_at = CASE WHEN $1::numeric = 0 THEN NULL ELSE paid_at END,
                         voucher_url = CASE WHEN $1::numeric = 0 THEN NULL ELSE voucher_url END,
-                        updated_at = NOW() 
+                        updated_at = NOW()
                     WHERE id = $3`,
                     [newPaidAmount.toFixed(2), newStatus, charge.id]
                 );
             }
+        }
+
+        // Auditoría ANTES de borrar (Fase 8E) -- el voucher en sí igual se borra (es
+        // la única forma de revertir los cargos ya asociados), pero ahora queda
+        // rastro de quién lo borró, cuándo y por qué. Nunca bloquea el borrado si
+        // fallara: es auditoría, no una validación de negocio.
+        try {
+            await this.db.query(
+                `INSERT INTO voucher_deletions (voucher_id, group_id, user_id, amount, reason, deleted_by)
+                 VALUES ($1, $2, $3, $4, $5, $6)`,
+                [id, voucher.group_id || null, affectedUserId, voucher.amount, reason || 'Sin motivo especificado', deletedBy || null],
+            );
+        } catch (err) {
+            this.logger.error(`No se pudo auditar el borrado del voucher ${id}`, err as Error);
         }
 
         // 2. Delete associated allocations first (to avoid foreign key constraint violation)
@@ -499,7 +519,50 @@ export class ChargesService {
         console.log(`[ChargesService] Deleting voucher ${id} from database`);
         await this.db.query('DELETE FROM vouchers WHERE id = $1', [id]);
         console.log(`[ChargesService] Voucher ${id} deleted successfully`);
+
+        // Avisa al miembro afectado -- fire-and-forget, nunca debe hacer fallar el
+        // borrado que ya se aplicó.
+        if (affectedUserId) {
+            this.notifyVoucherDeleted(affectedUserId, voucher.group_id, voucher.amount, reason).catch((err) => {
+                this.logger.error(`Fallo al notificar borrado de voucher ${id}`, err);
+            });
+        }
+
         return { success: true };
+    }
+
+    private async notifyVoucherDeleted(userId: string, groupId: string | null, amount: number, reason?: string): Promise<void> {
+        try {
+            const userRes = await this.db.query('SELECT first_name, telefono FROM users WHERE id = $1', [userId]);
+            if (userRes.rows.length === 0) return;
+            const { first_name: firstName, telefono: phone } = userRes.rows[0];
+            if (!phone) return;
+
+            const reasonText = reason || 'sin motivo especificado';
+            const text = `Hola ${firstName || 'Usuario'}, tu comprobante de $${Number(amount).toFixed(2)} fue eliminado por el administrador. Motivo: ${reasonText}. Tus cargos vuelven a figurar pendientes.`;
+
+            const logRes = await this.db.query(
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
+                [groupId, userId, firstName || null, phone, text],
+            );
+            const logId = logRes.rows[0].id;
+
+            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+                try {
+                    await this.db.query(
+                        `UPDATE notification_logs
+                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                         WHERE id = $3`,
+                        [success ? 'sent' : 'failed', error || null, logId],
+                    );
+                } catch (err) {
+                    this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+                }
+            });
+        } catch (error) {
+            this.logger.error(`notifyVoucherDeleted falló para usuario ${userId}`, error as Error);
+        }
     }
 
     async revertVoucherByChargeId(chargeId: string) {
