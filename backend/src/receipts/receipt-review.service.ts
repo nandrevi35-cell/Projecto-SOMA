@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { AllocationService } from '../charges/allocation.service';
 import { parseReceiptText } from '../charges/receipt-parser';
 import { DatabaseService } from '../database.service';
+import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -40,6 +41,7 @@ export class ReceiptReviewService {
     constructor(
         private readonly db: DatabaseService,
         private readonly allocation: AllocationService,
+        private readonly autoApply: AutoApplyService,
     ) { }
 
     // "Sin resolver" = matcheó a exactamente un miembro (no ambiguo) y todavía no se
@@ -148,6 +150,50 @@ export class ReceiptReviewService {
             [intakeId, adminUserId, reason],
         );
         return (res.rowCount ?? 0) > 0;
+    }
+
+    // Reintenta la autonomía real (Fase 8B) sobre un comprobante que quedó "sin
+    // resolver" -- pensado para el caso en que un bug del parser/OCR causó el rechazo
+    // (ej. no reconoció el N° de comprobante que sí estaba impreso) y ya se corrigió:
+    // no hace falta que el socio vuelva a mandar la imagen, se re-parsea el mismo
+    // texto crudo ya guardado con el parser actualizado y se le da otra oportunidad
+    // al gate de autonomía. Mismas guardas que listPendingForGroup (no ambiguo, sin
+    // voucher todavía, no descartado) para no tocar nada ya resuelto.
+    async retryAutoApply(intakeId: string): Promise<AutoApplyOutcome> {
+        const res = await this.db.query(
+            `SELECT d.matched_user_id, d.matched_group_id, d.raw_ocr_text
+             FROM shadow_voucher_decisions d
+             JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
+             WHERE i.id = $1 AND d.phone_match_count = 1
+               AND i.voucher_id IS NULL AND i.dismissed_at IS NULL`,
+            [intakeId],
+        );
+        if (res.rows.length === 0) {
+            throw new NotFoundException('Comprobante no encontrado, ya resuelto o descartado');
+        }
+
+        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText } = res.rows[0];
+        const parsed = parseReceiptText(rawText || '');
+        if (parsed.amount === undefined) {
+            return { applied: false, reason: 'no_amount_parsed' };
+        }
+
+        const allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount);
+
+        return this.autoApply.tryApply({
+            intakeId,
+            userId,
+            groupId,
+            amount: parsed.amount,
+            transactionId: parsed.transactionId || undefined,
+            bankName: parsed.bankName || undefined,
+            originName: parsed.originName || undefined,
+            originAccount: parsed.originAccount || undefined,
+            destinationName: parsed.destinationName || undefined,
+            destinationAccount: parsed.destinationAccount || undefined,
+            receiptDate: parsed.date || undefined,
+            allocationResult,
+        });
     }
 
     async getImagePath(intakeId: string): Promise<{ imagePath: string; mimetype: string }> {
