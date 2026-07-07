@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { FileText, ChevronDown, ChevronRight, Calendar, DollarSign, User, ExternalLink, Trash2 } from 'lucide-react';
+import { FileText, ChevronDown, ChevronRight, Calendar, DollarSign, User, ExternalLink, Trash2, Search } from 'lucide-react';
 import { toast } from 'sonner';
-import { format, addMinutes } from 'date-fns';
+import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
 interface VoucherAllocation {
@@ -35,45 +35,30 @@ interface Voucher {
 interface VoucherHistoryProps {
     groupId: string;
     refreshTrigger: number;
-    initialPeriod?: string;
 }
 
 // Motivo de borrado (Fase 8E) -- se le avisa al miembro afectado con este texto, así
 // que conviene que sean opciones claras para quien las lee del otro lado.
 const DELETE_REASON_OPTIONS = ['Comprobante duplicado', 'Comprobante ilegible o inválido', 'Error de registro', 'Otro motivo'];
 
-export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod }: VoucherHistoryProps) {
+export default function VoucherHistory({ groupId, refreshTrigger }: VoucherHistoryProps) {
     const [vouchers, setVouchers] = useState<Voucher[]>([]);
     const [loading, setLoading] = useState(true);
     const [expandedVoucherId, setExpandedVoucherId] = useState<string | null>(null);
-    const [selectedPeriod, setSelectedPeriod] = useState(initialPeriod || format(new Date(), 'yyyy-MM'));
+    const [searchQuery, setSearchQuery] = useState('');
     const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
     const [deleteReasonOption, setDeleteReasonOption] = useState(DELETE_REASON_OPTIONS[0]);
     const [deleteReasonCustom, setDeleteReasonCustom] = useState('');
 
-    // Cache for vouchers by period
-    const vouchersCache = React.useRef<Record<string, Voucher[]>>({});
-
+    // Vista global (Fase: mover Eventos a Pagos) -- ya no se filtra por mes, el
+    // backend (getVouchersByGroup) devuelve todo el historial del grupo ordenado por
+    // fecha descendente cuando se omite `period`. La narrativa mensual vive ahora en
+    // el panel de Eventos.
     useEffect(() => {
         if (!groupId) return;
-        fetchVouchers(selectedPeriod);
-    }, [groupId, refreshTrigger, selectedPeriod]);
-
-    const getVoucherMonthKey = (voucher: Voucher) => {
-        if (typeof voucher.date === 'string') {
-            return voucher.date.substring(0, 7);
-        }
-        try {
-            const d = new Date(voucher.date);
-            if (!isNaN(d.getTime())) {
-                const year = d.getUTCFullYear();
-                const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-                return `${year}-${month}`;
-            }
-        } catch (e) { }
-        return '';
-    };
+        fetchVouchers();
+    }, [groupId, refreshTrigger]);
 
     const getTypeLabel = (type: string) => {
         switch (type?.toLowerCase()) {
@@ -85,8 +70,15 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
     };
 
     const filteredVouchers = React.useMemo(() => {
-        return vouchers.filter(v => getVoucherMonthKey(v) === selectedPeriod);
-    }, [vouchers, selectedPeriod]);
+        if (!searchQuery.trim()) return vouchers;
+        const q = searchQuery.trim().toLowerCase();
+        return vouchers.filter(v =>
+            v.transaction_id?.toLowerCase().includes(q) ||
+            v.bank_name?.toLowerCase().includes(q) ||
+            v.origin_name?.toLowerCase().includes(q) ||
+            v.allocations?.some(a => a.member_name?.toLowerCase().includes(q))
+        );
+    }, [vouchers, searchQuery]);
 
     const formatDateSafe = (dateStr: string) => {
         try {
@@ -97,19 +89,12 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
         }
     };
 
-    const fetchVouchers = async (period: string) => {
-        if (vouchersCache.current[period]) {
-            setVouchers(vouchersCache.current[period]);
-            setLoading(false);
-            return;
-        }
-
+    const fetchVouchers = async () => {
         setLoading(true);
         try {
-            const res = await fetch(`/api/admin/charges/group/${groupId}/vouchers?period=${encodeURIComponent(period)}`);
+            const res = await fetch(`/api/admin/charges/group/${groupId}/vouchers`);
             if (res.ok) {
                 const data = await res.json();
-                vouchersCache.current[period] = data;
                 setVouchers(data);
             }
         } catch (error) {
@@ -117,25 +102,6 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
         } finally {
             setLoading(false);
         }
-    };
-
-    // Keep refreshTrigger functional by clearing cache
-    useEffect(() => {
-        if (refreshTrigger > 0) {
-            vouchersCache.current = {};
-            fetchVouchers(selectedPeriod);
-        }
-    }, [refreshTrigger]);
-
-    const navigateMonth = (direction: 'prev' | 'next') => {
-        const [year, month] = selectedPeriod.split('-').map(Number);
-        const date = new Date(year, month - 1);
-        if (direction === 'prev') {
-            date.setMonth(date.getMonth() - 1);
-        } else {
-            date.setMonth(date.getMonth() + 1);
-        }
-        setSelectedPeriod(format(date, 'yyyy-MM'));
     };
 
     const toggleExpand = (id: string) => {
@@ -158,7 +124,7 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
             setDeleteConfirmId(null);
             setDeleteReasonOption(DELETE_REASON_OPTIONS[0]);
             setDeleteReasonCustom('');
-            fetchVouchers(selectedPeriod);
+            fetchVouchers();
         } catch (error) {
             console.error('Error deleting voucher:', error);
             toast.error('Error al eliminar el comprobante');
@@ -191,33 +157,22 @@ export default function VoucherHistory({ groupId, refreshTrigger, initialPeriod 
                     </span>
                 </h3>
 
-                {/* Period Selector */}
-                <div className="flex items-center gap-2 bg-white border-2 border-slate-100 rounded-xl p-1 shadow-sm">
-                    <button
-                        onClick={() => navigateMonth('prev')}
-                        className="p-1.5 hover:bg-slate-50 rounded-lg text-slate-400 hover:text-emerald-600 transition-colors"
-                    >
-                        <ChevronRight className="w-4 h-4 rotate-180" />
-                    </button>
-                    <span className="text-xs font-black text-slate-700 uppercase tracking-wider px-2 min-w-[120px] text-center">
-                        {(() => {
-                            const [year, month] = selectedPeriod.split('-').map(Number);
-                            return format(new Date(year, month - 1, 1), "MMMM yyyy", { locale: es });
-                        })()}
-                    </span>
-                    <button
-                        onClick={() => navigateMonth('next')}
-                        className="p-1.5 hover:bg-slate-50 rounded-lg text-slate-400 hover:text-emerald-600 transition-colors"
-                    >
-                        <ChevronRight className="w-4 h-4" />
-                    </button>
+                <div className="relative w-full sm:w-72">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                        type="text"
+                        placeholder="Buscar por miembro, N° o banco..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 bg-white border-2 border-slate-100 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all shadow-sm"
+                    />
                 </div>
             </div>
 
             {filteredVouchers.length === 0 ? (
                 <div className="bg-white rounded-xl border border-slate-100 p-8 text-center bg-slate-50/30">
                     <FileText className="w-10 h-10 text-slate-200 mx-auto mb-2" />
-                    <p className="text-slate-400 text-sm font-medium">No se encontraron pagos para este mes</p>
+                    <p className="text-slate-400 text-sm font-medium">No se encontraron comprobantes con esa búsqueda</p>
                 </div>
             ) : (
                 <div className="space-y-3">
