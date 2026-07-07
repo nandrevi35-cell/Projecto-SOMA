@@ -1,18 +1,41 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import { User, Lock, ArrowRight, AlertCircle, Loader2, Shield, ChevronLeft, Eye, EyeOff } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { RecoverPasswordModal } from '@/components/auth/RecoverPasswordModal';
 
+const SESSION_END_MESSAGES: Record<string, string> = {
+    timeout: 'Tu sesión se cerró por inactividad. Volvé a ingresar.',
+    expired: 'Tu sesión expiró. Volvé a ingresar para continuar.',
+    session: 'Tu sesión no es válida. Volvé a ingresar.',
+    invalid: 'Tu sesión no es válida. Volvé a ingresar.',
+};
+
 export default function LoginPage() {
+    return (
+        <Suspense fallback={null}>
+            <LoginPageInner />
+        </Suspense>
+    );
+}
+
+function LoginPageInner() {
     const router = useRouter();
+    const searchParams = useSearchParams();
     const [formData, setFormData] = useState({
         identifier: '',
         password: ''
     });
     const [error, setError] = useState('');
+
+    useEffect(() => {
+        const reason = searchParams.get('reason');
+        if (reason && SESSION_END_MESSAGES[reason]) {
+            setError(SESSION_END_MESSAGES[reason]);
+        }
+    }, [searchParams]);
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [recoverModalOpen, setRecoverModalOpen] = useState(false);
