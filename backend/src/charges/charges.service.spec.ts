@@ -199,6 +199,7 @@ describe('ChargesService.notifyReceiptStatus', () => {
             '593999999999',
             'Tu pago fue registrado. Además, tu multa de $5.00 quedó saldada.',
             expect.any(Function),
+            { priority: 'high', delaySeconds: 15 },
         );
     });
 
@@ -214,6 +215,7 @@ describe('ChargesService.notifyReceiptStatus', () => {
             '593999999999',
             'Tu pago fue registrado.',
             expect.any(Function),
+            { priority: 'high', delaySeconds: 15 },
         );
     });
 });
@@ -283,6 +285,7 @@ describe('ChargesService.deleteVoucherById', () => {
             '593999999999',
             expect.stringContaining('Comprobante duplicado'),
             expect.any(Function),
+            { priority: 'high' },
         );
     });
 });

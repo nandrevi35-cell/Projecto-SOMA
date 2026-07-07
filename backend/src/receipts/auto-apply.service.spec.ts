@@ -217,8 +217,8 @@ describe('AutoApplyService.tryApply', () => {
 
             expect(groups.getGroupAdminPhones).toHaveBeenCalledWith('group-1');
             expect(notificationQueue.enqueue).toHaveBeenCalledTimes(2);
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Nixon'), expect.any(Function));
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0997654321', expect.stringContaining('Nixon'), expect.any(Function));
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Nixon'), expect.any(Function), { priority: 'high' });
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0997654321', expect.stringContaining('Nixon'), expect.any(Function), { priority: 'high' });
         });
 
         it('no alerta a nadie cuando la autonomía está apagada a propósito (auto_apply_disabled)', async () => {

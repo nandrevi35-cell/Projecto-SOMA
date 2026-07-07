@@ -177,7 +177,7 @@ describe('ShadowModeService.processIntake', () => {
             await service.processIntake('intake-1');
 
             expect(humanization.getResponse).toHaveBeenCalledWith('receipt_processing_failed', { firstName: 'Jenny' });
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'mock', expect.any(Function));
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'mock', expect.any(Function), { priority: 'high', delaySeconds: 15 });
         });
 
         it('escala a un administrador (no pide reenviar de nuevo) si ya hubo una falla previa de OCR para ese teléfono', async () => {
@@ -196,7 +196,7 @@ describe('ShadowModeService.processIntake', () => {
             expect(humanization.getResponse).toHaveBeenCalledWith('receipt_escalated', { firstName: 'Jenny' });
             expect(groups.getGroupAdminPhones).toHaveBeenCalledWith('group-1');
             // 1 mensaje al miembro (593999999999) + 1 al administrador (0991234567)
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Jenny'), expect.any(Function));
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Jenny'), expect.any(Function), { priority: 'high' });
         });
 
         it('no escala si la falla previa quedó cortada por un comprobante ya registrado con éxito', async () => {
