@@ -35,6 +35,10 @@ interface Voucher {
 interface VoucherHistoryProps {
     groupId: string;
     refreshTrigger: number;
+    // Borrar un voucher revierte cargos reales (vuelven a "pendiente") -- sin avisarle
+    // al padre, la tabla de Deudas Pendientes de PagosTab (fees/members) quedaba
+    // mostrando el estado viejo hasta recargar la página entera.
+    onVoucherDeleted?: () => void;
 }
 
 // Motivo de borrado (Fase 8E) -- se le avisa al miembro afectado con este texto, así
@@ -44,7 +48,7 @@ const DELETE_REASON_OPTIONS = ['Comprobante duplicado', 'Comprobante ilegible o 
 // Debe coincidir con ChargesService.VOUCHER_HISTORY_GLOBAL_LIMIT (backend).
 const VOUCHER_HISTORY_LIMIT = 300;
 
-export default function VoucherHistory({ groupId, refreshTrigger }: VoucherHistoryProps) {
+export default function VoucherHistory({ groupId, refreshTrigger, onVoucherDeleted }: VoucherHistoryProps) {
     const [vouchers, setVouchers] = useState<Voucher[]>([]);
     const [loading, setLoading] = useState(true);
     const [expandedVoucherId, setExpandedVoucherId] = useState<string | null>(null);
@@ -128,6 +132,7 @@ export default function VoucherHistory({ groupId, refreshTrigger }: VoucherHisto
             setDeleteReasonOption(DELETE_REASON_OPTIONS[0]);
             setDeleteReasonCustom('');
             fetchVouchers();
+            if (onVoucherDeleted) onVoucherDeleted();
         } catch (error) {
             console.error('Error deleting voucher:', error);
             toast.error('Error al eliminar el comprobante');
