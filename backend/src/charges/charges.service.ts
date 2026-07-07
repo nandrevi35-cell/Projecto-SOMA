@@ -411,6 +411,15 @@ export class ChargesService {
     }
 
     async deleteCharge(chargeId: string) {
+        // Un cargo con pagos ya aplicados no se puede borrar directo -- dejaría el
+        // voucher_allocations (y el voucher) huérfano, invisible para Historial/Eventos
+        // aunque el dinero sí se haya cobrado. Hay que borrar el voucher primero (que
+        // sí revierte el cargo correctamente vía deleteVoucherById) y recién ahí este
+        // cargo queda sin allocations y se puede borrar.
+        const allocRes = await this.db.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [chargeId]);
+        if (allocRes.rows.length > 0) {
+            throw new ConflictException('Este cargo ya tiene un pago registrado -- eliminá el comprobante correspondiente desde Historial antes de borrar el cargo.');
+        }
         await this.db.query('DELETE FROM charges WHERE id = $1', [chargeId]);
         return { success: true };
     }
@@ -432,49 +441,47 @@ export class ChargesService {
         return { reverted: result.rowCount, charges: result.rows };
     }
 
-    async findVoucherById(id: string) {
-        const voucherRes = await this.db.query('SELECT * FROM vouchers WHERE id = $1', [id]);
-        if (voucherRes.rows.length === 0) return null;
-
-        const voucher = voucherRes.rows[0];
-        const allocations = await this.db.query('SELECT * FROM voucher_allocations WHERE voucher_id = $1', [id]);
-        voucher.allocations = allocations.rows;
-
-        return voucher;
-    }
-
-    async findChargeById(id: string) {
-        const res = await this.db.query('SELECT * FROM charges WHERE id = $1', [id]);
-        return res.rows[0] || null;
-    }
-
+    // Transaccional con FOR UPDATE (auditoría, hallazgo real: antes corría con queries
+    // sueltas sin lock, igual que el resto de mutaciones de este archivo debería). Sin
+    // esto, dos borrados concurrentes del mismo voucher -- o un borrado que coincide
+    // con un pago nuevo aplicándose al mismo cargo -- podían pisarse al leer/escribir
+    // paid_amount, y un fallo a mitad del bucle dejaba cargos parcialmente revertidos
+    // sin ningún rollback.
     async deleteVoucherById(id: string, reason?: string, deletedBy?: string): Promise<{ success: boolean }> {
-        console.log(`[ChargesService] Attempting to delete voucher: ${id}`);
-        const voucher = await this.findVoucherById(id);
-        if (!voucher) {
-            console.error(`[ChargesService] Voucher not found: ${id}`);
-            throw new NotFoundException('Voucher not found');
-        }
+        const client = await this.db.getClient();
+        // Un voucher puede cubrir cargos de más de un miembro (pago conjunto de
+        // familia, o "sum-agasajo-" que agrupa varios cargos) -- se audita y notifica a
+        // CADA miembro afectado, no solo al primero.
+        const amountByUser = new Map<string, number>();
+        let groupId: string | null = null;
+        let voucherAmount = 0;
 
-        console.log(`[ChargesService] Reverting ${voucher.allocations?.length || 0} allocations for voucher ${id}`);
+        try {
+            await client.query('BEGIN');
 
-        // El primer cargo asociado dice a qué miembro avisarle -- todas las
-        // allocations de un mismo voucher son siempre del mismo miembro/familia en la
-        // práctica actual del sistema.
-        let affectedUserId: string | null = null;
+            const voucherRes = await client.query('SELECT * FROM vouchers WHERE id = $1 FOR UPDATE', [id]);
+            if (voucherRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                throw new NotFoundException('Voucher not found');
+            }
+            const voucher = voucherRes.rows[0];
+            groupId = voucher.group_id || null;
+            voucherAmount = Number(voucher.amount);
 
-        // Revert associated charges
-        if (voucher.allocations && voucher.allocations.length > 0) {
-            for (const allocation of voucher.allocations) {
-                const charge = await this.findChargeById(allocation.charge_id);
+            const allocationsRes = await client.query('SELECT * FROM voucher_allocations WHERE voucher_id = $1', [id]);
+
+            for (const allocation of allocationsRes.rows) {
+                const chargeRes = await client.query('SELECT * FROM charges WHERE id = $1 FOR UPDATE', [allocation.charge_id]);
+                const charge = chargeRes.rows[0];
                 if (!charge) {
-                    console.warn(`[ChargesService] Charge ${allocation.charge_id} not found during voucher deletion`);
+                    this.logger.warn(`Charge ${allocation.charge_id} no encontrado al borrar voucher ${id}`);
                     continue;
                 }
-                if (!affectedUserId) affectedUserId = charge.user_id;
+
+                const allocAmount = parseFloat(allocation.amount || '0');
+                amountByUser.set(charge.user_id, roundCents((amountByUser.get(charge.user_id) || 0) + allocAmount));
 
                 const currentPaidAmount = parseFloat(charge.paid_amount || '0');
-                const allocAmount = parseFloat(allocation.amount || '0');
                 const newPaidAmount = roundCents(Math.max(0, currentPaidAmount - allocAmount));
 
                 let newStatus = 'pending';
@@ -483,9 +490,7 @@ export class ChargesService {
                     newStatus = newPaidAmount >= totalAmount ? 'paid' : 'partial';
                 }
 
-                console.log(`[ChargesService] Reverting charge ${charge.id}: ${currentPaidAmount} -> ${newPaidAmount} (Status: ${newStatus})`);
-
-                await this.db.query(
+                await client.query(
                     `UPDATE charges SET
                         paid_amount = $1,
                         status = $2,
@@ -496,35 +501,44 @@ export class ChargesService {
                     [newPaidAmount.toFixed(2), newStatus, charge.id]
                 );
             }
+
+            // Auditoría dentro de la misma transacción -- una fila por cada miembro
+            // afectado, con SU porción del monto revertido (no el total del voucher).
+            for (const [userId, amount] of amountByUser) {
+                await client.query(
+                    `INSERT INTO voucher_deletions (voucher_id, group_id, user_id, amount, reason, deleted_by)
+                     VALUES ($1, $2, $3, $4, $5, $6)`,
+                    [id, groupId, userId, amount, reason || 'Sin motivo especificado', deletedBy || null],
+                );
+            }
+            if (amountByUser.size === 0) {
+                // Voucher sin allocations resolubles (caso raro) -- se audita igual sin usuario.
+                await client.query(
+                    `INSERT INTO voucher_deletions (voucher_id, group_id, user_id, amount, reason, deleted_by)
+                     VALUES ($1, $2, NULL, $3, $4, $5)`,
+                    [id, groupId, voucherAmount, reason || 'Sin motivo especificado', deletedBy || null],
+                );
+            }
+
+            await client.query('DELETE FROM voucher_allocations WHERE voucher_id = $1', [id]);
+            await client.query('DELETE FROM vouchers WHERE id = $1', [id]);
+
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK');
+            this.logger.error(`Error al borrar voucher ${id}`, error as Error);
+            throw error;
+        } finally {
+            client.release();
         }
 
-        // Auditoría ANTES de borrar (Fase 8E) -- el voucher en sí igual se borra (es
-        // la única forma de revertir los cargos ya asociados), pero ahora queda
-        // rastro de quién lo borró, cuándo y por qué. Nunca bloquea el borrado si
-        // fallara: es auditoría, no una validación de negocio.
-        try {
-            await this.db.query(
-                `INSERT INTO voucher_deletions (voucher_id, group_id, user_id, amount, reason, deleted_by)
-                 VALUES ($1, $2, $3, $4, $5, $6)`,
-                [id, voucher.group_id || null, affectedUserId, voucher.amount, reason || 'Sin motivo especificado', deletedBy || null],
-            );
-        } catch (err) {
-            this.logger.error(`No se pudo auditar el borrado del voucher ${id}`, err as Error);
-        }
+        this.logger.log(`Voucher ${id} eliminado (${amountByUser.size} miembro(s) afectado(s))`);
 
-        // 2. Delete associated allocations first (to avoid foreign key constraint violation)
-        console.log(`[ChargesService] Deleting allocations for voucher ${id}`);
-        await this.db.query('DELETE FROM voucher_allocations WHERE voucher_id = $1', [id]);
-
-        console.log(`[ChargesService] Deleting voucher ${id} from database`);
-        await this.db.query('DELETE FROM vouchers WHERE id = $1', [id]);
-        console.log(`[ChargesService] Voucher ${id} deleted successfully`);
-
-        // Avisa al miembro afectado -- fire-and-forget, nunca debe hacer fallar el
+        // Avisa a CADA miembro afectado -- fire-and-forget, nunca debe hacer fallar el
         // borrado que ya se aplicó.
-        if (affectedUserId) {
-            this.notifyVoucherDeleted(affectedUserId, voucher.group_id, voucher.amount, reason).catch((err) => {
-                this.logger.error(`Fallo al notificar borrado de voucher ${id}`, err);
+        for (const [userId, amount] of amountByUser) {
+            this.notifyVoucherDeleted(userId, groupId, amount, reason).catch((err) => {
+                this.logger.error(`Fallo al notificar borrado de voucher ${id} a usuario ${userId}`, err);
             });
         }
 
@@ -803,16 +817,23 @@ export class ChargesService {
         return { voucherId, count: dto.charges.length };
     }
 
+    // Sin `period` (Historial global, ver VoucherHistory.tsx) se cap a los 300 más
+    // recientes -- sin esto, un grupo con varios años de actividad cargaría cientos o
+    // miles de filas completas (cada una con su subconsulta de allocations) de una
+    // sola vez cada vez que se abre el modal. 300 alcanza de sobra para buscar/gestionar
+    // un comprobante reciente; uno viejo puntual sigue siendo ubicable filtrando por mes.
+    private static readonly VOUCHER_HISTORY_GLOBAL_LIMIT = 300;
+
     async getVouchersByGroup(groupId: string, period?: string) {
         const hasPeriod = !!period;
 
-        // Optimized query: 
+        // Optimized query:
         // 1. Direct filter by v.group_id (indexed)
         // 2. Fetch charge details in a single aggregation subquery
         const query = `
-            SELECT 
-                v.id, v.amount, v.notes, v.date, v.transaction_id, 
-                v.origin_name, v.origin_account, v.destination_name, 
+            SELECT
+                v.id, v.amount, v.notes, v.date, v.transaction_id,
+                v.origin_name, v.origin_account, v.destination_name,
                 v.destination_account, v.bank_name, v.group_id, v.created_at,
                 (v.url IS NOT NULL AND v.url != '') as has_url,
                 (
@@ -837,6 +858,7 @@ export class ChargesService {
             WHERE v.group_id = $1
             ${hasPeriod ? `AND to_char(v.date, 'YYYY-MM') = $2` : ''}
             ORDER BY v.date DESC, v.created_at DESC
+            ${hasPeriod ? '' : `LIMIT ${ChargesService.VOUCHER_HISTORY_GLOBAL_LIMIT}`}
         `;
 
         const params: any[] = [groupId];

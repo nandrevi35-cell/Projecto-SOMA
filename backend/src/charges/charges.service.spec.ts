@@ -221,16 +221,19 @@ describe('ChargesService.notifyReceiptStatus', () => {
 });
 
 describe('ChargesService.deleteVoucherById', () => {
-    function makeDbForDelete() {
+    function makeClientForDelete(overrides: Partial<{ voucherRows: any[]; allocationRows: any[]; chargeRows: any[] }> = {}) {
         const query = jest.fn().mockImplementation((sql: string) => {
+            if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) {
+                return Promise.resolve();
+            }
             if (sql.includes('SELECT * FROM vouchers WHERE id')) {
-                return Promise.resolve({ rows: [{ id: 'voucher-1', group_id: 'group-1', amount: '20.00' }] });
+                return Promise.resolve({ rows: overrides.voucherRows ?? [{ id: 'voucher-1', group_id: 'group-1', amount: '20.00' }] });
             }
             if (sql.includes('SELECT * FROM voucher_allocations WHERE voucher_id')) {
-                return Promise.resolve({ rows: [{ id: 'alloc-1', charge_id: 'charge-1', amount: '20.00' }] });
+                return Promise.resolve({ rows: overrides.allocationRows ?? [{ id: 'alloc-1', charge_id: 'charge-1', amount: '20.00' }] });
             }
             if (sql.includes('SELECT * FROM charges WHERE id')) {
-                return Promise.resolve({ rows: [{ id: 'charge-1', user_id: 'user-1', amount: '20.00', paid_amount: '20.00' }] });
+                return Promise.resolve({ rows: overrides.chargeRows ?? [{ id: 'charge-1', user_id: 'user-1', amount: '20.00', paid_amount: '20.00' }] });
             }
             if (sql.includes('UPDATE charges SET')) {
                 return Promise.resolve({ rows: [] });
@@ -241,40 +244,88 @@ describe('ChargesService.deleteVoucherById', () => {
             if (sql.includes('DELETE FROM voucher_allocations') || sql.includes('DELETE FROM vouchers')) {
                 return Promise.resolve({ rows: [] });
             }
-            if (sql.includes('SELECT first_name, telefono FROM users')) {
-                return Promise.resolve({ rows: [{ first_name: 'Nixon', telefono: '593999999999' }] });
-            }
-            if (sql.includes('INSERT INTO notification_logs')) {
-                return Promise.resolve({ rows: [{ id: 'log-1' }] });
-            }
-            throw new Error(`Unexpected query: ${sql}`);
+            throw new Error(`Unexpected client query: ${sql}`);
         });
-        return { query, getClient: jest.fn() } as any;
+        return { query, release: jest.fn() };
     }
 
-    it('audita el borrado (voucher_deletions) con el motivo y quién lo borró antes de eliminar', async () => {
-        const db = makeDbForDelete();
+    function makeDbForDelete(client = makeClientForDelete()) {
+        return {
+            getClient: jest.fn().mockResolvedValue(client),
+            query: jest.fn().mockImplementation((sql: string) => {
+                if (sql.includes('SELECT first_name, telefono FROM users')) {
+                    return Promise.resolve({ rows: [{ first_name: 'Nixon', telefono: '593999999999' }] });
+                }
+                if (sql.includes('INSERT INTO notification_logs')) {
+                    return Promise.resolve({ rows: [{ id: 'log-1' }] });
+                }
+                if (sql.includes('UPDATE notification_logs')) {
+                    return Promise.resolve({ rows: [] });
+                }
+                throw new Error(`Unexpected pool query: ${sql}`);
+            }),
+        } as any;
+    }
+
+    it('borra el voucher dentro de una transacción con BEGIN/COMMIT y locks FOR UPDATE', async () => {
+        const client = makeClientForDelete();
+        const db = makeDbForDelete(client);
         const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
 
         await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
 
-        const auditCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
+        expect(client.query).toHaveBeenCalledWith('BEGIN');
+        expect(client.query).toHaveBeenCalledWith('COMMIT');
+        expect(client.query.mock.calls.some(([sql]: [string]) => sql.includes('FOR UPDATE') && sql.includes('vouchers'))).toBe(true);
+        expect(client.query.mock.calls.some(([sql]: [string]) => sql.includes('FOR UPDATE') && sql.includes('charges'))).toBe(true);
+        expect(client.release).toHaveBeenCalled();
+    });
+
+    it('hace ROLLBACK y libera el client si algo falla a mitad del borrado', async () => {
+        const client = makeClientForDelete();
+        client.query.mockImplementation((sql: string) => {
+            if (sql.includes('BEGIN')) return Promise.resolve();
+            if (sql.includes('SELECT * FROM vouchers WHERE id')) return Promise.resolve({ rows: [{ id: 'voucher-1', group_id: 'group-1', amount: '20.00' }] });
+            if (sql.includes('SELECT * FROM voucher_allocations WHERE voucher_id')) return Promise.resolve({ rows: [{ id: 'alloc-1', charge_id: 'charge-1', amount: '20.00' }] });
+            if (sql.includes('SELECT * FROM charges WHERE id')) throw new Error('DB caída');
+            if (sql.includes('ROLLBACK')) return Promise.resolve();
+            return Promise.resolve({ rows: [] });
+        });
+        const db = makeDbForDelete(client);
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await expect(service.deleteVoucherById('voucher-1')).rejects.toThrow('DB caída');
+
+        expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        expect(client.release).toHaveBeenCalled();
+    });
+
+    it('audita el borrado (voucher_deletions) con el motivo y quién lo borró antes de eliminar', async () => {
+        const client = makeClientForDelete();
+        const db = makeDbForDelete(client);
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
+
+        const auditCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
         expect(auditCall).toBeDefined();
-        expect(auditCall[1]).toEqual(['voucher-1', 'group-1', 'user-1', '20.00', 'Comprobante duplicado', 'admin']);
+        expect(auditCall[1]).toEqual(['voucher-1', 'group-1', 'user-1', 20, 'Comprobante duplicado', 'admin']);
     });
 
     it('usa "Sin motivo especificado" si no se pasa ningún motivo', async () => {
-        const db = makeDbForDelete();
+        const client = makeClientForDelete();
+        const db = makeDbForDelete(client);
         const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
 
         await service.deleteVoucherById('voucher-1');
 
-        const auditCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
+        const auditCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
         expect(auditCall[1][4]).toBe('Sin motivo especificado');
     });
 
     it('notifica al miembro afectado con el motivo del borrado', async () => {
-        const db = makeDbForDelete();
+        const client = makeClientForDelete();
+        const db = makeDbForDelete(client);
         const notificationQueue = makeNotificationQueue();
         const service = new ChargesService(db, notificationQueue, makeHumanization());
 
@@ -287,5 +338,97 @@ describe('ChargesService.deleteVoucherById', () => {
             expect.any(Function),
             { priority: 'high' },
         );
+    });
+
+    it('audita y notifica a CADA miembro afectado cuando el voucher cubre cargos de más de uno', async () => {
+        const client = makeClientForDelete({
+            allocationRows: [
+                { id: 'alloc-1', charge_id: 'charge-1', amount: '15.00' },
+                { id: 'alloc-2', charge_id: 'charge-2', amount: '5.00' },
+            ],
+        });
+        // Dos cargos, dos usuarios distintos -- la 1ra llamada a "SELECT * FROM charges" es para charge-1, la 2da para charge-2.
+        let chargeCallCount = 0;
+        const originalQuery = client.query.getMockImplementation()!;
+        client.query.mockImplementation((sql: string, params?: any[]) => {
+            if (sql.includes('SELECT * FROM charges WHERE id')) {
+                chargeCallCount++;
+                if (chargeCallCount === 1) return Promise.resolve({ rows: [{ id: 'charge-1', user_id: 'user-1', amount: '15.00', paid_amount: '15.00' }] });
+                return Promise.resolve({ rows: [{ id: 'charge-2', user_id: 'user-2', amount: '5.00', paid_amount: '5.00' }] });
+            }
+            return originalQuery(sql, params);
+        });
+        const db = makeDbForDelete(client);
+        const notificationQueue = makeNotificationQueue();
+        const service = new ChargesService(db, notificationQueue, makeHumanization());
+
+        await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
+        await new Promise((resolve) => setImmediate(resolve));
+
+        const auditCalls = client.query.mock.calls.filter(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
+        expect(auditCalls).toHaveLength(2);
+        expect(auditCalls.map((c: any) => c[1][2]).sort()).toEqual(['user-1', 'user-2']);
+        expect(auditCalls.map((c: any) => c[1][3]).sort((a: number, b: number) => a - b)).toEqual([5, 15]);
+
+        // notifyVoucherDeleted usa this.db.query (el pool), que en este mock siempre
+        // devuelve el mismo teléfono/nombre -- alcanza con confirmar que se llamó 2 veces.
+        expect(notificationQueue.enqueue).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('ChargesService.deleteCharge', () => {
+    it('rechaza borrar un cargo que ya tiene un pago registrado (voucher_allocations)', async () => {
+        const db = {
+            query: jest.fn().mockImplementation((sql: string) => {
+                if (sql.includes('SELECT 1 FROM voucher_allocations WHERE charge_id')) {
+                    return Promise.resolve({ rows: [{ x: 1 }] });
+                }
+                throw new Error(`Unexpected query: ${sql}`);
+            }),
+        } as any;
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await expect(service.deleteCharge('charge-1')).rejects.toThrow(/ya tiene un pago registrado/);
+    });
+
+    it('borra un cargo sin pagos asociados normalmente', async () => {
+        const db = {
+            query: jest.fn().mockImplementation((sql: string) => {
+                if (sql.includes('SELECT 1 FROM voucher_allocations WHERE charge_id')) {
+                    return Promise.resolve({ rows: [] });
+                }
+                if (sql.includes('DELETE FROM charges WHERE id')) {
+                    return Promise.resolve({ rows: [] });
+                }
+                throw new Error(`Unexpected query: ${sql}`);
+            }),
+        } as any;
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        const result = await service.deleteCharge('charge-1');
+
+        expect(result).toEqual({ success: true });
+    });
+});
+
+describe('ChargesService.getVouchersByGroup', () => {
+    it('limita a los 300 más recientes en modo global (sin period)', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await service.getVouchersByGroup('group-1');
+
+        const [sql] = db.query.mock.calls[0];
+        expect(sql).toContain('LIMIT 300');
+    });
+
+    it('no limita cuando se pasa un period explícito', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
+        const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
+
+        await service.getVouchersByGroup('group-1', '2026-07');
+
+        const [sql] = db.query.mock.calls[0];
+        expect(sql).not.toContain('LIMIT');
     });
 });
