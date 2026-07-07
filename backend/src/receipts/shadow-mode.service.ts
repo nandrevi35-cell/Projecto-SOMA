@@ -183,7 +183,7 @@ export class ShadowModeService {
             return;
         }
 
-        const message = `⚠️ ${firstName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revisalo en el panel de Pagos.`;
+        const message = `⚠️ ${firstName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revísalo en el panel de Pagos.`;
         const now = new Date();
         const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         for (const phone of adminPhones) {
