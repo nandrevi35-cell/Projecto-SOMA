@@ -79,14 +79,20 @@ export default function PagosTab({
         setReprocessingIntakeId(intakeId);
         try {
             const res = await fetch(`/api/admin/receipt-review/${intakeId}/reprocess`, { method: 'POST' });
-            const outcome = await res.json();
-            if (outcome.applied) {
+            const body = await res.json();
+            if (!res.ok) {
+                // ej. 404 si alguien más ya lo resolvió o descartó mientras tanto.
+                window.alert(body.message || 'No se pudo reprocesar el comprobante (puede que ya se haya resuelto).');
+                setVoucherRefreshTrigger(prev => prev + 1);
+                return;
+            }
+            if (body.applied) {
                 window.alert('Comprobante aplicado correctamente.');
                 if (fetchFees) fetchFees();
                 setVoucherRefreshTrigger(prev => prev + 1);
                 setCollectionsRefresh(prev => prev + 1);
             } else {
-                window.alert(`No se pudo aplicar automáticamente (motivo: ${outcome.reason}). Sigue disponible para registrar a mano.`);
+                window.alert(`No se pudo aplicar automáticamente (motivo: ${body.reason}). Sigue disponible para registrar a mano.`);
             }
         } catch (err) {
             console.error('Failed to reprocess receipt:', err);

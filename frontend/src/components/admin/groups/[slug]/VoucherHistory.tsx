@@ -41,6 +41,9 @@ interface VoucherHistoryProps {
 // que conviene que sean opciones claras para quien las lee del otro lado.
 const DELETE_REASON_OPTIONS = ['Comprobante duplicado', 'Comprobante ilegible o inválido', 'Error de registro', 'Otro motivo'];
 
+// Debe coincidir con ChargesService.VOUCHER_HISTORY_GLOBAL_LIMIT (backend).
+const VOUCHER_HISTORY_LIMIT = 300;
+
 export default function VoucherHistory({ groupId, refreshTrigger }: VoucherHistoryProps) {
     const [vouchers, setVouchers] = useState<Voucher[]>([]);
     const [loading, setLoading] = useState(true);
@@ -168,6 +171,12 @@ export default function VoucherHistory({ groupId, refreshTrigger }: VoucherHisto
                     />
                 </div>
             </div>
+
+            {vouchers.length >= VOUCHER_HISTORY_LIMIT && (
+                <p className="text-xs text-amber-600 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+                    Mostrando los {VOUCHER_HISTORY_LIMIT} comprobantes más recientes. Si buscás uno más antiguo y no aparece, probá un término de búsqueda más específico.
+                </p>
+            )}
 
             {filteredVouchers.length === 0 ? (
                 <div className="bg-white rounded-xl border border-slate-100 p-8 text-center bg-slate-50/30">
