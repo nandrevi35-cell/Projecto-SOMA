@@ -140,6 +140,12 @@ export class DeleteVoucherDto {
     voucherUrl: string;
 }
 
+export class DeleteVoucherReasonDto {
+    @IsOptional()
+    @IsString()
+    reason?: string;
+}
+
 export class UpdateDueDateByPeriodDto {
     @IsISO8601()
     due_date: string;
