@@ -7,6 +7,7 @@ import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig } from '@/utils/financialUtils';
 import ReceiptOCRModal from './ReceiptOCRModal';
 import ImageLightbox from '@/components/common/ImageLightbox';
+import DismissReceiptModal from './DismissReceiptModal';
 
 interface ExtractedReceiptData {
     transactionId: string;
@@ -203,18 +204,25 @@ export default function MemberPaymentPanel({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, initialMemberId, groupId]);
 
-    const handleDismissReceipt = async (targetIntakeId: string) => {
-        const reason = window.prompt('Motivo del descarte (ej. duplicado, ilegible, no corresponde a este grupo):', '');
-        if (reason === null || !selectedMemberId) return;
+    const [dismissTargetIntakeId, setDismissTargetIntakeId] = useState<string | null>(null);
+    const [dismissingReceipt, setDismissingReceipt] = useState(false);
+    const handleDismissReceipt = async (reason: string) => {
+        if (!dismissTargetIntakeId || !selectedMemberId) return;
+        setDismissingReceipt(true);
         try {
-            const res = await fetch(`/api/admin/receipt-review/${targetIntakeId}/dismiss`, {
+            const res = await fetch(`/api/admin/receipt-review/${dismissTargetIntakeId}/dismiss`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ reason: reason || 'Sin motivo especificado' }),
+                body: JSON.stringify({ reason }),
             });
-            if (res.ok) await loadPendingReceipts(selectedMemberId);
+            if (res.ok) {
+                await loadPendingReceipts(selectedMemberId);
+                setDismissTargetIntakeId(null);
+            }
         } catch (err) {
             console.error('Failed to dismiss receipt:', err);
+        } finally {
+            setDismissingReceipt(false);
         }
     };
 
@@ -567,7 +575,7 @@ export default function MemberPaymentPanel({
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => handleDismissReceipt(r.intakeId)}
+                                            onClick={() => setDismissTargetIntakeId(r.intakeId)}
                                             className="opacity-50 hover:opacity-100 hover:text-rose-600 transition-opacity"
                                             title="Descartar comprobante"
                                         >
@@ -617,8 +625,18 @@ export default function MemberPaymentPanel({
                                         <p className="text-slate-700 font-bold text-base truncate">{receiptData.originName || '—'}</p>
                                     </div>
                                     {intakeId && (
-                                        <div className="flex items-center gap-1 text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full text-xs font-bold shrink-0">
-                                            <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <div className="flex items-center gap-1 text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full text-xs font-bold">
+                                                <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setDismissTargetIntakeId(intakeId)}
+                                                className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-full transition-colors"
+                                                title="Descartar comprobante"
+                                            >
+                                                <X className="w-3.5 h-3.5" />
+                                            </button>
                                         </div>
                                     )}
                                 </>
@@ -1073,6 +1091,13 @@ export default function MemberPaymentPanel({
                 }
                 setShowReceiptModal(false);
             }}
+        />
+
+        <DismissReceiptModal
+            isOpen={!!dismissTargetIntakeId}
+            onClose={() => setDismissTargetIntakeId(null)}
+            onConfirm={handleDismissReceipt}
+            submitting={dismissingReceipt}
         />
         </>
     );
