@@ -308,7 +308,7 @@ export const RECEIPT_REGISTERED_FULL_COMPONENTS = {
         "registramos tu pago de ${amount} y cubre por completo tu cuota de este período",
         "tu comprobante por ${amount} fue registrado -- quedaste al día por este período",
         "confirmamos tu pago de ${amount}, tu cuenta queda saldada por este período",
-        "recibimos y registramos tu comprobante de ${amount}, ya no tenés pendientes este período",
+        "recibimos y registramos tu comprobante de ${amount}, ya no tienes pendientes este período",
         "tu pago de ${amount} quedó registrado y cubre todo lo que debías este período",
         "procesamos tu comprobante por ${amount} -- estás al día",
         "tu transferencia de ${amount} ya está registrada en tu cuenta, sin pendientes",
@@ -347,8 +347,8 @@ export const RECEIPT_REGISTERED_PARTIAL_COMPONENTS = {
         "procesamos tu comprobante por ${amount} -- te falta cubrir ${pendingAmount} este período"
     ],
     closings: [
-        "Cuando puedas, completá el saldo restante.",
-        "Podés completar el saldo restante cuando puedas.",
+        "Cuando puedas, completa el saldo restante.",
+        "Puedes completar el saldo restante cuando gustes.",
         "SOMA.",
         "",
         ""
@@ -377,10 +377,10 @@ export const RECEIPT_PROCESSING_FAILED_COMPONENTS = {
     ],
     solutions: [
         "¿podrías reenviarlo con mejor luz o resolución?",
-        "por favor reenvialo, si podés con mejor calidad de imagen.",
-        "intentá reenviarlo asegurándote de que se vea completo y sin recortes.",
-        "reenvialo cuando puedas, así lo procesamos de nuevo.",
-        "por favor volvé a enviar el comprobante."
+        "por favor reenvíalo, si puedes con mejor calidad de imagen.",
+        "intenta reenviarlo asegurándote de que se vea completo y sin recortes.",
+        "reenvíalo cuando puedas, así lo procesamos de nuevo.",
+        "por favor vuelve a enviar el comprobante."
     ]
 };
 
@@ -404,7 +404,7 @@ export const RECEIPT_ESCALATED_COMPONENTS = {
     ],
     solutions: [
         "no te preocupes, un administrador va a revisar tu pago manualmente en breve.",
-        "quedate tranquilo, el equipo lo va a revisar a mano en breve.",
+        "quédate tranquilo, el equipo lo va a revisar a mano en breve.",
         "un administrador se va a encargar de revisar esto directamente."
     ]
 };
