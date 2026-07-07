@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import UserSidebar from '@/components/user/UserSidebar';
 import MobileHeader from '@/components/user/MobileHeader';
 import { TimeProvider } from '@/context/TimeContext';
+import { AutoLogoutProvider } from '@/components/auth/AutoLogoutProvider';
 
 export default function UserLayout({ children }: { children: React.ReactNode }) {
     const [collapsed, setCollapsed] = useState(false);
@@ -44,21 +45,23 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
     }
 
     return (
-        <div className="min-h-screen bg-[#f8fafc] flex flex-col md:flex-row">
-            <TimeProvider>
-                {/* Mobile Header: visible only on mobile */}
-                <MobileHeader />
+        <AutoLogoutProvider>
+            <div className="min-h-screen bg-[#f8fafc] flex flex-col md:flex-row">
+                <TimeProvider>
+                    {/* Mobile Header: visible only on mobile */}
+                    <MobileHeader />
 
-                {/* Sidebar: hidden on mobile */}
-                <div className="hidden md:block">
-                    <UserSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-                </div>
+                    {/* Sidebar: hidden on mobile */}
+                    <div className="hidden md:block">
+                        <UserSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
+                    </div>
 
-                {/* Main content: no margin on mobile, margin on desktop */}
-                <div className={`flex-1 transition-all duration-300 ml-0 ${collapsed ? 'md:ml-[80px]' : 'md:ml-[280px]'}`}>
-                    {children}
-                </div>
-            </TimeProvider>
-        </div>
+                    {/* Main content: no margin on mobile, margin on desktop */}
+                    <div className={`flex-1 transition-all duration-300 ml-0 ${collapsed ? 'md:ml-[80px]' : 'md:ml-[280px]'}`}>
+                        {children}
+                    </div>
+                </TimeProvider>
+            </div>
+        </AutoLogoutProvider>
     );
 }
