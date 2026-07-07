@@ -1,9 +1,12 @@
-import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Query, Res, StreamableFile } from '@nestjs/common';
 import { createReadStream } from 'fs';
 import { resolve } from 'path';
 import type { Response } from 'express';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { ReceiptReviewService } from './receipt-review.service';
+import { DismissIntakeDto } from './dto/dismiss-intake.dto';
 
 const RECEIPTS_STORAGE_PATH = resolve(process.env.RECEIPTS_STORAGE_PATH || '/app/storage/receipts');
 
@@ -28,6 +31,20 @@ export class ReceiptReviewController {
     @Get('pending-for-member/:groupId/:userId')
     async pendingForMember(@Param('groupId') groupId: string, @Param('userId') userId: string) {
         return this.receiptReviewService.getPendingForMember(groupId, userId);
+    }
+
+    @Roles('admin')
+    @Patch(':intakeId/dismiss')
+    async dismiss(
+        @Param('intakeId') intakeId: string,
+        @Body() dto: DismissIntakeDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        const dismissed = await this.receiptReviewService.dismissIntake(intakeId, currentUser.sub, dto.reason || 'Sin motivo especificado');
+        if (!dismissed) {
+            throw new BadRequestException('El comprobante ya fue procesado o descartado, no se puede descartar de nuevo');
+        }
+        return { success: true };
     }
 
     @Roles('admin')

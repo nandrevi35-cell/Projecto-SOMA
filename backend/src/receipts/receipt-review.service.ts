@@ -50,7 +50,8 @@ export class ReceiptReviewService {
             `SELECT d.matched_user_id, i.id AS intake_id, d.confidence_score, d.parsed_amount, d.receipt_type
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
-             WHERE d.matched_group_id = $1 AND d.phone_match_count = 1 AND i.voucher_id IS NULL
+             WHERE d.matched_group_id = $1 AND d.phone_match_count = 1
+               AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
              ORDER BY i.received_at DESC`,
             [groupId],
         );
@@ -69,7 +70,7 @@ export class ReceiptReviewService {
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.matched_user_id = $2
-               AND d.phone_match_count = 1 AND i.voucher_id IS NULL
+               AND d.phone_match_count = 1 AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
              ORDER BY i.received_at DESC
              LIMIT 1`,
             [groupId, userId],
@@ -126,6 +127,20 @@ export class ReceiptReviewService {
             [limit],
         );
         return res.rows;
+    }
+
+    // Descarte auditable (comprobante duplicado, ilegible, o de otro grupo) -- nunca se
+    // borra la fila, solo se marca para que deje de aparecer como "pendiente" en
+    // cualquier vista. Si el intake ya estaba resuelto (voucher_id) o ya descartado, no
+    // hace nada (WHERE con guardas) para no pisar un estado ya definitivo.
+    async dismissIntake(intakeId: string, adminUserId: string, reason: string): Promise<boolean> {
+        const res = await this.db.query(
+            `UPDATE whatsapp_receipt_intakes
+             SET dismissed_at = NOW(), dismissed_by = $2, dismissed_reason = $3
+             WHERE id = $1 AND dismissed_at IS NULL AND voucher_id IS NULL`,
+            [intakeId, adminUserId, reason],
+        );
+        return (res.rowCount ?? 0) > 0;
     }
 
     async getImagePath(intakeId: string): Promise<{ imagePath: string; mimetype: string }> {
