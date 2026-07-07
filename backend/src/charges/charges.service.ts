@@ -540,11 +540,13 @@ export class ChargesService {
 
             const reasonText = reason || 'sin motivo especificado';
             const text = `Hola ${firstName || 'Usuario'}, tu comprobante de $${Number(amount).toFixed(2)} fue eliminado por el administrador. Motivo: ${reasonText}. Tus cargos vuelven a figurar pendientes.`;
+            const now = new Date();
+            const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status)
-                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
-                [groupId, userId, firstName || null, phone, text],
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'voucher_deleted', $6) RETURNING id`,
+                [groupId, userId, firstName || null, phone, text, currentPeriodKey],
             );
             const logId = logRes.rows[0].id;
 
@@ -1544,9 +1546,9 @@ export class ChargesService {
                 : baseText;
 
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status)
-                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued') RETURNING id`,
-                [groupId, userId, firstName || null, phone, text],
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', $6, $7) RETURNING id`,
+                [groupId, userId, firstName || null, phone, text, subtype, currentPeriodKey],
             );
             const logId = logRes.rows[0].id;
 
