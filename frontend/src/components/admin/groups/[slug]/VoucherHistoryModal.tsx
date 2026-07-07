@@ -9,9 +9,10 @@ interface VoucherHistoryModalProps {
     onClose: () => void;
     groupId: string;
     refreshTrigger: number;
+    onVoucherDeleted?: () => void;
 }
 
-export default function VoucherHistoryModal({ isOpen, onClose, groupId, refreshTrigger }: VoucherHistoryModalProps) {
+export default function VoucherHistoryModal({ isOpen, onClose, groupId, refreshTrigger, onVoucherDeleted }: VoucherHistoryModalProps) {
     if (!isOpen) return null;
 
     return (
@@ -32,7 +33,7 @@ export default function VoucherHistoryModal({ isOpen, onClose, groupId, refreshT
                     </button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50">
-                    <VoucherHistory groupId={groupId} refreshTrigger={refreshTrigger} />
+                    <VoucherHistory groupId={groupId} refreshTrigger={refreshTrigger} onVoucherDeleted={onVoucherDeleted} />
                 </div>
             </div>
         </div>

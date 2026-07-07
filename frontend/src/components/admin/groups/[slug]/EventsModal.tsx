@@ -10,9 +10,14 @@ interface EventsModalProps {
     groupId: string;
     selectedMonthDate: Date;
     navigateMonth: (direction: 'prev' | 'next') => void;
+    // Mismo voucherRefreshTrigger de PagosTab -- este modal queda montado (oculto) en
+    // vez de destruirse al cerrar, así que sin esto el feed quedaba mostrando datos
+    // viejos tras un pago/borrado/descarte hecho mientras estaba cerrado, hasta
+    // cambiar de mes o recargar la página.
+    refreshTrigger?: number;
 }
 
-export default function EventsModal({ isOpen, onClose, groupId, selectedMonthDate, navigateMonth }: EventsModalProps) {
+export default function EventsModal({ isOpen, onClose, groupId, selectedMonthDate, navigateMonth, refreshTrigger }: EventsModalProps) {
     if (!isOpen) return null;
 
     return (
@@ -33,7 +38,7 @@ export default function EventsModal({ isOpen, onClose, groupId, selectedMonthDat
                     </button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50">
-                    <EventsTab groupId={groupId} selectedMonthDate={selectedMonthDate} navigateMonth={navigateMonth} />
+                    <EventsTab groupId={groupId} selectedMonthDate={selectedMonthDate} navigateMonth={navigateMonth} refreshTrigger={refreshTrigger} />
                 </div>
             </div>
         </div>
