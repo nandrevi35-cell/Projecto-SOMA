@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { WhatsAppService } from '../whatsapp.service';
+import { DatabaseService } from '../database.service';
 
 export interface EnqueueOptions {
     // 'high' salta al frente de la cola en vez de ir al final -- para mensajes que
@@ -26,10 +27,16 @@ interface QueuedMessage {
 const HIGH_PRIORITY_LATENCY_WARN_MS = 3 * 60 * 1000;
 
 @Injectable()
-export class NotificationQueueService {
+export class NotificationQueueService implements OnApplicationBootstrap, OnApplicationShutdown {
     private readonly logger = new Logger(NotificationQueueService.name);
     private queue: QueuedMessage[] = [];
     private isProcessing = false;
+    private shuttingDown = false;
+    // Promesa del envío+callback actualmente en curso (no de toda la cola) -- en un
+    // apagado ordenado solo hace falta esperar a que ESTE termine (segundos), no
+    // drenar el resto de la cola (podría tardar minutos); lo que quede sin procesar
+    // sigue en 'queued' y se reconcilia solo al reiniciar (ver reconcileStuckMessages).
+    private currentSendPromise: Promise<void> | null = null;
 
     // ── Parámetros de ritmo "balanceado" (anti-baneo) ──
     private readonly MIN_DELAY_S = 20;              // pausa mínima entre mensajes
@@ -46,7 +53,64 @@ export class NotificationQueueService {
     private pausedUntil = 0;
     private processedSinceBreak = 0;
 
-    constructor(private whatsapp: WhatsAppService) { }
+    constructor(private whatsapp: WhatsAppService, private db: DatabaseService) { }
+
+    // Caso real en producción: un reinicio del backend a mitad de un envío dejó
+    // notification_logs en 'queued' para siempre aunque Evolution API ya había
+    // entregado el mensaje (el mensaje SÍ llegó, solo la escritura a la base quedó
+    // cortada). Al arrancar, para cada fila atascada se consulta el historial real de
+    // WhatsApp: si ya se entregó, se reconcilia sin reenviar; si no, se reencola de
+    // verdad -- nunca se asume nada a ciegas.
+    async onApplicationBootstrap(): Promise<void> {
+        this.reconcileStuckMessages().catch((err) => {
+            this.logger.error('Fallo al reconciliar notificaciones atascadas al arrancar', err);
+        });
+    }
+
+    async onApplicationShutdown(signal?: string): Promise<void> {
+        this.shuttingDown = true;
+        if (this.currentSendPromise) {
+            this.logger.warn(`Apagado ordenado (${signal || 'sin señal'}): esperando a que termine el envío en curso antes de salir...`);
+            await this.currentSendPromise;
+        }
+    }
+
+    private async reconcileStuckMessages(): Promise<void> {
+        const stuck = await this.db.query(
+            `SELECT id, phone, message, created_at FROM notification_logs
+             WHERE status = 'queued' AND created_at < NOW() - INTERVAL '2 minutes'`,
+        );
+        if (stuck.rows.length === 0) return;
+
+        this.logger.warn(`${stuck.rows.length} notificación(es) quedaron en 'queued' (probable reinicio a mitad de envío) -- reconciliando contra el historial de WhatsApp.`);
+
+        for (const row of stuck.rows) {
+            const alreadyDelivered = await this.whatsapp.findRecentDeliveredMessage(
+                row.phone, row.message, new Date(row.created_at).getTime(),
+            );
+            if (alreadyDelivered) {
+                await this.db.query(
+                    `UPDATE notification_logs SET status = 'sent', sent_at = NOW() WHERE id = $1`,
+                    [row.id],
+                );
+                this.logger.log(`Notificación ${row.id} ya se había entregado -- reconciliada sin reenviar.`);
+            } else {
+                this.logger.log(`Notificación ${row.id} nunca se entregó -- reencolando.`);
+                this.enqueue(row.phone, row.message, async (success, error) => {
+                    try {
+                        await this.db.query(
+                            `UPDATE notification_logs
+                             SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                             WHERE id = $3`,
+                            [success ? 'sent' : 'failed', error || null, row.id],
+                        );
+                    } catch (err) {
+                        this.logger.error(`No se pudo actualizar notification_logs ${row.id} tras reintento`, err as Error);
+                    }
+                }, { priority: 'high' });
+            }
+        }
+    }
 
     /**
      * Encola un mensaje. Se procesan de uno en uno con pausas aleatorias, simulación de
@@ -136,13 +200,34 @@ export class NotificationQueueService {
         this.logger.log(`Esperando ${delaySec}s antes de enviar a ${message.phone}...`);
         await this.delay(delaySec * 1000);
 
+        // No arrancar el envío (la parte que hay que proteger de un apagado a mitad de
+        // camino) si ya se pidió apagar el proceso -- este mensaje queda en 'queued' tal
+        // cual, y se reconcilia solo al reiniciar (ver reconcileStuckMessages). Es
+        // preferible eso a arrancar algo que no vamos a poder terminar de registrar.
+        if (this.shuttingDown) {
+            this.isProcessing = false;
+            return;
+        }
+
+        this.currentSendPromise = this.sendAndRecord(message);
+        await this.currentSendPromise;
+        this.currentSendPromise = null;
+
+        this.processQueue();
+    }
+
+    // Sección crítica: desde acá hasta que message.onResult() termina de escribir en
+    // notification_logs es la ventana que onApplicationShutdown() espera antes de
+    // dejar morir el proceso -- si Evolution API ya entregó el mensaje, hay que darle
+    // tiempo a esto de anotarlo, si no la fila queda en 'queued' para siempre aunque
+    // el mensaje sí haya salido (caso real encontrado en producción).
+    private async sendAndRecord(message: QueuedMessage): Promise<void> {
         try {
             // No enviar a números que no están en WhatsApp (protege la reputación).
             const exists = await this.whatsapp.numberExists(message.phone);
             if (!exists) {
                 await message.onResult(false, 'El número no está registrado en WhatsApp');
                 this.logger.warn(`${message.phone} no está en WhatsApp. Omitido.`);
-                this.processQueue();
                 return;
             }
 
@@ -167,8 +252,6 @@ export class NotificationQueueService {
             this.consecutiveFailures = 0;
             this.logger.error(`⚠️ ${this.MAX_CONSEC_FAILURES} fallos seguidos: pausando envíos ${this.PAUSE_MS / 60000} min (¿instance desconectado o baneado?).`);
         }
-
-        this.processQueue();
     }
 
     private delay(ms: number): Promise<void> {
