@@ -19,6 +19,9 @@ export interface Member {
     family_head_id?: string;
     family_head_name?: string;
     notification_mode?: 'own' | 'head_only' | 'both';
+    // Recibe por WhatsApp las alertas de casos dudosos que el sistema automático de
+    // pagos no puede resolver solo (Fase 8C) -- distinto del admin global de la app.
+    is_group_admin?: boolean;
 
     // Additional properties used in OverviewTab
     fecha_nacimiento?: string;

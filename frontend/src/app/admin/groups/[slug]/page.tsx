@@ -74,6 +74,7 @@ export default function GroupDetailPage() {
         handleConfirmVoucher,
         handleAssignFamilyHead,
         handleSetNotificationMode,
+        handleSetGroupAdmin,
 
         showChargeDeleteConfirm,
         setShowChargeDeleteConfirm,
@@ -244,6 +245,7 @@ export default function GroupDetailPage() {
                         <NotificationsPanel
                             allMembers={group.members}
                             onSetNotificationMode={handleSetNotificationMode}
+                            onSetGroupAdmin={handleSetGroupAdmin}
                             groupId={group.id}
                             getAvatarColor={getAvatarColor}
                         />
