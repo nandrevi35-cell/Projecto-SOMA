@@ -4,7 +4,7 @@ import FineExplanationModal from './FineExplanationModal';
 import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity } from 'lucide-react';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw } from 'lucide-react';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -67,6 +67,32 @@ export default function PagosTab({
             if (res.ok) setVoucherRefreshTrigger(prev => prev + 1);
         } catch (err) {
             console.error('Failed to dismiss receipt:', err);
+        }
+    };
+
+    // Reintenta la autonomía real sobre un comprobante que quedó sin resolver -- para
+    // cuando el motivo fue un bug del parser/OCR ya corregido (ej. no reconoció el N°
+    // de comprobante que sí estaba impreso): re-parsea el mismo texto guardado, sin
+    // que el socio tenga que volver a mandar la imagen.
+    const [reprocessingIntakeId, setReprocessingIntakeId] = useState<string | null>(null);
+    const handleReprocessReceipt = async (intakeId: string) => {
+        setReprocessingIntakeId(intakeId);
+        try {
+            const res = await fetch(`/api/admin/receipt-review/${intakeId}/reprocess`, { method: 'POST' });
+            const outcome = await res.json();
+            if (outcome.applied) {
+                window.alert('Comprobante aplicado correctamente.');
+                if (fetchFees) fetchFees();
+                setVoucherRefreshTrigger(prev => prev + 1);
+                setCollectionsRefresh(prev => prev + 1);
+            } else {
+                window.alert(`No se pudo aplicar automáticamente (motivo: ${outcome.reason}). Sigue disponible para registrar a mano.`);
+            }
+        } catch (err) {
+            console.error('Failed to reprocess receipt:', err);
+            window.alert('Error al reprocesar el comprobante.');
+        } finally {
+            setReprocessingIntakeId(null);
         }
     };
 
@@ -479,6 +505,15 @@ export default function PagosTab({
                                                         Comprobante detectado
                                                         {group.pendingReceipt.parsedAmount !== null && ` · $${group.pendingReceipt.parsedAmount.toFixed(2)}`}
                                                     </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleReprocessReceipt(group.pendingReceipt!.intakeId)}
+                                                        disabled={reprocessingIntakeId === group.pendingReceipt!.intakeId}
+                                                        className="ml-1 text-indigo-400 hover:text-emerald-600 transition-colors disabled:opacity-40"
+                                                        title="Reintentar registro automático"
+                                                    >
+                                                        <RefreshCw className={`w-3 h-3 ${reprocessingIntakeId === group.pendingReceipt!.intakeId ? 'animate-spin' : ''}`} />
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDismissReceipt(group.pendingReceipt!.intakeId)}
