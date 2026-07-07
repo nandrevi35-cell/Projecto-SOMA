@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2, Upload, MessageCircle, ZoomIn } from 'lucide-react';
+import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2, Upload, MessageCircle, ZoomIn, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig } from '@/utils/financialUtils';
@@ -113,6 +113,24 @@ export default function MemberPaymentPanel({
     const receiptAmount = receiptData?.amount || 0;
     const activeReceiptColorIndex = pendingReceipts.findIndex(r => r.intakeId === activeIntakeId);
     const activeReceiptColor = activeReceiptColorIndex >= 0 ? RECEIPT_COLORS[activeReceiptColorIndex % RECEIPT_COLORS.length] : null;
+
+    // Aviso no bloqueante: la fecha impresa en el comprobante puede legítimamente
+    // variar por unos días alrededor del corte de mes -- por eso solo se avisa cuando
+    // la diferencia es mayor a 1 mes, nunca se bloquea el botón de pagar.
+    let receiptDateWarning: string | null = null;
+    if (receiptData?.date) {
+        const receiptDateObj = new Date(`${receiptData.date}T00:00:00`);
+        if (!isNaN(receiptDateObj.getTime())) {
+            const receiptPeriodKey = `${receiptDateObj.getFullYear()}-${String(receiptDateObj.getMonth() + 1).padStart(2, '0')}`;
+            const [ry, rm] = receiptPeriodKey.split('-').map(Number);
+            const [cy, cm] = currentPeriod.split('-').map(Number);
+            const monthDiff = Math.abs((cy - ry) * 12 + (cm - rm));
+            if (monthDiff > 1) {
+                const label = receiptDateObj.toLocaleDateString('es-EC', { day: '2-digit', month: 'long', year: 'numeric' });
+                receiptDateWarning = `La fecha del comprobante (${label}) no coincide con el período seleccionado -- revisá antes de confirmar.`;
+            }
+        }
+    }
 
     const clearActiveReceipt = useCallback(() => {
         setReceiptData(null);
@@ -617,6 +635,13 @@ export default function MemberPaymentPanel({
                             )}
                         </div>
                     )}
+
+                    {selectedMemberId && receiptDateWarning && (
+                        <div className="flex items-center gap-2 mt-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-700 text-xs font-bold">
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
+                            {receiptDateWarning}
+                        </div>
+                    )}
                 </div>
 
                 {/* Body */}
@@ -960,7 +985,8 @@ export default function MemberPaymentPanel({
                                         bankName: receiptData?.bankName,
                                         rawText: null,
                                         groupId: groupId,
-                                        intakeId: intakeId ?? undefined
+                                        intakeId: intakeId ?? undefined,
+                                        receiptDate: receiptData?.date || undefined
                                     };
 
                                     const res = await fetch('/api/admin/charges/batch-pay', {
@@ -969,7 +995,16 @@ export default function MemberPaymentPanel({
                                         body: JSON.stringify(payload)
                                     });
 
-                                    if (!res.ok) throw new Error('Error al procesar el pago');
+                                    if (!res.ok) {
+                                        // 409 = comprobante duplicado (mismo N° + banco ya registrado) -- el
+                                        // backend ya arma un mensaje claro con la fecha/monto del voucher
+                                        // existente, se muestra tal cual en vez del genérico de abajo.
+                                        if (res.status === 409) {
+                                            const data = await res.json().catch(() => null);
+                                            throw new Error(data?.message || 'Este comprobante ya fue registrado anteriormente.');
+                                        }
+                                        throw new Error('Error al procesar el pago');
+                                    }
 
                                     // Si el pago venía de un comprobante de WhatsApp (intakeId), puede que
                                     // el mismo miembro tenga OTRO comprobante todavía sin resolver -- se
@@ -992,7 +1027,7 @@ export default function MemberPaymentPanel({
 
                                 } catch (error) {
                                     console.error('Payment error:', error);
-                                    toast.error('Error al registrar el pago');
+                                    toast.error(error instanceof Error ? error.message : 'Error al registrar el pago');
                                 } finally {
                                     setIsSubmitting(false);
                                 }
