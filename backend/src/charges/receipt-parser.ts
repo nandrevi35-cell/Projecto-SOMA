@@ -259,7 +259,16 @@ export function parseReceiptText(text: string): ParsedReceipt {
     }
 
     const txRegex = /(?:documento|comprobante|transacci[oó]n|referencia|no\.)[:\s]*(\d+)/i;
-    const txMatch = text.match(txRegex);
+    let txMatch = text.match(txRegex);
+    if (!txMatch) {
+        // Bancos como Pichincha imprimen "N° de comprobante <dígitos>", pero tesseract
+        // suele corromper la palabra "comprobante" en variantes reales observadas como
+        // "comprobarie", "comprobarte", "comprabarie" -- el prefijo "compr" sobrevive
+        // siempre, así que se usa como respaldo (exigiendo 5+ dígitos para no matchear
+        // ruido de otra línea, ej. un número de cuenta corto).
+        const fuzzyTxRegex = /compr\w*[:\s]+(\d{5,})/i;
+        txMatch = text.match(fuzzyTxRegex);
+    }
     const transactionId = txMatch ? txMatch[1] : '';
 
     return {
