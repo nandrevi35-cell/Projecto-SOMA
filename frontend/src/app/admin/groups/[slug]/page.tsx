@@ -145,7 +145,6 @@ export default function GroupDetailPage() {
 
                     ) : activeTab === 'summary' ? (
                         <GeneralSummaryTab
-                            groupGlobalSummary={groupGlobalSummary}
                             groupId={group.id}
                         />
                     ) : activeTab === 'aportes' ? (
