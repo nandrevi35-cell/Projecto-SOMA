@@ -1456,9 +1456,49 @@ export class ChargesService {
             GROUP BY user_id
         `;
 
-        const [membersRes, interestRes] = await Promise.all([
+        // 3. Interest still PENDING per member -- total interest owed over the full life of each
+        //    currently active loan, minus whatever interest has already been collected on it
+        //    (all-time, not bounded to this year: it doesn't matter which future year it lands
+        //    in, it's "still owed" as of now). Only 'active'/'approved' loans have future interest
+        //    left to generate; completed/paid loans contribute 0 by construction.
+        const pendingInterestQuery = `
+            WITH active_loans AS (
+                SELECT
+                    l.id as loan_id,
+                    l.user_id,
+                    (l.amount::numeric * l.interest_rate / 100 * l.term_months) as total_interest,
+                    CASE WHEN l.term_months > 0 THEN (l.amount::numeric / l.term_months) ELSE 0 END as capital_per_month,
+                    (l.amount::numeric * l.interest_rate / 100) as interest_per_month
+                FROM loans l
+                WHERE l.group_id = $1 AND l.status IN ('active', 'approved')
+            ),
+            collected_per_loan AS (
+                SELECT
+                    al.loan_id,
+                    COALESCE(SUM(
+                        CASE WHEN (al.capital_per_month + al.interest_per_month) > 0 THEN
+                            (va.amount - COALESCE(va.fine_amount, 0)) * al.interest_per_month / (al.capital_per_month + al.interest_per_month)
+                        ELSE 0 END
+                    ), 0) as collected_interest
+                FROM active_loans al
+                JOIN charges c ON c.type = 'loan_payment' AND c.user_id = al.user_id AND c.notes LIKE '%' || al.loan_id::text || '%'
+                JOIN voucher_allocations va ON va.charge_id = c.id
+                JOIN vouchers v ON va.voucher_id = v.id
+                WHERE c.group_id = $1
+                GROUP BY al.loan_id
+            )
+            SELECT
+                al.user_id,
+                COALESCE(SUM(GREATEST(al.total_interest - COALESCE(cpl.collected_interest, 0), 0)), 0) as pending_interest
+            FROM active_loans al
+            LEFT JOIN collected_per_loan cpl ON cpl.loan_id = al.loan_id
+            GROUP BY al.user_id
+        `;
+
+        const [membersRes, interestRes, pendingRes] = await Promise.all([
             this.db.query(membersQuery, [groupId]),
-            this.db.query(interestQuery, [groupId, yearStart, yearEnd])
+            this.db.query(interestQuery, [groupId, yearStart, yearEnd]),
+            this.db.query(pendingInterestQuery, [groupId])
         ]);
 
         const members = membersRes.rows;
@@ -1466,9 +1506,18 @@ export class ChargesService {
         for (const row of interestRes.rows) {
             interestMap[row.user_id] = Number(row.interest_generated || 0);
         }
+        const pendingMap: Record<string, number> = {};
+        for (const row of pendingRes.rows) {
+            pendingMap[row.user_id] = Number(row.pending_interest || 0);
+        }
 
         const totalMembers = members.length;
-        const totalInterest = Object.values(interestMap).reduce((a, b) => a + b, 0);
+        const totalInterestCollected = Object.values(interestMap).reduce((a, b) => a + b, 0);
+        const totalInterestPending = Object.values(pendingMap).reduce((a, b) => a + b, 0);
+        // El reparto (Art. 21-26) se calcula sobre el interés total que el grupo va a generar
+        // este año -- lo ya cobrado más lo que falta por cobrar de préstamos activos -- no solo
+        // lo ya cobrado, para proyectar cómo quedaría el reparto si todo se termina de pagar.
+        const totalInterest = totalInterestCollected + totalInterestPending;
 
         // Art. 21: Base share = Total interest / Active members
         const baseShare = totalMembers > 0 ? totalInterest / totalMembers : 0;
@@ -1478,11 +1527,13 @@ export class ChargesService {
         // Build per-member distribution
         const distribution = members.map((m: any) => {
             const generated = interestMap[m.id] || 0;
-            const reachesThreshold = generated >= threshold;
+            const pending = pendingMap[m.id] || 0;
+            const reachesThreshold = (generated + pending) >= threshold;
             return {
                 userId: m.id,
                 fullName: m.full_name,
                 interestGenerated: generated,
+                interestPending: pending,
                 reachesThreshold,
                 // Placeholder for final payout
                 payout: 0,
@@ -1496,8 +1547,8 @@ export class ChargesService {
 
         for (const m of distribution) {
             if (!m.reachesThreshold) {
-                // Art. 23: Gets their generated interest + 10% bonus
-                m.payout = m.interestGenerated + bonus;
+                // Art. 23: Gets their generated + pending interest + 10% bonus
+                m.payout = m.interestGenerated + m.interestPending + bonus;
                 nonQualifiersPool += m.payout;
             } else {
                 qualifyingMembers.push(m);
@@ -1528,16 +1579,19 @@ export class ChargesService {
         for (const m of distribution) {
             m.payout = Math.round(m.payout * 100) / 100;
             m.interestGenerated = Math.round(m.interestGenerated * 100) / 100;
+            m.interestPending = Math.round(m.interestPending * 100) / 100;
         }
 
         return {
             year,
             totalInterest: Math.round(totalInterest * 100) / 100,
+            totalInterestCollected: Math.round(totalInterestCollected * 100) / 100,
+            totalInterestPending: Math.round(totalInterestPending * 100) / 100,
             totalMembers,
             baseShare: Math.round(baseShare * 100) / 100,
             threshold: Math.round(threshold * 100) / 100,
             bonus: Math.round(bonus * 100) / 100,
-            distribution: distribution.sort((a: any, b: any) => b.interestGenerated - a.interestGenerated),
+            distribution: distribution.sort((a: any, b: any) => (b.interestGenerated + b.interestPending) - (a.interestGenerated + a.interestPending)),
         };
     }
 

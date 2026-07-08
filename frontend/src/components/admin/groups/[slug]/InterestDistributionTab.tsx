@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, CheckCircle2, AlertTriangle, ArrowLeft, ArrowRight, Award } from 'lucide-react';
+import { Users, CheckCircle2, AlertTriangle, ArrowLeft, ArrowRight, Award, Clock } from 'lucide-react';
 
 interface InterestDistributionTabProps {
     groupId?: string;
@@ -9,6 +9,7 @@ interface DistributionMember {
     userId: string;
     fullName: string;
     interestGenerated: number;
+    interestPending: number;
     reachesThreshold: boolean;
     payout: number;
 }
@@ -16,6 +17,8 @@ interface DistributionMember {
 interface DistributionData {
     year: number;
     totalInterest: number;
+    totalInterestCollected: number;
+    totalInterestPending: number;
     totalMembers: number;
     baseShare: number;
     threshold: number;
@@ -63,7 +66,7 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                     <Award className="w-8 h-8 text-indigo-600" />
                     Distribución de Intereses
                 </h2>
-                <p className="text-slate-500 font-medium mt-1">Reparto anual del interés generado entre los socios, según Artículos 21-26.</p>
+                <p className="text-slate-500 font-medium mt-1">Reparto anual del interés generado entre los socios, según Artículos 21-26. Incluye el interés que todavía falta por cobrarse de los préstamos activos.</p>
             </div>
 
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
@@ -89,11 +92,27 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                 ) : (
                     <>
                         <div className="px-6 py-5 border-b border-slate-100 bg-slate-50/50">
-                            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
                                 <div className="bg-white rounded-xl p-3 border border-slate-100 shadow-sm">
-                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Intereses</p>
+                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Intereses (Proyectado)</p>
                                     <p className="text-lg font-black text-slate-900 tracking-tight">{fmt(distribution.totalInterest)}</p>
                                 </div>
+                                <div className="bg-white rounded-xl p-3 border border-emerald-100 shadow-sm">
+                                    <p className="text-[9px] font-black text-emerald-500 uppercase tracking-widest mb-1">Ya Cobrado</p>
+                                    <p className="text-lg font-black text-emerald-600 tracking-tight">{fmt(distribution.totalInterestCollected)}</p>
+                                </div>
+                                <div className="bg-white rounded-xl p-3 border border-sky-100 shadow-sm">
+                                    <p className="text-[9px] font-black text-sky-500 uppercase tracking-widest mb-1 flex items-center gap-1">
+                                        <Clock className="w-2.5 h-2.5" /> Pendiente por Cobrar
+                                    </p>
+                                    <p className="text-lg font-black text-sky-600 tracking-tight">{fmt(distribution.totalInterestPending)}</p>
+                                </div>
+                                <div className="bg-white rounded-xl p-3 border border-slate-100 shadow-sm">
+                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Miembros Totales</p>
+                                    <p className="text-lg font-black text-slate-900 tracking-tight">{distribution.totalMembers}</p>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                                 <div className="bg-white rounded-xl p-3 border border-slate-100 shadow-sm">
                                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Aporte Base</p>
                                     <p className="text-lg font-black text-emerald-600 tracking-tight">{fmt(distribution.baseShare)}</p>
@@ -106,10 +125,6 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                     <p className="text-[9px] font-black text-violet-500 uppercase tracking-widest mb-1">Bono 10% Art. 23</p>
                                     <p className="text-lg font-black text-violet-600 tracking-tight">{fmt(bonus)}</p>
                                 </div>
-                                <div className="bg-white rounded-xl p-3 border border-slate-100 shadow-sm">
-                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Miembros Totales</p>
-                                    <p className="text-lg font-black text-slate-900 tracking-tight">{distribution.totalMembers}</p>
-                                </div>
                             </div>
                         </div>
                         <div className="overflow-x-auto">
@@ -119,6 +134,7 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                         <th className="py-3 px-6 text-[10px] font-black uppercase tracking-widest text-slate-400">#</th>
                                         <th className="py-3 px-4 text-[10px] font-black uppercase tracking-widest text-slate-400">Socio</th>
                                         <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Interés Generado</th>
+                                        <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Interés Pendiente</th>
                                         <th className="py-3 px-4 text-center text-[10px] font-black uppercase tracking-widest text-slate-400">Calificación</th>
                                         <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Cálculo Detallado</th>
                                         <th className="py-3 px-6 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Total Recibir</th>
@@ -138,6 +154,11 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                 <td className="py-3.5 px-4 text-right">
                                                     <span className={`text-sm font-black ${m.interestGenerated > 0 ? 'text-indigo-600' : 'text-slate-300'}`}>
                                                         {fmt(m.interestGenerated)}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3.5 px-4 text-right">
+                                                    <span className={`text-sm font-black ${m.interestPending > 0 ? 'text-sky-600' : 'text-slate-300'}`}>
+                                                        {fmt(m.interestPending)}
                                                     </span>
                                                 </td>
                                                 <td className="py-3.5 px-4 text-center">
@@ -161,7 +182,7 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                         </div>
                                                     ) : (
                                                         <div className="flex flex-col items-end">
-                                                            <span className="text-[11px] font-bold text-slate-600">{fmt(m.interestGenerated)} <span className="text-[9px] text-slate-400 font-black uppercase">Gen.</span></span>
+                                                            <span className="text-[11px] font-bold text-slate-600">{fmt(m.interestGenerated + m.interestPending)} <span className="text-[9px] text-slate-400 font-black uppercase">Gen.+Pend.</span></span>
                                                             <span className="text-[10px] font-bold text-violet-500">+ {fmt(bonus)} <span className="text-[9px] font-black uppercase tracking-tighter">Bono 10%</span></span>
                                                         </div>
                                                     )}
