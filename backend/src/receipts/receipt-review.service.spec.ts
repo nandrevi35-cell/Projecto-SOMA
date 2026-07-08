@@ -5,7 +5,7 @@ function makeDb(rows: any[], rowCount?: number) {
     return { query: jest.fn().mockResolvedValue({ rows, rowCount: rowCount ?? rows.length }) } as any;
 }
 
-function makeAllocation(overrides: any = {}) {
+function makeAllocation(overrides: any = {}, multiOverrides: any = {}) {
     return {
         buildAllocation: jest.fn().mockResolvedValue({
             allocations: [{ chargeId: 'charge-1', amount: 20.5, fine: 0 }],
@@ -15,6 +15,14 @@ function makeAllocation(overrides: any = {}) {
             strategy: 'exact_match',
             ...overrides,
         }),
+        buildAllocationForCandidates: jest.fn().mockResolvedValue({
+            allocations: [],
+            leftoverAmount: 0,
+            fullyCoveredChargeIds: [],
+            partiallyCoveredChargeId: null,
+            strategy: 'none',
+            ...multiOverrides,
+        }),
     } as any;
 }
 
@@ -22,10 +30,14 @@ function makeAutoApply(outcome: any = { applied: true, voucherId: 'voucher-1' })
     return { tryApply: jest.fn().mockResolvedValue(outcome) } as any;
 }
 
+function makePhoneResolution(matches: any[] = []) {
+    return { findByPhone: jest.fn().mockResolvedValue(matches) } as any;
+}
+
 describe('ReceiptReviewService', () => {
     it('lista las decisiones recientes con el límite pedido', async () => {
         const db = makeDb([{ intake_id: 'intake-1' }]);
-        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
         const result = await service.listRecent(10);
 
@@ -35,7 +47,7 @@ describe('ReceiptReviewService', () => {
 
     it('devuelve la ruta y el mimetype de la imagen de un intake existente', async () => {
         const db = makeDb([{ image_path: '/app/storage/receipts/2026-07-06/x.jpg', mimetype: 'image/jpeg' }]);
-        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
         const result = await service.getImagePath('intake-1');
 
@@ -44,7 +56,7 @@ describe('ReceiptReviewService', () => {
 
     it('lanza NotFoundException si el intake no existe', async () => {
         const db = makeDb([]);
-        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
         await expect(service.getImagePath('no-existe')).rejects.toThrow(NotFoundException);
     });
@@ -54,7 +66,7 @@ describe('ReceiptReviewService', () => {
             const db = makeDb([
                 { matched_user_id: 'user-1', intake_id: 'intake-1', confidence_score: '0.9500', parsed_amount: '20.50', receipt_type: 'app_screenshot' },
             ]);
-            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
             const result = await service.listPendingForGroup('group-1');
 
@@ -79,7 +91,7 @@ describe('ReceiptReviewService', () => {
 
         it('devuelve un array vacío si no hay ningún intake sin resolver para ese miembro', async () => {
             const db = makeDb([]);
-            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -91,7 +103,7 @@ describe('ReceiptReviewService', () => {
                 { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-1', image_path: '/app/storage/receipts/2026-07-06/x.jpg' },
             ]);
             const allocation = makeAllocation();
-            const service = new ReceiptReviewService(db, allocation, makeAutoApply());
+            const service = new ReceiptReviewService(db, allocation, makeAutoApply(), makePhoneResolution());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -119,7 +131,7 @@ describe('ReceiptReviewService', () => {
                 { raw_ocr_text: 'texto sin ningún monto reconocible', intake_id: 'intake-1', image_path: '/x.jpg' },
             ]);
             const allocation = makeAllocation();
-            const service = new ReceiptReviewService(db, allocation, makeAutoApply());
+            const service = new ReceiptReviewService(db, allocation, makeAutoApply(), makePhoneResolution());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -133,7 +145,7 @@ describe('ReceiptReviewService', () => {
                 { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-viejo', image_path: '/x1.jpg' },
                 { raw_ocr_text: RECEIPT_TEXT, intake_id: 'intake-nuevo', image_path: '/x2.jpg' },
             ]);
-            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
@@ -145,7 +157,7 @@ describe('ReceiptReviewService', () => {
     describe('dismissIntake', () => {
         it('marca el intake como descartado y devuelve true cuando afecta una fila', async () => {
             const db = makeDb([], 1);
-            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
             const result = await service.dismissIntake('intake-1', 'admin', 'Duplicado');
 
@@ -158,7 +170,7 @@ describe('ReceiptReviewService', () => {
 
         it('devuelve false si el intake ya estaba resuelto o descartado (no afecta ninguna fila)', async () => {
             const db = makeDb([], 0);
-            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
             const result = await service.dismissIntake('intake-1', 'admin', 'Duplicado');
 
@@ -183,7 +195,7 @@ describe('ReceiptReviewService', () => {
             ]);
             const allocation = makeAllocation();
             const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-nuevo' });
-            const service = new ReceiptReviewService(db, allocation, autoApply);
+            const service = new ReceiptReviewService(db, allocation, autoApply, makePhoneResolution());
 
             const result = await service.retryAutoApply('intake-1');
 
@@ -200,7 +212,7 @@ describe('ReceiptReviewService', () => {
 
         it('lanza NotFoundException si el intake ya no está pendiente (resuelto, descartado o ambiguo)', async () => {
             const db = makeDb([]);
-            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply());
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
 
             await expect(service.retryAutoApply('intake-1')).rejects.toThrow(NotFoundException);
         });
@@ -210,12 +222,67 @@ describe('ReceiptReviewService', () => {
                 { matched_user_id: 'user-1', matched_group_id: 'group-1', raw_ocr_text: 'texto sin monto' },
             ]);
             const autoApply = makeAutoApply();
-            const service = new ReceiptReviewService(db, makeAllocation(), autoApply);
+            const service = new ReceiptReviewService(db, makeAllocation(), autoApply, makePhoneResolution());
 
             const result = await service.retryAutoApply('intake-1');
 
             expect(autoApply.tryApply).not.toHaveBeenCalled();
             expect(result).toEqual({ applied: false, reason: 'no_amount_parsed' });
+        });
+
+        it('si el pago propio no calza exacto y el remitente tiene un dependiente, reintenta sumando sus cargos (caso Carolina Vera + Ismael)', async () => {
+            const RECEIPT_TEXT_41 = [
+                'BANCO PICHINCHA',
+                '¡Transferencia exitosa!',
+                '$ 41.00',
+                'A Andrade Velez Nixon Josue',
+                'El 06 de julio de 2026',
+                'De Andrade Velez Nixon Josue',
+                'N co comprobarie 26139426',
+            ].join('\n');
+            const db = makeDb([
+                { matched_user_id: 'carolina', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_41, phone: '593999999999' },
+            ]);
+            const allocation = makeAllocation(
+                { strategy: 'sequential_fill', allocations: [], fullyCoveredChargeIds: [], partiallyCoveredChargeId: 'charge-1' },
+                {
+                    strategy: 'exact_match',
+                    allocations: [
+                        { chargeId: 'carolina-aporte', userId: 'carolina', amount: 20.5, fine: 0 },
+                        { chargeId: 'ismael-aporte', userId: 'ismael', amount: 20.5, fine: 0 },
+                    ],
+                    fullyCoveredChargeIds: ['carolina-aporte', 'ismael-aporte'],
+                },
+            );
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-nuevo' });
+            const phoneResolution = makePhoneResolution([
+                { userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] },
+            ]);
+            const service = new ReceiptReviewService(db, allocation, autoApply, phoneResolution);
+
+            const result = await service.retryAutoApply('intake-1');
+
+            expect(phoneResolution.findByPhone).toHaveBeenCalledWith('593999999999');
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
+                candidateUserIds: ['carolina', 'ismael'],
+                allocationResult: expect.objectContaining({ strategy: 'exact_match' }),
+            }));
+            expect(result).toEqual({ applied: true, voucherId: 'voucher-nuevo' });
+        });
+
+        it('si el pago propio ya calza exacto, no consulta dependientes', async () => {
+            const db = makeDb([
+                { matched_user_id: 'user-1', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_FIXED, phone: '593999999999' },
+            ]);
+            const allocation = makeAllocation();
+            const phoneResolution = makePhoneResolution();
+            const service = new ReceiptReviewService(db, allocation, makeAutoApply(), phoneResolution);
+
+            await service.retryAutoApply('intake-1');
+
+            expect(phoneResolution.findByPhone).not.toHaveBeenCalled();
+            expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
         });
     });
 });
