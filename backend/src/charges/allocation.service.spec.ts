@@ -218,3 +218,57 @@ describe('AllocationService.buildAllocation', () => {
         });
     });
 });
+
+describe('AllocationService.buildAllocationForCandidates', () => {
+    function chargeFor(userId: string, overrides: Partial<{ id: string; type: string; amount: number; paid_amount: number; due_date: string; status: string }> = {}) {
+        return { ...charge(overrides), user_id: userId };
+    }
+
+    it('encuentra una combinación exacta sumando cargos de dos usuarios distintos (ej. cabeza de familia + dependiente)', async () => {
+        // Caso real: Carolina manda $20.50 (su aporte + gestión) + $20.50 de Ismael, su
+        // dependiente, en un solo comprobante de $41.00 -- ninguno de los dos por
+        // separado calza exacto, pero juntos sí.
+        const db = makeDb([
+            chargeFor('carolina', { id: 'carolina-aporte', amount: 20, due_date: '2026-07-15' }),
+            chargeFor('carolina', { id: 'carolina-gestion', type: 'adminFee', amount: 0.5, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-aporte', amount: 20, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-gestion', type: 'adminFee', amount: 0.5, due_date: '2026-07-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocationForCandidates(['carolina', 'ismael'], 'group-1', 41, NOW);
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.leftoverAmount).toBe(0);
+        expect(result.fullyCoveredChargeIds.sort()).toEqual(['carolina-aporte', 'carolina-gestion', 'ismael-aporte', 'ismael-gestion']);
+        expect(result.allocations.find((a) => a.chargeId === 'ismael-aporte')?.userId).toBe('ismael');
+        expect(result.allocations.find((a) => a.chargeId === 'carolina-aporte')?.userId).toBe('carolina');
+    });
+
+    it('no encuentra combinación exacta -> strategy none, deja todo el monto como sobrante (nunca reparte parcial entre usuarios distintos)', async () => {
+        const db = makeDb([
+            chargeFor('carolina', { id: 'carolina-aporte', amount: 20, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-aporte', amount: 25, due_date: '2026-07-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocationForCandidates(['carolina', 'ismael'], 'group-1', 41, NOW);
+
+        expect(result.strategy).toBe('none');
+        expect(result.allocations).toEqual([]);
+        expect(result.leftoverAmount).toBe(41);
+    });
+
+    it('si el monto exacto es solo del cargo de un usuario, igual lo encuentra dentro del pool combinado', async () => {
+        const db = makeDb([
+            chargeFor('carolina', { id: 'carolina-aporte', amount: 20, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-aporte', amount: 20, due_date: '2026-07-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocationForCandidates(['carolina', 'ismael'], 'group-1', 20, NOW);
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.fullyCoveredChargeIds).toHaveLength(1);
+    });
+});

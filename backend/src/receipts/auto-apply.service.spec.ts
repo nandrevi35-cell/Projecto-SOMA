@@ -46,7 +46,10 @@ function makeNotificationQueue() {
 
 const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
 
-function makeAllocation(strategy: 'exact_match' | 'sequential_fill' | 'none' = 'exact_match') {
+function makeAllocation(
+    strategy: 'exact_match' | 'sequential_fill' | 'none' = 'exact_match',
+    multiStrategy: 'exact_match' | 'none' = 'exact_match',
+) {
     return {
         buildAllocation: jest.fn().mockResolvedValue({
             allocations: [{ chargeId: 'charge-1', amount: 20, fine: 0 }],
@@ -54,6 +57,16 @@ function makeAllocation(strategy: 'exact_match' | 'sequential_fill' | 'none' = '
             fullyCoveredChargeIds: ['charge-1'],
             partiallyCoveredChargeId: null,
             strategy,
+        }),
+        buildAllocationForCandidates: jest.fn().mockResolvedValue({
+            allocations: [
+                { chargeId: 'charge-1', userId: 'user-1', amount: 20.5, fine: 0 },
+                { chargeId: 'charge-2', userId: 'user-2', amount: 20.5, fine: 0 },
+            ],
+            leftoverAmount: 0,
+            fullyCoveredChargeIds: ['charge-1', 'charge-2'],
+            partiallyCoveredChargeId: null,
+            strategy: multiStrategy,
         }),
     } as any;
 }
@@ -103,7 +116,7 @@ describe('AutoApplyService.tryApply', () => {
             expect.anything(),
             expect.objectContaining({ autoApplied: true, intakeId: 'intake-1', transactionId: '40000001' }),
         );
-        expect(charges.notifyReceiptStatus).toHaveBeenCalledWith('intake-1', 'group-1', 20);
+        expect(charges.notifyReceiptStatus).toHaveBeenCalledWith('intake-1', 'group-1', 'voucher-1');
     });
 
     it('rechaza si la estrategia no es exact_match (nunca auto-aplica un reparto por antigüedad)', async () => {
@@ -218,6 +231,59 @@ describe('AutoApplyService.tryApply', () => {
 
         expect(result).toEqual({ applied: false, reason: 'strategy_changed_on_recheck' });
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    });
+
+    describe('comprobante que cubre a un dependiente además del remitente', () => {
+        it('toma el lock de cada candidato y releé con buildAllocationForCandidates dentro de la transacción', async () => {
+            const db = makeDb();
+            const allocation = makeAllocation();
+            const charges = makeCharges();
+            const client = makeClient();
+            db.getClient = jest.fn().mockResolvedValue(client);
+            const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+            const result = await service.tryApply(baseInput({ candidateUserIds: ['user-1', 'user-2'], amount: 41 }));
+
+            expect(result).toEqual({ applied: true, voucherId: 'voucher-1' });
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(
+                ['user-1', 'user-2'], 'group-1', 41, expect.any(Date), client,
+            );
+            expect(allocation.buildAllocation).not.toHaveBeenCalled(); // el recheck usa la variante multi-usuario, no la de un solo usuario
+            const lockCalls = client.query.mock.calls.filter(([sql]: [string]) => sql.includes('pg_advisory_xact_lock'));
+            expect(lockCalls).toHaveLength(2);
+            expect(lockCalls[0][1]).toEqual(['user-1']);
+            expect(lockCalls[1][1]).toEqual(['user-2']);
+
+            const applyCall = charges.applyVoucherWithClient.mock.calls[0][1];
+            expect(applyCall.charges).toEqual([
+                { id: 'charge-1', amount: 20.5, fine: 0 },
+                { id: 'charge-2', amount: 20.5, fine: 0 },
+            ]);
+        });
+
+        it('sin dependientes (candidateUserIds no seteado), se comporta exactamente igual que antes (single-user)', async () => {
+            const db = makeDb();
+            const allocation = makeAllocation();
+            const charges = makeCharges();
+            const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+            await service.tryApply(baseInput());
+
+            expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
+            expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20, expect.any(Date), expect.anything());
+        });
+
+        it('si ni el remitente solo ni junto al dependiente calzan exacto, rechaza igual que el caso de un solo usuario', async () => {
+            const db = makeDb();
+            const allocation = makeAllocation('exact_match', 'none');
+            const charges = makeCharges();
+            const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+            const result = await service.tryApply(baseInput({ candidateUserIds: ['user-1', 'user-2'], amount: 41 }));
+
+            expect(result).toEqual({ applied: false, reason: 'strategy_changed_on_recheck' });
+            expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+        });
     });
 
     describe('escalado a administrador de grupo', () => {
