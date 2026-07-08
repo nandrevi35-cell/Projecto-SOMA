@@ -256,7 +256,7 @@ describe('ReceiptReviewService', () => {
             );
             const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-nuevo' });
             const phoneResolution = makePhoneResolution([
-                { userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] },
+                { userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] },
             ]);
             const service = new ReceiptReviewService(db, allocation, autoApply, phoneResolution);
 
@@ -283,6 +283,38 @@ describe('ReceiptReviewService', () => {
 
             expect(phoneResolution.findByPhone).not.toHaveBeenCalled();
             expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
+        });
+
+        it('si el caption guardado menciona a un dependiente específico, restringe la búsqueda a ese/esos', async () => {
+            const RECEIPT_TEXT_41 = [
+                'BANCO PICHINCHA',
+                '¡Transferencia exitosa!',
+                '$ 41.00',
+                'A Andrade Velez Nixon Josue',
+                'El 06 de julio de 2026',
+                'De Andrade Velez Nixon Josue',
+                'N co comprobarie 26139426',
+            ].join('\n');
+            const db = makeDb([
+                { matched_user_id: 'carolina', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_41, phone: '593999999999', caption: 'la de Ismael va incluida' },
+            ]);
+            const allocation = makeAllocation(
+                { strategy: 'sequential_fill', allocations: [], fullyCoveredChargeIds: [], partiallyCoveredChargeId: 'charge-1' },
+                { strategy: 'exact_match', allocations: [], fullyCoveredChargeIds: [] },
+            );
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-nuevo' });
+            const phoneResolution = makePhoneResolution([
+                {
+                    userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null,
+                    dependentUserIds: ['ismael', 'kevin'],
+                    dependents: [{ userId: 'ismael', firstName: 'Ismael' }, { userId: 'kevin', firstName: 'Kevin' }],
+                },
+            ]);
+            const service = new ReceiptReviewService(db, allocation, autoApply, phoneResolution);
+
+            await service.retryAutoApply('intake-1');
+
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
         });
     });
 });
