@@ -29,6 +29,22 @@ export interface AllocationResult {
     strategy: AllocationStrategy;
 }
 
+// Igual que ChargeAllocation pero con el dueño real de cada cargo -- solo lo produce
+// buildAllocationForCandidates(), nunca buildAllocation() (que siempre trabaja sobre un
+// único userId ya conocido de antemano por quien llama).
+export interface MultiUserChargeAllocation extends ChargeAllocation {
+    userId: string;
+}
+
+export interface MultiUserAllocationResult {
+    allocations: MultiUserChargeAllocation[];
+    leftoverAmount: number;
+    fullyCoveredChargeIds: string[];
+    // Nunca deja un cargo en partial entre distintos usuarios (ver buildAllocationForCandidates).
+    partiallyCoveredChargeId: null;
+    strategy: 'exact_match' | 'none';
+}
+
 function periodKeyOf(dateLike: string | Date): string {
     const d = new Date(dateLike);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -36,6 +52,7 @@ function periodKeyOf(dateLike: string | Date): string {
 
 interface OutstandingCharge {
     id: string;
+    userId: string;
     type: string;
     due_date: string;
     totalToPay: number;
@@ -85,6 +102,7 @@ export class AllocationService {
                 const outstanding = roundCents(totalToPay - Number(charge.paid_amount || 0));
                 return {
                     id: charge.id,
+                    userId,
                     type: charge.type,
                     due_date: charge.due_date,
                     totalToPay,
@@ -159,6 +177,82 @@ export class AllocationService {
             fullyCoveredChargeIds,
             partiallyCoveredChargeId,
             strategy: allocations.length > 0 ? 'sequential_fill' : 'none',
+        };
+    }
+
+    // Variante para cuando el remitente del comprobante puede estar pagando también la
+    // cuota de otro miembro a su cargo (ej. cabeza de familia que paga la suya + la de
+    // un dependiente en un solo comprobante, ver group_members.family_head_id /
+    // PhoneResolutionService.dependentUserIds). Junta los cargos pendientes de TODOS
+    // los userIds recibidos en un solo pool y busca ahí una combinación exacta.
+    //
+    // A propósito NO tiene fallback a sequential_fill entre distintos usuarios: repartir
+    // un monto parcial entre dos personas sin que ninguna lo haya confirmado es más
+    // riesgoso que simplemente escalar a un administrador (mismo criterio que ya usa
+    // AutoApplyService: solo se actúa solo sin revisión humana ante un hecho verificable
+    // como una suma exacta, nunca ante un criterio de reparto).
+    async buildAllocationForCandidates(userIds: string[], groupId: string, amount: number, now: Date = new Date(), client?: PoolClient): Promise<MultiUserAllocationResult> {
+        const runner = client ?? this.db;
+        const groupRes = await runner.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+        const moduleConfig = groupRes.rows[0]?.modules_config || {};
+
+        const chargesRes = await runner.query(
+            `SELECT id, user_id, type, amount, paid_amount, due_date, status
+             FROM charges
+             WHERE user_id = ANY($1::uuid[]) AND group_id = $2 AND status IN ('pending', 'partial')
+             ORDER BY due_date ASC`,
+            [userIds, groupId],
+        );
+
+        const outstandingCharges: OutstandingCharge[] = chargesRes.rows
+            .map((charge: any) => {
+                const totalToPay = Number(charge.amount);
+                const outstanding = roundCents(totalToPay - Number(charge.paid_amount || 0));
+                return {
+                    id: charge.id,
+                    userId: charge.user_id,
+                    type: charge.type,
+                    due_date: charge.due_date,
+                    totalToPay,
+                    outstandingCents: Math.round(outstanding * 100),
+                    overdue: checkOverdue(charge, now),
+                };
+            })
+            .filter((c) => c.outstandingCents > 0);
+
+        const targetCents = Math.round(roundCents(amount) * 100);
+        const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const exactMatchCandidates = outstandingCharges.filter((c) => periodKeyOf(c.due_date) <= currentPeriodKey);
+
+        if (
+            targetCents > 0 &&
+            exactMatchCandidates.length > 0 &&
+            exactMatchCandidates.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH
+        ) {
+            const exactSubset = findBestExactSubset(exactMatchCandidates, targetCents);
+            if (exactSubset) {
+                const allocations: MultiUserChargeAllocation[] = exactSubset.map((charge) => ({
+                    chargeId: charge.id,
+                    userId: charge.userId,
+                    amount: roundCents(charge.outstandingCents / 100),
+                    fine: this.computeLiveFine(charge, moduleConfig, now),
+                }));
+                return {
+                    allocations,
+                    leftoverAmount: 0,
+                    fullyCoveredChargeIds: exactSubset.map((c) => c.id),
+                    partiallyCoveredChargeId: null,
+                    strategy: 'exact_match',
+                };
+            }
+        }
+
+        return {
+            allocations: [],
+            leftoverAmount: roundCents(amount),
+            fullyCoveredChargeIds: [],
+            partiallyCoveredChargeId: null,
+            strategy: 'none',
         };
     }
 

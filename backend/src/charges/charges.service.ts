@@ -670,8 +670,7 @@ export class ChargesService {
                 // cola llena, etc.) nunca debe hacer fallar la respuesta del pago, que ya
                 // se aplicó y confirmó exitosamente -- notifyReceiptStatus atrapa sus
                 // propios errores, este .catch es una defensa adicional.
-                const paidAmount = dto.charges.reduce((sum, c) => sum + Number(c.amount), 0);
-                this.notifyReceiptStatus(dto.intakeId, dto.groupId || '', paidAmount).catch((err) => {
+                this.notifyReceiptStatus(dto.intakeId, dto.groupId || '', voucherId).catch((err) => {
                     this.logger.error('Fallo al notificar estado de comprobante', err);
                 });
             }
@@ -1528,12 +1527,18 @@ export class ChargesService {
         };
     }
 
-    // Avisa por WhatsApp al miembro que su comprobante fue registrado -- completo (sin
-    // nada más pendiente este período) o parcial (con saldo restante). Nunca lanza: un
-    // problema acá (identidad no resuelta, número inválido) no debe afectar el pago que
-    // ya se aplicó y confirmó con éxito. Público -- AutoApplyService (Fase 8B) lo
-    // reusa tal cual tras aplicar un pago automático, mismo mensaje que un pago manual.
-    async notifyReceiptStatus(intakeId: string, groupId: string, paidAmount: number): Promise<void> {
+    // Avisa por WhatsApp a cada miembro cuyo cargo quedó cubierto por este voucher --
+    // completo (sin nada más pendiente este período) o parcial (con saldo restante).
+    // Normalmente es un único miembro (el remitente), pero un comprobante puede cubrir
+    // cargos de más de uno (ej. cabeza de familia que paga también la cuota de un
+    // dependiente a su cargo en el mismo mensaje, ver AllocationService.
+    // buildAllocationForCandidates) -- por eso se agrupa por el dueño REAL de cada
+    // cargo (voucher_allocations -> charges.user_id) en vez de asumir que todo el
+    // monto es "el pago" del remitente del intake. Nunca lanza: un problema acá
+    // (identidad no resuelta, número inválido) no debe afectar el pago que ya se
+    // aplicó y confirmó con éxito. Público -- AutoApplyService (Fase 8B) lo reusa tal
+    // cual tras aplicar un pago automático, mismo mensaje que un pago manual.
+    async notifyReceiptStatus(intakeId: string, groupId: string, voucherId: string): Promise<void> {
         try {
             const identityRes = await this.db.query(
                 `SELECT d.matched_user_id AS user_id, i.phone, u.first_name
@@ -1545,61 +1550,81 @@ export class ChargesService {
             );
             if (identityRes.rows.length === 0) return;
 
-            const { user_id: userId, phone, first_name: firstName } = identityRes.rows[0];
-            if (!userId || !phone) return; // sin identidad clara, no hay a quién avisar
+            const { user_id: senderId, phone: senderPhone, first_name: senderFirstName } = identityRes.rows[0];
+            if (!senderId || !senderPhone) return; // sin identidad clara, no hay a quién avisar
+
+            const perUserRes = await this.db.query(
+                `SELECT c.user_id,
+                        SUM(va.amount) AS amount,
+                        SUM(CASE WHEN c.status = 'paid' THEN c.fine_amount ELSE 0 END) AS fine_total
+                 FROM voucher_allocations va
+                 JOIN charges c ON c.id = va.charge_id
+                 WHERE va.voucher_id = $1
+                 GROUP BY c.user_id`,
+                [voucherId],
+            );
+            if (perUserRes.rows.length === 0) return;
 
             const now = new Date();
             const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-            const pendingRes = await this.db.query(
-                `SELECT COALESCE(SUM(amount - COALESCE(paid_amount, 0)), 0) AS pending
-                 FROM charges
-                 WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial') AND period <= $3`,
-                [userId, groupId, currentPeriodKey],
-            );
-            const pendingAmount = roundCents(Number(pendingRes.rows[0].pending));
 
-            const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
-            const { text: baseText, delaySeconds } = this.humanization.getResponse(subtype, {
-                firstName: firstName || 'Usuario',
-                amount: paidAmount,
-                pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
-            });
+            for (const row of perUserRes.rows) {
+                const userId = row.user_id as string;
+                const isSender = userId === senderId;
+                const paidAmount = roundCents(Number(row.amount));
+                const fineClosedAmount = roundCents(Number(row.fine_total));
 
-            // Multa cerrada con este pago: no hace falta un mensaje aparte ni un flag
-            // explícito de "multa cerrada" -- alcanza con mirar, entre los cargos que
-            // este mismo voucher acaba de saldar, cuáles tenían fine_amount > 0.
-            const fineRes = await this.db.query(
-                `SELECT COALESCE(SUM(c.fine_amount), 0) AS fine_total
-                 FROM voucher_allocations va
-                 JOIN charges c ON c.id = va.charge_id
-                 JOIN whatsapp_receipt_intakes i ON i.voucher_id = va.voucher_id
-                 WHERE i.id = $1 AND c.status = 'paid' AND c.fine_amount > 0`,
-                [intakeId],
-            );
-            const fineClosedAmount = roundCents(Number(fineRes.rows[0].fine_total));
-            const text = fineClosedAmount > 0
-                ? `${baseText} Además, tu multa de $${fineClosedAmount.toFixed(2)} quedó saldada.`
-                : baseText;
-
-            const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
-                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', $6, $7) RETURNING id`,
-                [groupId, userId, firstName || null, phone, text, subtype, currentPeriodKey],
-            );
-            const logId = logRes.rows[0].id;
-
-            this.notificationQueue.enqueue(phone, text, async (success, error) => {
-                try {
-                    await this.db.query(
-                        `UPDATE notification_logs
-                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
-                         WHERE id = $3`,
-                        [success ? 'sent' : 'failed', error || null, logId],
-                    );
-                } catch (err) {
-                    this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+                let phone = senderPhone;
+                let firstName = senderFirstName;
+                if (!isSender) {
+                    const dependentRes = await this.db.query('SELECT telefono, first_name FROM users WHERE id = $1', [userId]);
+                    phone = dependentRes.rows[0]?.telefono;
+                    firstName = dependentRes.rows[0]?.first_name;
+                    if (!phone) continue; // dependiente sin teléfono propio registrado -- no hay a quién avisarle directo
                 }
-            }, { priority: 'high', delaySeconds: Math.min(45, delaySeconds) });
+
+                const pendingRes = await this.db.query(
+                    `SELECT COALESCE(SUM(amount - COALESCE(paid_amount, 0)), 0) AS pending
+                     FROM charges
+                     WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial') AND period <= $3`,
+                    [userId, groupId, currentPeriodKey],
+                );
+                const pendingAmount = roundCents(Number(pendingRes.rows[0].pending));
+
+                const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
+                const { text: baseText, delaySeconds } = this.humanization.getResponse(subtype, {
+                    firstName: firstName || 'Usuario',
+                    amount: paidAmount,
+                    pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
+                });
+
+                let text = fineClosedAmount > 0
+                    ? `${baseText} Además, tu multa de $${fineClosedAmount.toFixed(2)} quedó saldada.`
+                    : baseText;
+                if (!isSender) {
+                    text = `${text} (Pagado por ${senderFirstName || 'un familiar'}.)`;
+                }
+
+                const logRes = await this.db.query(
+                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
+                     VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', $6, $7) RETURNING id`,
+                    [groupId, userId, firstName || null, phone, text, subtype, currentPeriodKey],
+                );
+                const logId = logRes.rows[0].id;
+
+                this.notificationQueue.enqueue(phone, text, async (success, error) => {
+                    try {
+                        await this.db.query(
+                            `UPDATE notification_logs
+                             SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                             WHERE id = $3`,
+                            [success ? 'sent' : 'failed', error || null, logId],
+                        );
+                    } catch (err) {
+                        this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+                    }
+                }, { priority: 'high', delaySeconds: Math.min(45, delaySeconds) });
+            }
 
             await this.db.query('UPDATE whatsapp_receipt_intakes SET notified_at = NOW() WHERE id = $1', [intakeId]);
         } catch (error) {
