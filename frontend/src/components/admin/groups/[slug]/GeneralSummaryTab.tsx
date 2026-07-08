@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, TrendingUp, Landmark, DollarSign, Gift, Briefcase, Percent, AlertTriangle, Banknote, ArrowLeft, ArrowRight, Calendar, Target, CheckCircle2, Users, Award, Plus } from 'lucide-react';
+import { Wallet, TrendingUp, Landmark, DollarSign, Gift, Briefcase, Percent, AlertTriangle, Banknote, ArrowLeft, ArrowRight, Calendar, Target, CheckCircle2, Plus } from 'lucide-react';
 import LiquidityDetailModal from './LiquidityDetailModal';
 
 interface GeneralSummaryTabProps {
@@ -37,7 +37,6 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const [selectedDate, setSelectedDate] = useState(() => new Date());
     const [metrics, setMetrics] = useState<MonthlyMetrics | null>(null);
     const [isLoading, setIsLoading] = useState(true);
-    const [distribution, setDistribution] = useState<any>(null);
     const [carryoverPrevMonth, setCarryoverPrevMonth] = useState<number | null>(null);
     const [showLiquidityModal, setShowLiquidityModal] = useState(false);
     const [metricsRefreshKey, setMetricsRefreshKey] = useState(0);
@@ -120,22 +119,6 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
             cancelled = true;
         };
     }, [groupId, selectedDate.getFullYear(), selectedDate.getMonth()]);
-
-    // Fetch distribution data for the year
-    useEffect(() => {
-        if (!groupId) return;
-        const fetchDistribution = async () => {
-            try {
-                const res = await fetch(`/api/admin/charges/group/${groupId}/distribution/${selectedDate.getFullYear()}`);
-                if (!res.ok) throw new Error('Failed');
-                const data = await res.json();
-                setDistribution(data);
-            } catch (err) {
-                console.error('Failed to fetch distribution:', err);
-            }
-        };
-        fetchDistribution();
-    }, [groupId, selectedDate.getFullYear()]);
 
     const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -420,124 +403,6 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                                 </div>
                                 <span className="text-lg font-black tracking-tight text-rose-600">{fmt(yMultas)}</span>
                             </div>
-                        </div>
-                    </div>
-                );
-            })()}
-
-            {/* SECTION 4: Interest Distribution Table */}
-            {distribution && distribution.distribution && (() => {
-                const bonus = distribution.bonus;
-                const qualifyingCount = distribution.distribution.filter((m: any) => m.reachesThreshold).length;
-
-                return (
-                    <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden mb-6">
-                        <div className="px-6 py-5 border-b border-slate-100 bg-slate-50/50">
-                            <div className="flex items-center gap-2 mb-4">
-                                <Users className="w-5 h-5 text-indigo-600" />
-                                <h3 className="text-base font-black text-slate-800 tracking-tight">Distribución de Intereses {distribution.year}</h3>
-                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest bg-white px-2 py-0.5 rounded border border-slate-100">Artículos 21-26</span>
-                            </div>
-                            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-                                <div className="bg-white rounded-xl p-3 border border-slate-100 shadow-sm">
-                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Intereses</p>
-                                    <p className="text-lg font-black text-slate-900 tracking-tight">{fmt(distribution.totalInterest)}</p>
-                                </div>
-                                <div className="bg-white rounded-xl p-3 border border-slate-100 shadow-sm">
-                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Aporte Base</p>
-                                    <p className="text-lg font-black text-emerald-600 tracking-tight">{fmt(distribution.baseShare)}</p>
-                                </div>
-                                <div className="bg-white rounded-xl p-3 border border-amber-100 shadow-sm">
-                                    <p className="text-[9px] font-black text-amber-500 uppercase tracking-widest mb-1">Umbral 65%</p>
-                                    <p className="text-lg font-black text-amber-600 tracking-tight">{fmt(distribution.threshold)}</p>
-                                </div>
-                                <div className="bg-white rounded-xl p-3 border border-violet-100 shadow-sm">
-                                    <p className="text-[9px] font-black text-violet-500 uppercase tracking-widest mb-1">Bono 10% Art. 23</p>
-                                    <p className="text-lg font-black text-violet-600 tracking-tight">{fmt(bonus)}</p>
-                                </div>
-                                <div className="bg-white rounded-xl p-3 border border-slate-100 shadow-sm">
-                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Miembros Totales</p>
-                                    <p className="text-lg font-black text-slate-900 tracking-tight">{distribution.totalMembers}</p>
-                                </div>
-                            </div>
-                        </div>
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left">
-                                <thead>
-                                    <tr className="border-b border-slate-100 bg-slate-50/30">
-                                        <th className="py-3 px-6 text-[10px] font-black uppercase tracking-widest text-slate-400">#</th>
-                                        <th className="py-3 px-4 text-[10px] font-black uppercase tracking-widest text-slate-400">Socio</th>
-                                        <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Interés Generado</th>
-                                        <th className="py-3 px-4 text-center text-[10px] font-black uppercase tracking-widest text-slate-400">Calificación</th>
-                                        <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Cálculo Detallado</th>
-                                        <th className="py-3 px-6 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Total Recibir</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-50">
-                                    {distribution.distribution.map((m: any, i: number) => {
-                                        const redistAmount = m.reachesThreshold ? m.payout - distribution.baseShare : 0;
-                                        return (
-                                            <tr key={m.userId} className={`hover:bg-slate-50/50 transition-colors ${m.reachesThreshold ? '' : 'bg-amber-50/10'}`}>
-                                                <td className="py-3.5 px-6">
-                                                    <span className="text-[11px] font-bold text-slate-400">{String(i + 1).padStart(2, '0')}</span>
-                                                </td>
-                                                <td className="py-3.5 px-4">
-                                                    <span className="text-sm font-black text-slate-900 tracking-tight uppercase">{m.fullName}</span>
-                                                </td>
-                                                <td className="py-3.5 px-4 text-right">
-                                                    <span className={`text-sm font-black ${m.interestGenerated > 0 ? 'text-indigo-600' : 'text-slate-300'}`}>
-                                                        {fmt(m.interestGenerated)}
-                                                    </span>
-                                                </td>
-                                                <td className="py-3.5 px-4 text-center">
-                                                    {m.reachesThreshold ? (
-                                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100">
-                                                            <CheckCircle2 className="w-3.5 h-3.5" />
-                                                            <span className="text-[10px] font-black uppercase tracking-wider">Cumple 65%</span>
-                                                        </span>
-                                                    ) : (
-                                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-600 rounded-full border border-amber-100">
-                                                            <AlertTriangle className="w-3.5 h-3.5" />
-                                                            <span className="text-[10px] font-black uppercase tracking-wider">Inferior 65%</span>
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className="py-3.5 px-4 text-right">
-                                                    {m.reachesThreshold ? (
-                                                        <div className="flex flex-col items-end">
-                                                            <span className="text-[11px] font-bold text-slate-600">{fmt(distribution.baseShare)} <span className="text-[9px] text-slate-400 font-black uppercase">Base</span></span>
-                                                            {redistAmount > 0 && <span className="text-[10px] font-bold text-indigo-500">+ {fmt(redistAmount)} <span className="text-[9px] font-black uppercase">Redist. Equitativa</span></span>}
-                                                        </div>
-                                                    ) : (
-                                                        <div className="flex flex-col items-end">
-                                                            <span className="text-[11px] font-bold text-slate-600">{fmt(m.interestGenerated)} <span className="text-[9px] text-slate-400 font-black uppercase">Gen.</span></span>
-                                                            <span className="text-[10px] font-bold text-violet-500">+ {fmt(bonus)} <span className="text-[9px] font-black uppercase tracking-tighter">Bono 10%</span></span>
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td className="py-3.5 px-6 text-right">
-                                                    <div className="flex flex-col items-end">
-                                                        <span className={`text-base font-black tracking-tight ${m.reachesThreshold ? 'text-emerald-600' : 'text-amber-600'}`}>
-                                                            {fmt(m.payout)}
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-                        <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <span className="flex h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"></span>
-                                <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                                    {qualifyingCount} miembros participan en la redistribución EQUITATIVAMENTE
-                                </span>
-                            </div>
-                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">
-                                * Payout igualitario para quienes superan el umbral (Base + Excedentes / N)
-                            </span>
                         </div>
                     </div>
                 );
