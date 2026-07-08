@@ -3,6 +3,7 @@ import { AllocationService } from '../charges/allocation.service';
 import { parseReceiptText } from '../charges/receipt-parser';
 import { DatabaseService } from '../database.service';
 import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
+import { PhoneResolutionService } from './phone-resolution.service';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -42,6 +43,7 @@ export class ReceiptReviewService {
         private readonly db: DatabaseService,
         private readonly allocation: AllocationService,
         private readonly autoApply: AutoApplyService,
+        private readonly phoneResolution: PhoneResolutionService,
     ) { }
 
     // "Sin resolver" = matcheó a exactamente un miembro (no ambiguo) y todavía no se
@@ -161,7 +163,7 @@ export class ReceiptReviewService {
     // voucher todavía, no descartado) para no tocar nada ya resuelto.
     async retryAutoApply(intakeId: string): Promise<AutoApplyOutcome> {
         const res = await this.db.query(
-            `SELECT d.matched_user_id, d.matched_group_id, d.raw_ocr_text
+            `SELECT d.matched_user_id, d.matched_group_id, d.raw_ocr_text, i.phone
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE i.id = $1 AND d.phone_match_count = 1
@@ -172,17 +174,39 @@ export class ReceiptReviewService {
             throw new NotFoundException('Comprobante no encontrado, ya resuelto o descartado');
         }
 
-        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText } = res.rows[0];
+        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone } = res.rows[0];
         const parsed = parseReceiptText(rawText || '');
         if (parsed.amount === undefined) {
             return { applied: false, reason: 'no_amount_parsed' };
         }
 
-        const allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount);
+        // Mismo criterio que ShadowModeService.processIntake: si el pago propio no
+        // calza exacto, reintentar sumando los cargos pendientes de los dependientes
+        // (group_members.family_head_id) antes de resignarse -- sin esto, reprocesar
+        // un comprobante como el de Carolina Vera (paga la suya + la de un dependiente)
+        // seguiría fallando igual que la primera vez, aunque el gate ya sepa manejarlo.
+        let allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount);
+        let candidateUserIds = [userId];
+
+        if (allocationResult.strategy !== 'exact_match') {
+            const matches = await this.phoneResolution.findByPhone(phone);
+            const match = matches.find((m) => m.groupId === groupId);
+            const dependentUserIds = match?.dependentUserIds || [];
+            if (dependentUserIds.length > 0) {
+                const multiResult = await this.allocation.buildAllocationForCandidates(
+                    [userId, ...dependentUserIds], groupId, parsed.amount,
+                );
+                if (multiResult.strategy === 'exact_match') {
+                    allocationResult = multiResult;
+                    candidateUserIds = [userId, ...dependentUserIds];
+                }
+            }
+        }
 
         return this.autoApply.tryApply({
             intakeId,
             userId,
+            candidateUserIds,
             groupId,
             amount: parsed.amount,
             transactionId: parsed.transactionId || undefined,
