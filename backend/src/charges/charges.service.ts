@@ -1514,84 +1514,97 @@ export class ChargesService {
         const totalMembers = members.length;
         const totalInterestCollected = Object.values(interestMap).reduce((a, b) => a + b, 0);
         const totalInterestPending = Object.values(pendingMap).reduce((a, b) => a + b, 0);
-        // El reparto (Art. 21-26) se calcula sobre el interés total que el grupo va a generar
-        // este año -- lo ya cobrado más lo que falta por cobrar de préstamos activos -- no solo
-        // lo ya cobrado, para proyectar cómo quedaría el reparto si todo se termina de pagar.
-        const totalInterest = totalInterestCollected + totalInterestPending;
 
-        // Art. 21: Base share = Total interest / Active members
-        const baseShare = totalMembers > 0 ? totalInterest / totalMembers : 0;
-        // Art. 22: Threshold = 65% of base share
-        const threshold = baseShare * 0.65;
+        // Dos apartados independientes del mismo reglamento (Art. 21-26):
+        // - "current": reparto real con el dinero YA cobrado este año (lo que el reglamento
+        //   manda repartir hoy).
+        // - "future": proyección de cómo quedaría el reparto si los préstamos activos terminan
+        //   de pagarse (generado + pendiente). Puramente informativo -- no es dinero real todavía.
+        // Cada apartado tiene su propio baseShare/umbral/bono porque el total sobre el que se
+        // divide es distinto en cada caso; un socio puede calificar en uno y no en el otro.
+        const buildDistribution = (includePending: boolean) => {
+            const totalInterest = includePending ? totalInterestCollected + totalInterestPending : totalInterestCollected;
+            // Art. 21: Base share = Total interest / Active members
+            const baseShare = totalMembers > 0 ? totalInterest / totalMembers : 0;
+            // Art. 22: Threshold = 65% of base share
+            const threshold = baseShare * 0.65;
+            // Art. 23: 10% of base share
+            const bonus = baseShare * 0.10;
 
-        // Build per-member distribution
-        const distribution = members.map((m: any) => {
-            const generated = interestMap[m.id] || 0;
-            const pending = pendingMap[m.id] || 0;
-            const reachesThreshold = (generated + pending) >= threshold;
-            return {
-                userId: m.id,
-                fullName: m.full_name,
-                interestGenerated: generated,
-                interestPending: pending,
-                reachesThreshold,
-                // Placeholder for final payout
-                payout: 0,
-            };
-        });
+            const distribution = members.map((m: any) => {
+                const generated = interestMap[m.id] || 0;
+                const pending = pendingMap[m.id] || 0;
+                const qualifyingAmount = includePending ? generated + pending : generated;
+                const reachesThreshold = qualifyingAmount >= threshold;
+                return {
+                    userId: m.id,
+                    fullName: m.full_name,
+                    interestGenerated: generated,
+                    interestPending: pending,
+                    qualifyingAmount,
+                    reachesThreshold,
+                    // Placeholder for final payout
+                    payout: 0,
+                };
+            });
 
-        // Art. 23 + 24: Calculate payouts
-        const bonus = baseShare * 0.10; // 10% of base share
-        let nonQualifiersPool = 0;
-        const qualifyingMembers: typeof distribution = [];
+            // Art. 23 + 24: Calculate payouts
+            let nonQualifiersPool = 0;
+            const qualifyingMembers: typeof distribution = [];
 
-        for (const m of distribution) {
-            if (!m.reachesThreshold) {
-                // Art. 23: Gets their generated + pending interest + 10% bonus
-                m.payout = m.interestGenerated + m.interestPending + bonus;
-                nonQualifiersPool += m.payout;
-            } else {
-                qualifyingMembers.push(m);
-            }
-        }
-
-        // Art. 24 + 25: Remaining interest split EQUALLY among qualifiers.
-        // Clamp at 0: si el bono del 10% a los no-calificadores supera el interés total generado,
-        // no hay remanente que repartir -- nunca debe resultar en un payout negativo.
-        if (qualifyingMembers.length > 0) {
-            const remainingPool = Math.max(0, totalInterest - nonQualifiersPool);
-            const payoutPerQualifier = Math.floor((remainingPool / qualifyingMembers.length) * 100) / 100;
-
-            let totalDistributedToQualifiers = 0;
-            for (let i = 0; i < qualifyingMembers.length; i++) {
-                const m = qualifyingMembers[i];
-                if (i === qualifyingMembers.length - 1) {
-                    // Last qualifier gets the remainder to handle rounding exactly
-                    m.payout = Math.round((remainingPool - totalDistributedToQualifiers) * 100) / 100;
+            for (const m of distribution) {
+                if (!m.reachesThreshold) {
+                    // Art. 23: Gets their qualifying interest + 10% bonus
+                    m.payout = m.qualifyingAmount + bonus;
+                    nonQualifiersPool += m.payout;
                 } else {
-                    m.payout = payoutPerQualifier;
-                    totalDistributedToQualifiers += m.payout;
+                    qualifyingMembers.push(m);
                 }
             }
-        }
 
-        // Round all values for final output consistency
-        for (const m of distribution) {
-            m.payout = Math.round(m.payout * 100) / 100;
-            m.interestGenerated = Math.round(m.interestGenerated * 100) / 100;
-            m.interestPending = Math.round(m.interestPending * 100) / 100;
-        }
+            // Art. 24 + 25: Remaining interest split EQUALLY among qualifiers.
+            // Clamp at 0: si el bono del 10% a los no-calificadores supera el interés total,
+            // no hay remanente que repartir -- nunca debe resultar en un payout negativo.
+            if (qualifyingMembers.length > 0) {
+                const remainingPool = Math.max(0, totalInterest - nonQualifiersPool);
+                const payoutPerQualifier = Math.floor((remainingPool / qualifyingMembers.length) * 100) / 100;
+
+                let totalDistributedToQualifiers = 0;
+                for (let i = 0; i < qualifyingMembers.length; i++) {
+                    const m = qualifyingMembers[i];
+                    if (i === qualifyingMembers.length - 1) {
+                        // Last qualifier gets the remainder to handle rounding exactly
+                        m.payout = Math.round((remainingPool - totalDistributedToQualifiers) * 100) / 100;
+                    } else {
+                        m.payout = payoutPerQualifier;
+                        totalDistributedToQualifiers += m.payout;
+                    }
+                }
+            }
+
+            return {
+                totalInterest: Math.round(totalInterest * 100) / 100,
+                baseShare: Math.round(baseShare * 100) / 100,
+                threshold: Math.round(threshold * 100) / 100,
+                bonus: Math.round(bonus * 100) / 100,
+                distribution: distribution
+                    .sort((a, b) => b.qualifyingAmount - a.qualifyingAmount)
+                    .map(({ qualifyingAmount, ...rest }) => ({
+                        ...rest,
+                        payout: Math.round(rest.payout * 100) / 100,
+                        interestGenerated: Math.round(rest.interestGenerated * 100) / 100,
+                        interestPending: Math.round(rest.interestPending * 100) / 100,
+                    })),
+            };
+        };
 
         return {
             year,
-            totalInterest: Math.round(totalInterest * 100) / 100,
+            totalMembers,
             totalInterestCollected: Math.round(totalInterestCollected * 100) / 100,
             totalInterestPending: Math.round(totalInterestPending * 100) / 100,
-            totalMembers,
-            baseShare: Math.round(baseShare * 100) / 100,
-            threshold: Math.round(threshold * 100) / 100,
-            bonus: Math.round(bonus * 100) / 100,
-            distribution: distribution.sort((a: any, b: any) => (b.interestGenerated + b.interestPending) - (a.interestGenerated + a.interestPending)),
+            current: buildDistribution(false),
+            future: buildDistribution(true),
         };
     }
 
