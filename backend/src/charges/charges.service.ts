@@ -1223,23 +1223,6 @@ export class ChargesService {
             WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY-MM') = $2
         `;
 
-        // Movimientos de liquidez ACUMULADOS hasta (e incluyendo) este mes -- usados para el
-        // capital disponible total, que debe reflejar todo el historial, no solo el mes actual.
-        const cumulativeLiquidityMovementsQuery = `
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) as total_in,
-                COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) as total_out
-            FROM liquidity_movements
-            WHERE group_id = $1 AND period <= $2
-        `;
-
-        const cumulativeLiquidityPaymentsQuery = `
-            SELECT COALESCE(SUM(p.amount), 0) as total_paid
-            FROM liquidity_movement_payments p
-            JOIN liquidity_movements m ON p.movement_id = m.id
-            WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY-MM') <= $2
-        `;
-
         // Remaining balance on active/approved loans (for reference)
         const globalRemainingQuery = `
             SELECT COALESCE(SUM(
@@ -1365,7 +1348,7 @@ export class ChargesService {
         const yearStartMonth = `${year}-01`;
         const yearEndMonth = `${year}-12`;
 
-        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, cumulativeLiquidityRes, cumulativeLiquidityPaymentsRes] = await Promise.all([
+        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes] = await Promise.all([
             this.db.query(billedToDateQuery, [groupId, month]),
             this.db.query(collectedPriorQuery, [groupId, startDate, month]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
@@ -1377,9 +1360,7 @@ export class ChargesService {
             this.db.query(yearlyBilledQuery, [groupId, yearStartMonth, yearEndMonth]),
             this.db.query(totalInvestedQuery, [groupId, endDate]),
             this.db.query(monthlyLiquidityMovementsQuery, [groupId, month]),
-            this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month]),
-            this.db.query(cumulativeLiquidityMovementsQuery, [groupId, month]),
-            this.db.query(cumulativeLiquidityPaymentsQuery, [groupId, month])
+            this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month])
         ]);
 
         // Build projected = billed_to_date - collected_prior (per type)
@@ -1409,15 +1390,9 @@ export class ChargesService {
         const monthlyLiquidityOut = Number(monthlyLiquidityRes.rows[0].total_out || 0);
         const monthlyLiquidityPaid = Number(monthlyLiquidityPaymentsRes.rows[0].total_paid || 0);
         const monthlyLiquidityNet = monthlyLiquidityIn - monthlyLiquidityOut + monthlyLiquidityPaid;
-        const cumulativeLiquidityIn = Number(cumulativeLiquidityRes.rows[0].total_in || 0);
-        const cumulativeLiquidityOut = Number(cumulativeLiquidityRes.rows[0].total_out || 0);
-        const cumulativeLiquidityPaid = Number(cumulativeLiquidityPaymentsRes.rows[0].total_paid || 0);
-        const cumulativeLiquidityNet = cumulativeLiquidityIn - cumulativeLiquidityOut + cumulativeLiquidityPaid;
-        // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que
-        // retorna) + movimientos de liquidez acumulados hasta este mes. Esta es la ÚNICA fuente
-        // de verdad del "capital disponible" -- no reconstruir esta cifra en el frontend.
+        // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que retorna)
         const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
-        const availableLiquidity = physicalCash + remainingBalance + cumulativeLiquidityNet;
+        const availableLiquidity = physicalCash + remainingBalance;
 
         return {
             projected,
