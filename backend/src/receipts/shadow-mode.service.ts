@@ -52,6 +52,7 @@ export class ShadowModeService {
         let proposedAllocations: unknown[] = [];
         let leftoverAmount: number | null = null;
         let autoApplyOutcome: { applied: boolean; reason?: string } | null = null;
+        let shadowDecisionSaved = false;
 
         // Solo se propone una asignación si el teléfono resuelve a EXACTAMENTE un
         // miembro (no ambiguo) y se pudo extraer un monto del comprobante -- en
@@ -90,6 +91,17 @@ export class ShadowModeService {
             proposedAllocations = allocationResult.allocations;
             leftoverAmount = allocationResult.leftoverAmount;
 
+            // La fila de shadow_voucher_decisions se guarda ACÁ, antes de intentar la
+            // autonomía real -- tryApply() dispara notifyReceiptStatus en segundo plano
+            // (sin esperar su promesa) apenas confirma el voucher, y esa función resuelve
+            // la identidad del remitente leyendo justo esta fila por intake_id. Si el
+            // INSERT quedara para el final de processIntake (como antes), quedaba en
+            // carrera contra notifyReceiptStatus: la fila podía no existir todavía cuando
+            // se leía, y la notificación se perdía en silencio (sin error, sin fila en
+            // notification_logs) -- caso real: comprobante de Nixon Andrade.
+            await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text);
+            shadowDecisionSaved = true;
+
             // Autonomía real (Fase 8B): si califica, se aplica el pago de verdad acá
             // mismo -- ver AutoApplyService para los criterios concretos y el blindaje
             // de concurrencia (advisory lock por usuario).
@@ -120,30 +132,9 @@ export class ShadowModeService {
             await this.notifyProcessingFailure(intake.phone, matches[0].userId, matches[0].groupId);
         }
 
-        await this.db.query(
-            `INSERT INTO shadow_voucher_decisions (
-                intake_id, phone_match_count, matched_user_id, matched_group_id,
-                receipt_type, confidence_score, parsed_amount, parsed_date,
-                parsed_bank_name, parsed_transaction_id, allocation_strategy,
-                proposed_allocations, leftover_amount, raw_ocr_text
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-            [
-                intake.id,
-                matches.length,
-                matchedUserId,
-                matchedGroupId,
-                classification.receiptType,
-                classification.confidenceScore,
-                parsed.amount ?? null,
-                parsed.date || null,
-                parsed.bankName || null,
-                parsed.transactionId || null,
-                allocationStrategy,
-                JSON.stringify(proposedAllocations),
-                leftoverAmount,
-                text || null,
-            ],
-        );
+        if (!shadowDecisionSaved) {
+            await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text);
+        }
 
         await this.db.query('UPDATE whatsapp_receipt_intakes SET processed_at = NOW() WHERE id = $1', [intake.id]);
 
@@ -155,6 +146,44 @@ export class ShadowModeService {
         this.logger.log(
             `Modo sombra: intake ${intake.id} -> ${matches.length} match(es) de teléfono, ` +
             `confianza ${classification.confidenceScore}, estrategia ${allocationStrategy || 'ninguna'}${autoApplyLog}`,
+        );
+    }
+
+    private async insertShadowDecision(
+        intake: { id: string },
+        classification: { receiptType: string; confidenceScore: number },
+        parsed: { amount?: number; date?: string; bankName?: string; transactionId?: string },
+        phoneMatchCount: number,
+        matchedUserId: string | null,
+        matchedGroupId: string | null,
+        allocationStrategy: string | null,
+        proposedAllocations: unknown[],
+        leftoverAmount: number | null,
+        rawText: string,
+    ): Promise<void> {
+        await this.db.query(
+            `INSERT INTO shadow_voucher_decisions (
+                intake_id, phone_match_count, matched_user_id, matched_group_id,
+                receipt_type, confidence_score, parsed_amount, parsed_date,
+                parsed_bank_name, parsed_transaction_id, allocation_strategy,
+                proposed_allocations, leftover_amount, raw_ocr_text
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+            [
+                intake.id,
+                phoneMatchCount,
+                matchedUserId,
+                matchedGroupId,
+                classification.receiptType,
+                classification.confidenceScore,
+                parsed.amount ?? null,
+                parsed.date || null,
+                parsed.bankName || null,
+                parsed.transactionId || null,
+                allocationStrategy,
+                JSON.stringify(proposedAllocations),
+                leftoverAmount,
+                rawText || null,
+            ],
         );
     }
 
@@ -186,11 +215,14 @@ export class ShadowModeService {
 
             this.notificationQueue.enqueue(phone, text, async (success, error) => {
                 try {
+                    // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent' --
+                    // Postgres deduce dos tipos distintos para el mismo parámetro (varchar
+                    // de la columna vs. text del literal). El booleano `success` va aparte.
                     await this.db.query(
                         `UPDATE notification_logs
-                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                         SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
                          WHERE id = $3`,
-                        [success ? 'sent' : 'failed', error || null, logId],
+                        [success ? 'sent' : 'failed', error || null, logId, success],
                     );
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
@@ -226,11 +258,14 @@ export class ShadowModeService {
             const logId = logRes.rows[0].id;
             this.notificationQueue.enqueue(phone, message, async (success, error) => {
                 try {
+                    // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent' --
+                    // Postgres deduce dos tipos distintos para el mismo parámetro (varchar
+                    // de la columna vs. text del literal). El booleano `success` va aparte.
                     await this.db.query(
                         `UPDATE notification_logs
-                         SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                         SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
                          WHERE id = $3`,
-                        [success ? 'sent' : 'failed', error || null, logId],
+                        [success ? 'sent' : 'failed', error || null, logId, success],
                     );
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
