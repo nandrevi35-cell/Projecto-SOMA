@@ -4,6 +4,7 @@ import { AllocationService, AllocationResult } from '../charges/allocation.servi
 import { OcrService } from '../charges/ocr.service';
 import { classifyReceipt, parseReceiptText } from '../charges/receipt-parser';
 import { PhoneResolutionService } from './phone-resolution.service';
+import { findMentionedDependents } from './dependent-mention';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
 import { AutoApplyService } from './auto-apply.service';
@@ -31,7 +32,7 @@ export class ShadowModeService {
 
     async processIntake(intakeId: string): Promise<void> {
         const intakeRes = await this.db.query(
-            `SELECT id, phone, image_path FROM whatsapp_receipt_intakes WHERE id = $1 AND processed_at IS NULL`,
+            `SELECT id, phone, image_path, caption FROM whatsapp_receipt_intakes WHERE id = $1 AND processed_at IS NULL`,
             [intakeId],
         );
         if (intakeRes.rows.length === 0) return; // ya procesado, o no existe -- no hay nada que hacer
@@ -58,7 +59,7 @@ export class ShadowModeService {
         if (matches.length === 1 && parsed.amount !== undefined) {
             matchedUserId = matches[0].userId;
             matchedGroupId = matches[0].groupId;
-            const dependentUserIds = matches[0].dependentUserIds || [];
+            const dependents = matches[0].dependents || [];
 
             let allocationResult: AllocationResult =
                 await this.allocation.buildAllocation(matchedUserId, matchedGroupId, parsed.amount);
@@ -69,7 +70,15 @@ export class ShadowModeService {
             // group_members.family_head_id) en el mismo comprobante. Solo se intenta
             // esto si el monto NO calzó exacto contra los cargos propios del remitente,
             // para no mezclar de más un pago que ya era exacto por sí solo.
-            if (allocationResult.strategy !== 'exact_match' && dependentUserIds.length > 0) {
+            //
+            // Si el texto que acompaña la imagen menciona a un dependiente por su
+            // nombre ("le incluí la cuota de Ismael"), se restringe la búsqueda a solo
+            // ese/esos dependientes mencionados -- más preciso que sumar a ciegas a
+            // todos. Si el texto no menciona a nadie, se prueba con todos los
+            // dependientes igual (comportamiento ya existente, sin regresión).
+            if (allocationResult.strategy !== 'exact_match' && dependents.length > 0) {
+                const mentioned = findMentionedDependents(intake.caption, dependents);
+                const dependentUserIds = (mentioned.length > 0 ? mentioned : dependents).map((d) => d.userId);
                 const multiResult = await this.allocation.buildAllocationForCandidates(
                     [matchedUserId, ...dependentUserIds], matchedGroupId, parsed.amount,
                 );
