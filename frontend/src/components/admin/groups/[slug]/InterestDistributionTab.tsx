@@ -167,10 +167,9 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                             <tr className="border-b border-slate-100 bg-slate-50/30">
                                                 <th className="py-3 px-6 text-[10px] font-black uppercase tracking-widest text-slate-400">#</th>
                                                 <th className="py-3 px-4 text-[10px] font-black uppercase tracking-widest text-slate-400">Socio</th>
-                                                <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Interés Generado</th>
-                                                {showPending && (
-                                                    <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Interés Pendiente</th>
-                                                )}
+                                                <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                                    {showPending ? 'Interés Final Teórico' : 'Interés Generado'}
+                                                </th>
                                                 <th className="py-3 px-4 text-center text-[10px] font-black uppercase tracking-widest text-slate-400">Calificación</th>
                                                 <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Cálculo Detallado</th>
                                                 <th className="py-3 px-6 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Total Recibir</th>
@@ -189,17 +188,10 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                             <span className="text-sm font-black text-slate-900 tracking-tight uppercase">{m.fullName}</span>
                                                         </td>
                                                         <td className="py-3.5 px-4 text-right">
-                                                            <span className={`text-sm font-black ${m.interestGenerated > 0 ? 'text-indigo-600' : 'text-slate-300'}`}>
-                                                                {fmt(m.interestGenerated)}
+                                                            <span className={`text-sm font-black ${qualifyingAmount > 0 ? (showPending ? 'text-sky-600' : 'text-indigo-600') : 'text-slate-300'}`}>
+                                                                {fmt(qualifyingAmount)}
                                                             </span>
                                                         </td>
-                                                        {showPending && (
-                                                            <td className="py-3.5 px-4 text-right">
-                                                                <span className={`text-sm font-black ${m.interestPending > 0 ? 'text-sky-600' : 'text-slate-300'}`}>
-                                                                    {fmt(m.interestPending)}
-                                                                </span>
-                                                            </td>
-                                                        )}
                                                         <td className="py-3.5 px-4 text-center">
                                                             {m.reachesThreshold ? (
                                                                 <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100">
@@ -221,7 +213,7 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                                 </div>
                                                             ) : (
                                                                 <div className="flex flex-col items-end">
-                                                                    <span className="text-[11px] font-bold text-slate-600">{fmt(qualifyingAmount)} <span className="text-[9px] text-slate-400 font-black uppercase">{showPending ? 'Gen.+Pend.' : 'Gen.'}</span></span>
+                                                                    <span className="text-[11px] font-bold text-slate-600">{fmt(qualifyingAmount)} <span className="text-[9px] text-slate-400 font-black uppercase">{showPending ? 'Teórico' : 'Gen.'}</span></span>
                                                                     <span className="text-[10px] font-bold text-violet-500">+ {fmt(section.bonus)} <span className="text-[9px] font-black uppercase tracking-tighter">Bono 10%</span></span>
                                                                 </div>
                                                             )}
