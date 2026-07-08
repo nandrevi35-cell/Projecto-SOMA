@@ -316,5 +316,46 @@ describe('ReceiptReviewService', () => {
 
             expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
         });
+
+        it('si no hay caption pero llegó un mensaje de texto suelto correlacionado (ver getContextText), también lo usa', async () => {
+            const RECEIPT_TEXT_41 = [
+                'BANCO PICHINCHA',
+                '¡Transferencia exitosa!',
+                '$ 41.00',
+                'A Andrade Velez Nixon Josue',
+                'El 06 de julio de 2026',
+                'De Andrade Velez Nixon Josue',
+                'N co comprobarie 26139426',
+            ].join('\n');
+            const query = jest.fn().mockImplementation((sql: string) => {
+                if (sql.includes('FROM whatsapp_text_messages')) {
+                    return Promise.resolve({ rows: [{ text: 'la de Ismael va incluida' }] });
+                }
+                return Promise.resolve({
+                    rows: [{
+                        matched_user_id: 'carolina', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_41,
+                        phone: '593999999999', caption: null, received_at: '2026-07-08T04:00:00.000Z',
+                    }],
+                });
+            });
+            const db = { query } as any;
+            const allocation = makeAllocation(
+                { strategy: 'sequential_fill', allocations: [], fullyCoveredChargeIds: [], partiallyCoveredChargeId: 'charge-1' },
+                { strategy: 'exact_match', allocations: [], fullyCoveredChargeIds: [] },
+            );
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-nuevo' });
+            const phoneResolution = makePhoneResolution([
+                {
+                    userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null,
+                    dependentUserIds: ['ismael', 'kevin'],
+                    dependents: [{ userId: 'ismael', firstName: 'Ismael' }, { userId: 'kevin', firstName: 'Kevin' }],
+                },
+            ]);
+            const service = new ReceiptReviewService(db, allocation, autoApply, phoneResolution);
+
+            await service.retryAutoApply('intake-1');
+
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
+        });
     });
 });

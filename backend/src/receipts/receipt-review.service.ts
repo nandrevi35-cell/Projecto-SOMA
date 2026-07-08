@@ -5,6 +5,7 @@ import { DatabaseService } from '../database.service';
 import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
 import { PhoneResolutionService } from './phone-resolution.service';
 import { findMentionedDependents } from './dependent-mention';
+import { getContextText } from './context-text';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -164,7 +165,7 @@ export class ReceiptReviewService {
     // voucher todavía, no descartado) para no tocar nada ya resuelto.
     async retryAutoApply(intakeId: string): Promise<AutoApplyOutcome> {
         const res = await this.db.query(
-            `SELECT d.matched_user_id, d.matched_group_id, d.raw_ocr_text, i.phone, i.caption
+            `SELECT d.matched_user_id, d.matched_group_id, d.raw_ocr_text, i.phone, i.caption, i.received_at
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE i.id = $1 AND d.phone_match_count = 1
@@ -175,7 +176,7 @@ export class ReceiptReviewService {
             throw new NotFoundException('Comprobante no encontrado, ya resuelto o descartado');
         }
 
-        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone, caption } = res.rows[0];
+        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone, caption, received_at: receivedAt } = res.rows[0];
         const parsed = parseReceiptText(rawText || '');
         if (parsed.amount === undefined) {
             return { applied: false, reason: 'no_amount_parsed' };
@@ -186,7 +187,8 @@ export class ReceiptReviewService {
         // (group_members.family_head_id) antes de resignarse -- sin esto, reprocesar
         // un comprobante como el de Carolina Vera (paga la suya + la de un dependiente)
         // seguiría fallando igual que la primera vez, aunque el gate ya sepa manejarlo.
-        // Si el caption menciona a un dependiente por nombre, se restringe a ese/esos.
+        // Si el texto (caption o un mensaje aparte, ver getContextText) menciona a un
+        // dependiente por nombre, se restringe a ese/esos.
         let allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount);
         let candidateUserIds = [userId];
 
@@ -195,7 +197,8 @@ export class ReceiptReviewService {
             const match = matches.find((m) => m.groupId === groupId);
             const dependents = match?.dependents || [];
             if (dependents.length > 0) {
-                const mentioned = findMentionedDependents(caption, dependents);
+                const contextText = await getContextText(this.db, phone, receivedAt, caption);
+                const mentioned = findMentionedDependents(contextText, dependents);
                 const dependentUserIds = (mentioned.length > 0 ? mentioned : dependents).map((d) => d.userId);
                 const multiResult = await this.allocation.buildAllocationForCandidates(
                     [userId, ...dependentUserIds], groupId, parsed.amount,
