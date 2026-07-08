@@ -78,6 +78,40 @@ describe('PhoneResolutionService.findByPhone', () => {
         ]);
     });
 
+    it('colapsa en un solo match si dos cuentas del mismo grupo comparten teléfono y una es dependiente formal de la otra (family_head_id)', async () => {
+        const db = makeDb(
+            [
+                { group_id: 'group-1', user_id: 'edith', family_head_id: null, first_name: 'Edith', second_name: 'Velez' },
+                { group_id: 'group-1', user_id: 'jeniffer', family_head_id: 'edith', first_name: 'Jeniffer', second_name: 'Andrade' },
+            ],
+            { 'group-1:edith': [{ user_id: 'jeniffer', first_name: 'Jeniffer' }] },
+        );
+        const service = new PhoneResolutionService(db);
+
+        const result = await service.findByPhone('593999999999');
+
+        expect(result).toHaveLength(1);
+        expect(result[0].userId).toBe('edith');
+        expect(result[0].dependentUserIds).toEqual(['jeniffer']);
+    });
+
+    it('colapsa en un solo match si dos cuentas del mismo grupo comparten teléfono sin relación formal de family_head_id (elige primario determinístico)', async () => {
+        const db = makeDb(
+            [
+                { group_id: 'group-1', user_id: 'zoe', family_head_id: null, first_name: 'Zoe', second_name: 'Lopez' },
+                { group_id: 'group-1', user_id: 'ana', family_head_id: null, first_name: 'Ana', second_name: 'Ruiz' },
+            ],
+            { 'group-1:ana': [] },
+        );
+        const service = new PhoneResolutionService(db);
+
+        const result = await service.findByPhone('593999999999');
+
+        expect(result).toHaveLength(1);
+        expect(result[0].userId).toBe('ana'); // 'ana' < 'zoe' alfabéticamente, elección determinística
+        expect(result[0].dependentUserIds).toEqual(['zoe']);
+    });
+
     it('devuelve múltiples matches si el mismo teléfono pertenece a más de un grupo (caso ambiguo)', async () => {
         const db = makeDb([
             { group_id: 'group-1', user_id: 'user-1', family_head_id: null, first_name: 'Jenny', second_name: 'Andrade' },

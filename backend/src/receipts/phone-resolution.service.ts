@@ -49,23 +49,56 @@ export class PhoneResolutionService {
             [localPhone],
         );
 
-        const matches: PhoneMatch[] = [];
+        // Un mismo número de teléfono puede estar registrado en más de una cuenta
+        // DENTRO del mismo grupo (ej. una familia comparte un solo celular) -- eso no
+        // es ambigüedad real de identidad, así que se colapsan en un solo PhoneMatch,
+        // con el resto tratado como dependientes candidatos (igual que ya se hace vía
+        // family_head_id). La ambigüedad real (el mismo teléfono repetido en grupos
+        // DISTINTOS) se deja tal cual, un PhoneMatch por grupo, para que el llamador
+        // la siga tratando como ambigua.
+        const rowsByGroup = new Map<string, any[]>();
         for (const row of members.rows) {
+            const list = rowsByGroup.get(row.group_id) || [];
+            list.push(row);
+            rowsByGroup.set(row.group_id, list);
+        }
+
+        const matches: PhoneMatch[] = [];
+        for (const rows of rowsByGroup.values()) {
+            // Primario: preferir a quien no depende de nadie más dentro de este mismo
+            // conjunto (sin family_head_id, o cuya cabeza de familia no comparte este
+            // teléfono); si ninguno o más de uno califica (ej. dos adultos sin
+            // relación formal entre sí), orden determinístico por user_id para no
+            // depender del orden de la consulta.
+            const rowIds = new Set(rows.map((r) => r.user_id));
+            const roots = rows.filter((r) => !r.family_head_id || !rowIds.has(r.family_head_id));
+            const candidates = roots.length > 0 ? roots : rows;
+            const primaryRow = [...candidates].sort((a, b) => a.user_id.localeCompare(b.user_id))[0];
+
             const dependentsRes = await this.db.query(
                 `SELECT gm.user_id, u.first_name
                  FROM group_members gm
                  JOIN users u ON u.id = gm.user_id
                  WHERE gm.group_id = $1 AND gm.family_head_id = $2`,
-                [row.group_id, row.user_id],
+                [primaryRow.group_id, primaryRow.user_id],
             );
             const dependents: DependentMatch[] = dependentsRes.rows.map((d: any) => ({ userId: d.user_id, firstName: d.first_name }));
 
+            // Cubre también al resto de personas que comparten este teléfono en el
+            // mismo grupo pero que la consulta anterior no capturó (ej. no apuntan
+            // formalmente al primario vía family_head_id).
+            for (const row of rows) {
+                if (row.user_id === primaryRow.user_id) continue;
+                if (dependents.some((d) => d.userId === row.user_id)) continue;
+                dependents.push({ userId: row.user_id, firstName: row.first_name });
+            }
+
             matches.push({
-                userId: row.user_id,
-                groupId: row.group_id,
-                firstName: row.first_name,
-                lastName: row.second_name,
-                familyHeadId: row.family_head_id,
+                userId: primaryRow.user_id,
+                groupId: primaryRow.group_id,
+                firstName: primaryRow.first_name,
+                lastName: primaryRow.second_name,
+                familyHeadId: primaryRow.family_head_id,
                 dependentUserIds: dependents.map((d) => d.userId),
                 dependents,
             });
