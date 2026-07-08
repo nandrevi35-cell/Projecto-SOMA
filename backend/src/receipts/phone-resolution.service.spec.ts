@@ -20,12 +20,12 @@ describe('toLocalEcuadorPhone', () => {
 
 function makeDb(matchRows: any[], dependentsByGroupUser: Record<string, any[]> = {}) {
     const query = jest.fn((sql: string, params?: any[]) => {
-        if (sql.includes('FROM group_members gm')) {
-            return Promise.resolve({ rows: matchRows });
-        }
-        if (sql.includes('WHERE group_id = $1 AND family_head_id = $2')) {
+        if (sql.includes('gm.family_head_id = $2')) {
             const key = `${params![0]}:${params![1]}`;
             return Promise.resolve({ rows: dependentsByGroupUser[key] || [] });
+        }
+        if (sql.includes('FROM group_members gm')) {
+            return Promise.resolve({ rows: matchRows });
         }
         throw new Error(`Unexpected query: ${sql}`);
     });
@@ -57,20 +57,25 @@ describe('PhoneResolutionService.findByPhone', () => {
                 lastName: 'Andrade',
                 familyHeadId: null,
                 dependentUserIds: [],
+                dependents: [],
             },
         ]);
     });
 
-    it('incluye los dependientes cuyo family_head_id es el usuario encontrado', async () => {
+    it('incluye los dependientes (id y nombre) cuyo family_head_id es el usuario encontrado', async () => {
         const db = makeDb(
             [{ group_id: 'group-1', user_id: 'user-1', family_head_id: null, first_name: 'Jenny', second_name: 'Andrade' }],
-            { 'group-1:user-1': [{ user_id: 'dep-1' }, { user_id: 'dep-2' }] },
+            { 'group-1:user-1': [{ user_id: 'dep-1', first_name: 'Ismael' }, { user_id: 'dep-2', first_name: 'Kevin' }] },
         );
         const service = new PhoneResolutionService(db);
 
         const result = await service.findByPhone('593999999999');
 
         expect(result[0].dependentUserIds).toEqual(['dep-1', 'dep-2']);
+        expect(result[0].dependents).toEqual([
+            { userId: 'dep-1', firstName: 'Ismael' },
+            { userId: 'dep-2', firstName: 'Kevin' },
+        ]);
     });
 
     it('devuelve múltiples matches si el mismo teléfono pertenece a más de un grupo (caso ambiguo)', async () => {
