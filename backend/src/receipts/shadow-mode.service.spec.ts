@@ -52,7 +52,7 @@ function makeGroups(adminPhones: string[] = []) {
     return { getGroupAdminPhones: jest.fn().mockResolvedValue(adminPhones) } as any;
 }
 
-function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult: any }> = {}) {
+function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult: any; multiAllocationResult: any }> = {}) {
     const ocr = { extractText: jest.fn().mockResolvedValue(SAMPLE_RECEIPT_TEXT) };
     const phoneResolution = { findByPhone: jest.fn().mockResolvedValue(overrides.matches ?? []) };
     const allocation = {
@@ -63,6 +63,15 @@ function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult
                 fullyCoveredChargeIds: ['charge-1'],
                 partiallyCoveredChargeId: null,
                 strategy: 'exact_match',
+            },
+        ),
+        buildAllocationForCandidates: jest.fn().mockResolvedValue(
+            overrides.multiAllocationResult ?? {
+                allocations: [],
+                leftoverAmount: 20.5,
+                fullyCoveredChargeIds: [],
+                partiallyCoveredChargeId: null,
+                strategy: 'none',
             },
         ),
     };
@@ -160,6 +169,65 @@ describe('ShadowModeService.processIntake', () => {
         await service.processIntake('intake-1');
 
         expect(allocation.buildAllocation).not.toHaveBeenCalled();
+    });
+
+    describe('comprobante que puede incluir la cuota de un dependiente', () => {
+        it('si el pago propio ya calza exacto, NO intenta sumar cargos de dependientes', async () => {
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
+            const { ocr, phoneResolution, allocation } = makeCollaborators({
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] }],
+            });
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+            await service.processIntake('intake-1');
+
+            expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ candidateUserIds: ['carolina'] }));
+        });
+
+        it('si el pago propio NO calza exacto y hay dependientes, reintenta sumando sus cargos pendientes', async () => {
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
+            const { ocr, phoneResolution, allocation } = makeCollaborators({
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] }],
+                allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
+                multiAllocationResult: {
+                    allocations: [
+                        { chargeId: 'carolina-aporte', userId: 'carolina', amount: 20.5, fine: 0 },
+                        { chargeId: 'ismael-aporte', userId: 'ismael', amount: 20.5, fine: 0 },
+                    ],
+                    leftoverAmount: 0,
+                    fullyCoveredChargeIds: ['carolina-aporte', 'ismael-aporte'],
+                    partiallyCoveredChargeId: null,
+                    strategy: 'exact_match',
+                },
+            });
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+            await service.processIntake('intake-1');
+
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5);
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
+                candidateUserIds: ['carolina', 'ismael'],
+                allocationResult: expect.objectContaining({ strategy: 'exact_match' }),
+            }));
+        });
+
+        it('si tampoco calza sumando dependientes, no fuerza nada -- queda como estrategia sin match (escala igual que antes)', async () => {
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
+            const { ocr, phoneResolution, allocation } = makeCollaborators({
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] }],
+                allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
+                multiAllocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
+            });
+            const autoApply = makeAutoApply({ applied: false, reason: 'strategy_not_exact_match' });
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+            await service.processIntake('intake-1');
+
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ candidateUserIds: ['carolina'] }));
+        });
     });
 
     describe('notificación de falla de procesamiento', () => {

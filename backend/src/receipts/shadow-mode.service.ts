@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
-import { AllocationService } from '../charges/allocation.service';
+import { AllocationService, AllocationResult } from '../charges/allocation.service';
 import { OcrService } from '../charges/ocr.service';
 import { classifyReceipt, parseReceiptText } from '../charges/receipt-parser';
 import { PhoneResolutionService } from './phone-resolution.service';
@@ -58,7 +58,27 @@ export class ShadowModeService {
         if (matches.length === 1 && parsed.amount !== undefined) {
             matchedUserId = matches[0].userId;
             matchedGroupId = matches[0].groupId;
-            const allocationResult = await this.allocation.buildAllocation(matchedUserId, matchedGroupId, parsed.amount);
+            const dependentUserIds = matches[0].dependentUserIds || [];
+
+            let allocationResult: AllocationResult =
+                await this.allocation.buildAllocation(matchedUserId, matchedGroupId, parsed.amount);
+            let candidateUserIds = [matchedUserId];
+
+            // El remitente no siempre paga solo lo suyo -- puede estar pagando también
+            // la cuota de un dependiente a su cargo (cabeza de familia, ver
+            // group_members.family_head_id) en el mismo comprobante. Solo se intenta
+            // esto si el monto NO calzó exacto contra los cargos propios del remitente,
+            // para no mezclar de más un pago que ya era exacto por sí solo.
+            if (allocationResult.strategy !== 'exact_match' && dependentUserIds.length > 0) {
+                const multiResult = await this.allocation.buildAllocationForCandidates(
+                    [matchedUserId, ...dependentUserIds], matchedGroupId, parsed.amount,
+                );
+                if (multiResult.strategy === 'exact_match') {
+                    allocationResult = multiResult;
+                    candidateUserIds = [matchedUserId, ...dependentUserIds];
+                }
+            }
+
             allocationStrategy = allocationResult.strategy;
             proposedAllocations = allocationResult.allocations;
             leftoverAmount = allocationResult.leftoverAmount;
@@ -69,6 +89,7 @@ export class ShadowModeService {
             const result = await this.autoApply.tryApply({
                 intakeId: intake.id,
                 userId: matchedUserId,
+                candidateUserIds,
                 groupId: matchedGroupId,
                 amount: parsed.amount,
                 transactionId: parsed.transactionId || undefined,
