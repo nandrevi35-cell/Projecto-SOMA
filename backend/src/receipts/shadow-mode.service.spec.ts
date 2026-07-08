@@ -233,7 +233,7 @@ describe('ShadowModeService.processIntake', () => {
         });
 
         it('si el caption menciona a uno de varios dependientes por nombre, restringe la búsqueda a ese/esos', async () => {
-            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'esto incluye la cuota de Ismael también' }]);
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'esto incluye la parte de Ismael también' }]);
             const { ocr, phoneResolution, allocation } = makeCollaborators({
                 matches: [{
                     userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null,

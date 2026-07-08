@@ -4,7 +4,7 @@ import { DependentMatch } from './phone-resolution.service';
 // mayúsculas, sin puntuación pegada al nombre (comas, signos de exclamación propios
 // del español "¡", etc.) -- WhatsApp no corrige nada de esto y el texto llega tal cual
 // lo escribió el socio.
-function normalize(text: string): string {
+export function normalize(text: string): string {
     return (text || '')
         .normalize('NFD')
         .replace(/[̀-ͯ]/g, '')
