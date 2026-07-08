@@ -1,0 +1,91 @@
+import { NotFoundException } from '@nestjs/common';
+import { ReceiptsTextWebhookService } from './receipts-text-webhook.service';
+
+function makeDb(overrides: Partial<{ existingRows: any[]; linkedRows: any[]; insertRows: any[] }> = {}) {
+    const existingRows = overrides.existingRows ?? [];
+    const linkedRows = overrides.linkedRows ?? [];
+    const insertRows = overrides.insertRows ?? [{ id: 'text-1' }];
+
+    // La query de dedupe y la de "quién ganó la carrera" son textualmente idénticas
+    // (mismo SELECT) -- basta con que la de dedupe devuelva `existingRows` la primera
+    // vez; ningún test acá ejercita el camino de carrera (insert perdido).
+    const query = jest.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT id, linked_intake_id FROM whatsapp_text_messages')) {
+            return Promise.resolve({ rows: existingRows });
+        }
+        if (sql.includes('FROM whatsapp_receipt_intakes')) {
+            return Promise.resolve({ rows: linkedRows });
+        }
+        if (sql.includes('INSERT INTO whatsapp_text_messages')) {
+            return Promise.resolve({ rows: insertRows });
+        }
+        throw new Error(`Unexpected query: ${sql}`);
+    });
+    return { query } as any;
+}
+
+function makeReceiptReview(outcome: 'resolve' | 'reject-not-found' | 'reject-other' = 'resolve') {
+    let tryApply: jest.Mock;
+    if (outcome === 'resolve') {
+        tryApply = jest.fn().mockResolvedValue({ applied: true, voucherId: 'voucher-1' });
+    } else if (outcome === 'reject-not-found') {
+        tryApply = jest.fn().mockRejectedValue(new NotFoundException('ya resuelto'));
+    } else {
+        tryApply = jest.fn().mockRejectedValue(new Error('boom'));
+    }
+    return { retryAutoApply: tryApply } as any;
+}
+
+const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
+
+function baseDto() {
+    return { messageId: 'txt-1', phone: '593999999999', text: 'la de Ismael va incluida' };
+}
+
+describe('ReceiptsTextWebhookService', () => {
+    it('guarda el mensaje sin vincular nada si no hay ningún comprobante sin resolver cerca en el tiempo', async () => {
+        const db = makeDb({ linkedRows: [] });
+        const receiptReview = makeReceiptReview();
+        const service = new ReceiptsTextWebhookService(db, receiptReview);
+
+        const result = await service.ingest(baseDto());
+
+        expect(result).toEqual({ textMessageId: 'text-1', deduped: false, linkedIntakeId: null });
+        expect(receiptReview.retryAutoApply).not.toHaveBeenCalled();
+    });
+
+    it('vincula al comprobante sin resolver más reciente del mismo teléfono y dispara el reintento', async () => {
+        const db = makeDb({ linkedRows: [{ id: 'intake-1' }] });
+        const receiptReview = makeReceiptReview();
+        const service = new ReceiptsTextWebhookService(db, receiptReview);
+
+        const result = await service.ingest(baseDto());
+        await flushMicrotasks();
+
+        expect(result).toEqual({ textMessageId: 'text-1', deduped: false, linkedIntakeId: 'intake-1' });
+        expect(receiptReview.retryAutoApply).toHaveBeenCalledWith('intake-1');
+    });
+
+    it('no rompe nada si al momento de reintentar el intake ya se había resuelto (NotFoundException se ignora)', async () => {
+        const db = makeDb({ linkedRows: [{ id: 'intake-1' }] });
+        const receiptReview = makeReceiptReview('reject-not-found');
+        const service = new ReceiptsTextWebhookService(db, receiptReview);
+
+        const result = await service.ingest(baseDto());
+        await flushMicrotasks();
+
+        expect(result.linkedIntakeId).toBe('intake-1');
+        expect(receiptReview.retryAutoApply).toHaveBeenCalled();
+    });
+
+    it('no vuelve a insertar ni a vincular si el message_id ya fue ingerido (dedupe)', async () => {
+        const db = makeDb({ existingRows: [{ id: 'text-existing', linked_intake_id: 'intake-viejo' }] });
+        const receiptReview = makeReceiptReview();
+        const service = new ReceiptsTextWebhookService(db, receiptReview);
+
+        const result = await service.ingest(baseDto());
+
+        expect(result).toEqual({ textMessageId: 'text-existing', deduped: true, linkedIntakeId: 'intake-viejo' });
+        expect(receiptReview.retryAutoApply).not.toHaveBeenCalled();
+    });
+});
