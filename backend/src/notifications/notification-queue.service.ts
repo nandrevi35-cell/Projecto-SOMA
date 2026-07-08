@@ -98,11 +98,15 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                 this.logger.log(`Notificación ${row.id} nunca se entregó -- reencolando.`);
                 this.enqueue(row.phone, row.message, async (success, error) => {
                     try {
+                        // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent'
+                        // -- Postgres deduce dos tipos distintos para el mismo parámetro
+                        // (varchar de la columna vs. text del literal) y tira "inconsistent
+                        // types deduced for parameter $1". El booleano `success` va aparte.
                         await this.db.query(
                             `UPDATE notification_logs
-                             SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                             SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
                              WHERE id = $3`,
-                            [success ? 'sent' : 'failed', error || null, row.id],
+                            [success ? 'sent' : 'failed', error || null, row.id, success],
                         );
                     } catch (err) {
                         this.logger.error(`No se pudo actualizar notification_logs ${row.id} tras reintento`, err as Error);
