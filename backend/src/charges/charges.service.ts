@@ -1614,11 +1614,16 @@ export class ChargesService {
 
                 this.notificationQueue.enqueue(phone, text, async (success, error) => {
                     try {
+                        // $1 reusado en SET status = $1 y en CASE WHEN $1 = 'sent' le hacía
+                        // deducir a Postgres dos tipos distintos para el mismo parámetro
+                        // (varchar de la columna vs. text del literal comparado) y tiraba
+                        // "inconsistent types deduced for parameter $1" -- por eso el
+                        // booleano `success` va aparte, sin reusar el parámetro de texto.
                         await this.db.query(
                             `UPDATE notification_logs
-                             SET status = $1, error = $2, sent_at = CASE WHEN $1 = 'sent' THEN NOW() ELSE sent_at END
+                             SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
                              WHERE id = $3`,
-                            [success ? 'sent' : 'failed', error || null, logId],
+                            [success ? 'sent' : 'failed', error || null, logId, success],
                         );
                     } catch (err) {
                         this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
