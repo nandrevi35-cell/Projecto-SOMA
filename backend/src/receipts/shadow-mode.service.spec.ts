@@ -175,7 +175,7 @@ describe('ShadowModeService.processIntake', () => {
         it('si el pago propio ya calza exacto, NO intenta sumar cargos de dependientes', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
             const { ocr, phoneResolution, allocation } = makeCollaborators({
-                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] }],
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] }],
             });
             const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
             const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
@@ -189,7 +189,7 @@ describe('ShadowModeService.processIntake', () => {
         it('si el pago propio NO calza exacto y hay dependientes, reintenta sumando sus cargos pendientes', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
             const { ocr, phoneResolution, allocation } = makeCollaborators({
-                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] }],
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] }],
                 allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
                 multiAllocationResult: {
                     allocations: [
@@ -217,7 +217,7 @@ describe('ShadowModeService.processIntake', () => {
         it('si tampoco calza sumando dependientes, no fuerza nada -- queda como estrategia sin match (escala igual que antes)', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
             const { ocr, phoneResolution, allocation } = makeCollaborators({
-                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'] }],
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] }],
                 allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
                 multiAllocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
             });
@@ -227,6 +227,53 @@ describe('ShadowModeService.processIntake', () => {
             await service.processIntake('intake-1');
 
             expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ candidateUserIds: ['carolina'] }));
+        });
+
+        it('si el caption menciona a uno de varios dependientes por nombre, restringe la búsqueda a ese/esos', async () => {
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'esto incluye la cuota de Ismael también' }]);
+            const { ocr, phoneResolution, allocation } = makeCollaborators({
+                matches: [{
+                    userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null,
+                    dependentUserIds: ['ismael', 'kevin'],
+                    dependents: [{ userId: 'ismael', firstName: 'Ismael' }, { userId: 'kevin', firstName: 'Kevin' }],
+                }],
+                allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
+                multiAllocationResult: {
+                    allocations: [
+                        { chargeId: 'carolina-aporte', userId: 'carolina', amount: 20.5, fine: 0 },
+                        { chargeId: 'ismael-aporte', userId: 'ismael', amount: 20.5, fine: 0 },
+                    ],
+                    leftoverAmount: 0,
+                    fullyCoveredChargeIds: ['carolina-aporte', 'ismael-aporte'],
+                    partiallyCoveredChargeId: null,
+                    strategy: 'exact_match',
+                },
+            });
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+            await service.processIntake('intake-1');
+
+            // Nunca incluye a Kevin en la búsqueda -- el caption solo mencionó a Ismael.
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5);
+        });
+
+        it('sin caption o sin mención de nadie, sigue sumando a TODOS los dependientes (comportamiento sin cambios)', async () => {
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'gracias' }]);
+            const { ocr, phoneResolution, allocation } = makeCollaborators({
+                matches: [{
+                    userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null,
+                    dependentUserIds: ['ismael', 'kevin'],
+                    dependents: [{ userId: 'ismael', firstName: 'Ismael' }, { userId: 'kevin', firstName: 'Kevin' }],
+                }],
+                allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
+            });
+            const autoApply = makeAutoApply({ applied: false, reason: 'strategy_not_exact_match' });
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+            await service.processIntake('intake-1');
+
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael', 'kevin'], 'group-1', 20.5);
         });
     });
 
