@@ -17,6 +17,11 @@ const REASON_LABELS: Record<string, string> = {
 export interface AutoApplyInput {
     intakeId: string;
     userId: string;
+    // Todos los usuarios cuyos cargos pudo haber cubierto este comprobante (remitente +
+    // dependientes a su cargo, ver group_members.family_head_id). Por default es solo
+    // [userId] -- se usa para releer la asignación con el MISMO criterio dentro del lock
+    // (single-user vs. multi-user) y para tomar el advisory lock de cada uno.
+    candidateUserIds?: string[];
     groupId: string;
     amount: number;
     transactionId?: string;
@@ -81,15 +86,22 @@ export class AutoApplyService {
             return { applied: false, reason: 'auto_apply_disabled' };
         }
 
+        const candidateUserIds = input.candidateUserIds && input.candidateUserIds.length > 0
+            ? input.candidateUserIds
+            : [input.userId];
+
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
 
-            // Serializa cualquier otro intento (auto o manual) para ESTE usuario -- un
-            // 2do comprobante casi simultáneo del mismo usuario espera acá hasta que
+            // Serializa cualquier otro intento (auto o manual) para CADA usuario
+            // involucrado (remitente y, si aplica, sus dependientes) -- un 2do
+            // comprobante casi simultáneo de cualquiera de ellos espera acá hasta que
             // este COMMIT/ROLLBACK, y recién ahí lee cargos ya actualizados. Sin esto,
             // ambos podrían decidir aplicar al mismo cargo con datos viejos.
-            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.userId]);
+            for (const uid of candidateUserIds) {
+                await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
+            }
 
             const appliedTodayRes = await client.query(
                 `SELECT count(*)::int AS n FROM vouchers
@@ -104,10 +116,17 @@ export class AutoApplyService {
 
             // Relectura protegida por el lock -- nunca se reusa el allocationResult
             // calculado antes de tomarlo, podría estar desactualizado si otro
-            // comprobante de este mismo usuario se aplicó mientras tanto.
-            const freshAllocation = await this.allocation.buildAllocation(
-                input.userId, input.groupId, input.amount, new Date(), client,
-            );
+            // comprobante de este mismo usuario (o de un dependiente) se aplicó
+            // mientras tanto. Usa el mismo método (single vs. multi-usuario) que
+            // produjo el exact_match original, para no rechazar de más un caso que
+            // solo calzó al sumar los cargos de un dependiente.
+            const freshAllocation = candidateUserIds.length > 1
+                ? await this.allocation.buildAllocationForCandidates(
+                    candidateUserIds, input.groupId, input.amount, new Date(), client,
+                )
+                : await this.allocation.buildAllocation(
+                    input.userId, input.groupId, input.amount, new Date(), client,
+                );
 
             if (freshAllocation.strategy !== 'exact_match') {
                 await client.query('ROLLBACK');
@@ -135,7 +154,7 @@ export class AutoApplyService {
             await client.query('COMMIT');
 
             const paidAmount = dto.charges.reduce((sum, c) => sum + Number(c.amount), 0);
-            this.charges.notifyReceiptStatus(input.intakeId, input.groupId, paidAmount).catch((err) => {
+            this.charges.notifyReceiptStatus(input.intakeId, input.groupId, voucherId).catch((err) => {
                 this.logger.error('Fallo al notificar pago auto-aplicado', err);
             });
 

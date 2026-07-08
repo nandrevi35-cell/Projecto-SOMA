@@ -165,16 +165,22 @@ describe('ChargesService.processBatchPayment', () => {
 });
 
 describe('ChargesService.notifyReceiptStatus', () => {
-    function makeDbForNotify(overrides: Partial<{ pending: number; fineTotal: number }> = {}) {
-        const query = jest.fn().mockImplementation((sql: string) => {
+    function makeDbForNotify(overrides: Partial<{ pending: number; perUserRows: any[]; dependentUsers: Record<string, any> }> = {}) {
+        const perUserRows = overrides.perUserRows ?? [{ user_id: 'user-1', amount: '20', fine_total: '0' }];
+        const dependentUsers = overrides.dependentUsers ?? {};
+        const query = jest.fn().mockImplementation((sql: string, params?: any[]) => {
             if (sql.includes('FROM whatsapp_receipt_intakes i') && sql.includes('matched_user_id')) {
                 return Promise.resolve({ rows: [{ user_id: 'user-1', phone: '593999999999', first_name: 'Nixon' }] });
+            }
+            if (sql.includes('GROUP BY c.user_id')) {
+                return Promise.resolve({ rows: perUserRows });
             }
             if (sql.includes('SUM(amount - COALESCE(paid_amount, 0))')) {
                 return Promise.resolve({ rows: [{ pending: overrides.pending ?? 0 }] });
             }
-            if (sql.includes('SUM(c.fine_amount)')) {
-                return Promise.resolve({ rows: [{ fine_total: overrides.fineTotal ?? 0 }] });
+            if (sql.includes('SELECT telefono, first_name FROM users WHERE id')) {
+                const userId = params?.[0];
+                return Promise.resolve({ rows: dependentUsers[userId] ? [dependentUsers[userId]] : [] });
             }
             if (sql.includes('INSERT INTO notification_logs')) {
                 return Promise.resolve({ rows: [{ id: 'log-1' }] });
@@ -188,12 +194,12 @@ describe('ChargesService.notifyReceiptStatus', () => {
     }
 
     it('agrega la frase de multa cerrada cuando el pago saldó un cargo con fine_amount > 0', async () => {
-        const db = makeDbForNotify({ pending: 0, fineTotal: 5 });
+        const db = makeDbForNotify({ pending: 0, perUserRows: [{ user_id: 'user-1', amount: '20', fine_total: '5' }] });
         const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
         const notificationQueue = makeNotificationQueue();
         const service = new ChargesService(db, notificationQueue, humanization as any);
 
-        await service.notifyReceiptStatus('intake-1', 'group-1', 20);
+        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
 
         expect(notificationQueue.enqueue).toHaveBeenCalledWith(
             '593999999999',
@@ -204,13 +210,66 @@ describe('ChargesService.notifyReceiptStatus', () => {
     });
 
     it('no agrega nada si ningún cargo pagado tenía multa', async () => {
-        const db = makeDbForNotify({ pending: 0, fineTotal: 0 });
+        const db = makeDbForNotify({ pending: 0, perUserRows: [{ user_id: 'user-1', amount: '20', fine_total: '0' }] });
         const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
         const notificationQueue = makeNotificationQueue();
         const service = new ChargesService(db, notificationQueue, humanization as any);
 
-        await service.notifyReceiptStatus('intake-1', 'group-1', 20);
+        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
 
+        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
+            '593999999999',
+            'Tu pago fue registrado.',
+            expect.any(Function),
+            { priority: 'high', delaySeconds: 15 },
+        );
+    });
+
+    it('notifica también al dependiente cuyo cargo se pagó en el mismo comprobante, con su propio monto y aclarando quién pagó', async () => {
+        const db = makeDbForNotify({
+            pending: 0,
+            perUserRows: [
+                { user_id: 'user-1', amount: '20.50', fine_total: '0' },
+                { user_id: 'user-2', amount: '20.50', fine_total: '0' },
+            ],
+            dependentUsers: { 'user-2': { telefono: '0987654321', first_name: 'Ismael' } },
+        });
+        const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
+        const notificationQueue = makeNotificationQueue();
+        const service = new ChargesService(db, notificationQueue, humanization as any);
+
+        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
+
+        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
+            '593999999999',
+            'Tu pago fue registrado.',
+            expect.any(Function),
+            { priority: 'high', delaySeconds: 15 },
+        );
+        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
+            '0987654321',
+            'Tu pago fue registrado. (Pagado por Nixon.)',
+            expect.any(Function),
+            { priority: 'high', delaySeconds: 15 },
+        );
+    });
+
+    it('si el dependiente no tiene teléfono propio registrado, no intenta notificarle (pero sí al remitente)', async () => {
+        const db = makeDbForNotify({
+            pending: 0,
+            perUserRows: [
+                { user_id: 'user-1', amount: '20.50', fine_total: '0' },
+                { user_id: 'user-2', amount: '20.50', fine_total: '0' },
+            ],
+            dependentUsers: {},
+        });
+        const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
+        const notificationQueue = makeNotificationQueue();
+        const service = new ChargesService(db, notificationQueue, humanization as any);
+
+        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
+
+        expect(notificationQueue.enqueue).toHaveBeenCalledTimes(1);
         expect(notificationQueue.enqueue).toHaveBeenCalledWith(
             '593999999999',
             'Tu pago fue registrado.',
