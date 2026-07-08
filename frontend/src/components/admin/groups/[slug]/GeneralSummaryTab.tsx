@@ -175,12 +175,30 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed + monthlyLiquidityNet;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
-    const CompactMetric = ({ icon: Icon, label, proj, coll, color }: {
+    const CompactMetric = ({ icon: Icon, label, proj, coll, color, paidOff, paidOffAmount }: {
         icon: any; label: string; proj: number; coll: number;
         color: { bg: string; text: string; bar: string };
+        paidOff?: boolean; paidOffAmount?: number;
     }) => {
         const pct = proj > 0 ? (coll / proj) * 100 : 0;
         const bounded = Math.min(pct, 100);
+        if (paidOff) {
+            return (
+                <div className="bg-emerald-50/60 rounded-2xl border border-emerald-100 p-4">
+                    <div className="flex items-center gap-2.5 mb-3">
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${color.bg}`}>
+                            <Icon className={`w-4 h-4 ${color.text}`} />
+                        </div>
+                        <span className="text-[11px] font-black uppercase tracking-widest text-slate-500 leading-tight">{label}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 mb-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span className="text-sm font-black text-emerald-700 tracking-tight">Pagado a totalidad</span>
+                    </div>
+                    <p className="text-[10px] font-semibold text-slate-400">Fondo completado: {fmt(paidOffAmount ?? coll)}</p>
+                </div>
+            );
+        }
         return (
             <div className="bg-white rounded-2xl border border-slate-100 p-4 hover:shadow-md transition-all">
                 <div className="flex items-center gap-2.5 mb-3">
@@ -220,6 +238,12 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
         if (!metrics?.yearlyBreakdown) return 0;
         return metrics.yearlyBreakdown.reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
     };
+
+    // Agasajo se factura como un fondo con meta fija por socio, no una cuota recurrente
+    // indefinida: una vez que no queda saldo pendiente (proj === 0) y el grupo sí llegó a
+    // facturar agasajo en algún momento del año (billed > 0), el fondo quedó completo.
+    const agasajoYearBilled = getYearlyBilled(CHARGE_TYPE_ALIASES.agasajo);
+    const agasajoFullyPaid = agasajos.proj === 0 && agasajoYearBilled > 0;
 
     return (
         <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto pb-8">
@@ -316,7 +340,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                             <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />
                             <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />
                             <CompactMetric icon={Percent} label="Interés Préstamos" proj={interes.proj} coll={interes.coll} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} />
-                            <CompactMetric icon={Gift} label="Agasajos" proj={agasajos.proj} coll={agasajos.coll} color={{ bg: 'bg-violet-50', text: 'text-violet-500', bar: 'bg-violet-400' }} />
+                            <CompactMetric icon={Gift} label="Agasajos" proj={agasajos.proj} coll={agasajos.coll} color={{ bg: 'bg-violet-50', text: 'text-violet-500', bar: 'bg-violet-400' }} paidOff={agasajoFullyPaid} paidOffAmount={agasajoYearBilled} />
                             <CompactMetric icon={Briefcase} label="Gastos Admin" proj={gestion.proj} coll={gestion.coll} color={{ bg: 'bg-slate-100', text: 'text-slate-400', bar: 'bg-slate-400' }} />
                             {totalFines > 0 && (
                                 <div className="bg-rose-50/60 rounded-2xl border border-rose-100 p-4">
