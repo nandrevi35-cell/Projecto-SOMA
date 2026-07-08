@@ -191,7 +191,16 @@ export class AllocationService {
     // riesgoso que simplemente escalar a un administrador (mismo criterio que ya usa
     // AutoApplyService: solo se actúa solo sin revisión humana ante un hecho verificable
     // como una suma exacta, nunca ante un criterio de reparto).
-    async buildAllocationForCandidates(userIds: string[], groupId: string, amount: number, now: Date = new Date(), client?: PoolClient): Promise<MultiUserAllocationResult> {
+    // `typeFilterByUser` (opcional): si un texto de WhatsApp mencionó de qué TIPO es
+    // la parte de un dependiente ("el préstamo es de Ismael"), restringe qué cargos de
+    // ESA persona entran al pool de búsqueda a solo esos tipos -- para el resto de los
+    // usuarios (sin entrada en el mapa) no cambia nada, siguen entrando todos sus
+    // tipos. Nunca decide sola: sigue exigiendo una suma exacta como cualquier otra
+    // combinación, esto solo acota qué combinación probar primero.
+    async buildAllocationForCandidates(
+        userIds: string[], groupId: string, amount: number, now: Date = new Date(), client?: PoolClient,
+        typeFilterByUser?: Record<string, string[]>,
+    ): Promise<MultiUserAllocationResult> {
         const runner = client ?? this.db;
         const groupRes = await runner.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
         const moduleConfig = groupRes.rows[0]?.modules_config || {};
@@ -218,7 +227,11 @@ export class AllocationService {
                     overdue: checkOverdue(charge, now),
                 };
             })
-            .filter((c) => c.outstandingCents > 0);
+            .filter((c) => c.outstandingCents > 0)
+            .filter((c) => {
+                const allowedTypes = typeFilterByUser?.[c.userId];
+                return !allowedTypes || allowedTypes.length === 0 || allowedTypes.includes(c.type);
+            });
 
         const targetCents = Math.round(roundCents(amount) * 100);
         const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -254,6 +267,32 @@ export class AllocationService {
             partiallyCoveredChargeId: null,
             strategy: 'none',
         };
+    }
+
+    // Cuando un texto de WhatsApp trae montos explícitos por persona ("20.50 son
+    // míos, 20.50 de Ismael"), es una señal más fuerte que la combinación numérica a
+    // ciegas de buildAllocationForCandidates -- pero igual de exigente: cada monto
+    // declarado debe calzar EXACTO contra los cargos de esa persona por sí solo (se
+    // reusa buildAllocation, sin tocarla). Si cualquiera de las partes no calza
+    // exacto, se descarta el intento COMPLETO -- nunca se aplica "la mitad que sí dio".
+    async buildAllocationFromExplicitAmounts(
+        hints: { userId: string; amount: number }[], groupId: string, now: Date = new Date(), client?: PoolClient,
+    ): Promise<MultiUserAllocationResult> {
+        const allocations: MultiUserChargeAllocation[] = [];
+        const fullyCoveredChargeIds: string[] = [];
+
+        for (const hint of hints) {
+            const result = await this.buildAllocation(hint.userId, groupId, hint.amount, now, client);
+            if (result.strategy !== 'exact_match') {
+                return { allocations: [], leftoverAmount: roundCents(hints.reduce((s, h) => s + h.amount, 0)), fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' };
+            }
+            for (const a of result.allocations) {
+                allocations.push({ ...a, userId: hint.userId });
+            }
+            fullyCoveredChargeIds.push(...result.fullyCoveredChargeIds);
+        }
+
+        return { allocations, leftoverAmount: 0, fullyCoveredChargeIds, partiallyCoveredChargeId: null, strategy: 'exact_match' };
     }
 
     private toFullyCoveredAllocation(charge: OutstandingCharge, moduleConfig: any, now: Date): ChargeAllocation {

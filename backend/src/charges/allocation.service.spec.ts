@@ -271,4 +271,102 @@ describe('AllocationService.buildAllocationForCandidates', () => {
         expect(result.strategy).toBe('exact_match');
         expect(result.fullyCoveredChargeIds).toHaveLength(1);
     });
+
+    it('typeFilterByUser: restringe los cargos de un usuario al tipo mencionado en el texto (ej. "el préstamo es de Ismael")', async () => {
+        // Ismael tiene un aporte de $20 Y un préstamo de $60 pendientes -- sin la pista
+        // de tipo, $60 también calzaría exacto contra su aporte+algo más y sería
+        // ambiguo. Con la pista "préstamo", solo su loan_payment entra al pool.
+        const db = makeDb([
+            chargeFor('carolina', { id: 'carolina-aporte', amount: 20, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-aporte', type: 'fee', amount: 20, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-gestion', type: 'adminFee', amount: 40, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-prestamo', type: 'loan_payment', amount: 60, due_date: '2026-07-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocationForCandidates(
+            ['carolina', 'ismael'], 'group-1', 80, NOW, undefined, { ismael: ['loan_payment'] },
+        );
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.fullyCoveredChargeIds.sort()).toEqual(['carolina-aporte', 'ismael-prestamo']);
+        // El aporte y la gestión de Ismael quedaron afuera del pool -- nunca se
+        // consideraron para esta combinación, aunque numéricamente hubieran calzado.
+        expect(result.allocations.find((a) => a.chargeId === 'ismael-aporte')).toBeUndefined();
+        expect(result.allocations.find((a) => a.chargeId === 'ismael-gestion')).toBeUndefined();
+    });
+
+    it('typeFilterByUser: un usuario sin entrada en el mapa sigue considerando todos sus tipos (opt-in, no global)', async () => {
+        const db = makeDb([
+            chargeFor('carolina', { id: 'carolina-gestion', type: 'adminFee', amount: 21, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-prestamo', type: 'loan_payment', amount: 20, due_date: '2026-07-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        // typeFilterByUser solo trae una entrada para Ismael -- Carolina no tiene
+        // restricción y su cargo 'adminFee' (no 'fee') igual debe poder entrar.
+        const result = await service.buildAllocationForCandidates(
+            ['carolina', 'ismael'], 'group-1', 41, NOW, undefined, { ismael: ['loan_payment'] },
+        );
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.fullyCoveredChargeIds.sort()).toEqual(['carolina-gestion', 'ismael-prestamo']);
+    });
+});
+
+describe('AllocationService.buildAllocationFromExplicitAmounts', () => {
+    function chargeFor(userId: string, overrides: Partial<{ id: string; type: string; amount: number; paid_amount: number; due_date: string; status: string }> = {}) {
+        return { ...charge(overrides), user_id: userId };
+    }
+
+    // buildAllocationFromExplicitAmounts llama a buildAllocation() una vez POR
+    // PERSONA -- a diferencia del resto de tests de este archivo (siempre un solo
+    // usuario), acá el mock SÍ necesita filtrar por user_id como haría la query real
+    // (`WHERE user_id = $1`), si no, cada llamada vería los cargos de ambas personas
+    // mezclados y el resultado dependería del orden del array en vez del usuario pedido.
+    function makeDbFilteredByUser(charges: any[], moduleConfig: any = {}) {
+        const query = jest.fn((sql: string, params?: any[]) => {
+            if (sql.includes('FROM savings_groups')) {
+                return Promise.resolve({ rows: [{ modules_config: moduleConfig }] });
+            }
+            if (sql.includes('FROM charges')) {
+                const userId = params?.[0];
+                return Promise.resolve({ rows: charges.filter((c) => c.user_id === userId) });
+            }
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+        return { query } as any;
+    }
+
+    it('si cada monto declarado calza exacto contra los cargos de esa persona, arma la asignación combinada', async () => {
+        const db = makeDbFilteredByUser([
+            chargeFor('carolina', { id: 'carolina-aporte', amount: 20.5, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-aporte', amount: 20.5, due_date: '2026-07-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocationFromExplicitAmounts(
+            [{ userId: 'carolina', amount: 20.5 }, { userId: 'ismael', amount: 20.5 }], 'group-1', NOW,
+        );
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.fullyCoveredChargeIds.sort()).toEqual(['carolina-aporte', 'ismael-aporte']);
+        expect(result.allocations.find((a) => a.chargeId === 'ismael-aporte')?.userId).toBe('ismael');
+        expect(result.leftoverAmount).toBe(0);
+    });
+
+    it('si el monto declarado de UNA persona no calza exacto, descarta todo el intento (nunca aplica "la mitad")', async () => {
+        const db = makeDbFilteredByUser([
+            chargeFor('carolina', { id: 'carolina-aporte', amount: 20.5, due_date: '2026-07-15' }),
+            chargeFor('ismael', { id: 'ismael-aporte', amount: 25, due_date: '2026-07-15' }), // no calza con el monto declarado (20.5)
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocationFromExplicitAmounts(
+            [{ userId: 'carolina', amount: 20.5 }, { userId: 'ismael', amount: 20.5 }], 'group-1', NOW,
+        );
+
+        expect(result.strategy).toBe('none');
+        expect(result.allocations).toEqual([]);
+    });
 });
