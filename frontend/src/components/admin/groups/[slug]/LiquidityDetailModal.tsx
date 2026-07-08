@@ -42,10 +42,6 @@ export default function LiquidityDetailModal({
     const [payValue, setPayValue] = useState('');
 
     useEffect(() => {
-        console.log('LiquidityDetailModal mounted, isOpen:', isOpen);
-    }, [isOpen]);
-
-    useEffect(() => {
         if (isOpen && groupId) {
             fetchMovements();
         }

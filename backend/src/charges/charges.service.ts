@@ -1223,6 +1223,23 @@ export class ChargesService {
             WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY-MM') = $2
         `;
 
+        // Movimientos de liquidez ACUMULADOS hasta (e incluyendo) este mes -- usados para el
+        // capital disponible total, que debe reflejar todo el historial, no solo el mes actual.
+        const cumulativeLiquidityMovementsQuery = `
+            SELECT
+                COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) as total_in,
+                COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) as total_out
+            FROM liquidity_movements
+            WHERE group_id = $1 AND period <= $2
+        `;
+
+        const cumulativeLiquidityPaymentsQuery = `
+            SELECT COALESCE(SUM(p.amount), 0) as total_paid
+            FROM liquidity_movement_payments p
+            JOIN liquidity_movements m ON p.movement_id = m.id
+            WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY-MM') <= $2
+        `;
+
         // Remaining balance on active/approved loans (for reference)
         const globalRemainingQuery = `
             SELECT COALESCE(SUM(
@@ -1322,22 +1339,33 @@ export class ChargesService {
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1 AND c.period >= $2 AND c.period <= $3
             )
-            SELECT 
-                CASE WHEN type = 'loan_payment' THEN 'loan_interest' ELSE type END as type,
+            SELECT
+                CASE
+                    WHEN type = 'loan_payment' THEN 'loan_capital'
+                    ELSE type
+                END as type,
                 SUM(
-                    CASE 
-                        WHEN type = 'loan_payment' THEN interest_per_month
+                    CASE
+                        WHEN type = 'loan_payment' THEN capital_per_month
                         ELSE charge_amount
                     END
                 ) as total_billed
             FROM loan_data
-            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_interest' ELSE type END
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT
+                'loan_interest' as type,
+                SUM(interest_per_month) as total_billed
+            FROM loan_data
+            WHERE type = 'loan_payment'
         `;
 
         const yearStartMonth = `${year}-01`;
         const yearEndMonth = `${year}-12`;
 
-        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes] = await Promise.all([
+        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, cumulativeLiquidityRes, cumulativeLiquidityPaymentsRes] = await Promise.all([
             this.db.query(billedToDateQuery, [groupId, month]),
             this.db.query(collectedPriorQuery, [groupId, startDate, month]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
@@ -1349,7 +1377,9 @@ export class ChargesService {
             this.db.query(yearlyBilledQuery, [groupId, yearStartMonth, yearEndMonth]),
             this.db.query(totalInvestedQuery, [groupId, endDate]),
             this.db.query(monthlyLiquidityMovementsQuery, [groupId, month]),
-            this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month])
+            this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month]),
+            this.db.query(cumulativeLiquidityMovementsQuery, [groupId, month]),
+            this.db.query(cumulativeLiquidityPaymentsQuery, [groupId, month])
         ]);
 
         // Build projected = billed_to_date - collected_prior (per type)
@@ -1379,9 +1409,15 @@ export class ChargesService {
         const monthlyLiquidityOut = Number(monthlyLiquidityRes.rows[0].total_out || 0);
         const monthlyLiquidityPaid = Number(monthlyLiquidityPaymentsRes.rows[0].total_paid || 0);
         const monthlyLiquidityNet = monthlyLiquidityIn - monthlyLiquidityOut + monthlyLiquidityPaid;
-        // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que retorna)
+        const cumulativeLiquidityIn = Number(cumulativeLiquidityRes.rows[0].total_in || 0);
+        const cumulativeLiquidityOut = Number(cumulativeLiquidityRes.rows[0].total_out || 0);
+        const cumulativeLiquidityPaid = Number(cumulativeLiquidityPaymentsRes.rows[0].total_paid || 0);
+        const cumulativeLiquidityNet = cumulativeLiquidityIn - cumulativeLiquidityOut + cumulativeLiquidityPaid;
+        // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que
+        // retorna) + movimientos de liquidez acumulados hasta este mes. Esta es la ÚNICA fuente
+        // de verdad del "capital disponible" -- no reconstruir esta cifra en el frontend.
         const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
-        const availableLiquidity = physicalCash + remainingBalance;
+        const availableLiquidity = physicalCash + remainingBalance + cumulativeLiquidityNet;
 
         return {
             projected,
@@ -1493,9 +1529,11 @@ export class ChargesService {
             }
         }
 
-        // Art. 24 + 25: Remaining interest split EQUALLY among qualifiers
+        // Art. 24 + 25: Remaining interest split EQUALLY among qualifiers.
+        // Clamp at 0: si el bono del 10% a los no-calificadores supera el interés total generado,
+        // no hay remanente que repartir -- nunca debe resultar en un payout negativo.
         if (qualifyingMembers.length > 0) {
-            const remainingPool = totalInterest - nonQualifiersPool;
+            const remainingPool = Math.max(0, totalInterest - nonQualifiersPool);
             const payoutPerQualifier = Math.floor((remainingPool / qualifyingMembers.length) * 100) / 100;
 
             let totalDistributedToQualifiers = 0;
@@ -1523,6 +1561,7 @@ export class ChargesService {
             totalMembers,
             baseShare: Math.round(baseShare * 100) / 100,
             threshold: Math.round(threshold * 100) / 100,
+            bonus: Math.round(bonus * 100) / 100,
             distribution: distribution.sort((a: any, b: any) => b.interestGenerated - a.interestGenerated),
         };
     }

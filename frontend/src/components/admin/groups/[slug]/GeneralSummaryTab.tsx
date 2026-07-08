@@ -1,14 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { Wallet, TrendingUp, Landmark, DollarSign, Gift, Briefcase, Percent, AlertTriangle, Banknote, ArrowLeft, ArrowRight, Calendar, Target, CheckCircle2, Users, Award, Plus } from 'lucide-react';
-import { GroupGlobalSummary } from '@/app/admin/groups/[slug]/types';
 import LiquidityDetailModal from './LiquidityDetailModal';
 
 interface GeneralSummaryTabProps {
-    groupGlobalSummary: GroupGlobalSummary;
     groupId?: string;
 }
 
 const MONTH_NAMES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+// Sinónimos con los que puede venir cada `type` de charge desde el backend (histórico de datos
+// con distintas convenciones de nombres). Única fuente para todos los agregadores del panel.
+const CHARGE_TYPE_ALIASES = {
+    cuota: ['fee', 'Cuota'],
+    agasajo: ['agasajo', 'Agasajo'],
+    adminFee: ['adminFee', 'admin_fee'],
+    loanCapital: ['loan_capital'],
+    loanInterest: ['loan_interest'],
+} as const;
 
 interface MonthlyMetrics {
     projected: { type: string; total_projected: string }[];
@@ -25,12 +33,11 @@ interface MonthlyMetrics {
     yearlyBilled: { type: string; total_billed: string }[];
 }
 
-export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: GeneralSummaryTabProps) {
+export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const [selectedDate, setSelectedDate] = useState(() => new Date());
     const [metrics, setMetrics] = useState<MonthlyMetrics | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [distribution, setDistribution] = useState<any>(null);
-    const [carryoverPrevMonth, setCarryoverPrevMonth] = useState<number | null>(null);
     const [showLiquidityModal, setShowLiquidityModal] = useState(false);
     const [metricsRefreshKey, setMetricsRefreshKey] = useState(0);
 
@@ -62,56 +69,6 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
         };
         fetchMetrics();
     }, [groupId, monthString, metricsRefreshKey]);
-
-    const computeMonthlyNet = (data: MonthlyMetrics) => {
-        const collectedPaid = (types: string[]) =>
-            types.reduce((acc, t) => acc + Number(data.collected.find(r => r.type === t)?.total_collected || 0), 0);
-
-        const totalFinesLocal = (data.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
-        const adminCollected = collectedPaid(['adminFee', 'admin_fee']);
-        const totalCollectedLocal =
-            collectedPaid(['fee', 'Cuota']) +
-            collectedPaid(['agasajo', 'Agasajo']) +
-            collectedPaid(['loan_capital']) +
-            collectedPaid(['loan_interest']) +
-            adminCollected +
-            totalFinesLocal;
-
-        const disbursed = data.global?.monthlyDisbursed || 0;
-        const liquidityNet = data.global?.monthlyLiquidityNet || 0;
-        return totalCollectedLocal - adminCollected - disbursed + liquidityNet;
-    };
-
-    // Arrastre: suma neta desde Enero hasta el mes anterior (mismo año)
-    useEffect(() => {
-        if (!groupId) return;
-        let cancelled = false;
-        const year = selectedDate.getFullYear();
-        const currentMonthIdx = selectedDate.getMonth(); // 0-based
-
-        const fetchCarryover = async () => {
-            setCarryoverPrevMonth(null);
-            try {
-                const months = Array.from({ length: currentMonthIdx }, (_, m) => `${year}-${String(m + 1).padStart(2, '0')}`);
-                const results = await Promise.all(months.map(async (ms) => {
-                    const res = await fetch(`/api/admin/charges/group/${groupId}/metrics/${ms}`);
-                    if (!res.ok) throw new Error('Failed to fetch carryover metrics');
-                    const data: MonthlyMetrics = await res.json();
-                    return computeMonthlyNet(data);
-                }));
-                const carry = results.reduce((acc, n) => acc + n, 0);
-                if (!cancelled) setCarryoverPrevMonth(carry);
-            } catch (err) {
-                console.error('Failed to fetch carryover:', err);
-                if (!cancelled) setCarryoverPrevMonth(0);
-            }
-        };
-
-        fetchCarryover();
-        return () => {
-            cancelled = true;
-        };
-    }, [groupId, selectedDate.getFullYear(), selectedDate.getMonth()]);
 
     // Fetch distribution data for the year
     useEffect(() => {
@@ -150,22 +107,22 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
         }, { paid: 0, fines: 0 });
     };
 
-    const cuotas = { proj: getProjected(['fee', 'Cuota']), coll: getCollected(['fee', 'Cuota']).paid };
-    const agasajos = { proj: getProjected(['agasajo', 'Agasajo']), coll: getCollected(['agasajo', 'Agasajo']).paid };
-    const capital = { proj: getProjected(['loan_capital']), coll: getCollected(['loan_capital']).paid };
-    const interes = { proj: getProjected(['loan_interest']), coll: getCollected(['loan_interest']).paid };
-    const gestion = { proj: getProjected(['adminFee', 'admin_fee']), coll: getCollected(['adminFee', 'admin_fee']).paid };
+    const cuotas = { proj: getProjected(CHARGE_TYPE_ALIASES.cuota), coll: getCollected(CHARGE_TYPE_ALIASES.cuota).paid };
+    const agasajos = { proj: getProjected(CHARGE_TYPE_ALIASES.agasajo), coll: getCollected(CHARGE_TYPE_ALIASES.agasajo).paid };
+    const capital = { proj: getProjected(CHARGE_TYPE_ALIASES.loanCapital), coll: getCollected(CHARGE_TYPE_ALIASES.loanCapital).paid };
+    const interes = { proj: getProjected(CHARGE_TYPE_ALIASES.loanInterest), coll: getCollected(CHARGE_TYPE_ALIASES.loanInterest).paid };
+    const gestion = { proj: getProjected(CHARGE_TYPE_ALIASES.adminFee), coll: getCollected(CHARGE_TYPE_ALIASES.adminFee).paid };
 
     const totalFines = (metrics?.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
     const monthlyDisbursed = metrics?.global.monthlyDisbursed || 0;
     const remainingBalance = metrics?.global.remainingBalance || 0;
-    const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
 
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj;
     const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + totalFines;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCollectedMonth / totalProjectedMonth) * 100, 100) : 0;
-    const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed + monthlyLiquidityNet;
-    const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
+    // Única fuente de verdad del capital disponible: viene ya calculado del backend
+    // (metrics.global.availableLiquidity), acumulado hasta este mes. No reconstruir aquí.
+    const availableCapital = metrics?.global.availableLiquidity ?? 0;
 
     const CompactMetric = ({ icon: Icon, label, proj, coll, color }: {
         icon: any; label: string; proj: number; coll: number;
@@ -226,10 +183,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
             {/* SECTION 1: Global Status */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div
-                    onClick={() => {
-                        console.log('Liquidity card clicked');
-                        setShowLiquidityModal(true);
-                    }}
+                    onClick={() => setShowLiquidityModal(true)}
                     className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-5 relative overflow-hidden shadow-xl shadow-slate-900/10 text-left transition-all hover:scale-[1.01] active:scale-95 group/card cursor-pointer select-none"
                 >
                     <div className="absolute -right-6 -top-6 w-28 h-28 bg-emerald-500/20 blur-3xl rounded-full mix-blend-screen pointer-events-none group-hover/card:bg-emerald-500/30 transition-all" />
@@ -243,10 +197,10 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
                             </div>
                         </div>
                         <p className="text-3xl font-black text-white mt-2 tracking-tighter">
-                            {(isLoading || carryoverPrevMonth === null) ? '...' : fmt(availableCapital)}
+                            {isLoading ? '...' : fmt(availableCapital)}
                         </p>
                         <p className="text-[10px] font-medium text-slate-400 mt-1">
-                            Arrastre: {(carryoverPrevMonth === null) ? '...' : fmt(carryoverPrevMonth)} + (Ingresos {MONTH_NAMES[selectedDate.getMonth()]} − Admin − Préstamos − Movimientos del mes)
+                            Efectivo en caja + saldo pendiente por cobrar en préstamos + movimientos de liquidez, acumulado a {MONTH_NAMES[selectedDate.getMonth()]} de {selectedDate.getFullYear()}.
                         </p>
                         <div className="mt-3 flex items-center gap-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
                             <span className="text-[9px] font-black text-emerald-400 uppercase tracking-widest">Ver detalle y ajustes</span>
@@ -330,14 +284,14 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
 
             {/* SECTION 3: Yearly Accumulated — collected / expected */}
             {!isLoading && metrics?.yearlyBreakdown && (() => {
-                const yCuotas = getYearlyCollected(['fee', 'Cuota']);
-                const yCuotasExp = getYearlyBilled(['fee', 'Cuota']);
-                const yInteres = getYearlyCollected(['loan_interest']);
-                const yInteresExp = getYearlyBilled(['loan_interest']);
-                const yAgasajos = getYearlyCollected(['agasajo', 'Agasajo']);
-                const yAgasajosExp = getYearlyBilled(['agasajo', 'Agasajo']);
-                const yAdmin = getYearlyCollected(['adminFee', 'admin_fee']);
-                const yAdminExp = getYearlyBilled(['adminFee', 'admin_fee']);
+                const yCuotas = getYearlyCollected(CHARGE_TYPE_ALIASES.cuota);
+                const yCuotasExp = getYearlyBilled(CHARGE_TYPE_ALIASES.cuota);
+                const yInteres = getYearlyCollected(CHARGE_TYPE_ALIASES.loanInterest);
+                const yInteresExp = getYearlyBilled(CHARGE_TYPE_ALIASES.loanInterest);
+                const yAgasajos = getYearlyCollected(CHARGE_TYPE_ALIASES.agasajo);
+                const yAgasajosExp = getYearlyBilled(CHARGE_TYPE_ALIASES.agasajo);
+                const yAdmin = getYearlyCollected(CHARGE_TYPE_ALIASES.adminFee);
+                const yAdminExp = getYearlyBilled(CHARGE_TYPE_ALIASES.adminFee);
                 const yMultas = getYearlyFinesTotal();
                 const yTotal = yCuotas + yInteres + yAgasajos + yMultas;
                 const yTotalExp = yCuotasExp + yInteresExp + yAgasajosExp + yMultas;
@@ -398,7 +352,7 @@ export default function GeneralSummaryTab({ groupGlobalSummary, groupId }: Gener
 
             {/* SECTION 4: Interest Distribution Table */}
             {distribution && distribution.distribution && (() => {
-                const bonus = distribution.baseShare * 0.10;
+                const bonus = distribution.bonus;
                 const qualifyingCount = distribution.distribution.filter((m: any) => m.reachesThreshold).length;
 
                 return (
