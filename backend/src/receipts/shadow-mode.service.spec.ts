@@ -11,8 +11,11 @@ N. de comprobante
 40000001
 `;
 
-function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[] }> = {}) {
+function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[]; followUpTextRows: any[] }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
+        if (sql.includes('FROM whatsapp_text_messages')) {
+            return Promise.resolve({ rows: overrides.followUpTextRows ?? [] });
+        }
         if (sql.includes('FROM whatsapp_receipt_intakes')) {
             return Promise.resolve({ rows: intakeRows });
         }
@@ -274,6 +277,37 @@ describe('ShadowModeService.processIntake', () => {
             await service.processIntake('intake-1');
 
             expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael', 'kevin'], 'group-1', 20.5);
+        });
+
+        it('si no hay caption pero SÍ un mensaje de texto suelto correlacionado que menciona a un dependiente, también restringe la búsqueda', async () => {
+            const db = makeDb(
+                [{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: null, received_at: '2026-07-08T04:00:00.000Z' }],
+                { followUpTextRows: [{ text: 'la de Ismael va incluida ahí' }] },
+            );
+            const { ocr, phoneResolution, allocation } = makeCollaborators({
+                matches: [{
+                    userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null,
+                    dependentUserIds: ['ismael', 'kevin'],
+                    dependents: [{ userId: 'ismael', firstName: 'Ismael' }, { userId: 'kevin', firstName: 'Kevin' }],
+                }],
+                allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
+                multiAllocationResult: {
+                    allocations: [
+                        { chargeId: 'carolina-aporte', userId: 'carolina', amount: 20.5, fine: 0 },
+                        { chargeId: 'ismael-aporte', userId: 'ismael', amount: 20.5, fine: 0 },
+                    ],
+                    leftoverAmount: 0,
+                    fullyCoveredChargeIds: ['carolina-aporte', 'ismael-aporte'],
+                    partiallyCoveredChargeId: null,
+                    strategy: 'exact_match',
+                },
+            });
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+            await service.processIntake('intake-1');
+
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5);
         });
     });
 
