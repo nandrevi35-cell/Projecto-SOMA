@@ -4,8 +4,8 @@ import { parseReceiptText } from '../charges/receipt-parser';
 import { DatabaseService } from '../database.service';
 import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
 import { PhoneResolutionService } from './phone-resolution.service';
-import { findMentionedDependents } from './dependent-mention';
 import { getContextText } from './context-text';
+import { resolveMultiUserAllocation } from './multi-user-allocation';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -183,12 +183,11 @@ export class ReceiptReviewService {
         }
 
         // Mismo criterio que ShadowModeService.processIntake: si el pago propio no
-        // calza exacto, reintentar sumando los cargos pendientes de los dependientes
-        // (group_members.family_head_id) antes de resignarse -- sin esto, reprocesar
-        // un comprobante como el de Carolina Vera (paga la suya + la de un dependiente)
-        // seguiría fallando igual que la primera vez, aunque el gate ya sepa manejarlo.
-        // Si el texto (caption o un mensaje aparte, ver getContextText) menciona a un
-        // dependiente por nombre, se restringe a ese/esos.
+        // calza exacto, reintentar considerando a los dependientes (group_members.
+        // family_head_id) antes de resignarse -- sin esto, reprocesar un comprobante
+        // como el de Carolina Vera (paga la suya + la de un dependiente) seguiría
+        // fallando igual que la primera vez. Ver resolveMultiUserAllocation para el
+        // orden de prioridad de las pistas de texto (caption o mensaje aparte).
         let allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount);
         let candidateUserIds = [userId];
 
@@ -198,14 +197,12 @@ export class ReceiptReviewService {
             const dependents = match?.dependents || [];
             if (dependents.length > 0) {
                 const contextText = await getContextText(this.db, phone, receivedAt, caption);
-                const mentioned = findMentionedDependents(contextText, dependents);
-                const dependentUserIds = (mentioned.length > 0 ? mentioned : dependents).map((d) => d.userId);
-                const multiResult = await this.allocation.buildAllocationForCandidates(
-                    [userId, ...dependentUserIds], groupId, parsed.amount,
+                const outcome = await resolveMultiUserAllocation(
+                    this.allocation, userId, groupId, parsed.amount, dependents, contextText,
                 );
-                if (multiResult.strategy === 'exact_match') {
-                    allocationResult = multiResult;
-                    candidateUserIds = [userId, ...dependentUserIds];
+                if (outcome.allocationResult.strategy === 'exact_match') {
+                    allocationResult = outcome.allocationResult;
+                    candidateUserIds = outcome.candidateUserIds;
                 }
             }
         }
