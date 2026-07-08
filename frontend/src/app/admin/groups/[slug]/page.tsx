@@ -10,6 +10,7 @@ import UnifiedConfigModal from '@/components/admin/UnifiedConfigModal'; // New I
 import OverviewTab from '@/components/admin/groups/[slug]/OverviewTab';
 import ConfigTab from '@/components/admin/groups/[slug]/ConfigTab';
 import GeneralSummaryTab from '@/components/admin/groups/[slug]/GeneralSummaryTab';
+import InterestDistributionTab from '@/components/admin/groups/[slug]/InterestDistributionTab';
 import AportesTab from '@/components/admin/groups/[slug]/AportesTab';
 import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
 import LoansTab from '@/components/admin/groups/[slug]/LoansTab';
@@ -228,6 +229,10 @@ export default function GroupDetailPage() {
                             handleTogglePayCharge={handleTogglePayCharge}
                             setFineExplanation={setFineExplanation}
                             getAvatarColor={getAvatarColor}
+                        />
+                    ) : activeTab === 'distribucion' ? (
+                        <InterestDistributionTab
+                            groupId={group.id}
                         />
                     ) : activeTab === 'actividad-extra' ? (
                         <ExtraActivityTab
