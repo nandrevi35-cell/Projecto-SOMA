@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     UserMinus, UserCheck, Search, ChevronRight, Wallet, Gift, Briefcase,
-    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, Trash2, ArrowLeftRight
+    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, Trash2, ArrowLeftRight, History, Undo2, CheckCircle2
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { calculateFine } from '@/utils/financialUtils';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 
 interface SuspensionTabProps {
+    groupId: string;
     members: Member[];
     fees: Fee[];
     loans: any[];
@@ -20,7 +21,22 @@ interface SuspensionTabProps {
     handleDeletePendingFees: (memberId: string) => Promise<{ success: boolean }>;
     handleWaiveLoanInterest: (loanId: string) => Promise<{ success: boolean }>;
     handleSettleMemberSavings: (memberId: string) => Promise<{ success: boolean; applied?: number }>;
+    handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
 }
+
+interface MemberAction {
+    id: string;
+    action_type: 'delete_pending_fees' | 'waive_interest' | 'settle_savings';
+    performed_by: string | null;
+    performed_at: string;
+    undone_at: string | null;
+}
+
+const ACTION_LABELS: Record<string, string> = {
+    delete_pending_fees: 'Eliminó aportes pendientes',
+    waive_interest: 'Condonó interés de préstamo',
+    settle_savings: 'Liquidó con ahorro',
+};
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -133,7 +149,7 @@ function useMemberSuspensionSummary(member: Member | null, fees: Fee[], loans: a
 }
 
 export default function SuspensionTab({
-    members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings
+    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleUndoMemberAction
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -142,6 +158,10 @@ export default function SuspensionTab({
     const [saving, setSaving] = useState(false);
     const [waivingLoanId, setWaivingLoanId] = useState<string | null>(null);
     const [confirmWaiveLoanId, setConfirmWaiveLoanId] = useState<string | null>(null);
+    const [actions, setActions] = useState<MemberAction[]>([]);
+    const [loadingActions, setLoadingActions] = useState(false);
+    const [confirmUndoActionId, setConfirmUndoActionId] = useState<string | null>(null);
+    const [undoingActionId, setUndoingActionId] = useState<string | null>(null);
 
     const filteredMembers = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -153,6 +173,25 @@ export default function SuspensionTab({
     const selectedMember = members.find(m => m.id === selectedId) || null;
     const summary = useMemberSuspensionSummary(selectedMember, fees, loans, groupConfig, currentTime);
     const isSuspended = selectedMember?.status === 'suspended';
+
+    const fetchActions = async (memberId: string) => {
+        setLoadingActions(true);
+        try {
+            const res = await fetch(`/api/admin/charges/group/${groupId}/member/${memberId}/actions`);
+            const data = await res.json();
+            setActions(Array.isArray(data) ? data : []);
+        } catch (e) {
+            console.error('Error cargando historial de acciones:', e);
+            setActions([]);
+        } finally {
+            setLoadingActions(false);
+        }
+    };
+
+    useEffect(() => {
+        if (selectedMember) fetchActions(selectedMember.id);
+        else setActions([]);
+    }, [selectedMember?.id]);
 
     const handleConfirm = async () => {
         if (!selectedMember || !confirmAction) return;
@@ -166,15 +205,26 @@ export default function SuspensionTab({
         if (res.success) {
             setConfirmAction(null);
             setReason('');
+            if (confirmAction === 'delete-fees' || confirmAction === 'settle-savings') fetchActions(selectedMember.id);
         }
     };
 
     const handleConfirmWaive = async () => {
-        if (!confirmWaiveLoanId) return;
+        if (!confirmWaiveLoanId || !selectedMember) return;
         setWaivingLoanId(confirmWaiveLoanId);
-        await handleWaiveLoanInterest(confirmWaiveLoanId);
+        const res = await handleWaiveLoanInterest(confirmWaiveLoanId);
         setWaivingLoanId(null);
         setConfirmWaiveLoanId(null);
+        if (res.success) fetchActions(selectedMember.id);
+    };
+
+    const handleConfirmUndo = async () => {
+        if (!confirmUndoActionId || !selectedMember) return;
+        setUndoingActionId(confirmUndoActionId);
+        const res = await handleUndoMemberAction(selectedMember.id, confirmUndoActionId);
+        setUndoingActionId(null);
+        setConfirmUndoActionId(null);
+        if (res.success) fetchActions(selectedMember.id);
     };
 
     const Card = ({ icon: Icon, label, value, count, tone }: { icon: any; label: string; value: number; count?: number; tone: 'debt' | 'favor' | 'fine' }) => {
@@ -397,6 +447,46 @@ export default function SuspensionTab({
                                 </button>
                             )}
                         </div>
+
+                        <div>
+                            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-1.5">
+                                <History className="w-3.5 h-3.5" />
+                                Historial Reciente
+                            </h3>
+                            {loadingActions ? (
+                                <p className="text-sm text-slate-400">Cargando...</p>
+                            ) : actions.length === 0 ? (
+                                <p className="text-sm text-slate-400">Sin acciones registradas para este socio.</p>
+                            ) : (
+                                <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                                    {actions.map(a => (
+                                        <div key={a.id} className="p-3.5 flex items-center justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-bold text-slate-700">{ACTION_LABELS[a.action_type] || a.action_type}</p>
+                                                <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                                                    {new Date(a.performed_at).toLocaleString('es-ES')}
+                                                </p>
+                                            </div>
+                                            {a.undone_at ? (
+                                                <span className="shrink-0 flex items-center gap-1.5 text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                                    Deshecha
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    onClick={() => setConfirmUndoActionId(a.id)}
+                                                    disabled={undoingActionId === a.id}
+                                                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-slate-600 hover:bg-slate-100 border border-slate-200 transition-all disabled:opacity-50"
+                                                >
+                                                    <Undo2 className="w-3.5 h-3.5" />
+                                                    Deshacer
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
             </div>
@@ -417,7 +507,7 @@ export default function SuspensionTab({
                 onClose={() => setConfirmAction(null)}
                 onConfirm={handleConfirm}
                 title="¿Eliminar aportes pendientes?"
-                message={`Se eliminarán ${summary?.fee.pendingCount || 0} aporte(s) pendiente(s) de ${selectedMember ? displayName(selectedMember) : 'este socio'} (${fmt(summary?.fee.pending || 0)}). Los aportes que ya tengan un pago aplicado no se eliminarán. Esta acción no se puede deshacer.`}
+                message={`Se eliminarán ${summary?.fee.pendingCount || 0} aporte(s) pendiente(s) de ${selectedMember ? displayName(selectedMember) : 'este socio'} (${fmt(summary?.fee.pending || 0)}). Los aportes que ya tengan un pago aplicado no se eliminarán. Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más los toque.`}
                 type="danger"
                 confirmText="Eliminar"
                 loading={saving}
@@ -428,7 +518,7 @@ export default function SuspensionTab({
                 onClose={() => setConfirmWaiveLoanId(null)}
                 onConfirm={handleConfirmWaive}
                 title="¿Condonar interés del préstamo?"
-                message="Las cuotas pendientes de este préstamo dejarán de facturar interés -- solo se seguirá cobrando el capital. Esta acción no se puede deshacer."
+                message="Las cuotas pendientes de este préstamo dejarán de facturar interés -- solo se seguirá cobrando el capital. Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más las toque."
                 type="danger"
                 confirmText="Condonar"
                 loading={!!waivingLoanId}
@@ -439,10 +529,21 @@ export default function SuspensionTab({
                 onClose={() => setConfirmAction(null)}
                 onConfirm={handleConfirm}
                 title="¿Liquidar deudas con el ahorro?"
-                message={`Se usarán ${fmt(Math.min(summary?.totalFavor || 0, summary?.totalPending || 0))} del ahorro ya cobrado de ${selectedMember ? displayName(selectedMember) : 'este socio'} para saldar sus deudas pendientes (de más antigua a más nueva). Esto puede reabrir como pendiente alguna cuota de aporte ya pagada de un mes anterior -- ese es el comportamiento esperado. ${(summary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (summary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor a devolver al socio (no se transfiere automáticamente).' : ''} Esta acción no se puede deshacer.`}
+                message={`Se usarán ${fmt(Math.min(summary?.totalFavor || 0, summary?.totalPending || 0))} del ahorro ya cobrado de ${selectedMember ? displayName(selectedMember) : 'este socio'} para saldar sus deudas pendientes (de más antigua a más nueva). Esto puede reabrir como pendiente alguna cuota de aporte ya pagada de un mes anterior -- ese es el comportamiento esperado. ${(summary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (summary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor a devolver al socio (no se transfiere automáticamente).' : ''} Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más toque estos cargos.`}
                 type="danger"
                 confirmText="Liquidar"
                 loading={saving}
+            />
+
+            <ConfirmationModal
+                isOpen={!!confirmUndoActionId}
+                onClose={() => setConfirmUndoActionId(null)}
+                onConfirm={handleConfirmUndo}
+                title="¿Deshacer esta acción?"
+                message="Se revertirá exactamente al estado previo. Si algo cambió sobre los cargos involucrados desde entonces (ej. un pago nuevo), el sistema rechazará el deshacer y no modificará nada."
+                type="danger"
+                confirmText="Deshacer"
+                loading={!!undoingActionId}
             />
         </div>
     );

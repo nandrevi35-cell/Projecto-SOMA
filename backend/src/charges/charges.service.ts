@@ -505,6 +505,12 @@ export class ChargesService {
 
             const touchedSources: any[] = [];
             const touchedTargets: any[] = [];
+            // Snapshot para deshacer (Fase 5): detalle línea por línea de cada
+            // voucher_allocations tocada -- sin esto no se puede revertir con precisión,
+            // los totales de member_settlements no alcanzan.
+            const allocationChanges: any[] = [];
+            const insertedAllocationIds: string[] = [];
+            const chargeChanges: any[] = [];
 
             const finalizeSource = async () => {
                 const src = sources[sIdx].charge;
@@ -515,6 +521,13 @@ export class ChargesService {
                     [newPaid.toFixed(2), newStatus, src.id]
                 );
                 touchedSources.push({ id: src.id, type: src.type, period: src.period, reclaimed: reclaimedFromCurrentSource, newStatus });
+                chargeChanges.push({
+                    id: src.id,
+                    paidAmountBefore: roundCents(parseFloat(src.paid_amount || 0)),
+                    statusBefore: src.status,
+                    paidAmountAfter: newPaid,
+                    statusAfter: newStatus,
+                });
                 reclaimedFromCurrentSource = 0;
             };
 
@@ -526,6 +539,17 @@ export class ChargesService {
                     [newPaid.toFixed(2), t.fine.toFixed(2), now, t.charge.id]
                 );
                 touchedTargets.push({ id: t.charge.id, type: t.charge.type, period: t.charge.period, covered: t.owed, fine: t.fine });
+                chargeChanges.push({
+                    id: t.charge.id,
+                    paidAmountBefore: roundCents(parseFloat(t.charge.paid_amount || 0)),
+                    statusBefore: t.charge.status,
+                    fineAmountBefore: roundCents(parseFloat(t.charge.fine_amount || 0)),
+                    paidAtBefore: t.charge.paid_at,
+                    paidAmountAfter: newPaid,
+                    statusAfter: 'paid',
+                    fineAmountAfter: roundCents(parseFloat(t.fine.toFixed(2))),
+                    paidAtAfter: now.toISOString(),
+                });
             };
 
             while (remainingBudget > 0 && sIdx < sources.length && tIdx < targets.length) {
@@ -538,18 +562,24 @@ export class ChargesService {
                     const allocBase = roundCents(parseFloat(alloc.amount) - parseFloat(alloc.fine_amount || 0));
                     if (allocBase <= 0) { allocIdx++; continue; }
                     const take = roundCents(Math.min(allocBase, chunkLeft));
+                    const amountBefore = roundCents(parseFloat(alloc.amount));
 
+                    let amountAfter: number;
                     if (take >= allocBase) {
-                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [(parseFloat(alloc.fine_amount || 0)).toFixed(2), alloc.id]);
+                        amountAfter = roundCents(parseFloat(alloc.fine_amount || 0));
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
                         allocIdx++;
                     } else {
-                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [(parseFloat(alloc.amount) - take).toFixed(2), alloc.id]);
+                        amountAfter = roundCents(parseFloat(alloc.amount) - take);
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
                     }
+                    allocationChanges.push({ allocationId: alloc.id, amountBefore, amountAfter });
 
-                    await client.query(
-                        `INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount, created_at) VALUES ($1, $2, $3, 0, NOW())`,
+                    const insertRes = await client.query(
+                        `INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount, created_at) VALUES ($1, $2, $3, 0, NOW()) RETURNING id`,
                         [alloc.voucher_id, targets[tIdx].charge.id, take.toFixed(2)]
                     );
+                    insertedAllocationIds.push(insertRes.rows[0].id);
 
                     chunkLeft = roundCents(chunkLeft - take);
                 }
@@ -587,6 +617,12 @@ export class ChargesService {
             }
 
             await client.query(
+                `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
+                 VALUES ($1, $2, 'settle_savings', $3, $4)`,
+                [groupId, userId, JSON.stringify({ allocationChanges, insertedAllocationIds, chargeChanges }), settledBy || null]
+            );
+
+            await client.query(
                 `INSERT INTO member_settlements (group_id, user_id, applied_amount, favor_before, debt_before, net_after, settled_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7)`,
                 [groupId, userId, offsetBudget, favorBefore, debtBefore, netAfter, settledBy || null]
@@ -608,31 +644,38 @@ export class ChargesService {
     // pagos ya aplicados vía voucher_allocations), pero en lote: los que sí tienen
     // pago se reportan como omitidos en vez de abortar todo el borrado, porque el
     // admin puede tener una mezcla de cuotas limpias y cuotas con abono parcial.
-    async deletePendingFeesForMember(groupId: string, userId: string): Promise<{ deleted: number; skipped: { id: string; period: string }[] }> {
+    async deletePendingFeesForMember(groupId: string, userId: string, performedBy?: string): Promise<{ deleted: number; skipped: { id: string; period: string }[] }> {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
 
+            // SELECT * (no solo id/period): la fila completa es el snapshot que permite
+            // deshacer -- reinsertarla idéntica, con su mismo id, si el admin se equivoca.
             const candidatesRes = await client.query(
-                `SELECT id, period FROM charges
+                `SELECT * FROM charges
                  WHERE group_id = $1 AND user_id = $2 AND type = 'fee' AND status IN ('pending', 'partial')
                  FOR UPDATE`,
                 [groupId, userId]
             );
 
             const skipped: { id: string; period: string }[] = [];
-            const toDelete: string[] = [];
+            const toDelete: any[] = [];
             for (const row of candidatesRes.rows) {
                 const allocRes = await client.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [row.id]);
                 if (allocRes.rows.length > 0) {
                     skipped.push({ id: row.id, period: row.period });
                     continue;
                 }
-                toDelete.push(row.id);
+                toDelete.push(row);
             }
 
             if (toDelete.length > 0) {
-                await client.query('DELETE FROM charges WHERE id = ANY($1::uuid[])', [toDelete]);
+                await client.query('DELETE FROM charges WHERE id = ANY($1::uuid[])', [toDelete.map(c => c.id)]);
+                await client.query(
+                    `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
+                     VALUES ($1, $2, 'delete_pending_fees', $3, $4)`,
+                    [groupId, userId, JSON.stringify({ charges: toDelete }), performedBy || null]
+                );
             }
 
             await client.query('COMMIT');
@@ -642,6 +685,168 @@ export class ChargesService {
             throw e;
         } finally {
             client.release();
+        }
+    }
+
+    // Panel de Suspensión (Fase 5): historial de acciones deshacibles de un socio,
+    // más recientes primero.
+    async getMemberActionLog(groupId: string, userId: string) {
+        const res = await this.db.query(
+            `SELECT * FROM member_action_log WHERE group_id = $1 AND user_id = $2 ORDER BY performed_at DESC LIMIT 50`,
+            [groupId, userId]
+        );
+        return res.rows;
+    }
+
+    // Deshace una entrada de member_action_log según su action_type. Todo o nada:
+    // si el estado actual de cualquier cargo/allocation tocado ya no coincide con
+    // el snapshot "after" guardado (alguien pagó algo, se generaron cuotas nuevas,
+    // etc.), se aborta la transacción completa sin modificar nada.
+    async undoMemberAction(actionLogId: string, undoneBy?: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            const logRes = await client.query('SELECT * FROM member_action_log WHERE id = $1 FOR UPDATE', [actionLogId]);
+            if (logRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                throw new NotFoundException('Registro de acción no encontrado');
+            }
+            const log = logRes.rows[0];
+            if (log.undone_at) {
+                await client.query('ROLLBACK');
+                throw new ConflictException('Esta acción ya fue deshecha anteriormente.');
+            }
+            const snapshot = log.snapshot;
+
+            if (log.action_type === 'delete_pending_fees') {
+                await this.undoDeletePendingFees(client, snapshot);
+            } else if (log.action_type === 'waive_interest') {
+                await this.undoWaiveInterest(client, snapshot);
+            } else if (log.action_type === 'settle_savings') {
+                await this.undoSettleSavings(client, snapshot);
+            } else {
+                await client.query('ROLLBACK');
+                throw new ConflictException(`Tipo de acción desconocido: ${log.action_type}`);
+            }
+
+            await client.query(
+                `UPDATE member_action_log SET undone_at = NOW(), undone_by = $1 WHERE id = $2`,
+                [undoneBy || null, actionLogId]
+            );
+
+            await client.query('COMMIT');
+            return { success: true };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    private async undoDeletePendingFees(client: PoolClient, snapshot: { charges: any[] }) {
+        for (const charge of snapshot.charges) {
+            const conflictRes = await client.query(
+                `SELECT 1 FROM charges WHERE group_id = $1 AND user_id = $2 AND period = $3 AND type = $4 AND id != $5`,
+                [charge.group_id, charge.user_id, charge.period, charge.type, charge.id]
+            );
+            if (conflictRes.rows.length > 0) {
+                throw new ConflictException(
+                    `No se puede deshacer: ya existe otro cargo de tipo '${charge.type}' para el periodo ${charge.period} de este socio (se generaron cuotas nuevas desde que se eliminó).`
+                );
+            }
+        }
+        for (const charge of snapshot.charges) {
+            await client.query(
+                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+                [
+                    charge.id, charge.group_id, charge.user_id, charge.type, charge.amount, charge.due_date,
+                    charge.period, charge.status, charge.paid_at, charge.paid_amount, charge.fine_amount,
+                    charge.notes, charge.created_at, charge.updated_at, charge.voucher_url, charge.loan_id,
+                    charge.interest_waived,
+                ]
+            );
+        }
+    }
+
+    private async undoWaiveInterest(client: PoolClient, snapshot: { loanId: string; charges: any[] }) {
+        for (const c of snapshot.charges) {
+            const currentRes = await client.query('SELECT amount, status, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [c.id]);
+            if (currentRes.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: la cuota ${c.id} ya no existe.`);
+            }
+            const current = currentRes.rows[0];
+            const matches = roundCents(parseFloat(current.amount)) === roundCents(c.amountAfter)
+                && current.status === c.statusAfter
+                && roundCents(parseFloat(current.paid_amount || 0)) === roundCents(c.paidAmountAfter);
+            if (!matches) {
+                throw new ConflictException(
+                    `No se puede deshacer: la cuota ${c.id} cambió desde que se condonó el interés (ej. se registró un pago). Estado actual distinto al esperado.`
+                );
+            }
+        }
+        for (const c of snapshot.charges) {
+            const newStatus = roundCents(c.paidAmountAfter) >= roundCents(c.amountBefore) ? 'paid' : (c.paidAmountAfter > 0 ? 'partial' : 'pending');
+            await client.query(
+                `UPDATE charges SET amount = $1, interest_waived = false, status = $2, updated_at = NOW() WHERE id = $3`,
+                [c.amountBefore.toFixed(2), newStatus, c.id]
+            );
+        }
+    }
+
+    private async undoSettleSavings(client: PoolClient, snapshot: { allocationChanges: any[]; insertedAllocationIds: string[]; chargeChanges: any[] }) {
+        // 1. Validar que nada haya cambiado desde la liquidación: cada allocation
+        //    modificada debe seguir en su valor "after", cada allocation insertada debe
+        //    seguir existiendo, y cada cargo tocado debe seguir en su estado "after".
+        for (const a of snapshot.allocationChanges) {
+            const res = await client.query('SELECT amount FROM voucher_allocations WHERE id = $1 FOR UPDATE', [a.allocationId]);
+            if (res.rows.length === 0 || roundCents(parseFloat(res.rows[0].amount)) !== roundCents(a.amountAfter)) {
+                throw new ConflictException(`No se puede deshacer: un comprobante reasignado en esta liquidación ya no está en el estado esperado (fue tocado por otra operación).`);
+            }
+        }
+        for (const id of snapshot.insertedAllocationIds) {
+            const res = await client.query('SELECT 1 FROM voucher_allocations WHERE id = $1 FOR UPDATE', [id]);
+            if (res.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: parte del dinero movido en esta liquidación ya fue reasignado de nuevo por otra operación.`);
+            }
+        }
+        for (const c of snapshot.chargeChanges) {
+            const res = await client.query('SELECT paid_amount, status, fine_amount FROM charges WHERE id = $1 FOR UPDATE', [c.id]);
+            if (res.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: la cuota ${c.id} ya no existe.`);
+            }
+            const current = res.rows[0];
+            const fineMatches = c.fineAmountAfter === undefined || roundCents(parseFloat(current.fine_amount || 0)) === roundCents(c.fineAmountAfter);
+            const matches = roundCents(parseFloat(current.paid_amount || 0)) === roundCents(c.paidAmountAfter)
+                && current.status === c.statusAfter
+                && fineMatches;
+            if (!matches) {
+                throw new ConflictException(`No se puede deshacer: la cuota ${c.id} cambió desde que se liquidó (ej. se registró un pago nuevo). No se modificó nada.`);
+            }
+        }
+
+        // 2. Todo coincide: revertir. Borrar las allocations insertadas, restaurar las
+        //    modificadas a su monto original, y restaurar cada cargo a su estado previo.
+        if (snapshot.insertedAllocationIds.length > 0) {
+            await client.query('DELETE FROM voucher_allocations WHERE id = ANY($1::uuid[])', [snapshot.insertedAllocationIds]);
+        }
+        for (const a of snapshot.allocationChanges) {
+            await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [a.amountBefore.toFixed(2), a.allocationId]);
+        }
+        for (const c of snapshot.chargeChanges) {
+            if (c.fineAmountBefore !== undefined) {
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_amount = $3, paid_at = $4, updated_at = NOW() WHERE id = $5`,
+                    [c.paidAmountBefore.toFixed(2), c.statusBefore, c.fineAmountBefore.toFixed(2), c.paidAtBefore, c.id]
+                );
+            } else {
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, status = $2, updated_at = NOW() WHERE id = $3`,
+                    [c.paidAmountBefore.toFixed(2), c.statusBefore, c.id]
+                );
+            }
         }
     }
 

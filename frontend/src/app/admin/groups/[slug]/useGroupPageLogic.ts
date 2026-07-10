@@ -882,6 +882,28 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    // Panel de Suspensión (Fase 5): deshace una acción registrada en
+    // member_action_log (eliminar aportes, condonar interés o liquidar con
+    // ahorro). El backend rechaza (todo o nada) si algo cambió desde entonces.
+    const handleUndoMemberAction = async (memberId: string, actionId: string) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/actions/${actionId}/undo`, {
+                method: 'POST'
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error deshaciendo la acción');
+            }
+            toast.success('Acción deshecha correctamente.');
+            await fetchAllData(false);
+            return { success: true };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error deshaciendo la acción');
+            return { success: false };
+        }
+    };
+
     // --- LOANS LOGIC ---
     const fetchLoans = async () => {
         if (!params.slug) return;
@@ -1450,6 +1472,7 @@ export const useGroupPageLogic = () => {
         handleDeletePendingFees,
         handleWaiveLoanInterest,
         handleSettleMemberSavings,
+        handleUndoMemberAction,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,
 
