@@ -81,6 +81,7 @@ export default function GroupDetailPage() {
         handleDeletePendingFees,
         handleWaiveLoanInterest,
         handleSettleMemberSavings,
+        handleUndoMemberAction,
 
         showChargeDeleteConfirm,
         setShowChargeDeleteConfirm,
@@ -260,6 +261,7 @@ export default function GroupDetailPage() {
                         />
                     ) : activeTab === 'suspension' ? (
                         <SuspensionTab
+                            groupId={group.id}
                             members={group.members}
                             fees={fees}
                             loans={loans}
@@ -270,6 +272,7 @@ export default function GroupDetailPage() {
                             handleDeletePendingFees={handleDeletePendingFees}
                             handleWaiveLoanInterest={handleWaiveLoanInterest}
                             handleSettleMemberSavings={handleSettleMemberSavings}
+                            handleUndoMemberAction={handleUndoMemberAction}
                         />
                     ) : null}
                 </div>

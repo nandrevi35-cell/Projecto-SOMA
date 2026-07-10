@@ -282,7 +282,7 @@ export class LoansService {
     // es la que getGlobalCollections/getMonthlyMetrics/getInterestDistribution
     // (charges.service.ts) usan para dejar de contar ese interés. Cuotas ya
     // pagadas no se tocan: el interés que ya se cobró, se cobró.
-    async waiveLoanInterest(loanId: string) {
+    async waiveLoanInterest(loanId: string, performedBy?: string) {
         const client = await this.db.getPool().connect();
         try {
             await client.query('BEGIN');
@@ -302,13 +302,17 @@ export class LoansService {
             const capitalPerMonth = roundCents(parseFloat(loan.amount) / termMonths);
 
             const chargesRes = await client.query(
-                `SELECT id, paid_amount FROM charges
+                `SELECT id, amount, paid_amount FROM charges
                  WHERE loan_id = $1 AND type = 'loan_payment' AND status IN ('pending', 'partial')
                  FOR UPDATE`,
                 [loanId]
             );
 
             let waivedCount = 0;
+            // Snapshot para poder deshacer (Fase 5): amountBefore es lo que hay que
+            // restaurar; el resto ("after") es lo que se valida antes de deshacer para
+            // detectar si algo cambió sobre esta cuota desde que se condonó.
+            const touchedCharges: any[] = [];
             for (const charge of chargesRes.rows) {
                 const paidAmount = roundCents(parseFloat(charge.paid_amount || '0'));
                 const newStatus = paidAmount >= capitalPerMonth ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
@@ -316,7 +320,22 @@ export class LoansService {
                     `UPDATE charges SET amount = $1, interest_waived = true, status = $2, updated_at = NOW() WHERE id = $3`,
                     [capitalPerMonth.toFixed(2), newStatus, charge.id]
                 );
+                touchedCharges.push({
+                    id: charge.id,
+                    amountBefore: parseFloat(charge.amount),
+                    amountAfter: capitalPerMonth,
+                    statusAfter: newStatus,
+                    paidAmountAfter: paidAmount,
+                });
                 waivedCount++;
+            }
+
+            if (touchedCharges.length > 0) {
+                await client.query(
+                    `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
+                     VALUES ($1, $2, 'waive_interest', $3, $4)`,
+                    [loan.group_id, loan.user_id, JSON.stringify({ loanId, charges: touchedCharges }), performedBy || null]
+                );
             }
 
             await client.query('COMMIT');

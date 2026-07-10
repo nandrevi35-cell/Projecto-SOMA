@@ -138,8 +138,12 @@ export class ChargesController {
 
     @Roles('admin')
     @Delete('group/:groupId/member/:userId/pending-fees')
-    deletePendingFeesForMember(@Param('groupId') groupId: string, @Param('userId') userId: string) {
-        return this.chargesService.deletePendingFeesForMember(groupId, userId);
+    deletePendingFeesForMember(
+        @Param('groupId') groupId: string,
+        @Param('userId') userId: string,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.deletePendingFeesForMember(groupId, userId, currentUser.sub);
     }
 
     @Roles('admin')
@@ -151,6 +155,21 @@ export class ChargesController {
         @CurrentUser() currentUser: AuthUser,
     ) {
         return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub);
+    }
+
+    @Roles('admin')
+    @Get('group/:groupId/member/:userId/actions')
+    getMemberActionLog(@Param('groupId') groupId: string, @Param('userId') userId: string) {
+        return this.chargesService.getMemberActionLog(groupId, userId);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/member/:userId/actions/:actionId/undo')
+    undoMemberAction(
+        @Param('actionId') actionId: string,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.undoMemberAction(actionId, currentUser.sub);
     }
 
     @Roles('admin')
