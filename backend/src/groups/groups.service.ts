@@ -340,13 +340,19 @@ export class GroupsService {
         }
 
         try {
+            // El booleano `suspended` va en su propio parámetro ($5) en vez de reusar
+            // $1 dentro del CASE WHEN -- reusar un parámetro tanto en SET status = $1
+            // (tipado varchar por la columna) como en una comparación CASE WHEN $1 =
+            // 'texto' le hace perder a Postgres el tipo consistente y tira
+            // "inconsistent types deduced for parameter $1" (mismo bug real que dejó
+            // notification_logs atascado en 'queued', ver PRs #36-38).
             await this.db.query(
                 `UPDATE group_members
                  SET status = $1,
-                     suspended_at = CASE WHEN $1 = 'suspended' THEN NOW() ELSE NULL END,
-                     suspended_reason = CASE WHEN $1 = 'suspended' THEN $2 ELSE NULL END
+                     suspended_at = CASE WHEN $5 THEN NOW() ELSE NULL END,
+                     suspended_reason = CASE WHEN $5 THEN $2 ELSE NULL END
                  WHERE group_id = $3 AND user_id = $4`,
-                [suspended ? 'suspended' : 'active', reason || null, groupId, userId]
+                [suspended ? 'suspended' : 'active', reason || null, groupId, userId, suspended]
             );
             return { success: true };
         } catch (error) {
