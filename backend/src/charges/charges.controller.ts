@@ -137,6 +137,12 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @Delete('group/:groupId/member/:userId/pending-fees')
+    deletePendingFeesForMember(@Param('groupId') groupId: string, @Param('userId') userId: string) {
+        return this.chargesService.deletePendingFeesForMember(groupId, userId);
+    }
+
+    @Roles('admin')
     @Patch('group/:groupId/period/:period/due-date')
     updateDueDateByPeriod(
         @Param('groupId') groupId: string,

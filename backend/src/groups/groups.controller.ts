@@ -3,7 +3,7 @@ import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
 
 @Controller('groups')
 export class GroupsController {
@@ -90,6 +90,16 @@ export class GroupsController {
         @Body() body: SetGroupAdminDto
     ) {
         return this.groupsService.setGroupAdmin(groupId, userId, body.isGroupAdmin);
+    }
+
+    @Roles('admin')
+    @Post(':id/members/:userId/suspension')
+    setMemberSuspension(
+        @Param('id') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: SetMemberSuspensionDto
+    ) {
+        return this.groupsService.setMemberSuspension(groupId, userId, body.suspended, body.reason);
     }
 
     @Roles('admin')

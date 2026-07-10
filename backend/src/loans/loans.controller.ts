@@ -42,4 +42,10 @@ export class LoansController {
     async restructureLoan(@Param('id') id: string, @Body() body: RestructureLoanDto) {
         return this.loansService.restructureLoan(id, body.newTermMonths);
     }
+
+    @Roles('admin')
+    @Post(':id/waive-interest')
+    async waiveLoanInterest(@Param('id') id: string) {
+        return this.loansService.waiveLoanInterest(id);
+    }
 }

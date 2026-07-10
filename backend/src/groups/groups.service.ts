@@ -158,7 +158,10 @@ export class GroupsService {
                             'family_head_id', gm.family_head_id,
                             'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END,
                             'notification_mode', gm.notification_mode,
-                            'is_group_admin', gm.is_group_admin
+                            'is_group_admin', gm.is_group_admin,
+                            'status', gm.status,
+                            'suspended_at', gm.suspended_at,
+                            'suspended_reason', gm.suspended_reason
                         ) ORDER BY u.second_name ASC
                     ) FILTER (WHERE u.id IS NOT NULL), 
                     '[]'
@@ -318,6 +321,37 @@ export class GroupsService {
         } catch (error) {
             console.error('Error setting group admin:', error);
             throw new BadRequestException('Error al asignar administrador de grupo');
+        }
+    }
+
+    // Suspensión de socio: estado persistente (no borra membresía ni historial) que
+    // sirve de freno explícito para generación de cuotas (generateFees / el route
+    // Next.js de fees) y notificaciones (resolveMessages en
+    // notification-automation.service.ts) -- ambos deben excluir status='suspended'.
+    async setMemberSuspension(slugOrId: string, userId: string, suspended: boolean, reason?: string) {
+        if (!slugOrId || !userId) throw new BadRequestException('Datos incompletos');
+
+        let groupId = slugOrId;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+        if (!isUuid) {
+            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
+            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
+            groupId = groupRes.rows[0].id;
+        }
+
+        try {
+            await this.db.query(
+                `UPDATE group_members
+                 SET status = $1,
+                     suspended_at = CASE WHEN $1 = 'suspended' THEN NOW() ELSE NULL END,
+                     suspended_reason = CASE WHEN $1 = 'suspended' THEN $2 ELSE NULL END
+                 WHERE group_id = $3 AND user_id = $4`,
+                [suspended ? 'suspended' : 'active', reason || null, groupId, userId]
+            );
+            return { success: true };
+        } catch (error) {
+            console.error('Error setting member suspension:', error);
+            throw new BadRequestException('Error al actualizar el estado de suspensión');
         }
     }
 
