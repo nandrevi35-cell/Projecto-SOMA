@@ -158,6 +158,17 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @Post('group/:groupId/member/:userId/settle-family-savings')
+    settleFamilySavings(
+        @Param('groupId') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: SettleMemberSavingsDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.settleFamilySavings(groupId, userId, body.asOfDate, currentUser.sub);
+    }
+
+    @Roles('admin')
     @Get('group/:groupId/member/:userId/actions')
     getMemberActionLog(@Param('groupId') groupId: string, @Param('userId') userId: string) {
         return this.chargesService.getMemberActionLog(groupId, userId);

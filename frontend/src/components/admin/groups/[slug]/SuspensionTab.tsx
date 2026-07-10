@@ -21,12 +21,13 @@ interface SuspensionTabProps {
     handleDeletePendingFees: (memberId: string) => Promise<{ success: boolean }>;
     handleWaiveLoanInterest: (loanId: string) => Promise<{ success: boolean }>;
     handleSettleMemberSavings: (memberId: string) => Promise<{ success: boolean; applied?: number }>;
+    handleSettleFamilySavings: (anchorMemberId: string) => Promise<{ success: boolean; applied?: number }>;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
 }
 
 interface MemberAction {
     id: string;
-    action_type: 'delete_pending_fees' | 'waive_interest' | 'settle_savings';
+    action_type: 'delete_pending_fees' | 'waive_interest' | 'settle_savings' | 'settle_family_savings';
     performed_by: string | null;
     performed_at: string;
     undone_at: string | null;
@@ -36,6 +37,7 @@ const ACTION_LABELS: Record<string, string> = {
     delete_pending_fees: 'Eliminó aportes pendientes',
     waive_interest: 'Condonó interés de préstamo',
     settle_savings: 'Liquidó con ahorro',
+    settle_family_savings: 'Liquidó con ahorro (familiar, cruzado)',
 };
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -44,14 +46,31 @@ const displayName = (m: Member) =>
     `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`
         .replace(/\s+/g, ' ').trim().toLowerCase();
 
-function useMemberSuspensionSummary(member: Member | null, fees: Fee[], loans: any[], groupConfig: any, currentTime: Date) {
-    return useMemo(() => {
-        if (!member) return null;
+// Mismo patrón plano que MemberPaymentPanel.tsx getFamilyInfo/getFamilyMembers:
+// jefe + dependientes directos, sin resolver cadenas de más de un nivel (no
+// existen hoy en ningún otro lugar de la app). Devuelve [member] solo si no
+// tiene relación familiar.
+function getFamilyMembers(memberId: string, allMembers: Member[]): Member[] {
+    const member = allMembers.find(m => m.id === memberId);
+    if (!member) return [];
+    const isHead = allMembers.some(m => m.family_head_id === member.id);
+    const dependents = allMembers.filter(m => m.family_head_id === member.id);
+    const head = member.family_head_id ? allMembers.find(m => m.id === member.family_head_id) : null;
+    if (isHead) return [member, ...dependents];
+    if (head) {
+        const allDependents = allMembers.filter(m => m.family_head_id === head.id);
+        return [head, ...allDependents];
+    }
+    return [member];
+}
 
-        const memberFees = fees.filter(f => f.user_id === member.id);
-        const memberLoans = loans.filter((l: any) => l.user_id === member.id);
+// Extraído de useMemberSuspensionSummary para poder computar el mismo desglose
+// por cada miembro de una familia y sumarlos (useFamilySuspensionSummary).
+function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], groupConfig: any, currentTime: Date) {
+    const memberFees = fees.filter(f => f.user_id === member.id);
+    const memberLoans = loans.filter((l: any) => l.user_id === member.id);
 
-        const result = {
+    const result = {
             fee: { pending: 0, pendingCount: 0, favor: 0 },
             agasajo: { pending: 0, pendingCount: 0, favor: 0 },
             adminFee: { pending: 0, pendingCount: 0 },
@@ -142,14 +161,51 @@ function useMemberSuspensionSummary(member: Member | null, fees: Fee[], loans: a
 
         const loansWithPendingInterest = memberLoans
             .filter((l: any) => (l.status === 'active' || l.status === 'approved') && loanInterestByLoan[l.id] > 0)
-            .map((l: any) => ({ ...l, pendingInterest: loanInterestByLoan[l.id] }));
+            .map((l: any) => ({ ...l, pendingInterest: loanInterestByLoan[l.id], ownerName: displayName(member), ownerId: member.id }));
 
-        return { ...result, totalPending, totalFavor, net: totalFavor - totalPending, loansWithPendingInterest };
+    return { ...result, totalPending, totalFavor, net: totalFavor - totalPending, loansWithPendingInterest };
+}
+
+function useMemberSuspensionSummary(member: Member | null, fees: Fee[], loans: any[], groupConfig: any, currentTime: Date) {
+    return useMemo(() => {
+        if (!member) return null;
+        return computeMemberSuspension(member, fees, loans, groupConfig, currentTime);
     }, [member, fees, loans, groupConfig, currentTime]);
 }
 
+// Suma el desglose de computeMemberSuspension a través de todos los miembros de
+// una familia -- mismos campos que el resumen individual, más un desglose por
+// socio (memberBreakdown) para mostrar transparencia en la vista conjunta.
+function useFamilySuspensionSummary(familyMembers: Member[], fees: Fee[], loans: any[], groupConfig: any, currentTime: Date) {
+    return useMemo(() => {
+        if (familyMembers.length === 0) return null;
+
+        const perMember = familyMembers.map(m => ({ member: m, summary: computeMemberSuspension(m, fees, loans, groupConfig, currentTime) }));
+
+        const sum = (key: 'pending' | 'favor', bucket: 'fee' | 'agasajo' | 'adminFee' | 'loanCapital' | 'loanInterest' | 'fines') =>
+            perMember.reduce((acc, p) => acc + ((p.summary as any)[bucket]?.[key] || 0), 0);
+        const sumCount = (bucket: 'fee' | 'agasajo' | 'adminFee' | 'loanCapital' | 'loanInterest' | 'fines') =>
+            perMember.reduce((acc, p) => acc + ((p.summary as any)[bucket]?.pendingCount || 0), 0);
+
+        const result = {
+            fee: { pending: sum('pending', 'fee'), pendingCount: sumCount('fee'), favor: sum('favor', 'fee') },
+            agasajo: { pending: sum('pending', 'agasajo'), pendingCount: sumCount('agasajo'), favor: sum('favor', 'agasajo') },
+            adminFee: { pending: sum('pending', 'adminFee'), pendingCount: sumCount('adminFee') },
+            loanCapital: { pending: sum('pending', 'loanCapital'), pendingCount: sumCount('loanCapital') },
+            loanInterest: { pending: sum('pending', 'loanInterest'), pendingCount: sumCount('loanInterest') },
+            fines: { pending: sum('pending', 'fines'), pendingCount: sumCount('fines') },
+        };
+        const totalPending = perMember.reduce((acc, p) => acc + p.summary.totalPending, 0);
+        const totalFavor = perMember.reduce((acc, p) => acc + p.summary.totalFavor, 0);
+        const loansWithPendingInterest = perMember.flatMap(p => p.summary.loansWithPendingInterest);
+        const memberBreakdown = perMember.map(p => ({ member: p.member, net: p.summary.net }));
+
+        return { ...result, totalPending, totalFavor, net: totalFavor - totalPending, loansWithPendingInterest, memberBreakdown };
+    }, [familyMembers, fees, loans, groupConfig, currentTime]);
+}
+
 export default function SuspensionTab({
-    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleUndoMemberAction
+    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleSettleFamilySavings, handleUndoMemberAction
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -158,10 +214,13 @@ export default function SuspensionTab({
     const [saving, setSaving] = useState(false);
     const [waivingLoanId, setWaivingLoanId] = useState<string | null>(null);
     const [confirmWaiveLoanId, setConfirmWaiveLoanId] = useState<string | null>(null);
+    const [confirmWaiveAll, setConfirmWaiveAll] = useState(false);
+    const [waivingAll, setWaivingAll] = useState(false);
     const [actions, setActions] = useState<MemberAction[]>([]);
     const [loadingActions, setLoadingActions] = useState(false);
     const [confirmUndoActionId, setConfirmUndoActionId] = useState<string | null>(null);
     const [undoingActionId, setUndoingActionId] = useState<string | null>(null);
+    const [familyMode, setFamilyMode] = useState(false);
 
     const filteredMembers = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -172,14 +231,29 @@ export default function SuspensionTab({
 
     const selectedMember = members.find(m => m.id === selectedId) || null;
     const summary = useMemberSuspensionSummary(selectedMember, fees, loans, groupConfig, currentTime);
+    const familyMembers = useMemo(
+        () => selectedMember ? getFamilyMembers(selectedMember.id, members) : [],
+        [selectedMember, members]
+    );
+    const hasFamily = familyMembers.length > 1;
+    const familySummary = useFamilySuspensionSummary(hasFamily ? familyMembers : [], fees, loans, groupConfig, currentTime);
+    const activeFamilyMode = familyMode && hasFamily;
+    const activeSummary = activeFamilyMode ? familySummary : summary;
     const isSuspended = selectedMember?.status === 'suspended';
 
-    const fetchActions = async (memberId: string) => {
+    // En modo familia se combina el Historial de TODOS los miembros -- una
+    // liquidación cruzada queda guardada solo bajo el socio "ancla" desde el que
+    // se disparó, así que verla desde el perfil de otro miembro de la familia
+    // requiere traer las acciones de todos y mezclarlas.
+    const fetchActions = async (memberIds: string[]) => {
         setLoadingActions(true);
         try {
-            const res = await fetch(`/api/admin/charges/group/${groupId}/member/${memberId}/actions`);
-            const data = await res.json();
-            setActions(Array.isArray(data) ? data : []);
+            const results = await Promise.all(memberIds.map(id =>
+                fetch(`/api/admin/charges/group/${groupId}/member/${id}/actions`).then(r => r.json())
+            ));
+            const merged = results.flatMap(d => Array.isArray(d) ? d : []);
+            merged.sort((a, b) => new Date(b.performed_at).getTime() - new Date(a.performed_at).getTime());
+            setActions(merged);
         } catch (e) {
             console.error('Error cargando historial de acciones:', e);
             setActions([]);
@@ -188,24 +262,42 @@ export default function SuspensionTab({
         }
     };
 
+    const historyScopeIds = activeFamilyMode ? familyMembers.map(m => m.id) : (selectedMember ? [selectedMember.id] : []);
+
     useEffect(() => {
-        if (selectedMember) fetchActions(selectedMember.id);
+        if (selectedMember) fetchActions(historyScopeIds);
         else setActions([]);
-    }, [selectedMember?.id]);
+    }, [selectedMember?.id, activeFamilyMode]);
 
     const handleConfirm = async () => {
         if (!selectedMember || !confirmAction) return;
         setSaving(true);
-        const res = confirmAction === 'delete-fees'
-            ? await handleDeletePendingFees(selectedMember.id)
-            : confirmAction === 'settle-savings'
-                ? await handleSettleMemberSavings(selectedMember.id)
-                : await handleSetMemberSuspension(selectedMember.id, confirmAction === 'suspend', reason.trim() || undefined);
+        let res: { success: boolean };
+        if (confirmAction === 'delete-fees') {
+            if (activeFamilyMode) {
+                const results = await Promise.all(familyMembers.map(m => handleDeletePendingFees(m.id)));
+                res = { success: results.every(r => r.success) };
+            } else {
+                res = await handleDeletePendingFees(selectedMember.id);
+            }
+        } else if (confirmAction === 'settle-savings') {
+            res = activeFamilyMode
+                ? await handleSettleFamilySavings(selectedMember.id)
+                : await handleSettleMemberSavings(selectedMember.id);
+        } else {
+            const targetState = confirmAction === 'suspend';
+            if (activeFamilyMode) {
+                const results = await Promise.all(familyMembers.map(m => handleSetMemberSuspension(m.id, targetState, reason.trim() || undefined)));
+                res = { success: results.every(r => r.success) };
+            } else {
+                res = await handleSetMemberSuspension(selectedMember.id, targetState, reason.trim() || undefined);
+            }
+        }
         setSaving(false);
         if (res.success) {
             setConfirmAction(null);
             setReason('');
-            if (confirmAction === 'delete-fees' || confirmAction === 'settle-savings') fetchActions(selectedMember.id);
+            if (confirmAction === 'delete-fees' || confirmAction === 'settle-savings') fetchActions(historyScopeIds);
         }
     };
 
@@ -215,7 +307,18 @@ export default function SuspensionTab({
         const res = await handleWaiveLoanInterest(confirmWaiveLoanId);
         setWaivingLoanId(null);
         setConfirmWaiveLoanId(null);
-        if (res.success) fetchActions(selectedMember.id);
+        if (res.success) fetchActions(historyScopeIds);
+    };
+
+    // Condona el interés de TODOS los préstamos con interés pendiente listados
+    // en la vista actual (uno o varios, según haya o no modo familia activo).
+    const handleConfirmWaiveAll = async () => {
+        if (!activeSummary || activeSummary.loansWithPendingInterest.length === 0) return;
+        setWaivingAll(true);
+        const results = await Promise.all(activeSummary.loansWithPendingInterest.map((l: any) => handleWaiveLoanInterest(l.id)));
+        setWaivingAll(false);
+        setConfirmWaiveAll(false);
+        if (results.every(r => r.success)) fetchActions(historyScopeIds);
     };
 
     const handleConfirmUndo = async () => {
@@ -224,7 +327,7 @@ export default function SuspensionTab({
         const res = await handleUndoMemberAction(selectedMember.id, confirmUndoActionId);
         setUndoingActionId(null);
         setConfirmUndoActionId(null);
-        if (res.success) fetchActions(selectedMember.id);
+        if (res.success) fetchActions(historyScopeIds);
     };
 
     const Card = ({ icon: Icon, label, value, count, tone }: { icon: any; label: string; value: number; count?: number; tone: 'debt' | 'favor' | 'fine' }) => {
@@ -248,6 +351,8 @@ export default function SuspensionTab({
             </div>
         );
     };
+
+    const displaySummary = activeSummary || summary;
 
     return (
         <div className="animate-in fade-in duration-500 max-w-7xl mx-auto pb-8">
@@ -364,49 +469,95 @@ export default function SuspensionTab({
                                     onClick={() => isSuspended ? setConfirmAction('reactivate') : setConfirmAction('suspend')}
                                     className={`px-4 py-2.5 rounded-xl text-sm font-black transition-all ${isSuspended ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'}`}
                                 >
-                                    {isSuspended ? 'Reactivar socio' : 'Suspender socio'}
+                                    {activeFamilyMode
+                                        ? (isSuspended ? 'Reactivar familia' : 'Suspender familia')
+                                        : (isSuspended ? 'Reactivar socio' : 'Suspender socio')}
                                 </button>
                             )}
                         </div>
 
+                        {hasFamily && (
+                            <div className={`rounded-2xl border p-4 flex items-center justify-between gap-4 ${activeFamilyMode ? 'bg-indigo-50/60 border-indigo-200' : 'bg-white border-slate-200'}`}>
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className="flex -space-x-2 shrink-0">
+                                        {familyMembers.slice(0, 5).map(m => (
+                                            <div
+                                                key={m.id}
+                                                title={displayName(m)}
+                                                className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black border-2 border-white ${getAvatarColor(m.first_name, m.last_name)}`}
+                                            >
+                                                {(m.first_name?.[0] || '').toUpperCase()}{(m.last_name?.[0] || '').toUpperCase()}
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-black text-slate-700">Familia de {familyMembers.length} miembros</p>
+                                        <p className="text-[11px] font-semibold text-slate-400 truncate">
+                                            {familyMembers.map(displayName).join(' · ')}
+                                        </p>
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={() => setFamilyMode(v => !v)}
+                                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-black transition-all ${activeFamilyMode ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
+                                >
+                                    {activeFamilyMode ? 'Viendo análisis conjunto' : 'Ver análisis conjunto'}
+                                </button>
+                            </div>
+                        )}
+
                         <div>
                             <div className="flex items-center justify-between mb-3">
-                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">Valores Pendientes</h3>
-                                {summary.fee.pendingCount > 0 && (
+                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">
+                                    Valores Pendientes {activeFamilyMode ? '(familia)' : ''}
+                                </h3>
+                                {displaySummary.fee.pendingCount > 0 && (
                                     <button
                                         onClick={() => setConfirmAction('delete-fees')}
                                         className="flex items-center gap-1.5 text-[11px] font-bold text-rose-600 hover:text-rose-700 transition-colors"
                                     >
                                         <Trash2 className="w-3.5 h-3.5" />
-                                        Eliminar aportes pendientes
+                                        Eliminar aportes pendientes {activeFamilyMode ? '(familia)' : ''}
                                     </button>
                                 )}
                             </div>
                             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                                <Card icon={Wallet} label="Aportes" value={summary.fee.pending} count={summary.fee.pendingCount} tone="debt" />
-                                <Card icon={Gift} label="Agasajo" value={summary.agasajo.pending} count={summary.agasajo.pendingCount} tone="debt" />
-                                <Card icon={Briefcase} label="Administrativo" value={summary.adminFee.pending} count={summary.adminFee.pendingCount} tone="debt" />
-                                <Card icon={Landmark} label="Capital Préstamos" value={summary.loanCapital.pending} count={summary.loanCapital.pendingCount} tone="debt" />
-                                <Card icon={Percent} label="Interés Préstamos" value={summary.loanInterest.pending} count={summary.loanInterest.pendingCount} tone="debt" />
-                                <Card icon={AlertTriangle} label="Multas" value={summary.fines.pending} count={summary.fines.pendingCount} tone="fine" />
+                                <Card icon={Wallet} label="Aportes" value={displaySummary.fee.pending} count={displaySummary.fee.pendingCount} tone="debt" />
+                                <Card icon={Gift} label="Agasajo" value={displaySummary.agasajo.pending} count={displaySummary.agasajo.pendingCount} tone="debt" />
+                                <Card icon={Briefcase} label="Administrativo" value={displaySummary.adminFee.pending} count={displaySummary.adminFee.pendingCount} tone="debt" />
+                                <Card icon={Landmark} label="Capital Préstamos" value={displaySummary.loanCapital.pending} count={displaySummary.loanCapital.pendingCount} tone="debt" />
+                                <Card icon={Percent} label="Interés Préstamos" value={displaySummary.loanInterest.pending} count={displaySummary.loanInterest.pendingCount} tone="debt" />
+                                <Card icon={AlertTriangle} label="Multas" value={displaySummary.fines.pending} count={displaySummary.fines.pendingCount} tone="fine" />
                             </div>
                         </div>
 
-                        {summary.loansWithPendingInterest.length > 0 && (
+                        {displaySummary.loansWithPendingInterest.length > 0 && (
                             <div>
-                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Préstamos Activos — Condonar Interés</h3>
+                                <div className="flex items-center justify-between mb-3">
+                                    <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">Préstamos Activos — Condonar Interés</h3>
+                                    {displaySummary.loansWithPendingInterest.length > 1 && (
+                                        <button
+                                            onClick={() => setConfirmWaiveAll(true)}
+                                            disabled={waivingAll}
+                                            className="text-[11px] font-bold text-amber-600 hover:text-amber-700 transition-colors disabled:opacity-50"
+                                        >
+                                            Condonar todos ({displaySummary.loansWithPendingInterest.length})
+                                        </button>
+                                    )}
+                                </div>
                                 <div className="space-y-2">
-                                    {summary.loansWithPendingInterest.map((loan: any) => (
+                                    {displaySummary.loansWithPendingInterest.map((loan: any) => (
                                         <div key={loan.id} className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
                                             <div>
                                                 <p className="text-sm font-black text-slate-700">Préstamo #{loan.id.split('-')[0]}</p>
                                                 <p className="text-xs font-semibold text-slate-400 mt-0.5">
+                                                    {activeFamilyMode ? `${loan.ownerName} · ` : ''}
                                                     Capital {fmt(Number(loan.amount))} · Interés pendiente {fmt(loan.pendingInterest)}
                                                 </p>
                                             </div>
                                             <button
                                                 onClick={() => setConfirmWaiveLoanId(loan.id)}
-                                                disabled={waivingLoanId === loan.id}
+                                                disabled={waivingLoanId === loan.id || waivingAll}
                                                 className="px-3.5 py-2 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-600 text-white transition-all disabled:opacity-50"
                                             >
                                                 Condonar interés
@@ -418,32 +569,34 @@ export default function SuspensionTab({
                         )}
 
                         <div>
-                            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Valores A Favor</h3>
+                            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Valores A Favor {activeFamilyMode ? '(familia)' : ''}</h3>
                             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                                <Card icon={PiggyBank} label="Aportes Ahorrados" value={summary.fee.favor} tone="favor" />
-                                <Card icon={Gift} label="Agasajo Pagado" value={summary.agasajo.favor} tone="favor" />
+                                <Card icon={PiggyBank} label="Aportes Ahorrados" value={displaySummary.fee.favor} tone="favor" />
+                                <Card icon={Gift} label="Agasajo Pagado" value={displaySummary.agasajo.favor} tone="favor" />
                             </div>
                         </div>
 
                         <div className="bg-slate-900 rounded-2xl p-5 flex items-center justify-between gap-4">
                             <div>
-                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Neto (A favor − Pendiente)</p>
-                                <p className={`text-2xl font-black tracking-tighter mt-1 ${summary.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {summary.net >= 0 ? '+' : ''}{fmt(summary.net)}
+                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                    Neto {activeFamilyMode ? 'Familiar' : ''} (A favor − Pendiente)
+                                </p>
+                                <p className={`text-2xl font-black tracking-tighter mt-1 ${displaySummary.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {displaySummary.net >= 0 ? '+' : ''}{fmt(displaySummary.net)}
                                 </p>
                                 <p className="text-xs text-slate-400 max-w-[280px] mt-1.5">
-                                    {summary.net >= 0
-                                        ? 'Si se liquida hoy, correspondería devolver este saldo al socio.'
-                                        : 'Si se liquida hoy, el socio aún tendría este saldo pendiente.'}
+                                    {displaySummary.net >= 0
+                                        ? 'Si se liquida hoy, correspondería devolver este saldo.'
+                                        : 'Si se liquida hoy, aún quedaría este saldo pendiente.'}
                                 </p>
                             </div>
-                            {summary.fee.favor + summary.agasajo.favor > 0 && summary.totalPending > 0 && (
+                            {displaySummary.fee.favor + displaySummary.agasajo.favor > 0 && displaySummary.totalPending > 0 && (
                                 <button
                                     onClick={() => setConfirmAction('settle-savings')}
                                     className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-black bg-emerald-500 hover:bg-emerald-600 text-white transition-all"
                                 >
                                     <ArrowLeftRight className="w-4 h-4" />
-                                    Liquidar con ahorro
+                                    {activeFamilyMode ? 'Liquidar con ahorro (cruzado)' : 'Liquidar con ahorro'}
                                 </button>
                             )}
                         </div>
@@ -451,12 +604,12 @@ export default function SuspensionTab({
                         <div>
                             <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-1.5">
                                 <History className="w-3.5 h-3.5" />
-                                Historial Reciente
+                                Historial Reciente {activeFamilyMode ? '(familia)' : ''}
                             </h3>
                             {loadingActions ? (
                                 <p className="text-sm text-slate-400">Cargando...</p>
                             ) : actions.length === 0 ? (
-                                <p className="text-sm text-slate-400">Sin acciones registradas para este socio.</p>
+                                <p className="text-sm text-slate-400">Sin acciones registradas.</p>
                             ) : (
                                 <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
                                     {actions.map(a => (
@@ -495,8 +648,10 @@ export default function SuspensionTab({
                 isOpen={confirmAction === 'reactivate'}
                 onClose={() => setConfirmAction(null)}
                 onConfirm={handleConfirm}
-                title="¿Reactivar socio?"
-                message={`${selectedMember ? displayName(selectedMember) : 'Este socio'} volverá a recibir cuotas y notificaciones normalmente.`}
+                title={activeFamilyMode ? '¿Reactivar a toda la familia?' : '¿Reactivar socio?'}
+                message={activeFamilyMode
+                    ? `${familyMembers.map(displayName).join(', ')} volverán a recibir cuotas y notificaciones normalmente.`
+                    : `${selectedMember ? displayName(selectedMember) : 'Este socio'} volverá a recibir cuotas y notificaciones normalmente.`}
                 type="success"
                 confirmText="Reactivar"
                 loading={saving}
@@ -506,8 +661,10 @@ export default function SuspensionTab({
                 isOpen={confirmAction === 'delete-fees'}
                 onClose={() => setConfirmAction(null)}
                 onConfirm={handleConfirm}
-                title="¿Eliminar aportes pendientes?"
-                message={`Se eliminarán ${summary?.fee.pendingCount || 0} aporte(s) pendiente(s) de ${selectedMember ? displayName(selectedMember) : 'este socio'} (${fmt(summary?.fee.pending || 0)}). Los aportes que ya tengan un pago aplicado no se eliminarán. Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más los toque.`}
+                title={activeFamilyMode ? '¿Eliminar aportes pendientes de la familia?' : '¿Eliminar aportes pendientes?'}
+                message={activeFamilyMode
+                    ? `Se eliminarán ${displaySummary?.fee.pendingCount || 0} aporte(s) pendiente(s) en total entre ${familyMembers.map(displayName).join(', ')} (${fmt(displaySummary?.fee.pending || 0)}). Los que ya tengan un pago aplicado no se eliminarán. Cada eliminación queda deshacible por separado en el Historial.`
+                    : `Se eliminarán ${displaySummary?.fee.pendingCount || 0} aporte(s) pendiente(s) de ${selectedMember ? displayName(selectedMember) : 'este socio'} (${fmt(displaySummary?.fee.pending || 0)}). Los aportes que ya tengan un pago aplicado no se eliminarán. Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más los toque.`}
                 type="danger"
                 confirmText="Eliminar"
                 loading={saving}
@@ -525,11 +682,24 @@ export default function SuspensionTab({
             />
 
             <ConfirmationModal
+                isOpen={confirmWaiveAll}
+                onClose={() => setConfirmWaiveAll(false)}
+                onConfirm={handleConfirmWaiveAll}
+                title="¿Condonar interés de todos estos préstamos?"
+                message={`Se condonará el interés pendiente de ${displaySummary?.loansWithPendingInterest.length || 0} préstamo(s)${activeFamilyMode ? ' entre los miembros de la familia' : ''} -- solo se seguirá cobrando el capital de cada uno. Cada condonación queda deshacible por separado en el Historial.`}
+                type="danger"
+                confirmText="Condonar todos"
+                loading={waivingAll}
+            />
+
+            <ConfirmationModal
                 isOpen={confirmAction === 'settle-savings'}
                 onClose={() => setConfirmAction(null)}
                 onConfirm={handleConfirm}
-                title="¿Liquidar deudas con el ahorro?"
-                message={`Se usarán ${fmt(Math.min(summary?.totalFavor || 0, summary?.totalPending || 0))} del ahorro ya cobrado de ${selectedMember ? displayName(selectedMember) : 'este socio'} para saldar sus deudas pendientes (de más antigua a más nueva). Esto puede reabrir como pendiente alguna cuota de aporte ya pagada de un mes anterior -- ese es el comportamiento esperado. ${(summary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (summary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor a devolver al socio (no se transfiere automáticamente).' : ''} Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más toque estos cargos.`}
+                title={activeFamilyMode ? '¿Liquidar deudas con ahorro cruzado entre la familia?' : '¿Liquidar deudas con el ahorro?'}
+                message={activeFamilyMode
+                    ? `Se usarán hasta ${fmt(Math.min(displaySummary?.totalFavor || 0, displaySummary?.totalPending || 0))} del ahorro ya cobrado ENTRE TODOS los miembros de la familia (${familyMembers.map(displayName).join(', ')}) para saldar las deudas pendientes de cualquiera de ellos, de más antigua a más nueva -- el dinero puede moverse de un miembro a otro. Esto puede reabrir como pendiente alguna cuota ya pagada de un mes anterior -- comportamiento esperado. ${(displaySummary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (displaySummary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor (no se transfiere automáticamente).' : ''} Se deshace como un solo lote desde el Historial, mientras nada más toque estos cargos.`
+                    : `Se usarán ${fmt(Math.min(displaySummary?.totalFavor || 0, displaySummary?.totalPending || 0))} del ahorro ya cobrado de ${selectedMember ? displayName(selectedMember) : 'este socio'} para saldar sus deudas pendientes (de más antigua a más nueva). Esto puede reabrir como pendiente alguna cuota de aporte ya pagada de un mes anterior -- ese es el comportamiento esperado. ${(displaySummary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (displaySummary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor a devolver al socio (no se transfiere automáticamente).' : ''} Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más toque estos cargos.`}
                 type="danger"
                 confirmText="Liquidar"
                 loading={saving}
