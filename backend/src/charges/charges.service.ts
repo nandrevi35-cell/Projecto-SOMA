@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig } from '../notifications/fine-utils';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -422,6 +423,183 @@ export class ChargesService {
         }
         await this.db.query('DELETE FROM charges WHERE id = $1', [chargeId]);
         return { success: true };
+    }
+
+    // Panel de Suspensión (Fase 4): compensa el ahorro consolidado de un socio
+    // (fee/agasajo con status='paid') contra sus deudas pendientes (fee/agasajo/
+    // adminFee/loan_payment) REASIGNANDO las voucher_allocations existentes en vez
+    // de crear un pago nuevo. Es la única forma de no inflar getGlobalCollections/
+    // getLiquidity: ese dinero YA fue contado como recaudado en su tipo original
+    // (fee/agasajo); crear un voucher nuevo por el mismo valor para "pagar" la
+    // deuda lo contaría dos veces. Al mover la allocation, el total
+    // SUM(voucher_allocations) del grupo no cambia -- solo se reclasifica de qué
+    // cargo se considera cubierto. Esto puede reabrir una cuota de un mes ya
+    // cerrado como 'partial'/'pending' (comportamiento esperado y confirmado).
+    async settleMemberSavings(groupId: string, userId: string, asOfDate?: string, settledBy?: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+            const groupConfig = groupRes.rows[0]?.modules_config || {};
+            const now = asOfDate ? new Date(asOfDate) : new Date();
+
+            const chargesRes = await client.query(
+                `SELECT c.*, l.amount as loan_amount, l.interest_rate as loan_interest_rate
+                 FROM charges c
+                 LEFT JOIN loans l ON l.id = c.loan_id
+                 WHERE c.group_id = $1 AND c.user_id = $2
+                 FOR UPDATE OF c`,
+                [groupId, userId]
+            );
+
+            const sources = chargesRes.rows
+                .filter((c: any) => ['fee', 'agasajo'].includes(c.type) && c.status === 'paid')
+                .sort((a: any, b: any) => String(a.period || '').localeCompare(String(b.period || '')))
+                .map((c: any) => ({ charge: c, remaining: roundCents(parseFloat(c.amount)) }));
+
+            const targets = chargesRes.rows
+                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+                .map((c: any) => {
+                    const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
+                    let fine = 0;
+                    if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date }, now)) {
+                        const days = calculateDaysOverdue(new Date(c.due_date), now);
+                        const fineConfig = getFineConfig(c.type, groupConfig);
+                        let fineBase = remainingBase;
+                        if (c.type === 'loan_payment' && c.loan_amount && Number(c.loan_amount) > 0) {
+                            fineBase = Number(c.loan_amount) * (Number(c.loan_interest_rate) / 100);
+                        }
+                        fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
+                    }
+                    return { charge: c, owed: roundCents(remainingBase + fine), fine, remainingBase };
+                })
+                .filter((t: any) => t.owed > 0);
+
+            const favorBefore = roundCents(sources.reduce((s: number, x: any) => s + x.remaining, 0));
+            const debtBefore = roundCents(targets.reduce((s: number, x: any) => s + x.owed, 0));
+            const netAfter = roundCents(favorBefore - debtBefore);
+            const offsetBudget = roundCents(Math.min(favorBefore, debtBefore));
+
+            if (offsetBudget <= 0) {
+                await client.query('ROLLBACK');
+                return { applied: 0, favorBefore, debtBefore, netAfter, touchedSources: [], touchedTargets: [] };
+            }
+
+            const loadAllocs = async (chargeId: string) => {
+                const res = await client.query(
+                    `SELECT * FROM voucher_allocations WHERE charge_id = $1 ORDER BY created_at ASC FOR UPDATE`,
+                    [chargeId]
+                );
+                return res.rows;
+            };
+
+            let sIdx = 0, tIdx = 0;
+            let sourceLeft = sources[0]?.remaining || 0;
+            let targetLeft = targets[0]?.owed || 0;
+            let sourceAllocs: any[] = sources.length > 0 ? await loadAllocs(sources[0].charge.id) : [];
+            let allocIdx = 0;
+            let remainingBudget = offsetBudget;
+            let reclaimedFromCurrentSource = 0;
+
+            const touchedSources: any[] = [];
+            const touchedTargets: any[] = [];
+
+            const finalizeSource = async () => {
+                const src = sources[sIdx].charge;
+                const newPaid = roundCents(parseFloat(src.paid_amount || 0) - reclaimedFromCurrentSource);
+                const newStatus = newPaid >= parseFloat(src.amount) ? 'paid' : (newPaid > 0 ? 'partial' : 'pending');
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, status = $2, updated_at = NOW() WHERE id = $3`,
+                    [newPaid.toFixed(2), newStatus, src.id]
+                );
+                touchedSources.push({ id: src.id, type: src.type, period: src.period, reclaimed: reclaimedFromCurrentSource, newStatus });
+                reclaimedFromCurrentSource = 0;
+            };
+
+            const finalizeTarget = async () => {
+                const t = targets[tIdx];
+                const newPaid = roundCents(parseFloat(t.charge.paid_amount || 0) + t.owed);
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, fine_amount = $2, status = 'paid', paid_at = $3, updated_at = NOW() WHERE id = $4`,
+                    [newPaid.toFixed(2), t.fine.toFixed(2), now, t.charge.id]
+                );
+                touchedTargets.push({ id: t.charge.id, type: t.charge.type, period: t.charge.period, covered: t.owed, fine: t.fine });
+            };
+
+            while (remainingBudget > 0 && sIdx < sources.length && tIdx < targets.length) {
+                const chunk = roundCents(Math.min(sourceLeft, targetLeft, remainingBudget));
+                if (chunk <= 0) break;
+
+                let chunkLeft = chunk;
+                while (chunkLeft > 0 && allocIdx < sourceAllocs.length) {
+                    const alloc = sourceAllocs[allocIdx];
+                    const allocBase = roundCents(parseFloat(alloc.amount) - parseFloat(alloc.fine_amount || 0));
+                    if (allocBase <= 0) { allocIdx++; continue; }
+                    const take = roundCents(Math.min(allocBase, chunkLeft));
+
+                    if (take >= allocBase) {
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [(parseFloat(alloc.fine_amount || 0)).toFixed(2), alloc.id]);
+                        allocIdx++;
+                    } else {
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [(parseFloat(alloc.amount) - take).toFixed(2), alloc.id]);
+                    }
+
+                    await client.query(
+                        `INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount, created_at) VALUES ($1, $2, $3, 0, NOW())`,
+                        [alloc.voucher_id, targets[tIdx].charge.id, take.toFixed(2)]
+                    );
+
+                    chunkLeft = roundCents(chunkLeft - take);
+                }
+
+                // Si el cargo-fuente está 'paid' pero sus voucher_allocations no alcanzan
+                // a cubrir su `amount` (inconsistencia de datos preexistente), abortar en
+                // vez de mover menos dinero del que se registra como reclamado -- eso
+                // dejaría el cargo-destino marcado 'paid' sin respaldo real completo.
+                if (chunkLeft > 0) {
+                    throw new ConflictException(
+                        `Inconsistencia de datos: el cargo ${sources[sIdx].charge.id} está 'paid' pero sus comprobantes no cubren su monto. Liquidación abortada, no se modificó nada.`
+                    );
+                }
+
+                sourceLeft = roundCents(sourceLeft - chunk);
+                targetLeft = roundCents(targetLeft - chunk);
+                remainingBudget = roundCents(remainingBudget - chunk);
+                reclaimedFromCurrentSource = roundCents(reclaimedFromCurrentSource + chunk);
+
+                if (sourceLeft <= 0) {
+                    await finalizeSource();
+                    sIdx++;
+                    if (sIdx < sources.length) {
+                        sourceAllocs = await loadAllocs(sources[sIdx].charge.id);
+                        allocIdx = 0;
+                        sourceLeft = sources[sIdx].remaining;
+                    }
+                }
+
+                if (targetLeft <= 0) {
+                    await finalizeTarget();
+                    tIdx++;
+                    if (tIdx < targets.length) targetLeft = targets[tIdx].owed;
+                }
+            }
+
+            await client.query(
+                `INSERT INTO member_settlements (group_id, user_id, applied_amount, favor_before, debt_before, net_after, settled_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [groupId, userId, offsetBudget, favorBefore, debtBefore, netAfter, settledBy || null]
+            );
+
+            await client.query('COMMIT');
+            return { applied: offsetBudget, favorBefore, debtBefore, netAfter, touchedSources, touchedTargets };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
     }
 
     // Panel de Suspensión: borra los aportes (type='fee') pendientes/parciales de un

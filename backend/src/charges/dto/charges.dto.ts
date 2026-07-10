@@ -146,6 +146,12 @@ export class DeleteVoucherReasonDto {
     reason?: string;
 }
 
+export class SettleMemberSavingsDto {
+    @IsOptional()
+    @IsISO8601()
+    asOfDate?: string;
+}
+
 export class UpdateDueDateByPeriodDto {
     @IsISO8601()
     due_date: string;

@@ -832,6 +832,36 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    // Panel de Suspensión (Fase 4): compensa el ahorro consolidado (fee/agasajo
+    // pagados) de un socio contra sus deudas pendientes, reasignando comprobantes
+    // ya existentes (no crea dinero nuevo). Puede reabrir una cuota vieja como
+    // partial/pending si su comprobante se reasignó -- comportamiento esperado.
+    const handleSettleMemberSavings = async (memberId: string) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/settle-savings`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ asOfDate: currentTime.toISOString() })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error liquidando ahorro');
+            }
+            const result = await res.json();
+            if (result.applied > 0) {
+                toast.success(`Se compensaron $${result.applied.toFixed(2)} de ahorro contra deudas pendientes.`);
+            } else {
+                toast.info('No hay ahorro y deuda pendiente que compensar.');
+            }
+            await fetchAllData(false);
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error liquidando ahorro');
+            return { success: false };
+        }
+    };
+
     // Panel de Suspensión: condona el interés pendiente de un préstamo activo/aprobado
     // (el capital se mantiene exigible). Ver LoansService.waiveLoanInterest.
     const handleWaiveLoanInterest = async (loanId: string) => {
@@ -1419,6 +1449,7 @@ export const useGroupPageLogic = () => {
         handleSetMemberSuspension,
         handleDeletePendingFees,
         handleWaiveLoanInterest,
+        handleSettleMemberSavings,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,
 
