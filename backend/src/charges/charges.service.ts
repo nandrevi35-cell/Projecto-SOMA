@@ -424,6 +424,49 @@ export class ChargesService {
         return { success: true };
     }
 
+    // Panel de Suspensión: borra los aportes (type='fee') pendientes/parciales de un
+    // socio que ya no va a participar -- nunca preventivo/futuro, exactamente lo que
+    // hoy le falta por pagar. Misma regla que deleteCharge (no se toca un cargo con
+    // pagos ya aplicados vía voucher_allocations), pero en lote: los que sí tienen
+    // pago se reportan como omitidos en vez de abortar todo el borrado, porque el
+    // admin puede tener una mezcla de cuotas limpias y cuotas con abono parcial.
+    async deletePendingFeesForMember(groupId: string, userId: string): Promise<{ deleted: number; skipped: { id: string; period: string }[] }> {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            const candidatesRes = await client.query(
+                `SELECT id, period FROM charges
+                 WHERE group_id = $1 AND user_id = $2 AND type = 'fee' AND status IN ('pending', 'partial')
+                 FOR UPDATE`,
+                [groupId, userId]
+            );
+
+            const skipped: { id: string; period: string }[] = [];
+            const toDelete: string[] = [];
+            for (const row of candidatesRes.rows) {
+                const allocRes = await client.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [row.id]);
+                if (allocRes.rows.length > 0) {
+                    skipped.push({ id: row.id, period: row.period });
+                    continue;
+                }
+                toDelete.push(row.id);
+            }
+
+            if (toDelete.length > 0) {
+                await client.query('DELETE FROM charges WHERE id = ANY($1::uuid[])', [toDelete]);
+            }
+
+            await client.query('COMMIT');
+            return { deleted: toDelete.length, skipped };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
     async deleteVoucher(voucherUrl: string) {
         const query = `
             UPDATE charges 
@@ -1018,32 +1061,33 @@ export class ChargesService {
         // This makes unpaid amounts "roll forward" to the next month
         const billedToDateQuery = `
             WITH loan_data AS (
-                SELECT 
+                SELECT
                     c.type,
                     c.amount as charge_amount,
+                    c.interest_waived,
                     l.amount as loan_amount,
                     l.interest_rate,
                     l.term_months,
-                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
-                        (l.amount::numeric / l.term_months) 
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN
+                        (l.amount::numeric / l.term_months)
                     ELSE 0 END as capital_per_month,
-                    CASE WHEN l.id IS NOT NULL THEN 
-                        (l.amount::numeric * l.interest_rate / 100) 
+                    CASE WHEN l.id IS NOT NULL THEN
+                        (l.amount::numeric * l.interest_rate / 100)
                     ELSE 0 END as interest_per_month
                 FROM charges c
-                LEFT JOIN loans l ON c.type = 'loan_payment' 
-                    AND l.user_id = c.user_id 
+                LEFT JOIN loans l ON c.type = 'loan_payment'
+                    AND l.user_id = c.user_id
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1 AND c.period <= $2
             )
-            SELECT 
-                CASE 
-                    WHEN type = 'loan_payment' THEN 'loan_capital' 
-                    ELSE type 
+            SELECT
+                CASE
+                    WHEN type = 'loan_payment' THEN 'loan_capital'
+                    ELSE type
                 END as type,
                 SUM(
-                    CASE 
+                    CASE
                         WHEN type = 'loan_payment' THEN capital_per_month
                         ELSE charge_amount
                     END
@@ -1053,9 +1097,11 @@ export class ChargesService {
 
             UNION ALL
 
-            SELECT 
+            -- Interés condonado (interest_waived): esa cuota ya no factura interés, solo
+            -- capital -- no debe seguir apareciendo como "proyectado" para el socio.
+            SELECT
                 'loan_interest' as type,
-                SUM(interest_per_month) as total_billed
+                SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
             FROM loan_data
             WHERE type = 'loan_payment'
         `;
@@ -1306,18 +1352,19 @@ export class ChargesService {
         // 6. Yearly BILLED — what was expected for the whole year (charges created)
         const yearlyBilledQuery = `
             WITH loan_data AS (
-                SELECT 
+                SELECT
                     c.type,
                     c.amount as charge_amount,
-                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
-                        (l.amount::numeric / l.term_months) 
+                    c.interest_waived,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN
+                        (l.amount::numeric / l.term_months)
                     ELSE 0 END as capital_per_month,
-                    CASE WHEN l.id IS NOT NULL THEN 
-                        (l.amount::numeric * l.interest_rate / 100) 
+                    CASE WHEN l.id IS NOT NULL THEN
+                        (l.amount::numeric * l.interest_rate / 100)
                     ELSE 0 END as interest_per_month
                 FROM charges c
-                LEFT JOIN loans l ON c.type = 'loan_payment' 
-                    AND l.user_id = c.user_id 
+                LEFT JOIN loans l ON c.type = 'loan_payment'
+                    AND l.user_id = c.user_id
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1 AND c.period >= $2 AND c.period <= $3
@@ -1340,7 +1387,7 @@ export class ChargesService {
 
             SELECT
                 'loan_interest' as type,
-                SUM(interest_per_month) as total_billed
+                SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
             FROM loan_data
             WHERE type = 'loan_payment'
         `;
@@ -1456,43 +1503,55 @@ export class ChargesService {
             GROUP BY user_id
         `;
 
-        // 3. Interest still PENDING per member -- total interest owed over the full life of each
-        //    currently active loan, minus whatever interest has already been collected on it
-        //    (all-time, not bounded to this year: it doesn't matter which future year it lands
-        //    in, it's "still owed" as of now). Only 'active'/'approved' loans have future interest
-        //    left to generate; completed/paid loans contribute 0 by construction.
+        // 3. Interest still PENDING per member -- suma, cargo por cargo, del interés que
+        //    aún falta cobrar en las cuotas loan_payment NO pagadas de sus préstamos
+        //    activos/aprobados. A diferencia de la fórmula anterior (interés teórico total
+        //    del préstamo menos todo lo cobrado históricamente), esta va cuota por cuota
+        //    para poder excluir limpiamente las que tienen `interest_waived` (condonadas
+        //    desde el panel de Suspensión, ver LoansService.waiveLoanInterest) sin afectar
+        //    el interés ya efectivamente cobrado en cuotas parciales.
         const pendingInterestQuery = `
             WITH active_loans AS (
                 SELECT
                     l.id as loan_id,
                     l.user_id,
-                    (l.amount::numeric * l.interest_rate / 100 * l.term_months) as total_interest,
                     CASE WHEN l.term_months > 0 THEN (l.amount::numeric / l.term_months) ELSE 0 END as capital_per_month,
                     (l.amount::numeric * l.interest_rate / 100) as interest_per_month
                 FROM loans l
                 WHERE l.group_id = $1 AND l.status IN ('active', 'approved')
             ),
-            collected_per_loan AS (
+            pending_charges AS (
                 SELECT
-                    al.loan_id,
+                    c.id as charge_id,
+                    al.user_id,
+                    al.capital_per_month,
+                    al.interest_per_month,
+                    c.interest_waived
+                FROM active_loans al
+                JOIN charges c ON c.loan_id = al.loan_id AND c.type = 'loan_payment' AND c.status IN ('pending', 'partial')
+            ),
+            collected_interest_on_partial AS (
+                SELECT
+                    pc.charge_id,
                     COALESCE(SUM(
-                        CASE WHEN (al.capital_per_month + al.interest_per_month) > 0 THEN
-                            (va.amount - COALESCE(va.fine_amount, 0)) * al.interest_per_month / (al.capital_per_month + al.interest_per_month)
+                        CASE WHEN (pc.capital_per_month + pc.interest_per_month) > 0 THEN
+                            (va.amount - COALESCE(va.fine_amount, 0)) * pc.interest_per_month / (pc.capital_per_month + pc.interest_per_month)
                         ELSE 0 END
                     ), 0) as collected_interest
-                FROM active_loans al
-                JOIN charges c ON c.type = 'loan_payment' AND c.user_id = al.user_id AND c.notes LIKE '%' || al.loan_id::text || '%'
-                JOIN voucher_allocations va ON va.charge_id = c.id
-                JOIN vouchers v ON va.voucher_id = v.id
-                WHERE c.group_id = $1
-                GROUP BY al.loan_id
+                FROM pending_charges pc
+                JOIN voucher_allocations va ON va.charge_id = pc.charge_id
+                GROUP BY pc.charge_id
             )
             SELECT
-                al.user_id,
-                COALESCE(SUM(GREATEST(al.total_interest - COALESCE(cpl.collected_interest, 0), 0)), 0) as pending_interest
-            FROM active_loans al
-            LEFT JOIN collected_per_loan cpl ON cpl.loan_id = al.loan_id
-            GROUP BY al.user_id
+                pc.user_id,
+                COALESCE(SUM(
+                    CASE WHEN pc.interest_waived THEN 0
+                         ELSE GREATEST(pc.interest_per_month - COALESCE(ci.collected_interest, 0), 0)
+                    END
+                ), 0) as pending_interest
+            FROM pending_charges pc
+            LEFT JOIN collected_interest_on_partial ci ON ci.charge_id = pc.charge_id
+            GROUP BY pc.user_id
         `;
 
         const [membersRes, interestRes, pendingRes] = await Promise.all([

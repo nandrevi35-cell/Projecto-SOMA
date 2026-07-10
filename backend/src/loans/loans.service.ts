@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
+import { roundCents } from '../charges/charges.service';
 
 @Injectable()
 export class LoansService {
@@ -265,6 +266,61 @@ export class LoansService {
             await client.query('COMMIT');
             return { success: true, message: 'Loan restructured successfully' };
 
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    // Panel de Suspensión: condona el interés de un préstamo activo -- el capital
+    // pendiente se mantiene exigible. El interés no vive en su propia columna, va
+    // sumado dentro de `charges.amount` (capital/mes + interés/mes, ver
+    // createLoan), así que "condonar" es reescribir cada cuota loan_payment
+    // pendiente/parcial a solo-capital y marcarla `interest_waived` -- esa bandera
+    // es la que getGlobalCollections/getMonthlyMetrics/getInterestDistribution
+    // (charges.service.ts) usan para dejar de contar ese interés. Cuotas ya
+    // pagadas no se tocan: el interés que ya se cobró, se cobró.
+    async waiveLoanInterest(loanId: string) {
+        const client = await this.db.getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            const loanRes = await client.query('SELECT * FROM loans WHERE id = $1 FOR UPDATE', [loanId]);
+            if (loanRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                throw new NotFoundException('Préstamo no encontrado');
+            }
+            const loan = loanRes.rows[0];
+            if (!['active', 'approved'].includes(loan.status)) {
+                await client.query('ROLLBACK');
+                throw new BadRequestException('Solo se puede condonar interés de préstamos activos o aprobados.');
+            }
+
+            const termMonths = parseInt(loan.term_months) || 1;
+            const capitalPerMonth = roundCents(parseFloat(loan.amount) / termMonths);
+
+            const chargesRes = await client.query(
+                `SELECT id, paid_amount FROM charges
+                 WHERE loan_id = $1 AND type = 'loan_payment' AND status IN ('pending', 'partial')
+                 FOR UPDATE`,
+                [loanId]
+            );
+
+            let waivedCount = 0;
+            for (const charge of chargesRes.rows) {
+                const paidAmount = roundCents(parseFloat(charge.paid_amount || '0'));
+                const newStatus = paidAmount >= capitalPerMonth ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
+                await client.query(
+                    `UPDATE charges SET amount = $1, interest_waived = true, status = $2, updated_at = NOW() WHERE id = $3`,
+                    [capitalPerMonth.toFixed(2), newStatus, charge.id]
+                );
+                waivedCount++;
+            }
+
+            await client.query('COMMIT');
+            return { success: true, waivedCharges: waivedCount, capitalPerMonth };
         } catch (e) {
             await client.query('ROLLBACK');
             throw e;

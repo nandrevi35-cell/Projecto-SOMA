@@ -108,7 +108,7 @@ export const useGroupPageLogic = () => {
             setFees(feesData.fees || []);
 
             // Now fetch specific tab data if needed
-            if ((activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones') && groupData.id) {
+            if ((activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension') && groupData.id) {
                 const loanRequests = [
                     fetch(`/api/admin/loans/group/${groupData.id}?t=${Date.now()}`).then(r => r.json()),
                     fetch(`/api/admin/loans/liquidity/${groupData.id}?t=${Date.now()}`).then(r => r.json())
@@ -135,7 +135,7 @@ export const useGroupPageLogic = () => {
     useEffect(() => {
         if (!loading) {
             // When tab changes, we might need to fetch extra data if not already cached
-            if (activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones') {
+            if (activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension') {
                 fetchAllData(false);
             }
         }
@@ -781,6 +781,77 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    // Suspensión de socio (freno persistente en group_members.status) -- ver
+    // GUIA panel "Suspensión": deja de generar cuotas nuevas y de recibir
+    // notificaciones automáticas, sin borrar su historial de cargos/préstamos.
+    const handleSetMemberSuspension = async (memberId: string, suspended: boolean, reason?: string) => {
+        try {
+            const res = await fetch(`/api/admin/groups/${params.slug}/members/${memberId}/suspension`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ suspended, reason })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || "Error actualizando la suspensión");
+            }
+            toast.success(suspended ? 'Socio suspendido' : 'Socio reactivado');
+            await fetchGroupDetails();
+            return { success: true };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || "Error actualizando la suspensión");
+            return { success: false };
+        }
+    };
+
+    // Panel de Suspensión: borra los aportes (fee) pendientes/parciales de un socio.
+    // Los que ya tienen un pago aplicado (voucher_allocations) no se tocan -- el
+    // backend los reporta en `skipped` en vez de borrarlos.
+    const handleDeletePendingFees = async (memberId: string) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/pending-fees`, {
+                method: 'DELETE'
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error eliminando aportes pendientes');
+            }
+            const result = await res.json();
+            if (result.skipped?.length > 0) {
+                toast.warning(`${result.deleted} aporte(s) eliminado(s). ${result.skipped.length} tenían pago aplicado y no se tocaron.`);
+            } else {
+                toast.success(`${result.deleted} aporte(s) pendiente(s) eliminado(s).`);
+            }
+            await fetchGroupDetails();
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error eliminando aportes pendientes');
+            return { success: false };
+        }
+    };
+
+    // Panel de Suspensión: condona el interés pendiente de un préstamo activo/aprobado
+    // (el capital se mantiene exigible). Ver LoansService.waiveLoanInterest.
+    const handleWaiveLoanInterest = async (loanId: string) => {
+        try {
+            const res = await fetch(`/api/admin/loans/${loanId}/waive-interest`, { method: 'POST' });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error condonando el interés');
+            }
+            const result = await res.json();
+            toast.success(`Interés condonado en ${result.waivedCharges} cuota(s).`);
+            await fetchAllData(false);
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error condonando el interés');
+            return { success: false };
+        }
+    };
+
     // --- LOANS LOGIC ---
     const fetchLoans = async () => {
         if (!params.slug) return;
@@ -1345,6 +1416,9 @@ export const useGroupPageLogic = () => {
         handleAssignFamilyHead,
         handleSetNotificationMode,
         handleSetGroupAdmin,
+        handleSetMemberSuspension,
+        handleDeletePendingFees,
+        handleWaiveLoanInterest,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,
 

@@ -37,6 +37,15 @@ export class SetGroupAdminDto {
     isGroupAdmin: boolean;
 }
 
+export class SetMemberSuspensionDto {
+    @IsBoolean()
+    suspended: boolean;
+
+    @IsOptional()
+    @IsString()
+    reason?: string;
+}
+
 export class GenerateFeesDto {
     @IsNumber()
     year: number;

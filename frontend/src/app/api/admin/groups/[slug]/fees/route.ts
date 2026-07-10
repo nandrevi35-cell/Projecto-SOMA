@@ -20,9 +20,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         const hasFrontendConfig = groupConfig && Object.keys(groupConfig).length > 0;
         const activeConfig = hasFrontendConfig ? groupConfig : (group.modules_config || {});
 
+        // Freno de suspensión: un socio suspendido no debe recibir cuotas nuevas
+        // aunque el frontend lo haya incluido en memberIds (selección por defecto).
+        const suspendedIds = new Set(
+            (group.members || []).filter((m: any) => m.status === 'suspended').map((m: any) => m.id)
+        );
+        const activeMemberIds = memberIds.filter((id: string) => !suspendedIds.has(id));
+
         const fees = [];
 
-        for (const memberId of memberIds) {
+        for (const memberId of activeMemberIds) {
             for (const month of months) {
                 const [year, monthNum] = month.split('-').map(Number);
 
