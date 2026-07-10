@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import {
     UserMinus, UserCheck, Search, ChevronRight, Wallet, Gift, Briefcase,
-    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, Clock, Trash2
+    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, Trash2, ArrowLeftRight
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { calculateFine } from '@/utils/financialUtils';
@@ -19,6 +19,7 @@ interface SuspensionTabProps {
     handleSetMemberSuspension: (memberId: string, suspended: boolean, reason?: string) => Promise<{ success: boolean }>;
     handleDeletePendingFees: (memberId: string) => Promise<{ success: boolean }>;
     handleWaiveLoanInterest: (loanId: string) => Promise<{ success: boolean }>;
+    handleSettleMemberSavings: (memberId: string) => Promise<{ success: boolean; applied?: number }>;
 }
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -132,11 +133,11 @@ function useMemberSuspensionSummary(member: Member | null, fees: Fee[], loans: a
 }
 
 export default function SuspensionTab({
-    members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest
+    members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | 'delete-fees' | null>(null);
+    const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | 'delete-fees' | 'settle-savings' | null>(null);
     const [reason, setReason] = useState('');
     const [saving, setSaving] = useState(false);
     const [waivingLoanId, setWaivingLoanId] = useState<string | null>(null);
@@ -158,7 +159,9 @@ export default function SuspensionTab({
         setSaving(true);
         const res = confirmAction === 'delete-fees'
             ? await handleDeletePendingFees(selectedMember.id)
-            : await handleSetMemberSuspension(selectedMember.id, confirmAction === 'suspend', reason.trim() || undefined);
+            : confirmAction === 'settle-savings'
+                ? await handleSettleMemberSavings(selectedMember.id)
+                : await handleSetMemberSuspension(selectedMember.id, confirmAction === 'suspend', reason.trim() || undefined);
         setSaving(false);
         if (res.success) {
             setConfirmAction(null);
@@ -372,25 +375,27 @@ export default function SuspensionTab({
                             </div>
                         </div>
 
-                        <div className="bg-slate-900 rounded-2xl p-5 flex items-center justify-between">
+                        <div className="bg-slate-900 rounded-2xl p-5 flex items-center justify-between gap-4">
                             <div>
                                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Neto (A favor − Pendiente)</p>
                                 <p className={`text-2xl font-black tracking-tighter mt-1 ${summary.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                                     {summary.net >= 0 ? '+' : ''}{fmt(summary.net)}
                                 </p>
+                                <p className="text-xs text-slate-400 max-w-[280px] mt-1.5">
+                                    {summary.net >= 0
+                                        ? 'Si se liquida hoy, correspondería devolver este saldo al socio.'
+                                        : 'Si se liquida hoy, el socio aún tendría este saldo pendiente.'}
+                                </p>
                             </div>
-                            <p className="text-xs text-slate-400 max-w-[240px] text-right">
-                                {summary.net >= 0
-                                    ? 'Si se liquida hoy, correspondería devolver este saldo al socio.'
-                                    : 'Si se liquida hoy, el socio aún tendría este saldo pendiente.'}
-                            </p>
-                        </div>
-
-                        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-2 text-slate-400">
-                            <Clock className="w-4 h-4 shrink-0" />
-                            <p className="text-xs font-semibold">
-                                Liquidar ahorros contra deudas estará disponible en una próxima fase de este panel.
-                            </p>
+                            {summary.fee.favor + summary.agasajo.favor > 0 && summary.totalPending > 0 && (
+                                <button
+                                    onClick={() => setConfirmAction('settle-savings')}
+                                    className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-black bg-emerald-500 hover:bg-emerald-600 text-white transition-all"
+                                >
+                                    <ArrowLeftRight className="w-4 h-4" />
+                                    Liquidar con ahorro
+                                </button>
+                            )}
                         </div>
                     </div>
                 )}
@@ -427,6 +432,17 @@ export default function SuspensionTab({
                 type="danger"
                 confirmText="Condonar"
                 loading={!!waivingLoanId}
+            />
+
+            <ConfirmationModal
+                isOpen={confirmAction === 'settle-savings'}
+                onClose={() => setConfirmAction(null)}
+                onConfirm={handleConfirm}
+                title="¿Liquidar deudas con el ahorro?"
+                message={`Se usarán ${fmt(Math.min(summary?.totalFavor || 0, summary?.totalPending || 0))} del ahorro ya cobrado de ${selectedMember ? displayName(selectedMember) : 'este socio'} para saldar sus deudas pendientes (de más antigua a más nueva). Esto puede reabrir como pendiente alguna cuota de aporte ya pagada de un mes anterior -- ese es el comportamiento esperado. ${(summary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (summary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor a devolver al socio (no se transfiere automáticamente).' : ''} Esta acción no se puede deshacer.`}
+                type="danger"
+                confirmText="Liquidar"
+                loading={saving}
             />
         </div>
     );

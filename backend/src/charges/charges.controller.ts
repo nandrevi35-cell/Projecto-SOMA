@@ -4,7 +4,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -140,6 +140,17 @@ export class ChargesController {
     @Delete('group/:groupId/member/:userId/pending-fees')
     deletePendingFeesForMember(@Param('groupId') groupId: string, @Param('userId') userId: string) {
         return this.chargesService.deletePendingFeesForMember(groupId, userId);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/member/:userId/settle-savings')
+    settleMemberSavings(
+        @Param('groupId') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: SettleMemberSavingsDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub);
     }
 
     @Roles('admin')
