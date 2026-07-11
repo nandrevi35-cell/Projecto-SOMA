@@ -242,10 +242,14 @@ export class ChargesService {
                 const chargeAmount = roundCents(parseFloat(charge.amount));
                 const chargePaid = roundCents(parseFloat(charge.paid_amount || 0));
 
-                const capitalAmount = roundCents(chargeAmount * capitalRatio);
-                const interestAmount = roundCents(chargeAmount - capitalAmount);
-                const capitalPaid = roundCents(chargePaid * capitalRatio);
-                const interestPaid = roundCents(chargePaid - capitalPaid);
+                // Una cuota con interest_waived (condonada, ver LoansService.waiveLoanInterest)
+                // ya tiene `amount` reescrito a solo-capital -- partirla con el ratio teórico
+                // del préstamo la corrompería (generaría un interés fantasma sobre un monto
+                // que ya es 100% capital). Todo el monto va a capital, interés queda en $0.
+                const capitalAmount = charge.interest_waived ? chargeAmount : roundCents(chargeAmount * capitalRatio);
+                const interestAmount = charge.interest_waived ? 0 : roundCents(chargeAmount - capitalAmount);
+                const capitalPaid = charge.interest_waived ? chargePaid : roundCents(chargePaid * capitalRatio);
+                const interestPaid = charge.interest_waived ? 0 : roundCents(chargePaid - capitalPaid);
                 const fineAmount = roundCents(parseFloat(charge.fine_amount || 0));
 
                 const capitalStatus = capitalPaid >= capitalAmount ? 'paid' : (capitalPaid > 0 ? 'partial' : 'pending');
@@ -268,21 +272,21 @@ export class ChargesService {
                 // nuevo, Fase 2) que generó loan_capital/loan_interest en el MISMO período
                 // -- se suma, igual que createLoan hace con dos loan_payment del mismo mes.
                 const capRes = await client.query(
-                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at)
-                     VALUES ($1,$2,'loan_capital',$3,$4,0,$5,$6,$7,$8,$9,$10,$11,NOW())
+                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at, interest_waived)
+                     VALUES ($1,$2,'loan_capital',$3,$4,0,$5,$6,$7,$8,$9,$10,$11,NOW(),$12)
                      ON CONFLICT (group_id, user_id, period, type) DO UPDATE SET
                         amount = charges.amount + EXCLUDED.amount,
                         paid_amount = charges.paid_amount + EXCLUDED.paid_amount,
                         notes = charges.notes || ' | ' || EXCLUDED.notes,
                         updated_at = NOW()
                      RETURNING id`,
-                    [charge.group_id, charge.user_id, capitalAmount.toFixed(2), capitalPaid.toFixed(2), charge.due_date, charge.period, capitalStatus, capitalNotes, charge.loan_id, charge.paid_at, charge.created_at]
+                    [charge.group_id, charge.user_id, capitalAmount.toFixed(2), capitalPaid.toFixed(2), charge.due_date, charge.period, capitalStatus, capitalNotes, charge.loan_id, charge.paid_at, charge.created_at, !!charge.interest_waived]
                 );
                 const capitalChargeId = capRes.rows[0].id;
 
                 const intRes = await client.query(
-                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at)
-                     VALUES ($1,$2,'loan_interest',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at, interest_waived)
+                     VALUES ($1,$2,'loan_interest',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW(),$13)
                      ON CONFLICT (group_id, user_id, period, type) DO UPDATE SET
                         amount = charges.amount + EXCLUDED.amount,
                         paid_amount = charges.paid_amount + EXCLUDED.paid_amount,
@@ -290,7 +294,7 @@ export class ChargesService {
                         notes = charges.notes || ' | ' || EXCLUDED.notes,
                         updated_at = NOW()
                      RETURNING id`,
-                    [charge.group_id, charge.user_id, interestAmount.toFixed(2), interestPaid.toFixed(2), fineAmount.toFixed(2), charge.due_date, charge.period, interestStatus, interestNotes, charge.loan_id, charge.paid_at, charge.created_at]
+                    [charge.group_id, charge.user_id, interestAmount.toFixed(2), interestPaid.toFixed(2), fineAmount.toFixed(2), charge.due_date, charge.period, interestStatus, interestNotes, charge.loan_id, charge.paid_at, charge.created_at, !!charge.interest_waived]
                 );
                 const interestChargeId = intRes.rows[0].id;
 
