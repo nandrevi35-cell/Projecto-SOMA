@@ -144,7 +144,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                     loanInterestByLoan[associatedLoan.id] = (loanInterestByLoan[associatedLoan.id] || 0) + interestPortion;
                 }
 
-                if (isOverdue) {
+                if (isOverdue && !f.fine_exempt) {
                     const fine = calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
                     if (fine > 0) {
                         result.fines.pending += fine;
@@ -175,7 +175,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                     loanInterestByLoan[associatedLoan.id] = (loanInterestByLoan[associatedLoan.id] || 0) + remainingBase;
                 }
 
-                if (!f.interest_waived && isOverdue) {
+                if (!f.interest_waived && !f.fine_exempt && isOverdue) {
                     const fine = calculateFine(remainingBase, new Date(f.due_date), f.type, groupConfig, currentTime);
                     if (fine > 0) {
                         result.fines.pending += fine;
@@ -196,7 +196,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                 result.adminFee.pendingCount += 1;
             }
 
-            if (isOverdue && f.type !== 'adminFee') {
+            if (isOverdue && f.type !== 'adminFee' && !f.fine_exempt) {
                 const fine = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
                 if (fine > 0) {
                     result.fines.pending += fine;
