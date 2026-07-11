@@ -11,6 +11,36 @@ interface FineConfig {
     fineDailyPercentageStep?: number | string;
 }
 
+export interface LoanLike {
+    amount: number | string;
+    interest_rate: number | string;
+    term_months: number | string;
+}
+
+export interface LoanSplit {
+    capitalPerMonth: number;
+    interestPerMonth: number;
+    totalPerMonth: number;
+}
+
+/**
+ * Fórmula única de "cuota plana" de un préstamo (capital repartido en partes iguales
+ * sobre el plazo, interés fijo mensual sobre el capital). Antes esta misma fórmula
+ * estaba duplicada de forma independiente en ~8 sitios del frontend -- ver plan
+ * "Valores Independientes". Debe coincidir con `computeLoanSplit` del backend
+ * (backend/src/charges/loan-math.ts).
+ */
+export const computeLoanSplit = (loan: LoanLike): LoanSplit => {
+    const amount = Number(loan.amount);
+    const rate = Number(loan.interest_rate);
+    const termMonths = Number(loan.term_months) || 1;
+
+    const capitalPerMonth = amount / termMonths;
+    const interestPerMonth = amount * (rate / 100);
+
+    return { capitalPerMonth, interestPerMonth, totalPerMonth: capitalPerMonth + interestPerMonth };
+};
+
 /**
  * Helper to get the correct fine configuration based on charge type.
  */

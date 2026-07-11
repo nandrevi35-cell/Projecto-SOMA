@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
-import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, ChargeLike } from './fine-utils';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike } from './fine-utils';
 import { buildFamilyMessage, DebtLine, DayContext } from './message-builder';
 
 const getTypeLabel = (type: string): string => {
@@ -314,10 +314,8 @@ export class NotificationAutomationService {
                     continue;
                 }
 
-                let base = Number(c.amount);
-                if (c.type === 'loan_payment' && c.loan_amount && Number(c.loan_amount) > 0) {
-                    base = Number(c.loan_amount) * (Number(c.loan_interest_rate) / 100);
-                }
+                // Fórmula única: ver fine-utils.ts computeFineBase
+                const base = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
                 const days = calculateDaysOverdue(new Date(c.due_date), currentTime);
                 const fineConfig = getFineConfig(c.type, groupConfig);
                 const fine = calculateFineFromDays(base, days, fineConfig);

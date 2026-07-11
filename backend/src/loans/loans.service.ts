@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { roundCents } from '../charges/charges.service';
+import { computeLoanSplit } from '../charges/loan-math';
 
 @Injectable()
 export class LoansService {
@@ -25,10 +26,10 @@ export class LoansService {
 
             // 2. Generate Installment Charges (Cuotas)
             // Logic: Payments start next month from the simulated date
-            // Amount = (Principal / Term) + (Principal * Rate / 100) -> Flat Rate per month
-            const principalPerMonth = dto.amount / dto.termMonths;
-            const interestPerMonth = dto.amount * (dto.interestRate / 100);
-            const totalMonthlyPayment = principalPerMonth + interestPerMonth;
+            // Fórmula única: ver loan-math.ts computeLoanSplit
+            const { totalPerMonth: totalMonthlyPayment } = computeLoanSplit({
+                amount: dto.amount, interest_rate: dto.interestRate, term_months: dto.termMonths,
+            });
 
             for (let i = 1; i <= dto.termMonths; i++) {
                 const paymentDate = new Date(baseDate);
@@ -301,8 +302,8 @@ export class LoansService {
                 throw new BadRequestException('Solo se puede condonar interés de préstamos activos o aprobados.');
             }
 
-            const termMonths = parseInt(loan.term_months) || 1;
-            const capitalPerMonth = roundCents(parseFloat(loan.amount) / termMonths);
+            // Fórmula única: ver loan-math.ts computeLoanSplit
+            const capitalPerMonth = roundCents(computeLoanSplit(loan).capitalPerMonth);
 
             const hasChargeFilter = !!chargeIds && chargeIds.length > 0;
             const chargesRes = await client.query(

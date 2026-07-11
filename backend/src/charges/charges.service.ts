@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
-import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig } from '../notifications/fine-utils';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -495,10 +495,8 @@ export class ChargesService {
                     if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
                         const fineConfig = getFineConfig(c.type, groupConfig);
-                        let fineBase = remainingBase;
-                        if (c.type === 'loan_payment' && c.loan_amount && Number(c.loan_amount) > 0) {
-                            fineBase = Number(c.loan_amount) * (Number(c.loan_interest_rate) / 100);
-                        }
+                        // Fórmula única: ver fine-utils.ts computeFineBase
+                        const fineBase = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
                         fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
                     }
                     return { charge: c, owed: roundCents(remainingBase + fine), fine, remainingBase };
@@ -710,10 +708,8 @@ export class ChargesService {
                     if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
                         const fineConfig = getFineConfig(c.type, groupConfig);
-                        let fineBase = remainingBase;
-                        if (c.type === 'loan_payment' && c.loan_amount && Number(c.loan_amount) > 0) {
-                            fineBase = Number(c.loan_amount) * (Number(c.loan_interest_rate) / 100);
-                        }
+                        // Fórmula única: ver fine-utils.ts computeFineBase
+                        const fineBase = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
                         fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
                     }
                     return { charge: c, owed: roundCents(remainingBase + fine), fine, remainingBase };
@@ -1681,6 +1677,13 @@ export class ChargesService {
         return result.rows.filter(r => Number(r.total_paid) !== 0 || Number(r.total_fines) !== 0);
     }
 
+    // Fórmula única de capital/interés (capital_per_month = amount/term_months,
+    // interest_per_month = amount*rate/100): se repite en varias queries de este
+    // archivo (getGlobalCollections, getMonthlyMetrics, getInterestDistribution)
+    // porque SQL no puede llamar a una función JS compartida -- la fuente de verdad
+    // en código es `computeLoanSplit` (backend/src/charges/loan-math.ts); cualquier
+    // cambio a esta fórmula debe replicarse ahí y en todas las CTEs `capital_per_month`/
+    // `interest_per_month` de este archivo.
     async getGlobalCollections(groupId: string) {
         const query = `
             WITH loan_splits AS (
