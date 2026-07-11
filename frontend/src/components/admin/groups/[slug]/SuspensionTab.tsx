@@ -483,13 +483,24 @@ function LoanInterestModal({
 
 interface PayableRow {
     id: string; type: 'fee' | 'agasajo' | 'adminFee' | 'loan_payment' | 'fine';
-    period: string; due_date: string; owed: number; base: number; fine: number;
+    period: string; displayLabel: string; due_date: string; owed: number; base: number; fine: number;
     ownerId: string; ownerName: string;
 }
 
 const PAYABLE_TYPE_LABELS: Record<PayableRow['type'], string> = {
     fee: 'Aporte', agasajo: 'Agasajo', adminFee: 'Administrativo', loan_payment: 'Préstamo', fine: 'Multa',
 };
+
+// Mismas etiquetas que ya usan las tarjetas de "Valores Pendientes" (Aportes,
+// Agasajo, Administrativo, ...) -- encabezados de sección, no pluralización genérica.
+const PAYABLE_SECTION_LABELS: Record<PayableRow['type'], string> = {
+    fee: 'Aportes', agasajo: 'Agasajo', adminFee: 'Administrativo', loan_payment: 'Préstamos', fine: 'Multas',
+};
+
+// Orden de secciones del modal (mismo criterio visual que las tarjetas de
+// "Valores Pendientes"): agrupar por tipo en vez de una lista plana intercalada
+// por fecha de vencimiento, que resultaba difícil de escanear con familias.
+const PAYABLE_TYPE_ORDER: PayableRow['type'][] = ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'];
 
 // Mismo cálculo de deuda + multa por cargo que ChargesService.settleMemberSavings
 // (fineBase = interés teórico mensual del préstamo para loan_payment, si no, el
@@ -519,8 +530,21 @@ function buildPayableCharges(people: Member[], fees: Fee[], loans: any[], groupC
             }
             fine = calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
         }
+        // Una multa congelada (ver ChargesService.deletePendingFeesForMember) tiene un
+        // period sintético "AAAA-MM-multa-<tipo>" para no chocar con la restricción
+        // UNIQUE -- mostrarlo tal cual confunde, así que se reconstruye una etiqueta
+        // legible: "AAAA-MM · multa de <tipo original>".
+        let displayLabel = f.period;
+        if (f.type === 'fine') {
+            const match = f.period.match(/^(.*)-multa-(\w+)$/);
+            if (match) {
+                const [, origPeriod, origType] = match;
+                const origLabel = PAYABLE_TYPE_LABELS[origType as PayableRow['type']] || origType;
+                displayLabel = `${origPeriod} · multa de ${origLabel}`;
+            }
+        }
         rows.push({
-            id: f.id, type: f.type as PayableRow['type'], period: f.period, due_date: f.due_date,
+            id: f.id, type: f.type as PayableRow['type'], period: f.period, displayLabel, due_date: f.due_date,
             owed: base + fine, base, fine, ownerId: f.user_id, ownerName: nameById.get(f.user_id) || '',
         });
     }
@@ -543,6 +567,24 @@ function PaySavingsModal({
         return next;
     });
 
+    const sections = useMemo(
+        () => PAYABLE_TYPE_ORDER
+            .map(type => ({ type, rows: rows.filter(r => r.type === type) }))
+            .filter(s => s.rows.length > 0),
+        [rows]
+    );
+
+    const toggleSection = (sectionRows: PayableRow[]) => {
+        const allSelected = sectionRows.every(r => selected.has(r.id));
+        setSelected(prev => {
+            const next = new Set(prev);
+            for (const r of sectionRows) {
+                if (allSelected) next.delete(r.id); else next.add(r.id);
+            }
+            return next;
+        });
+    };
+
     const selectedTotal = rows.filter(r => selected.has(r.id)).reduce((acc, r) => acc + r.owed, 0);
     const exceedsAvailable = selectedTotal > availableFavor;
 
@@ -563,27 +605,43 @@ function PaySavingsModal({
                         <X className="w-5 h-5" />
                     </button>
                 </div>
-                <div className="flex-1 overflow-y-auto p-5">
-                    <p className="text-[11px] font-semibold text-slate-400 mb-2">
+                <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                    <p className="text-[11px] font-semibold text-slate-400">
                         Se pagan en orden de vencimiento (más antigua primero) hasta agotar el ahorro disponible -- lo seleccionado que no alcance queda pendiente o parcial.
                     </p>
-                    {rows.length === 0 ? (
+                    {sections.length === 0 ? (
                         <p className="text-sm text-slate-400">Sin deudas pendientes.</p>
-                    ) : (
-                        <div className="space-y-1.5">
-                            {rows.map(row => (
-                                <label key={row.id} className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
-                                    <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggle(row.id)} className="w-4 h-4 accent-emerald-600" />
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-bold text-slate-700">{PAYABLE_TYPE_LABELS[row.type]} · {row.period}</p>
-                                        {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
-                                        {row.fine > 0 && <p className="text-[11px] font-semibold text-amber-600 mt-0.5">Incluye {fmt(row.fine)} de multa</p>}
-                                    </div>
-                                    <span className="text-sm font-black text-slate-700">{fmt(row.owed)}</span>
-                                </label>
-                            ))}
-                        </div>
-                    )}
+                    ) : sections.map(section => {
+                        const allSelected = section.rows.every(r => selected.has(r.id));
+                        return (
+                            <div key={section.type}>
+                                <div className="flex items-center justify-between mb-2">
+                                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">
+                                        {PAYABLE_SECTION_LABELS[section.type]}
+                                    </h4>
+                                    <button
+                                        onClick={() => toggleSection(section.rows)}
+                                        className="text-[11px] font-bold text-emerald-600 hover:text-emerald-700 transition-colors"
+                                    >
+                                        {allSelected ? 'Deseleccionar todos' : 'Seleccionar todos'}
+                                    </button>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {section.rows.map(row => (
+                                        <label key={row.id} className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+                                            <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggle(row.id)} className="w-4 h-4 accent-emerald-600" />
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-sm font-bold text-slate-700">{row.displayLabel}</p>
+                                                {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
+                                                {row.fine > 0 && <p className="text-[11px] font-semibold text-amber-600 mt-0.5">Incluye {fmt(row.fine)} de multa</p>}
+                                            </div>
+                                            <span className="text-sm font-black text-slate-700">{fmt(row.owed)}</span>
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+                        );
+                    })}
                 </div>
                 <div className="p-4 border-t border-slate-100 shrink-0 space-y-3">
                     <div className="flex items-center justify-between text-xs font-semibold">
