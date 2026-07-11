@@ -743,6 +743,13 @@ export class ChargesService {
                         amountAfter = roundCents(parseFloat(alloc.amount) - take);
                         await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
                     }
+                    // Mutar el objeto en memoria: si esta misma allocation se vuelve a
+                    // tocar en una iteración posterior del while externo (destino chico,
+                    // ej. cuotas de $0.50), allocBase/amountBefore deben partir del
+                    // remanente real, no del monto original -- si no, cada UPDATE
+                    // sobrescribe en vez de descontar acumulado y el comprobante fuente
+                    // queda con más "disponible" del que realmente le queda.
+                    alloc.amount = amountAfter.toFixed(2);
                     allocationChanges.push({ allocationId: alloc.id, amountBefore, amountAfter });
 
                     const insertRes = await client.query(
@@ -953,6 +960,11 @@ export class ChargesService {
                         amountAfter = roundCents(parseFloat(alloc.amount) - take);
                         await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
                     }
+                    // Ver comentario equivalente en settleMemberSavings: sin mutar el
+                    // objeto en memoria, un mismo comprobante tocado en varias
+                    // iteraciones (destinos chicos) sobrescribe en vez de descontar
+                    // acumulado y queda con "disponible" fantasma.
+                    alloc.amount = amountAfter.toFixed(2);
                     allocationChanges.push({ allocationId: alloc.id, amountBefore, amountAfter });
 
                     const insertRes = await client.query(
@@ -1241,10 +1253,16 @@ export class ChargesService {
     }
 
     private async undoSettleSavings(client: PoolClient, snapshot: { allocationChanges: any[]; insertedAllocationIds: string[]; chargeChanges: any[] }) {
-        // 1. Validar que nada haya cambiado desde la liquidación: cada allocation
-        //    modificada debe seguir en su valor "after", cada allocation insertada debe
-        //    seguir existiendo, y cada cargo tocado debe seguir en su estado "after".
-        for (const a of snapshot.allocationChanges) {
+        // 1. Validar que nada haya cambiado desde la liquidación. Una misma allocation
+        //    puede aparecer varias veces en allocationChanges (repartida entre varios
+        //    cargos destino en la misma liquidación) -- solo la ÚLTIMA entrada por
+        //    allocationId refleja su valor final real; las intermedias son estados de
+        //    tránsito que nunca llegaron a persistir tal cual. Validar contra cada
+        //    entrada intermedia rechazaría el undo aunque nada externo haya tocado el
+        //    comprobante.
+        const lastByAllocation = new Map<string, any>();
+        for (const a of snapshot.allocationChanges) lastByAllocation.set(a.allocationId, a);
+        for (const a of lastByAllocation.values()) {
             const res = await client.query('SELECT amount FROM voucher_allocations WHERE id = $1 FOR UPDATE', [a.allocationId]);
             if (res.rows.length === 0 || roundCents(parseFloat(res.rows[0].amount)) !== roundCents(a.amountAfter)) {
                 throw new ConflictException(`No se puede deshacer: un comprobante reasignado en esta liquidación ya no está en el estado esperado (fue tocado por otra operación).`);
@@ -1276,7 +1294,15 @@ export class ChargesService {
         if (snapshot.insertedAllocationIds.length > 0) {
             await client.query('DELETE FROM voucher_allocations WHERE id = ANY($1::uuid[])', [snapshot.insertedAllocationIds]);
         }
+        // Restaurar cada comprobante a su monto ORIGINAL, no al "amountBefore" de la
+        // última entrada (que sería el remanente justo antes del último take, no el
+        // valor previo a toda la liquidación) -- por eso se usa la primera entrada
+        // por allocationId, en el mismo orden cronológico en que se registraron.
+        const firstByAllocation = new Map<string, any>();
         for (const a of snapshot.allocationChanges) {
+            if (!firstByAllocation.has(a.allocationId)) firstByAllocation.set(a.allocationId, a);
+        }
+        for (const a of firstByAllocation.values()) {
             await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [a.amountBefore.toFixed(2), a.allocationId]);
         }
         for (const c of snapshot.chargeChanges) {
