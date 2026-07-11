@@ -22,6 +22,9 @@ export interface Member {
     // Recibe por WhatsApp las alertas de casos dudosos que el sistema automático de
     // pagos no puede resolver solo (Fase 8C) -- distinto del admin global de la app.
     is_group_admin?: boolean;
+    // Tiene un cierre de cuenta activo (ver closeout.service.ts) -- ya no participa del
+    // grupo, no se le generan cuotas nuevas ni recordatorios.
+    is_closed?: boolean;
 
     // Additional properties used in OverviewTab
     fecha_nacimiento?: string;

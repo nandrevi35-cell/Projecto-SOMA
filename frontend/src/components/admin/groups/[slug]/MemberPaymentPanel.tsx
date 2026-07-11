@@ -349,10 +349,19 @@ export default function MemberPaymentPanel({
         // Separate agasajos from regular charges
         const regularCharges: Fee[] = [];
         const agasajoCharges: Fee[] = [];
+        // Capital consolidado por un cierre de cuenta (closeout.service.ts): junta todo
+        // el capital futuro de un préstamo en una sola cuota que, igual que el agasajo,
+        // arrastra al mes actual si no se paga a tiempo y admite abonos parciales. Se
+        // identifica por su nota (marcada así al crearse, ver applyCloseout).
+        const consolidatedCapitalCharges: Fee[] = [];
+        const isConsolidatedCapital = (fee: Fee) =>
+            fee.type === 'loan_capital' && (fee.notes || '').includes('Capital consolidado por cierre de cuenta');
 
         pendingFees.forEach(fee => {
             if (fee.type === 'agasajo' || fee.type === 'Agasajo') {
                 agasajoCharges.push(fee);
+            } else if (isConsolidatedCapital(fee)) {
+                consolidatedCapitalCharges.push(fee);
             } else {
                 regularCharges.push(fee);
             }
@@ -434,6 +443,25 @@ export default function MemberPaymentPanel({
                     addChargeToGroup(virtualFee, period, totalFine);
                 }
             });
+        });
+
+        // Capital consolidado -- mismo arrastre que agasajo, sin multa (loan_capital
+        // nunca genera multa, ver checkOverdue en financialUtils.ts/fine-utils.ts).
+        consolidatedCapitalCharges.forEach(fee => {
+            const currentTimeMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+            let targetPeriod: string | null = null;
+
+            if (fee.period <= currentTimeMonthKey) {
+                if (currentPeriod === currentTimeMonthKey) {
+                    targetPeriod = currentPeriod;
+                }
+            } else {
+                targetPeriod = fee.period;
+            }
+
+            if (targetPeriod) {
+                addChargeToGroup(fee, targetPeriod, 0);
+            }
         });
 
         // Sort charges within each period by type then member name
