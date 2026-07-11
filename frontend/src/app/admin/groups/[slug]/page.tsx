@@ -258,6 +258,7 @@ export default function GroupDetailPage() {
                         <CloseoutTab
                             groupId={group.id}
                             members={group.members}
+                            loans={loans}
                             currentTime={currentTime}
                             getAvatarColor={getAvatarColor}
                             fetchFees={fetchFees}
