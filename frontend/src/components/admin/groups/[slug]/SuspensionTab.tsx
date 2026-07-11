@@ -150,6 +150,37 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                 continue;
             }
 
+            // Préstamos nuevos (Fase 2 "Valores Independientes"): capital e interés ya son
+            // cargos propios, no hay nada que partir. El capital NUNCA genera multa (mismo
+            // criterio que financialUtils.ts checkOverdue).
+            if (f.type === 'loan_capital') {
+                result.loanCapital.pending += remainingBase;
+                if (remainingBase > 0) result.loanCapital.pendingCount += 1;
+                continue;
+            }
+
+            if (f.type === 'loan_interest') {
+                result.loanInterest.pending += remainingBase;
+                if (remainingBase > 0) result.loanInterest.pendingCount += 1;
+
+                const loanId = f.loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
+                const associatedLoan = loanId
+                    ? memberLoans.find((l: any) => l.id === loanId)
+                    : memberLoans.find((l: any) => l.status === 'active' || l.status === 'approved');
+                if (associatedLoan && remainingBase > 0) {
+                    loanInterestByLoan[associatedLoan.id] = (loanInterestByLoan[associatedLoan.id] || 0) + remainingBase;
+                }
+
+                if (!f.interest_waived && isOverdue) {
+                    const fine = calculateFine(remainingBase, new Date(f.due_date), f.type, groupConfig, currentTime);
+                    if (fine > 0) {
+                        result.fines.pending += fine;
+                        result.fines.pendingCount += 1;
+                    }
+                }
+                continue;
+            }
+
             if (f.type === 'fee') {
                 result.fee.pending += remainingBase;
                 result.fee.pendingCount += 1;
@@ -264,10 +295,12 @@ interface LoanInterestRow {
 function buildLoanInterestRows(people: Member[], fees: Fee[], loans: any[], currentTime: Date): LoanInterestRow[] {
     const rows: LoanInterestRow[] = [];
     for (const member of people) {
-        const memberFees = fees.filter(f => f.user_id === member.id && f.type === 'loan_payment' && f.status !== 'paid' && !f.interest_waived);
         const memberLoans = loans.filter((l: any) => l.user_id === member.id);
-        for (const f of memberFees) {
-            const loanIdMatch = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
+
+        // Préstamos viejos: capital+interés combinados en un solo cargo, hay que partir.
+        const legacyFees = fees.filter(f => f.user_id === member.id && f.type === 'loan_payment' && f.status !== 'paid' && !f.interest_waived);
+        for (const f of legacyFees) {
+            const loanIdMatch = f.loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
             const associatedLoan = loanIdMatch
                 ? memberLoans.find((l: any) => l.id === loanIdMatch)
                 : memberLoans.find((l: any) => l.status === 'active' || l.status === 'approved');
@@ -285,6 +318,29 @@ function buildLoanInterestRows(people: Member[], fees: Fee[], loans: any[], curr
                 chargeId: f.id, loanId: associatedLoan.id, period: f.period,
                 capitalPortion: remainingBase * (capitalPerMonth / totalPerMonth),
                 interestPortion, ownerId: member.id, ownerName: displayName(member),
+            });
+        }
+
+        // Préstamos nuevos (Fase 2): loan_interest ya es 100% interés, cargo propio --
+        // no hay nada que partir. capitalPortion es solo informativo (se muestra en la
+        // fila), buscando el cargo loan_capital hermano del mismo préstamo/período.
+        const newInterestFees = fees.filter(f => f.user_id === member.id && f.type === 'loan_interest' && f.status !== 'paid' && !f.interest_waived);
+        for (const f of newInterestFees) {
+            const loanId = f.loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
+            const associatedLoan = loanId
+                ? memberLoans.find((l: any) => l.id === loanId)
+                : memberLoans.find((l: any) => l.status === 'active' || l.status === 'approved');
+            if (!associatedLoan || !['active', 'approved'].includes(associatedLoan.status)) continue;
+
+            const interestPortion = Number(f.amount) - Number(f.paid_amount || 0);
+            if (interestPortion <= 0) continue;
+
+            const siblingCapital = fees.find(c => c.user_id === member.id && c.type === 'loan_capital' && (c.loan_id || c.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1]) === associatedLoan.id && c.period === f.period);
+            const capitalPortion = siblingCapital ? Number(siblingCapital.amount) - Number(siblingCapital.paid_amount || 0) : 0;
+
+            rows.push({
+                chargeId: f.id, loanId: associatedLoan.id, period: f.period,
+                capitalPortion, interestPortion, ownerId: member.id, ownerName: displayName(member),
             });
         }
     }
@@ -482,25 +538,27 @@ function LoanInterestModal({
 }
 
 interface PayableRow {
-    id: string; type: 'fee' | 'agasajo' | 'adminFee' | 'loan_payment' | 'fine';
+    id: string; type: 'fee' | 'agasajo' | 'adminFee' | 'loan_payment' | 'loan_capital' | 'loan_interest' | 'fine';
     period: string; displayLabel: string; due_date: string; owed: number; base: number; fine: number;
     ownerId: string; ownerName: string;
 }
 
 const PAYABLE_TYPE_LABELS: Record<PayableRow['type'], string> = {
-    fee: 'Aporte', agasajo: 'Agasajo', adminFee: 'Administrativo', loan_payment: 'Préstamo', fine: 'Multa',
+    fee: 'Aporte', agasajo: 'Agasajo', adminFee: 'Administrativo', loan_payment: 'Préstamo',
+    loan_capital: 'Capital Préstamo', loan_interest: 'Interés Préstamo', fine: 'Multa',
 };
 
 // Mismas etiquetas que ya usan las tarjetas de "Valores Pendientes" (Aportes,
 // Agasajo, Administrativo, ...) -- encabezados de sección, no pluralización genérica.
 const PAYABLE_SECTION_LABELS: Record<PayableRow['type'], string> = {
-    fee: 'Aportes', agasajo: 'Agasajo', adminFee: 'Administrativo', loan_payment: 'Préstamos', fine: 'Multas',
+    fee: 'Aportes', agasajo: 'Agasajo', adminFee: 'Administrativo', loan_payment: 'Préstamos',
+    loan_capital: 'Capital Préstamos', loan_interest: 'Interés Préstamos', fine: 'Multas',
 };
 
 // Orden de secciones del modal (mismo criterio visual que las tarjetas de
 // "Valores Pendientes"): agrupar por tipo en vez de una lista plana intercalada
 // por fecha de vencimiento, que resultaba difícil de escanear con familias.
-const PAYABLE_TYPE_ORDER: PayableRow['type'][] = ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'];
+const PAYABLE_TYPE_ORDER: PayableRow['type'][] = ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'];
 
 // Mismo cálculo de deuda + multa por cargo que ChargesService.settleMemberSavings
 // (fineBase = interés teórico mensual del préstamo para loan_payment, si no, el
@@ -513,7 +571,7 @@ function buildPayableCharges(people: Member[], fees: Fee[], loans: any[], groupC
     for (const f of fees) {
         if (!ids.has(f.user_id)) continue;
         if (f.status !== 'pending' && f.status !== 'partial') continue;
-        if (!['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(f.type)) continue;
+        if (!['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(f.type)) continue;
         const base = Number(f.amount) - Number(f.paid_amount || 0);
         let fine = 0;
         if (!f.interest_waived && checkOverdue(f, currentTime)) {
