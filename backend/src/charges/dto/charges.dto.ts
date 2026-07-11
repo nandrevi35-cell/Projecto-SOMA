@@ -52,8 +52,13 @@ export class BatchPayDto {
     @Type(() => BatchPayChargeItemDto)
     charges: BatchPayChargeItemDto[];
 
+    // Ya no se guarda la imagen del comprobante (ver "Perf: Complete removal of
+    // voucher images and OCR data storage") -- el frontend siempre envía null acá,
+    // así que debe ser opcional/nullable o el ValidationPipe global rechaza toda la
+    // request antes de llegar al controlador (sin loguear nada, ver CLAUDE.md).
+    @IsOptional()
     @IsString()
-    voucherUrl: string;
+    voucherUrl?: string | null;
 
     @IsString()
     notes: string;
