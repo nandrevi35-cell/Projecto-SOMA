@@ -20,8 +20,8 @@ interface SuspensionTabProps {
     handleSetMemberSuspension: (memberId: string, suspended: boolean, reason?: string) => Promise<{ success: boolean }>;
     handleDeletePendingFees: (memberId: string, chargeIds: string[]) => Promise<{ success: boolean }>;
     handleWaiveLoanInterest: (loanId: string, chargeIds?: string[]) => Promise<{ success: boolean }>;
-    handleSettleMemberSavings: (memberId: string) => Promise<{ success: boolean; applied?: number }>;
-    handleSettleFamilySavings: (anchorMemberId: string) => Promise<{ success: boolean; applied?: number }>;
+    handleSettleMemberSavings: (memberId: string, chargeIds?: string[]) => Promise<{ success: boolean; applied?: number }>;
+    handleSettleFamilySavings: (anchorMemberId: string, chargeIds?: string[]) => Promise<{ success: boolean; applied?: number }>;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
 }
 
@@ -481,16 +481,152 @@ function LoanInterestModal({
     );
 }
 
+interface PayableRow {
+    id: string; type: 'fee' | 'agasajo' | 'adminFee' | 'loan_payment' | 'fine';
+    period: string; due_date: string; owed: number; base: number; fine: number;
+    ownerId: string; ownerName: string;
+}
+
+const PAYABLE_TYPE_LABELS: Record<PayableRow['type'], string> = {
+    fee: 'Aporte', agasajo: 'Agasajo', adminFee: 'Administrativo', loan_payment: 'Préstamo', fine: 'Multa',
+};
+
+// Mismo cálculo de deuda + multa por cargo que ChargesService.settleMemberSavings
+// (fineBase = interés teórico mensual del préstamo para loan_payment, si no, el
+// propio saldo pendiente) -- para que lo que ve el admin en el modal coincida
+// exactamente con lo que el backend va a cobrar al confirmar.
+function buildPayableCharges(people: Member[], fees: Fee[], loans: any[], groupConfig: any, currentTime: Date): PayableRow[] {
+    const nameById = new Map(people.map(m => [m.id, displayName(m)]));
+    const ids = new Set(people.map(m => m.id));
+    const rows: PayableRow[] = [];
+    for (const f of fees) {
+        if (!ids.has(f.user_id)) continue;
+        if (f.status !== 'pending' && f.status !== 'partial') continue;
+        if (!['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(f.type)) continue;
+        const base = Number(f.amount) - Number(f.paid_amount || 0);
+        let fine = 0;
+        if (!f.interest_waived && checkOverdue(f, currentTime)) {
+            let fineBase = base;
+            if (f.type === 'loan_payment') {
+                const memberLoans = loans.filter((l: any) => l.user_id === f.user_id);
+                const loanIdMatch = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
+                const associatedLoan = loanIdMatch
+                    ? memberLoans.find((l: any) => l.id === loanIdMatch)
+                    : memberLoans.find((l: any) => l.status === 'active' || l.status === 'approved');
+                if (associatedLoan && Number(associatedLoan.amount) > 0) {
+                    fineBase = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
+                }
+            }
+            fine = calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
+        }
+        rows.push({
+            id: f.id, type: f.type as PayableRow['type'], period: f.period, due_date: f.due_date,
+            owed: base + fine, base, fine, ownerId: f.user_id, ownerName: nameById.get(f.user_id) || '',
+        });
+    }
+    rows.sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
+    return rows;
+}
+
+function PaySavingsModal({
+    people, fees, loans, groupConfig, currentTime, availableFavor, isFamilyMode, onClose, onPay, busy,
+}: {
+    people: Member[]; fees: Fee[]; loans: any[]; groupConfig: any; currentTime: Date; availableFavor: number;
+    isFamilyMode: boolean; onClose: () => void; onPay: (chargeIds: string[]) => Promise<void>; busy: boolean;
+}) {
+    const rows = useMemo(() => buildPayableCharges(people, fees, loans, groupConfig, currentTime), [people, fees, loans, groupConfig, currentTime]);
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+
+    const toggle = (id: string) => setSelected(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        return next;
+    });
+
+    const selectedTotal = rows.filter(r => selected.has(r.id)).reduce((acc, r) => acc + r.owed, 0);
+    const exceedsAvailable = selectedTotal > availableFavor;
+
+    const handleConfirm = async () => {
+        const chargeIds = rows.filter(r => selected.has(r.id)).map(r => r.id);
+        if (chargeIds.length === 0) return;
+        await onPay(chargeIds);
+        setSelected(new Set());
+    };
+
+    return (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
+            <div className="relative bg-white rounded-3xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+                <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                    <h3 className="text-lg font-black text-slate-800">Pagar con ahorro {isFamilyMode ? '(familia)' : ''}</h3>
+                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-5">
+                    <p className="text-[11px] font-semibold text-slate-400 mb-2">
+                        Se pagan en orden de vencimiento (más antigua primero) hasta agotar el ahorro disponible -- lo seleccionado que no alcance queda pendiente o parcial.
+                    </p>
+                    {rows.length === 0 ? (
+                        <p className="text-sm text-slate-400">Sin deudas pendientes.</p>
+                    ) : (
+                        <div className="space-y-1.5">
+                            {rows.map(row => (
+                                <label key={row.id} className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+                                    <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggle(row.id)} className="w-4 h-4 accent-emerald-600" />
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm font-bold text-slate-700">{PAYABLE_TYPE_LABELS[row.type]} · {row.period}</p>
+                                        {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
+                                        {row.fine > 0 && <p className="text-[11px] font-semibold text-amber-600 mt-0.5">Incluye {fmt(row.fine)} de multa</p>}
+                                    </div>
+                                    <span className="text-sm font-black text-slate-700">{fmt(row.owed)}</span>
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+                <div className="p-4 border-t border-slate-100 shrink-0 space-y-3">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                        <span className="text-slate-400">Ahorro disponible: <span className="text-slate-700 font-black">{fmt(availableFavor)}</span></span>
+                        <span className={exceedsAvailable ? 'text-amber-600' : 'text-slate-400'}>
+                            Seleccionado: <span className="font-black">{fmt(selectedTotal)}</span>
+                        </span>
+                    </div>
+                    {exceedsAvailable && (
+                        <p className="text-[11px] font-semibold text-amber-600">
+                            El ahorro no alcanza para todo lo seleccionado -- se pagará en orden hasta agotarse, dejando el resto pendiente o parcial.
+                        </p>
+                    )}
+                    <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs font-semibold text-slate-400">{selected.size} cargo{selected.size !== 1 ? 's' : ''} seleccionado{selected.size !== 1 ? 's' : ''}</p>
+                        <div className="flex items-center gap-2">
+                            <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-all">Cerrar</button>
+                            <button
+                                onClick={handleConfirm}
+                                disabled={selected.size === 0 || busy}
+                                className="px-4 py-2.5 rounded-xl text-sm font-black bg-emerald-500 hover:bg-emerald-600 text-white transition-all disabled:opacity-50"
+                            >
+                                Pagar seleccionadas
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export default function SuspensionTab({
     groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleSettleFamilySavings, handleUndoMemberAction
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | 'settle-savings' | null>(null);
+    const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | null>(null);
     const [reason, setReason] = useState('');
     const [saving, setSaving] = useState(false);
     const [itemModalType, setItemModalType] = useState<'fee' | 'agasajo' | 'adminFee' | null>(null);
     const [loanModalOpen, setLoanModalOpen] = useState(false);
+    const [paySavingsModalOpen, setPaySavingsModalOpen] = useState(false);
     const [modalBusy, setModalBusy] = useState(false);
     const [actions, setActions] = useState<MemberAction[]>([]);
     const [loadingActions, setLoadingActions] = useState(false);
@@ -548,25 +684,33 @@ export default function SuspensionTab({
     const handleConfirm = async () => {
         if (!selectedMember || !confirmAction) return;
         setSaving(true);
+        const targetState = confirmAction === 'suspend';
         let res: { success: boolean };
-        if (confirmAction === 'settle-savings') {
-            res = activeFamilyMode
-                ? await handleSettleFamilySavings(selectedMember.id)
-                : await handleSettleMemberSavings(selectedMember.id);
+        if (activeFamilyMode) {
+            const results = await Promise.all(familyMembers.map(m => handleSetMemberSuspension(m.id, targetState, reason.trim() || undefined)));
+            res = { success: results.every(r => r.success) };
         } else {
-            const targetState = confirmAction === 'suspend';
-            if (activeFamilyMode) {
-                const results = await Promise.all(familyMembers.map(m => handleSetMemberSuspension(m.id, targetState, reason.trim() || undefined)));
-                res = { success: results.every(r => r.success) };
-            } else {
-                res = await handleSetMemberSuspension(selectedMember.id, targetState, reason.trim() || undefined);
-            }
+            res = await handleSetMemberSuspension(selectedMember.id, targetState, reason.trim() || undefined);
         }
         setSaving(false);
         if (res.success) {
             setConfirmAction(null);
             setReason('');
-            if (confirmAction === 'settle-savings') fetchActions(historyScopeIds);
+        }
+    };
+
+    // Modal "Pagar con ahorro": el admin elige puntualmente qué deudas pagar con el
+    // ahorro disponible, en vez de liquidar automáticamente todo lo que alcance.
+    const handleConfirmPaySavings = async (chargeIds: string[]) => {
+        if (!selectedMember) return;
+        setModalBusy(true);
+        const res = activeFamilyMode
+            ? await handleSettleFamilySavings(selectedMember.id, chargeIds)
+            : await handleSettleMemberSavings(selectedMember.id, chargeIds);
+        setModalBusy(false);
+        if (res.success) {
+            setPaySavingsModalOpen(false);
+            fetchActions(historyScopeIds);
         }
     };
 
@@ -813,7 +957,7 @@ export default function SuspensionTab({
                             </div>
                             {displaySummary.finesPaid > 0 && (
                                 <p className="text-[11px] font-semibold text-slate-400 mt-2">
-                                    Las multas ya pagadas se muestran aparte -- no forman parte del ahorro reclamable para "Liquidar con ahorro".
+                                    Las multas ya pagadas se muestran aparte -- no forman parte del ahorro reclamable para "Pagar con ahorro".
                                 </p>
                             )}
                         </div>
@@ -827,18 +971,16 @@ export default function SuspensionTab({
                                     {displaySummary.net >= 0 ? '+' : ''}{fmt(displaySummary.net)}
                                 </p>
                                 <p className="text-xs text-slate-400 max-w-[280px] mt-1.5">
-                                    {displaySummary.net >= 0
-                                        ? 'Si se liquida hoy, correspondería devolver este saldo.'
-                                        : 'Si se liquida hoy, aún quedaría este saldo pendiente.'}
+                                    Elige qué deudas pagar con el ahorro disponible.
                                 </p>
                             </div>
                             {displaySummary.fee.favor + displaySummary.agasajo.favor > 0 && displaySummary.totalPending > 0 && (
                                 <button
-                                    onClick={() => setConfirmAction('settle-savings')}
+                                    onClick={() => setPaySavingsModalOpen(true)}
                                     className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-black bg-emerald-500 hover:bg-emerald-600 text-white transition-all"
                                 >
                                     <ArrowLeftRight className="w-4 h-4" />
-                                    {activeFamilyMode ? 'Liquidar con ahorro (cruzado)' : 'Liquidar con ahorro'}
+                                    {activeFamilyMode ? 'Pagar con ahorro (cruzado)' : 'Pagar con ahorro'}
                                 </button>
                             )}
                         </div>
@@ -900,19 +1042,6 @@ export default function SuspensionTab({
             />
 
             <ConfirmationModal
-                isOpen={confirmAction === 'settle-savings'}
-                onClose={() => setConfirmAction(null)}
-                onConfirm={handleConfirm}
-                title={activeFamilyMode ? '¿Liquidar deudas con ahorro cruzado entre la familia?' : '¿Liquidar deudas con el ahorro?'}
-                message={activeFamilyMode
-                    ? `Se usarán hasta ${fmt(Math.min(displaySummary?.totalFavor || 0, displaySummary?.totalPending || 0))} del ahorro ya cobrado ENTRE TODOS los miembros de la familia (${familyMembers.map(displayName).join(', ')}) para saldar las deudas pendientes de cualquiera de ellos, de más antigua a más nueva -- el dinero puede moverse de un miembro a otro. Esto puede reabrir como pendiente alguna cuota ya pagada de un mes anterior -- comportamiento esperado. ${(displaySummary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (displaySummary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor (no se transfiere automáticamente).' : ''} Se deshace como un solo lote desde el Historial, mientras nada más toque estos cargos.`
-                    : `Se usarán ${fmt(Math.min(displaySummary?.totalFavor || 0, displaySummary?.totalPending || 0))} del ahorro ya cobrado de ${selectedMember ? displayName(selectedMember) : 'este socio'} para saldar sus deudas pendientes (de más antigua a más nueva). Esto puede reabrir como pendiente alguna cuota de aporte ya pagada de un mes anterior -- ese es el comportamiento esperado. ${(displaySummary?.net || 0) < 0 ? 'Aun así quedará un saldo pendiente que no se toca.' : (displaySummary?.net || 0) > 0 ? 'El sobrante queda como saldo a favor a devolver al socio (no se transfiere automáticamente).' : ''} Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más toque estos cargos.`}
-                type="danger"
-                confirmText="Liquidar"
-                loading={saving}
-            />
-
-            <ConfirmationModal
                 isOpen={!!confirmUndoActionId}
                 onClose={() => setConfirmUndoActionId(null)}
                 onConfirm={handleConfirmUndo}
@@ -946,6 +1075,21 @@ export default function SuspensionTab({
                     isFamilyMode={activeFamilyMode}
                     onClose={() => setLoanModalOpen(false)}
                     onOmit={handleOmitLoanInterest}
+                    busy={modalBusy}
+                />
+            )}
+
+            {paySavingsModalOpen && selectedMember && displaySummary && (
+                <PaySavingsModal
+                    people={activeFamilyMode ? familyMembers : [selectedMember]}
+                    fees={fees}
+                    loans={loans}
+                    groupConfig={groupConfig}
+                    currentTime={currentTime}
+                    availableFavor={displaySummary.fee.favor + displaySummary.agasajo.favor}
+                    isFamilyMode={activeFamilyMode}
+                    onClose={() => setPaySavingsModalOpen(false)}
+                    onPay={handleConfirmPaySavings}
                     busy={modalBusy}
                 />
             )}
