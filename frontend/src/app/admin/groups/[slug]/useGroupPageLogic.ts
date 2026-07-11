@@ -108,7 +108,7 @@ export const useGroupPageLogic = () => {
             setFees(feesData.fees || []);
 
             // Now fetch specific tab data if needed
-            if ((activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'cierre') && groupData.id) {
+            if ((activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension') && groupData.id) {
                 const loanRequests = [
                     fetch(`/api/admin/loans/group/${groupData.id}?t=${Date.now()}`).then(r => r.json()),
                     fetch(`/api/admin/loans/liquidity/${groupData.id}?t=${Date.now()}`).then(r => r.json())
@@ -135,7 +135,7 @@ export const useGroupPageLogic = () => {
     useEffect(() => {
         if (!loading) {
             // When tab changes, we might need to fetch extra data if not already cached
-            if (activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'cierre') {
+            if (activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension') {
                 fetchAllData(false);
             }
         }

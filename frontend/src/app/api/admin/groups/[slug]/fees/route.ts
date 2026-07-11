@@ -21,14 +21,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         const activeConfig = hasFrontendConfig ? groupConfig : (group.modules_config || {});
 
         const fees = [];
-        // Un socio con cierre de cuenta activo ya no participa del grupo -- no tiene
-        // sentido seguir generándole cuotas nuevas (ver closeout.service.ts).
-        const closedMemberIds = new Set(
-            (group.members || []).filter((m: any) => m.is_closed).map((m: any) => m.id),
-        );
 
         for (const memberId of memberIds) {
-            if (closedMemberIds.has(memberId)) continue;
             for (const month of months) {
                 const [year, monthNum] = month.split('-').map(Number);
 
