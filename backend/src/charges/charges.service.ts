@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -241,10 +242,14 @@ export class ChargesService {
                 const chargeAmount = roundCents(parseFloat(charge.amount));
                 const chargePaid = roundCents(parseFloat(charge.paid_amount || 0));
 
-                const capitalAmount = roundCents(chargeAmount * capitalRatio);
-                const interestAmount = roundCents(chargeAmount - capitalAmount);
-                const capitalPaid = roundCents(chargePaid * capitalRatio);
-                const interestPaid = roundCents(chargePaid - capitalPaid);
+                // Una cuota con interest_waived (condonada, ver LoansService.waiveLoanInterest)
+                // ya tiene `amount` reescrito a solo-capital -- partirla con el ratio teórico
+                // del préstamo la corrompería (generaría un interés fantasma sobre un monto
+                // que ya es 100% capital). Todo el monto va a capital, interés queda en $0.
+                const capitalAmount = charge.interest_waived ? chargeAmount : roundCents(chargeAmount * capitalRatio);
+                const interestAmount = charge.interest_waived ? 0 : roundCents(chargeAmount - capitalAmount);
+                const capitalPaid = charge.interest_waived ? chargePaid : roundCents(chargePaid * capitalRatio);
+                const interestPaid = charge.interest_waived ? 0 : roundCents(chargePaid - capitalPaid);
                 const fineAmount = roundCents(parseFloat(charge.fine_amount || 0));
 
                 const capitalStatus = capitalPaid >= capitalAmount ? 'paid' : (capitalPaid > 0 ? 'partial' : 'pending');
@@ -267,21 +272,21 @@ export class ChargesService {
                 // nuevo, Fase 2) que generó loan_capital/loan_interest en el MISMO período
                 // -- se suma, igual que createLoan hace con dos loan_payment del mismo mes.
                 const capRes = await client.query(
-                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at)
-                     VALUES ($1,$2,'loan_capital',$3,$4,0,$5,$6,$7,$8,$9,$10,$11,NOW())
+                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at, interest_waived)
+                     VALUES ($1,$2,'loan_capital',$3,$4,0,$5,$6,$7,$8,$9,$10,$11,NOW(),$12)
                      ON CONFLICT (group_id, user_id, period, type) DO UPDATE SET
                         amount = charges.amount + EXCLUDED.amount,
                         paid_amount = charges.paid_amount + EXCLUDED.paid_amount,
                         notes = charges.notes || ' | ' || EXCLUDED.notes,
                         updated_at = NOW()
                      RETURNING id`,
-                    [charge.group_id, charge.user_id, capitalAmount.toFixed(2), capitalPaid.toFixed(2), charge.due_date, charge.period, capitalStatus, capitalNotes, charge.loan_id, charge.paid_at, charge.created_at]
+                    [charge.group_id, charge.user_id, capitalAmount.toFixed(2), capitalPaid.toFixed(2), charge.due_date, charge.period, capitalStatus, capitalNotes, charge.loan_id, charge.paid_at, charge.created_at, !!charge.interest_waived]
                 );
                 const capitalChargeId = capRes.rows[0].id;
 
                 const intRes = await client.query(
-                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at)
-                     VALUES ($1,$2,'loan_interest',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+                    `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, fine_amount, due_date, period, status, notes, loan_id, paid_at, created_at, updated_at, interest_waived)
+                     VALUES ($1,$2,'loan_interest',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW(),$13)
                      ON CONFLICT (group_id, user_id, period, type) DO UPDATE SET
                         amount = charges.amount + EXCLUDED.amount,
                         paid_amount = charges.paid_amount + EXCLUDED.paid_amount,
@@ -289,12 +294,12 @@ export class ChargesService {
                         notes = charges.notes || ' | ' || EXCLUDED.notes,
                         updated_at = NOW()
                      RETURNING id`,
-                    [charge.group_id, charge.user_id, interestAmount.toFixed(2), interestPaid.toFixed(2), fineAmount.toFixed(2), charge.due_date, charge.period, interestStatus, interestNotes, charge.loan_id, charge.paid_at, charge.created_at]
+                    [charge.group_id, charge.user_id, interestAmount.toFixed(2), interestPaid.toFixed(2), fineAmount.toFixed(2), charge.due_date, charge.period, interestStatus, interestNotes, charge.loan_id, charge.paid_at, charge.created_at, !!charge.interest_waived]
                 );
                 const interestChargeId = intRes.rows[0].id;
 
                 // Partir cada voucher_allocation existente en dos, mismo voucher_id, sin
-                // crear dinero nuevo.
+                // crear dinero nuevo -- mismo patrón que settleMemberSavings.
                 const allocsRes = await client.query(
                     `SELECT id, voucher_id, amount, fine_amount FROM voucher_allocations WHERE charge_id = $1 FOR UPDATE`,
                     [charge.id]
@@ -562,6 +567,794 @@ export class ChargesService {
         }
         await this.db.query('DELETE FROM charges WHERE id = $1', [chargeId]);
         return { success: true };
+    }
+
+    // Panel de Suspensión (Fase 4): compensa el ahorro consolidado de un socio
+    // (fee/agasajo con status='paid') contra sus deudas pendientes (fee/agasajo/
+    // adminFee/loan_payment) REASIGNANDO las voucher_allocations existentes en vez
+    // de crear un pago nuevo. Es la única forma de no inflar getGlobalCollections/
+    // getLiquidity: ese dinero YA fue contado como recaudado en su tipo original
+    // (fee/agasajo); crear un voucher nuevo por el mismo valor para "pagar" la
+    // deuda lo contaría dos veces. Al mover la allocation, el total
+    // SUM(voucher_allocations) del grupo no cambia -- solo se reclasifica de qué
+    // cargo se considera cubierto. Esto puede reabrir una cuota de un mes ya
+    // cerrado como 'partial'/'pending' (comportamiento esperado y confirmado).
+    // Panel de Suspensión (Fase 6): resuelve el grupo familiar plano de un socio a
+    // partir de group_members.family_head_id -- mismo patrón que
+    // MemberPaymentPanel.tsx getFamilyMembers en el frontend (jefe + dependientes
+    // directos, sin resolver cadenas de más de un nivel, igual que el resto de la
+    // app). Si el socio no tiene relación familiar, devuelve solo su propio id.
+    private async resolveFamilyMemberIds(client: PoolClient, groupId: string, userId: string): Promise<string[]> {
+        const res = await client.query(
+            `WITH target AS (
+                SELECT COALESCE(
+                    (SELECT family_head_id FROM group_members WHERE group_id = $1 AND user_id = $2),
+                    $2
+                ) AS head_id
+             )
+             SELECT DISTINCT gm.user_id
+             FROM group_members gm, target t
+             WHERE gm.group_id = $1 AND (gm.user_id = t.head_id OR gm.family_head_id = t.head_id)`,
+            [groupId, userId]
+        );
+        const ids = res.rows.map((r: any) => r.user_id);
+        return ids.length > 0 ? ids : [userId];
+    }
+
+    // chargeIds: selección puntual desde el modal "Pagar con ahorro" del Panel de
+    // Suspensión -- si se pasa, solo esas deudas pueden ser destino del ahorro (el
+    // resto de deudas pendientes queda intacto aunque el ahorro alcance). El orden
+    // de pago (más antigua primero) y el "paga lo que alcance" ya son el
+    // comportamiento del algoritmo -- restringir el universo de targets basta.
+    async settleMemberSavings(groupId: string, userId: string, asOfDate?: string, settledBy?: string, chargeIds?: string[]) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+            const groupConfig = groupRes.rows[0]?.modules_config || {};
+            const now = asOfDate ? new Date(asOfDate) : new Date();
+
+            const chargesRes = await client.query(
+                `SELECT c.*, l.amount as loan_amount, l.interest_rate as loan_interest_rate
+                 FROM charges c
+                 LEFT JOIN loans l ON l.id = c.loan_id
+                 WHERE c.group_id = $1 AND c.user_id = $2
+                 FOR UPDATE OF c`,
+                [groupId, userId]
+            );
+
+            const sources = chargesRes.rows
+                .filter((c: any) => ['fee', 'agasajo'].includes(c.type) && c.status === 'paid')
+                .sort((a: any, b: any) => String(a.period || '').localeCompare(String(b.period || '')))
+                .map((c: any) => ({ charge: c, remaining: roundCents(parseFloat(c.amount)) }));
+
+            const targets = chargesRes.rows
+                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
+                // Sin chargeIds (liquidación automática de todo lo pendiente): más antigua
+                // primero. Con chargeIds (el admin eligió puntualmente qué pagar desde el
+                // modal): respetar el orden exacto en que las seleccionó -- el ahorro se
+                // reparte en ese orden, no por fecha.
+                .sort((a: any, b: any) => chargeIds
+                    ? chargeIds.indexOf(a.id) - chargeIds.indexOf(b.id)
+                    : new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+                .map((c: any) => {
+                    // paid_amount puede incluir una multa YA cobrada y preservada (ver
+                    // finalizeSource: al reclamar ahorro de un cargo, la porción de
+                    // fine_amount nunca se toca) -- restarla es necesario para no confundir
+                    // "multa preservada" con "base ya pagada" y subestimar lo que falta.
+                    const remainingBase = roundCents(parseFloat(c.amount) - (parseFloat(c.paid_amount || 0) - parseFloat(c.fine_amount || 0)));
+                    let fine = 0;
+                    if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt }, now)) {
+                        const days = calculateDaysOverdue(new Date(c.due_date), now);
+                        const fineConfig = getFineConfig(c.type, groupConfig);
+                        // Fórmula única: ver fine-utils.ts computeFineBase
+                        const fineBase = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
+                        fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
+                    }
+                    return { charge: c, owed: roundCents(remainingBase + fine), fine, remainingBase };
+                })
+                .filter((t: any) => t.owed > 0);
+
+            const favorBefore = roundCents(sources.reduce((s: number, x: any) => s + x.remaining, 0));
+            const debtBefore = roundCents(targets.reduce((s: number, x: any) => s + x.owed, 0));
+            const netAfter = roundCents(favorBefore - debtBefore);
+            const offsetBudget = roundCents(Math.min(favorBefore, debtBefore));
+
+            if (offsetBudget <= 0) {
+                await client.query('ROLLBACK');
+                return { applied: 0, favorBefore, debtBefore, netAfter, touchedSources: [], touchedTargets: [] };
+            }
+
+            const loadAllocs = async (chargeId: string) => {
+                const res = await client.query(
+                    `SELECT * FROM voucher_allocations WHERE charge_id = $1 ORDER BY created_at ASC FOR UPDATE`,
+                    [chargeId]
+                );
+                return res.rows;
+            };
+
+            let sIdx = 0, tIdx = 0;
+            let sourceLeft = sources[0]?.remaining || 0;
+            let targetLeft = targets[0]?.owed || 0;
+            let sourceAllocs: any[] = sources.length > 0 ? await loadAllocs(sources[0].charge.id) : [];
+            let allocIdx = 0;
+            let remainingBudget = offsetBudget;
+            let reclaimedFromCurrentSource = 0;
+
+            const touchedSources: any[] = [];
+            const touchedTargets: any[] = [];
+            // Snapshot para deshacer (Fase 5): detalle línea por línea de cada
+            // voucher_allocations tocada -- sin esto no se puede revertir con precisión,
+            // los totales de member_settlements no alcanzan.
+            const allocationChanges: any[] = [];
+            const insertedAllocationIds: string[] = [];
+            const chargeChanges: any[] = [];
+
+            const finalizeSource = async () => {
+                const src = sources[sIdx].charge;
+                const newPaid = roundCents(parseFloat(src.paid_amount || 0) - reclaimedFromCurrentSource);
+                const newStatus = newPaid >= parseFloat(src.amount) ? 'paid' : (newPaid > 0 ? 'partial' : 'pending');
+                // Reabrir una cuota que ya se había pagado a tiempo no es mora real del
+                // socio -- solo se reasignó el dinero después. fine_exempt evita que
+                // checkOverdue (fine-utils.ts) le calcule una multa fantasma por los meses
+                // que quede así, sin importar cuánto tiempo pase.
+                const newFineExempt = newStatus !== 'paid';
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_exempt = $3, updated_at = NOW() WHERE id = $4`,
+                    [newPaid.toFixed(2), newStatus, newFineExempt, src.id]
+                );
+                touchedSources.push({ id: src.id, type: src.type, period: src.period, reclaimed: reclaimedFromCurrentSource, newStatus });
+                chargeChanges.push({
+                    id: src.id,
+                    paidAmountBefore: roundCents(parseFloat(src.paid_amount || 0)),
+                    statusBefore: src.status,
+                    fineExemptBefore: !!src.fine_exempt,
+                    paidAmountAfter: newPaid,
+                    statusAfter: newStatus,
+                    fineExemptAfter: newFineExempt,
+                });
+                reclaimedFromCurrentSource = 0;
+            };
+
+            const finalizeTarget = async () => {
+                const t = targets[tIdx];
+                const newPaid = roundCents(parseFloat(t.charge.paid_amount || 0) + t.owed);
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, fine_amount = $2, status = 'paid', paid_at = $3, updated_at = NOW() WHERE id = $4`,
+                    [newPaid.toFixed(2), t.fine.toFixed(2), now, t.charge.id]
+                );
+                touchedTargets.push({ id: t.charge.id, type: t.charge.type, period: t.charge.period, covered: t.owed, fine: t.fine });
+                chargeChanges.push({
+                    id: t.charge.id,
+                    paidAmountBefore: roundCents(parseFloat(t.charge.paid_amount || 0)),
+                    statusBefore: t.charge.status,
+                    fineAmountBefore: roundCents(parseFloat(t.charge.fine_amount || 0)),
+                    paidAtBefore: t.charge.paid_at,
+                    paidAmountAfter: newPaid,
+                    statusAfter: 'paid',
+                    fineAmountAfter: roundCents(parseFloat(t.fine.toFixed(2))),
+                    paidAtAfter: now.toISOString(),
+                });
+            };
+
+            while (remainingBudget > 0 && sIdx < sources.length && tIdx < targets.length) {
+                const chunk = roundCents(Math.min(sourceLeft, targetLeft, remainingBudget));
+                if (chunk <= 0) break;
+
+                let chunkLeft = chunk;
+                while (chunkLeft > 0 && allocIdx < sourceAllocs.length) {
+                    const alloc = sourceAllocs[allocIdx];
+                    const allocBase = roundCents(parseFloat(alloc.amount) - parseFloat(alloc.fine_amount || 0));
+                    if (allocBase <= 0) { allocIdx++; continue; }
+                    const take = roundCents(Math.min(allocBase, chunkLeft));
+                    const amountBefore = roundCents(parseFloat(alloc.amount));
+
+                    let amountAfter: number;
+                    if (take >= allocBase) {
+                        amountAfter = roundCents(parseFloat(alloc.fine_amount || 0));
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
+                        allocIdx++;
+                    } else {
+                        amountAfter = roundCents(parseFloat(alloc.amount) - take);
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
+                    }
+                    // Mutar el objeto en memoria: si esta misma allocation se vuelve a
+                    // tocar en una iteración posterior del while externo (destino chico,
+                    // ej. cuotas de $0.50), allocBase/amountBefore deben partir del
+                    // remanente real, no del monto original -- si no, cada UPDATE
+                    // sobrescribe en vez de descontar acumulado y el comprobante fuente
+                    // queda con más "disponible" del que realmente le queda.
+                    alloc.amount = amountAfter.toFixed(2);
+                    allocationChanges.push({ allocationId: alloc.id, amountBefore, amountAfter });
+
+                    const insertRes = await client.query(
+                        `INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount, created_at) VALUES ($1, $2, $3, 0, NOW()) RETURNING id`,
+                        [alloc.voucher_id, targets[tIdx].charge.id, take.toFixed(2)]
+                    );
+                    insertedAllocationIds.push(insertRes.rows[0].id);
+
+                    chunkLeft = roundCents(chunkLeft - take);
+                }
+
+                // Si el cargo-fuente está 'paid' pero sus voucher_allocations no alcanzan
+                // a cubrir su `amount` (inconsistencia de datos preexistente), abortar en
+                // vez de mover menos dinero del que se registra como reclamado -- eso
+                // dejaría el cargo-destino marcado 'paid' sin respaldo real completo.
+                if (chunkLeft > 0) {
+                    throw new ConflictException(
+                        `Inconsistencia de datos: el cargo ${sources[sIdx].charge.id} está 'paid' pero sus comprobantes no cubren su monto. Liquidación abortada, no se modificó nada.`
+                    );
+                }
+
+                sourceLeft = roundCents(sourceLeft - chunk);
+                targetLeft = roundCents(targetLeft - chunk);
+                remainingBudget = roundCents(remainingBudget - chunk);
+                reclaimedFromCurrentSource = roundCents(reclaimedFromCurrentSource + chunk);
+
+                if (sourceLeft <= 0) {
+                    await finalizeSource();
+                    sIdx++;
+                    if (sIdx < sources.length) {
+                        sourceAllocs = await loadAllocs(sources[sIdx].charge.id);
+                        allocIdx = 0;
+                        sourceLeft = sources[sIdx].remaining;
+                    }
+                }
+
+                if (targetLeft <= 0) {
+                    await finalizeTarget();
+                    tIdx++;
+                    if (tIdx < targets.length) targetLeft = targets[tIdx].owed;
+                }
+            }
+
+            await client.query(
+                `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
+                 VALUES ($1, $2, 'settle_savings', $3, $4)`,
+                [groupId, userId, JSON.stringify({ allocationChanges, insertedAllocationIds, chargeChanges }), settledBy || null]
+            );
+
+            await client.query(
+                `INSERT INTO member_settlements (group_id, user_id, applied_amount, favor_before, debt_before, net_after, settled_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [groupId, userId, offsetBudget, favorBefore, debtBefore, netAfter, settledBy || null]
+            );
+
+            await client.query('COMMIT');
+            return { applied: offsetBudget, favorBefore, debtBefore, netAfter, touchedSources, touchedTargets };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    // Panel de Suspensión (Fase 6): igual que settleMemberSavings pero cruzado
+    // entre todos los miembros del grupo familiar de `anchorUserId` -- el ahorro
+    // consolidado de un miembro puede saldar la deuda de OTRO miembro de la misma
+    // familia. Se duplica la lógica de settleMemberSavings en vez de refactorizarla
+    // para no arriesgar ese método ya desplegado y verificado; la única diferencia
+    // real es que fuente/destino se resuelven con `user_id = ANY(familyIds)` en vez
+    // de un solo `user_id`, ordenando fuente/destino a través de TODOS los miembros
+    // (no por miembro). El resto (merge de dos punteros, partir allocations, guarda
+    // de inconsistencia, snapshot para deshacer) es idéntico.
+    async settleFamilySavings(groupId: string, anchorUserId: string, asOfDate?: string, settledBy?: string, chargeIds?: string[]) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            const familyIds = await this.resolveFamilyMemberIds(client, groupId, anchorUserId);
+
+            const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+            const groupConfig = groupRes.rows[0]?.modules_config || {};
+            const now = asOfDate ? new Date(asOfDate) : new Date();
+
+            const chargesRes = await client.query(
+                `SELECT c.*, l.amount as loan_amount, l.interest_rate as loan_interest_rate
+                 FROM charges c
+                 LEFT JOIN loans l ON l.id = c.loan_id
+                 WHERE c.group_id = $1 AND c.user_id = ANY($2::uuid[])
+                 FOR UPDATE OF c`,
+                [groupId, familyIds]
+            );
+
+            const sources = chargesRes.rows
+                .filter((c: any) => ['fee', 'agasajo'].includes(c.type) && c.status === 'paid')
+                .sort((a: any, b: any) => String(a.period || '').localeCompare(String(b.period || '')))
+                .map((c: any) => ({ charge: c, remaining: roundCents(parseFloat(c.amount)) }));
+
+            const targets = chargesRes.rows
+                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
+                // Sin chargeIds (liquidación automática de todo lo pendiente): más antigua
+                // primero. Con chargeIds (el admin eligió puntualmente qué pagar desde el
+                // modal): respetar el orden exacto en que las seleccionó -- el ahorro se
+                // reparte en ese orden, no por fecha.
+                .sort((a: any, b: any) => chargeIds
+                    ? chargeIds.indexOf(a.id) - chargeIds.indexOf(b.id)
+                    : new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+                .map((c: any) => {
+                    // paid_amount puede incluir una multa YA cobrada y preservada (ver
+                    // finalizeSource: al reclamar ahorro de un cargo, la porción de
+                    // fine_amount nunca se toca) -- restarla es necesario para no confundir
+                    // "multa preservada" con "base ya pagada" y subestimar lo que falta.
+                    const remainingBase = roundCents(parseFloat(c.amount) - (parseFloat(c.paid_amount || 0) - parseFloat(c.fine_amount || 0)));
+                    let fine = 0;
+                    if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt }, now)) {
+                        const days = calculateDaysOverdue(new Date(c.due_date), now);
+                        const fineConfig = getFineConfig(c.type, groupConfig);
+                        // Fórmula única: ver fine-utils.ts computeFineBase
+                        const fineBase = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
+                        fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
+                    }
+                    return { charge: c, owed: roundCents(remainingBase + fine), fine, remainingBase };
+                })
+                .filter((t: any) => t.owed > 0);
+
+            const favorBefore = roundCents(sources.reduce((s: number, x: any) => s + x.remaining, 0));
+            const debtBefore = roundCents(targets.reduce((s: number, x: any) => s + x.owed, 0));
+            const netAfter = roundCents(favorBefore - debtBefore);
+            const offsetBudget = roundCents(Math.min(favorBefore, debtBefore));
+
+            if (offsetBudget <= 0) {
+                await client.query('ROLLBACK');
+                return { applied: 0, favorBefore, debtBefore, netAfter, touchedSources: [], touchedTargets: [], familyIds };
+            }
+
+            const loadAllocs = async (chargeId: string) => {
+                const res = await client.query(
+                    `SELECT * FROM voucher_allocations WHERE charge_id = $1 ORDER BY created_at ASC FOR UPDATE`,
+                    [chargeId]
+                );
+                return res.rows;
+            };
+
+            let sIdx = 0, tIdx = 0;
+            let sourceLeft = sources[0]?.remaining || 0;
+            let targetLeft = targets[0]?.owed || 0;
+            let sourceAllocs: any[] = sources.length > 0 ? await loadAllocs(sources[0].charge.id) : [];
+            let allocIdx = 0;
+            let remainingBudget = offsetBudget;
+            let reclaimedFromCurrentSource = 0;
+
+            const touchedSources: any[] = [];
+            const touchedTargets: any[] = [];
+            const allocationChanges: any[] = [];
+            const insertedAllocationIds: string[] = [];
+            const chargeChanges: any[] = [];
+
+            const finalizeSource = async () => {
+                const src = sources[sIdx].charge;
+                const newPaid = roundCents(parseFloat(src.paid_amount || 0) - reclaimedFromCurrentSource);
+                const newStatus = newPaid >= parseFloat(src.amount) ? 'paid' : (newPaid > 0 ? 'partial' : 'pending');
+                // Ver comentario equivalente en settleMemberSavings: reabrir una cuota ya
+                // pagada a tiempo no es mora real, así que se exime de multa mientras dure
+                // reabierta.
+                const newFineExempt = newStatus !== 'paid';
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_exempt = $3, updated_at = NOW() WHERE id = $4`,
+                    [newPaid.toFixed(2), newStatus, newFineExempt, src.id]
+                );
+                touchedSources.push({ id: src.id, userId: src.user_id, type: src.type, period: src.period, reclaimed: reclaimedFromCurrentSource, newStatus });
+                chargeChanges.push({
+                    id: src.id,
+                    paidAmountBefore: roundCents(parseFloat(src.paid_amount || 0)),
+                    statusBefore: src.status,
+                    fineExemptBefore: !!src.fine_exempt,
+                    paidAmountAfter: newPaid,
+                    statusAfter: newStatus,
+                    fineExemptAfter: newFineExempt,
+                });
+                reclaimedFromCurrentSource = 0;
+            };
+
+            const finalizeTarget = async () => {
+                const t = targets[tIdx];
+                const newPaid = roundCents(parseFloat(t.charge.paid_amount || 0) + t.owed);
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, fine_amount = $2, status = 'paid', paid_at = $3, updated_at = NOW() WHERE id = $4`,
+                    [newPaid.toFixed(2), t.fine.toFixed(2), now, t.charge.id]
+                );
+                touchedTargets.push({ id: t.charge.id, userId: t.charge.user_id, type: t.charge.type, period: t.charge.period, covered: t.owed, fine: t.fine });
+                chargeChanges.push({
+                    id: t.charge.id,
+                    paidAmountBefore: roundCents(parseFloat(t.charge.paid_amount || 0)),
+                    statusBefore: t.charge.status,
+                    fineAmountBefore: roundCents(parseFloat(t.charge.fine_amount || 0)),
+                    paidAtBefore: t.charge.paid_at,
+                    paidAmountAfter: newPaid,
+                    statusAfter: 'paid',
+                    fineAmountAfter: roundCents(parseFloat(t.fine.toFixed(2))),
+                    paidAtAfter: now.toISOString(),
+                });
+            };
+
+            while (remainingBudget > 0 && sIdx < sources.length && tIdx < targets.length) {
+                const chunk = roundCents(Math.min(sourceLeft, targetLeft, remainingBudget));
+                if (chunk <= 0) break;
+
+                let chunkLeft = chunk;
+                while (chunkLeft > 0 && allocIdx < sourceAllocs.length) {
+                    const alloc = sourceAllocs[allocIdx];
+                    const allocBase = roundCents(parseFloat(alloc.amount) - parseFloat(alloc.fine_amount || 0));
+                    if (allocBase <= 0) { allocIdx++; continue; }
+                    const take = roundCents(Math.min(allocBase, chunkLeft));
+                    const amountBefore = roundCents(parseFloat(alloc.amount));
+
+                    let amountAfter: number;
+                    if (take >= allocBase) {
+                        amountAfter = roundCents(parseFloat(alloc.fine_amount || 0));
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
+                        allocIdx++;
+                    } else {
+                        amountAfter = roundCents(parseFloat(alloc.amount) - take);
+                        await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [amountAfter.toFixed(2), alloc.id]);
+                    }
+                    // Ver comentario equivalente en settleMemberSavings: sin mutar el
+                    // objeto en memoria, un mismo comprobante tocado en varias
+                    // iteraciones (destinos chicos) sobrescribe en vez de descontar
+                    // acumulado y queda con "disponible" fantasma.
+                    alloc.amount = amountAfter.toFixed(2);
+                    allocationChanges.push({ allocationId: alloc.id, amountBefore, amountAfter });
+
+                    const insertRes = await client.query(
+                        `INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount, created_at) VALUES ($1, $2, $3, 0, NOW()) RETURNING id`,
+                        [alloc.voucher_id, targets[tIdx].charge.id, take.toFixed(2)]
+                    );
+                    insertedAllocationIds.push(insertRes.rows[0].id);
+
+                    chunkLeft = roundCents(chunkLeft - take);
+                }
+
+                if (chunkLeft > 0) {
+                    throw new ConflictException(
+                        `Inconsistencia de datos: el cargo ${sources[sIdx].charge.id} está 'paid' pero sus comprobantes no cubren su monto. Liquidación abortada, no se modificó nada.`
+                    );
+                }
+
+                sourceLeft = roundCents(sourceLeft - chunk);
+                targetLeft = roundCents(targetLeft - chunk);
+                remainingBudget = roundCents(remainingBudget - chunk);
+                reclaimedFromCurrentSource = roundCents(reclaimedFromCurrentSource + chunk);
+
+                if (sourceLeft <= 0) {
+                    await finalizeSource();
+                    sIdx++;
+                    if (sIdx < sources.length) {
+                        sourceAllocs = await loadAllocs(sources[sIdx].charge.id);
+                        allocIdx = 0;
+                        sourceLeft = sources[sIdx].remaining;
+                    }
+                }
+
+                if (targetLeft <= 0) {
+                    await finalizeTarget();
+                    tIdx++;
+                    if (tIdx < targets.length) targetLeft = targets[tIdx].owed;
+                }
+            }
+
+            await client.query(
+                `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
+                 VALUES ($1, $2, 'settle_family_savings', $3, $4)`,
+                [groupId, anchorUserId, JSON.stringify({ familyIds, allocationChanges, insertedAllocationIds, chargeChanges }), settledBy || null]
+            );
+
+            await client.query(
+                `INSERT INTO member_settlements (group_id, user_id, applied_amount, favor_before, debt_before, net_after, settled_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [groupId, anchorUserId, offsetBudget, favorBefore, debtBefore, netAfter, settledBy || null]
+            );
+
+            await client.query('COMMIT');
+            return { applied: offsetBudget, favorBefore, debtBefore, netAfter, touchedSources, touchedTargets, familyIds };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    // Panel de Suspensión: borra los aportes (type='fee') pendientes/parciales de un
+    // socio que ya no va a participar -- nunca preventivo/futuro, exactamente lo que
+    // hoy le falta por pagar. Misma regla que deleteCharge (no se toca un cargo con
+    // pagos ya aplicados vía voucher_allocations), pero en lote: los que sí tienen
+    // pago se reportan como omitidos en vez de abortar todo el borrado, porque el
+    // admin puede tener una mezcla de cuotas limpias y cuotas con abono parcial.
+    // chargeIds: selección puntual hecha por el admin desde el modal de detalle por
+    // ítem (Aportes/Agasajo/Administrativo) en el Panel de Suspensión -- ya no borra
+    // "todos los pendientes" de un tipo, solo los cargos elegidos explícitamente.
+    async deletePendingFeesForMember(groupId: string, userId: string, chargeIds: string[], performedBy?: string, asOfDate?: string): Promise<{ deleted: number; skipped: { id: string; period: string }[]; frozenFines: number }> {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            // SELECT * (no solo id/período): la fila completa es el snapshot que permite
+            // deshacer -- reinsertarla idéntica, con su mismo id, si el admin se equivoca.
+            const candidatesRes = await client.query(
+                `SELECT * FROM charges
+                 WHERE group_id = $1 AND user_id = $2 AND type IN ('fee', 'agasajo', 'adminFee')
+                   AND status IN ('pending', 'partial') AND id = ANY($3::uuid[])
+                 FOR UPDATE`,
+                [groupId, userId, chargeIds]
+            );
+
+            const skipped: { id: string; period: string }[] = [];
+            const toDelete: any[] = [];
+            for (const row of candidatesRes.rows) {
+                const allocRes = await client.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [row.id]);
+                if (allocRes.rows.length > 0) {
+                    skipped.push({ id: row.id, period: row.period });
+                    continue;
+                }
+                toDelete.push(row);
+            }
+
+            // La multa de una cuota pendiente nunca vive en su propia fila -- se calcula
+            // en vivo desde due_date (ver fine-utils.ts). Si se borra la cuota sin más, esa
+            // penalización ya devengada desaparece silenciosamente. En vez de eso, se
+            // "congela" en un cargo type='fine' nuevo (monto fijo, no vuelve a generar
+            // multa sobre sí mismo -- ver getFineConfig) que queda pendiente de cobro
+            // aparte, como cualquier otro cargo.
+            const frozenFines: any[] = [];
+            if (toDelete.length > 0) {
+                const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+                const groupConfig = groupRes.rows[0]?.modules_config || {};
+                const now = asOfDate ? new Date(asOfDate) : new Date();
+
+                for (const charge of toDelete) {
+                    if (charge.interest_waived) continue;
+                    if (!checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, fine_exempt: charge.fine_exempt }, now)) continue;
+                    const remainingBase = roundCents(parseFloat(charge.amount) - (parseFloat(charge.paid_amount || 0) - parseFloat(charge.fine_amount || 0)));
+                    const days = calculateDaysOverdue(new Date(charge.due_date), now);
+                    const fineConfig = getFineConfig(charge.type, groupConfig);
+                    const fine = roundCents(calculateFineFromDays(remainingBase, days, fineConfig));
+                    if (fine <= 0) continue;
+
+                    // period propio (no el de la cuota original): "type='fine'" comparte la
+                    // restricción UNIQUE(group_id,user_id,period,type) con todos los demás
+                    // cargos -- si dos cuotas de tipos distintos del mismo período se omiten
+                    // juntas, ambas generarían type='fine' con el mismo período y chocarían.
+                    const finePeriod = `${charge.period}-multa-${charge.type}`;
+                    const insertRes = await client.query(
+                        `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, paid_amount, notes, created_at, updated_at)
+                         VALUES ($1, $2, 'fine', $3, NOW(), $4, 'pending', 0, $5, NOW(), NOW())
+                         RETURNING *`,
+                        [groupId, userId, fine.toFixed(2), finePeriod, `Multa congelada -- cuota omitida de ${charge.period}`]
+                    );
+                    frozenFines.push(insertRes.rows[0]);
+                }
+            }
+
+            if (toDelete.length > 0) {
+                await client.query('DELETE FROM charges WHERE id = ANY($1::uuid[])', [toDelete.map(c => c.id)]);
+                await client.query(
+                    `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
+                     VALUES ($1, $2, 'delete_pending_fees', $3, $4)`,
+                    [groupId, userId, JSON.stringify({ charges: toDelete, frozenFines }), performedBy || null]
+                );
+            }
+
+            await client.query('COMMIT');
+            return { deleted: toDelete.length, skipped, frozenFines: frozenFines.length };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    // Panel de Suspensión (Fase 5): historial de acciones deshacibles de un socio,
+    // más recientes primero.
+    async getMemberActionLog(groupId: string, userId: string) {
+        const res = await this.db.query(
+            `SELECT * FROM member_action_log WHERE group_id = $1 AND user_id = $2 ORDER BY performed_at DESC LIMIT 50`,
+            [groupId, userId]
+        );
+        return res.rows;
+    }
+
+    // Deshace una entrada de member_action_log según su action_type. Todo o nada:
+    // si el estado actual de cualquier cargo/allocation tocado ya no coincide con
+    // el snapshot "after" guardado (alguien pagó algo, se generaron cuotas nuevas,
+    // etc.), se aborta la transacción completa sin modificar nada.
+    async undoMemberAction(actionLogId: string, undoneBy?: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+
+            const logRes = await client.query('SELECT * FROM member_action_log WHERE id = $1 FOR UPDATE', [actionLogId]);
+            if (logRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                throw new NotFoundException('Registro de acción no encontrado');
+            }
+            const log = logRes.rows[0];
+            if (log.undone_at) {
+                await client.query('ROLLBACK');
+                throw new ConflictException('Esta acción ya fue deshecha anteriormente.');
+            }
+            const snapshot = log.snapshot;
+
+            if (log.action_type === 'delete_pending_fees') {
+                await this.undoDeletePendingFees(client, snapshot);
+            } else if (log.action_type === 'waive_interest') {
+                await this.undoWaiveInterest(client, snapshot);
+            } else if (log.action_type === 'settle_savings' || log.action_type === 'settle_family_savings') {
+                // La liquidación familiar guarda el mismo shape de snapshot
+                // (allocationChanges/insertedAllocationIds/chargeChanges) que la
+                // individual -- el revert opera sobre ids de charges/allocations,
+                // nunca mira a qué usuario pertenecen, así que un solo método sirve
+                // para deshacer ambas por igual, "todo o nada" incluso cuando el
+                // snapshot abarca a varios socios de la misma familia a la vez.
+                await this.undoSettleSavings(client, snapshot);
+            } else {
+                await client.query('ROLLBACK');
+                throw new ConflictException(`Tipo de acción desconocido: ${log.action_type}`);
+            }
+
+            await client.query(
+                `UPDATE member_action_log SET undone_at = NOW(), undone_by = $1 WHERE id = $2`,
+                [undoneBy || null, actionLogId]
+            );
+
+            await client.query('COMMIT');
+            return { success: true };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    private async undoDeletePendingFees(client: PoolClient, snapshot: { charges: any[]; frozenFines?: any[] }) {
+        for (const charge of snapshot.charges) {
+            const conflictRes = await client.query(
+                `SELECT 1 FROM charges WHERE group_id = $1 AND user_id = $2 AND period = $3 AND type = $4 AND id != $5`,
+                [charge.group_id, charge.user_id, charge.period, charge.type, charge.id]
+            );
+            if (conflictRes.rows.length > 0) {
+                throw new ConflictException(
+                    `No se puede deshacer: ya existe otro cargo de tipo '${charge.type}' para el periodo ${charge.period} de este socio (se generaron cuotas nuevas desde que se eliminó).`
+                );
+            }
+        }
+        // Las multas que se congelaron como cargos nuevos también deben deshacerse --
+        // si el admin ya cobró o tocó esa multa, no se puede deshacer (mismo criterio
+        // todo-o-nada: aquí se traduce en "debe seguir intacta, pending, sin pagos").
+        for (const fine of snapshot.frozenFines || []) {
+            const currentRes = await client.query('SELECT status, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [fine.id]);
+            if (currentRes.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: la multa congelada ${fine.id} ya no existe.`);
+            }
+            const current = currentRes.rows[0];
+            if (current.status !== 'pending' || roundCents(parseFloat(current.paid_amount || 0)) !== 0) {
+                throw new ConflictException(
+                    `No se puede deshacer: la multa congelada del periodo ${fine.period} ya fue tocada (ej. se registró un pago) desde que se generó.`
+                );
+            }
+            const allocRes = await client.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [fine.id]);
+            if (allocRes.rows.length > 0) {
+                throw new ConflictException(`No se puede deshacer: la multa congelada del periodo ${fine.period} ya tiene un comprobante aplicado.`);
+            }
+        }
+        for (const fine of snapshot.frozenFines || []) {
+            await client.query('DELETE FROM charges WHERE id = $1', [fine.id]);
+        }
+        for (const charge of snapshot.charges) {
+            await client.query(
+                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived, fine_exempt)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+                [
+                    charge.id, charge.group_id, charge.user_id, charge.type, charge.amount, charge.due_date,
+                    charge.period, charge.status, charge.paid_at, charge.paid_amount, charge.fine_amount,
+                    charge.notes, charge.created_at, charge.updated_at, charge.voucher_url, charge.loan_id,
+                    charge.interest_waived, !!charge.fine_exempt,
+                ]
+            );
+        }
+    }
+
+    private async undoWaiveInterest(client: PoolClient, snapshot: { loanId: string; charges: any[] }) {
+        for (const c of snapshot.charges) {
+            const currentRes = await client.query('SELECT amount, status, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [c.id]);
+            if (currentRes.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: la cuota ${c.id} ya no existe.`);
+            }
+            const current = currentRes.rows[0];
+            const matches = roundCents(parseFloat(current.amount)) === roundCents(c.amountAfter)
+                && current.status === c.statusAfter
+                && roundCents(parseFloat(current.paid_amount || 0)) === roundCents(c.paidAmountAfter);
+            if (!matches) {
+                throw new ConflictException(
+                    `No se puede deshacer: la cuota ${c.id} cambió desde que se condonó el interés (ej. se registró un pago). Estado actual distinto al esperado.`
+                );
+            }
+        }
+        for (const c of snapshot.charges) {
+            const newStatus = roundCents(c.paidAmountAfter) >= roundCents(c.amountBefore) ? 'paid' : (c.paidAmountAfter > 0 ? 'partial' : 'pending');
+            await client.query(
+                `UPDATE charges SET amount = $1, interest_waived = false, status = $2, updated_at = NOW() WHERE id = $3`,
+                [c.amountBefore.toFixed(2), newStatus, c.id]
+            );
+        }
+    }
+
+    private async undoSettleSavings(client: PoolClient, snapshot: { allocationChanges: any[]; insertedAllocationIds: string[]; chargeChanges: any[] }) {
+        // 1. Validar que nada haya cambiado desde la liquidación. Una misma allocation
+        //    puede aparecer varias veces en allocationChanges (repartida entre varios
+        //    cargos destino en la misma liquidación) -- solo la ÚLTIMA entrada por
+        //    allocationId refleja su valor final real; las intermedias son estados de
+        //    tránsito que nunca llegaron a persistir tal cual. Validar contra cada
+        //    entrada intermedia rechazaría el undo aunque nada externo haya tocado el
+        //    comprobante.
+        const lastByAllocation = new Map<string, any>();
+        for (const a of snapshot.allocationChanges) lastByAllocation.set(a.allocationId, a);
+        for (const a of lastByAllocation.values()) {
+            const res = await client.query('SELECT amount FROM voucher_allocations WHERE id = $1 FOR UPDATE', [a.allocationId]);
+            if (res.rows.length === 0 || roundCents(parseFloat(res.rows[0].amount)) !== roundCents(a.amountAfter)) {
+                throw new ConflictException(`No se puede deshacer: un comprobante reasignado en esta liquidación ya no está en el estado esperado (fue tocado por otra operación).`);
+            }
+        }
+        for (const id of snapshot.insertedAllocationIds) {
+            const res = await client.query('SELECT 1 FROM voucher_allocations WHERE id = $1 FOR UPDATE', [id]);
+            if (res.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: parte del dinero movido en esta liquidación ya fue reasignado de nuevo por otra operación.`);
+            }
+        }
+        for (const c of snapshot.chargeChanges) {
+            const res = await client.query('SELECT paid_amount, status, fine_amount FROM charges WHERE id = $1 FOR UPDATE', [c.id]);
+            if (res.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: la cuota ${c.id} ya no existe.`);
+            }
+            const current = res.rows[0];
+            const fineMatches = c.fineAmountAfter === undefined || roundCents(parseFloat(current.fine_amount || 0)) === roundCents(c.fineAmountAfter);
+            const matches = roundCents(parseFloat(current.paid_amount || 0)) === roundCents(c.paidAmountAfter)
+                && current.status === c.statusAfter
+                && fineMatches;
+            if (!matches) {
+                throw new ConflictException(`No se puede deshacer: la cuota ${c.id} cambió desde que se liquidó (ej. se registró un pago nuevo). No se modificó nada.`);
+            }
+        }
+
+        // 2. Todo coincide: revertir. Borrar las allocations insertadas, restaurar las
+        //    modificadas a su monto original, y restaurar cada cargo a su estado previo.
+        if (snapshot.insertedAllocationIds.length > 0) {
+            await client.query('DELETE FROM voucher_allocations WHERE id = ANY($1::uuid[])', [snapshot.insertedAllocationIds]);
+        }
+        // Restaurar cada comprobante a su monto ORIGINAL, no al "amountBefore" de la
+        // última entrada (que sería el remanente justo antes del último take, no el
+        // valor previo a toda la liquidación) -- por eso se usa la primera entrada
+        // por allocationId, en el mismo orden cronológico en que se registraron.
+        const firstByAllocation = new Map<string, any>();
+        for (const a of snapshot.allocationChanges) {
+            if (!firstByAllocation.has(a.allocationId)) firstByAllocation.set(a.allocationId, a);
+        }
+        for (const a of firstByAllocation.values()) {
+            await client.query('UPDATE voucher_allocations SET amount = $1 WHERE id = $2', [a.amountBefore.toFixed(2), a.allocationId]);
+        }
+        for (const c of snapshot.chargeChanges) {
+            if (c.fineAmountBefore !== undefined) {
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_amount = $3, paid_at = $4, updated_at = NOW() WHERE id = $5`,
+                    [c.paidAmountBefore.toFixed(2), c.statusBefore, c.fineAmountBefore.toFixed(2), c.paidAtBefore, c.id]
+                );
+            } else {
+                // Rama de cargos-fuente (reabiertos por la liquidación): restaurar también
+                // fine_exempt a su valor previo -- snapshots viejos (antes de este campo)
+                // no lo tienen, por lo que el fallback es `false` (ninguna liquidación
+                // anterior a este cambio pudo haberlo dejado en true).
+                await client.query(
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_exempt = $3, updated_at = NOW() WHERE id = $4`,
+                    [c.paidAmountBefore.toFixed(2), c.statusBefore, !!c.fineExemptBefore, c.id]
+                );
+            }
+        }
     }
 
     async deleteVoucher(voucherUrl: string) {
@@ -1182,6 +1975,7 @@ export class ChargesService {
                 SELECT
                     c.type,
                     c.amount as charge_amount,
+                    c.interest_waived,
                     l.amount as loan_amount,
                     l.interest_rate,
                     l.term_months,
@@ -1215,9 +2009,11 @@ export class ChargesService {
 
                 UNION ALL
 
+                -- Interés condonado (interest_waived): esa cuota ya no factura interés, solo
+                -- capital -- no debe seguir apareciendo como "proyectado" para el socio.
                 SELECT
                     'loan_interest' as type,
-                    SUM(interest_per_month) as total_billed
+                    SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
                 FROM loan_data
                 WHERE type = 'loan_payment'
             )
@@ -1499,6 +2295,7 @@ export class ChargesService {
                 SELECT
                     c.type,
                     c.amount as charge_amount,
+                    c.interest_waived,
                     CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN
                         (l.amount::numeric / l.term_months)
                     ELSE 0 END as capital_per_month,
@@ -1531,7 +2328,7 @@ export class ChargesService {
 
                 SELECT
                     'loan_interest' as type,
-                    SUM(interest_per_month) as total_billed
+                    SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
                 FROM loan_data
                 WHERE type = 'loan_payment'
             )
@@ -1668,7 +2465,11 @@ export class ChargesService {
 
         // 3. Interest still PENDING per member -- suma, cargo por cargo, del interés que
         //    aún falta cobrar en las cuotas loan_payment NO pagadas de sus préstamos
-        //    activos/aprobados.
+        //    activos/aprobados. A diferencia de la fórmula anterior (interés teórico total
+        //    del préstamo menos todo lo cobrado históricamente), esta va cuota por cuota
+        //    para poder excluir limpiamente las que tienen `interest_waived` (condonadas
+        //    desde el panel de Suspensión, ver LoansService.waiveLoanInterest) sin afectar
+        //    el interés ya efectivamente cobrado en cuotas parciales.
         const pendingInterestQuery = `
             WITH active_loans AS (
                 SELECT
@@ -1684,7 +2485,8 @@ export class ChargesService {
                     c.id as charge_id,
                     al.user_id,
                     al.capital_per_month,
-                    al.interest_per_month
+                    al.interest_per_month,
+                    c.interest_waived
                 FROM active_loans al
                 JOIN charges c ON c.loan_id = al.loan_id AND c.type = 'loan_payment' AND c.status IN ('pending', 'partial')
             ),
@@ -1703,7 +2505,7 @@ export class ChargesService {
             -- Cargos loan_interest nuevos, aún pendientes: el pendiente es directo
             -- (amount - paid_amount), no hace falta partir nada.
             pending_interest_charges AS (
-                SELECT c.user_id, c.amount, c.paid_amount
+                SELECT c.user_id, c.amount, c.paid_amount, c.interest_waived
                 FROM charges c
                 JOIN loans l ON c.loan_id = l.id
                 WHERE l.group_id = $1 AND l.status IN ('active', 'approved')
@@ -1712,7 +2514,9 @@ export class ChargesService {
             combined AS (
                 SELECT
                     pc.user_id,
-                    GREATEST(pc.interest_per_month - COALESCE(ci.collected_interest, 0), 0) as amt
+                    CASE WHEN pc.interest_waived THEN 0
+                         ELSE GREATEST(pc.interest_per_month - COALESCE(ci.collected_interest, 0), 0)
+                    END as amt
                 FROM pending_charges pc
                 LEFT JOIN collected_interest_on_partial ci ON ci.charge_id = pc.charge_id
 
@@ -1720,7 +2524,9 @@ export class ChargesService {
 
                 SELECT
                     pic.user_id,
-                    GREATEST(pic.amount - COALESCE(pic.paid_amount, 0), 0) as amt
+                    CASE WHEN pic.interest_waived THEN 0
+                         ELSE GREATEST(pic.amount - COALESCE(pic.paid_amount, 0), 0)
+                    END as amt
                 FROM pending_interest_charges pic
             )
             SELECT user_id, COALESCE(SUM(amt), 0) as pending_interest
@@ -1898,8 +2704,10 @@ export class ChargesService {
                 }
 
                 const pendingRes = await this.db.query(
-                    // paid_amount puede incluir una multa ya cobrada -- restar fine_amount
-                    // evita reportar "pago completo" cuando en realidad sigue debiendo la base.
+                    // paid_amount puede ser solo multa preservada de un reclamo de ahorro
+                    // (finalizeSource en settleMemberSavings/settleFamilySavings) -- restar
+                    // fine_amount evita reportar "pago completo" cuando en realidad sigue
+                    // debiendo la base.
                     `SELECT COALESCE(SUM(amount - (COALESCE(paid_amount, 0) - COALESCE(fine_amount, 0))), 0) AS pending
                      FROM charges
                      WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial') AND period <= $3`,

@@ -783,6 +783,170 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    // Suspensión de socio (freno persistente en group_members.status) -- ver
+    // GUIA panel "Suspensión": deja de generar cuotas nuevas y de recibir
+    // notificaciones automáticas, sin borrar su historial de cargos/préstamos.
+    const handleSetMemberSuspension = async (memberId: string, suspended: boolean, reason?: string) => {
+        try {
+            const res = await fetch(`/api/admin/groups/${params.slug}/members/${memberId}/suspension`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ suspended, reason })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || "Error actualizando la suspensión");
+            }
+            toast.success(suspended ? 'Socio suspendido' : 'Socio reactivado');
+            await fetchGroupDetails();
+            return { success: true };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || "Error actualizando la suspensión");
+            return { success: false };
+        }
+    };
+
+    // Panel de Suspensión: omite (borra) las cuotas fee/agasajo/adminFee pendientes
+    // o parciales que el admin eligió puntualmente en el modal de detalle por ítem.
+    // Los que ya tienen un pago aplicado (voucher_allocations) no se tocan -- el
+    // backend los reporta en `skipped` en vez de borrarlos.
+    const handleDeletePendingFees = async (memberId: string, chargeIds: string[]) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/pending-fees`, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chargeIds, asOfDate: currentTime.toISOString() })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error eliminando aportes pendientes');
+            }
+            const result = await res.json();
+            if (result.skipped?.length > 0) {
+                toast.warning(`${result.deleted} aporte(s) eliminado(s). ${result.skipped.length} tenían pago aplicado y no se tocaron.`);
+            } else if (result.frozenFines > 0) {
+                toast.success(`${result.deleted} aporte(s) eliminado(s). ${result.frozenFines} multa(s) ya generada(s) se mantienen como deuda aparte.`);
+            } else {
+                toast.success(`${result.deleted} aporte(s) pendiente(s) eliminado(s).`);
+            }
+            await fetchGroupDetails();
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error eliminando aportes pendientes');
+            return { success: false };
+        }
+    };
+
+    // Panel de Suspensión (Fase 4): compensa el ahorro consolidado (fee/agasajo
+    // pagados) de un socio contra sus deudas pendientes, reasignando comprobantes
+    // ya existentes (no crea dinero nuevo). Puede reabrir una cuota vieja como
+    // partial/pending si su comprobante se reasignó -- comportamiento esperado.
+    const handleSettleMemberSavings = async (memberId: string, chargeIds?: string[]) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/settle-savings`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ asOfDate: currentTime.toISOString(), ...(chargeIds ? { chargeIds } : {}) })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error liquidando ahorro');
+            }
+            const result = await res.json();
+            if (result.applied > 0) {
+                toast.success(`Se compensaron $${result.applied.toFixed(2)} de ahorro contra deudas pendientes.`);
+            } else {
+                toast.info('No hay ahorro y deuda pendiente que compensar.');
+            }
+            await fetchAllData(false);
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error liquidando ahorro');
+            return { success: false };
+        }
+    };
+
+    // Panel de Suspensión (Fase 6): igual que handleSettleMemberSavings pero
+    // cruzado entre todos los miembros del grupo familiar del socio ancla -- el
+    // ahorro de un miembro puede saldar la deuda de otro. Ver
+    // ChargesService.settleFamilySavings.
+    const handleSettleFamilySavings = async (anchorMemberId: string, chargeIds?: string[]) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${anchorMemberId}/settle-family-savings`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ asOfDate: currentTime.toISOString(), ...(chargeIds ? { chargeIds } : {}) })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error liquidando ahorro familiar');
+            }
+            const result = await res.json();
+            if (result.applied > 0) {
+                toast.success(`Se compensaron $${result.applied.toFixed(2)} de ahorro entre la familia contra deudas pendientes.`);
+            } else {
+                toast.info('No hay ahorro y deuda pendiente que compensar en esta familia.');
+            }
+            await fetchAllData(false);
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error liquidando ahorro familiar');
+            return { success: false };
+        }
+    };
+
+    // Panel de Suspensión: condona el interés pendiente de las cuotas de un préstamo
+    // que el admin eligió puntualmente en el modal de "Interés Préstamos" (el capital
+    // se mantiene exigible). Sin chargeIds, condona todas las cuotas pendientes del
+    // préstamo. Ver LoansService.waiveLoanInterest.
+    const handleWaiveLoanInterest = async (loanId: string, chargeIds?: string[]) => {
+        try {
+            const res = await fetch(`/api/admin/loans/${loanId}/waive-interest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(chargeIds ? { chargeIds } : {})
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error condonando el interés');
+            }
+            const result = await res.json();
+            toast.success(`Interés condonado en ${result.waivedCharges} cuota(s).`);
+            await fetchAllData(false);
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error condonando el interés');
+            return { success: false };
+        }
+    };
+
+    // Panel de Suspensión (Fase 5): deshace una acción registrada en
+    // member_action_log (eliminar aportes, condonar interés o liquidar con
+    // ahorro). El backend rechaza (todo o nada) si algo cambió desde entonces.
+    const handleUndoMemberAction = async (memberId: string, actionId: string) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/actions/${actionId}/undo`, {
+                method: 'POST'
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error deshaciendo la acción');
+            }
+            toast.success('Acción deshecha correctamente.');
+            await fetchAllData(false);
+            return { success: true };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error deshaciendo la acción');
+            return { success: false };
+        }
+    };
+
     // --- LOANS LOGIC ---
     const fetchLoans = async () => {
         if (!params.slug) return;
@@ -1063,7 +1227,7 @@ export const useGroupPageLogic = () => {
             // Remaining debt
             if (f.status !== 'paid') {
                 let finePending = 0;
-                if (status === 'overdue' && f.type !== 'adminFee' && f.type !== 'loan_capital') {
+                if (status === 'overdue' && f.type !== 'adminFee' && f.type !== 'loan_capital' && !f.fine_exempt) {
                     if (f.type === 'loan_payment') {
                         const loanId = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId
@@ -1173,7 +1337,7 @@ export const useGroupPageLogic = () => {
                     new Date(stableDayKey) > dueDate
                 );
 
-                if (isOverdue && fee.type !== 'adminFee' && fee.type !== 'loan_capital') {
+                if (isOverdue && fee.type !== 'adminFee' && fee.type !== 'loan_capital' && !fee.fine_exempt) {
                     if (fee.type === 'loan_payment') {
                         const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
@@ -1369,6 +1533,12 @@ export const useGroupPageLogic = () => {
         handleAssignFamilyHead,
         handleSetNotificationMode,
         handleSetGroupAdmin,
+        handleSetMemberSuspension,
+        handleDeletePendingFees,
+        handleWaiveLoanInterest,
+        handleSettleMemberSavings,
+        handleSettleFamilySavings,
+        handleUndoMemberAction,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,
 
