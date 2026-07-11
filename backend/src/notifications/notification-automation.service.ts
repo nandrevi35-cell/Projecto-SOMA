@@ -240,6 +240,7 @@ export class NotificationAutomationService {
 
         const chargesRes = await this.db.query(
             `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
+                    c.interest_waived, c.fine_exempt,
                     u.first_name, u.telefono,
                     l.amount as loan_amount, l.interest_rate as loan_interest_rate
              FROM charges c
@@ -269,13 +270,16 @@ export class NotificationAutomationService {
         // una sola consulta -- se necesita tanto para el dueño de la deuda como para su
         // eventual jefe de familia (que puede no tener cargos propios este mes).
         const membersRes = await this.db.query(
-            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode
+            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode, gm.status
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              WHERE gm.group_id = $1`,
             [groupId]
         );
         interface MemberInfo { firstName: string; phone: string; familyHeadId: string | null; mode: 'own' | 'head_only' | 'both'; }
         const memberInfo = new Map<string, MemberInfo>();
+        // Un socio suspendido no debe generar ni recibir notificaciones -- ver
+        // group_members.status (panel de Suspensión).
+        const suspendedIds = new Set<string>();
         for (const row of membersRes.rows) {
             memberInfo.set(row.user_id, {
                 firstName: (row.first_name || '').trim() || 'Socio',
@@ -283,6 +287,7 @@ export class NotificationAutomationService {
                 familyHeadId: row.family_head_id,
                 mode: row.notification_mode || 'own',
             });
+            if (row.status === 'suspended') suspendedIds.add(row.user_id);
         }
 
         interface Candidate { userId: string; firstName: string; items: DebtLine[]; noticeKind: string; }
@@ -290,6 +295,7 @@ export class NotificationAutomationService {
 
         for (const [userId, charges] of byUser) {
             if (userIdFilter && !userIdFilter.has(userId)) continue;
+            if (suspendedIds.has(userId)) continue;
             const paymentItems: DebtLine[] = [];   // aporte/préstamo aún no vencido
             const fineFresh: DebtLine[] = [];       // multa del período actual (recién vencida)
             const fineCarried: DebtLine[] = [];     // multa arrastrada de períodos anteriores
@@ -310,7 +316,7 @@ export class NotificationAutomationService {
                     continue;
                 }
 
-                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date };
+                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt };
                 if (!checkOverdue(chargeLike, currentTime)) {
                     paymentItems.push(line);
                     continue;

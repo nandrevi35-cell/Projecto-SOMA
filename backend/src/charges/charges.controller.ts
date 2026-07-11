@@ -4,7 +4,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -145,6 +145,54 @@ export class ChargesController {
     @Delete('group/:groupId/period/:period')
     deleteMonthlyCharges(@Param('groupId') groupId: string, @Param('period') period: string) {
         return this.chargesService.deleteMonthlyCharges(groupId, period);
+    }
+
+    @Roles('admin')
+    @Delete('group/:groupId/member/:userId/pending-fees')
+    deletePendingFeesForMember(
+        @Param('groupId') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: DeletePendingFeesDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.deletePendingFeesForMember(groupId, userId, body.chargeIds, currentUser.sub, body.asOfDate);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/member/:userId/settle-savings')
+    settleMemberSavings(
+        @Param('groupId') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: SettleMemberSavingsDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/member/:userId/settle-family-savings')
+    settleFamilySavings(
+        @Param('groupId') groupId: string,
+        @Param('userId') userId: string,
+        @Body() body: SettleMemberSavingsDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.settleFamilySavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds);
+    }
+
+    @Roles('admin')
+    @Get('group/:groupId/member/:userId/actions')
+    getMemberActionLog(@Param('groupId') groupId: string, @Param('userId') userId: string) {
+        return this.chargesService.getMemberActionLog(groupId, userId);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/member/:userId/actions/:actionId/undo')
+    undoMemberAction(
+        @Param('actionId') actionId: string,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.chargesService.undoMemberAction(actionId, currentUser.sub);
     }
 
     @Roles('admin')
