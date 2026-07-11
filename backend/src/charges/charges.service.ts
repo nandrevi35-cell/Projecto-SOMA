@@ -11,21 +11,6 @@ import { HumanizationService } from '../humanization/humanization.service';
 // esté saldado en la práctica.
 export const roundCents = (n: number): number => Math.round(n * 100) / 100;
 
-// Fragmento SQL reusado en toda consulta que agrega dinero por `charges.type` sumando
-// voucher_allocations. Un traspaso interno (closeout.service.ts) mueve paid_amount en
-// el cargo destino directamente -- nunca crea un voucher_allocation -- así que sin este
-// UNION esas consultas subestimarían el tipo destino y sobreestimarían el tipo origen
-// (que ya se contó cuando el ahorro se pagó de verdad). `group_id` siempre es $1 en
-// estas consultas; `dateFilterSql` debe usar los mismos placeholders de fecha que la
-// consulta que lo incluye (o vacío para un total histórico sin filtro de fecha).
-function transferTypeDeltaCTE(dateFilterSql: string = ''): string {
-    return `
-        SELECT to_type as type, amount as delta FROM internal_transfers WHERE group_id = $1 ${dateFilterSql}
-        UNION ALL
-        SELECT from_type as type, -amount as delta FROM internal_transfers WHERE group_id = $1 ${dateFilterSql}
-    `;
-}
-
 export interface BatchPaymentInput {
     charges: { id: string, amount: number, fine?: number }[],
     voucherUrl?: string | null,
@@ -1045,10 +1030,7 @@ export class ChargesService {
         const endDate = new Date(year, m, 0, 23, 59, 59, 999);
 
         const query = `
-            WITH transfer_moves AS (
-                ${transferTypeDeltaCTE('AND date >= $2 AND date <= $3')}
-            ),
-            loan_splits AS (
+            WITH loan_splits AS (
                 SELECT
                     va.id as va_id,
                     va.amount as va_amount,
@@ -1074,45 +1056,35 @@ export class ChargesService {
                 WHERE c.group_id = $1
                   AND v.date >= $2
                   AND v.date <= $3
-            ),
-            combined AS (
-                SELECT
-                    CASE
-                        WHEN type = 'loan_payment' THEN 'loan_capital'
-                        ELSE type
-                    END as type,
-                    COALESCE(SUM(
-                        CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
-                            (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
-                        ELSE va_amount - COALESCE(fine_amount, 0) END
-                    ), 0) as total_paid,
-                    COALESCE(SUM(fine_amount), 0) as total_fines,
-                    COUNT(*) as payment_count
-                FROM loan_splits
-                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
-
-                UNION ALL
-
-                SELECT
-                    'loan_interest' as type,
-                    COALESCE(SUM(
-                        CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
-                            (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
-                        ELSE 0 END
-                    ), 0) as total_paid,
-                    0 as total_fines,
-                    COUNT(*) as payment_count
-                FROM loan_splits
-                WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                SELECT type, SUM(delta) as total_paid, 0 as total_fines, 0 as payment_count
-                FROM transfer_moves GROUP BY type
             )
-            SELECT type, SUM(total_paid) as total_paid, SUM(total_fines) as total_fines, SUM(payment_count) as payment_count
-            FROM combined
-            GROUP BY type
+            SELECT
+                CASE
+                    WHEN type = 'loan_payment' THEN 'loan_capital'
+                    ELSE type
+                END as type,
+                COALESCE(SUM(
+                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                    ELSE va_amount - COALESCE(fine_amount, 0) END
+                ), 0) as total_paid,
+                COALESCE(SUM(fine_amount), 0) as total_fines,
+                COUNT(*) as payment_count
+            FROM loan_splits
+            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+            UNION ALL
+
+            SELECT
+                'loan_interest' as type,
+                COALESCE(SUM(
+                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                    ELSE 0 END
+                ), 0) as total_paid,
+                0 as total_fines,
+                COUNT(*) as payment_count
+            FROM loan_splits
+            WHERE type = 'loan_payment'
         `;
 
         const result = await this.db.query(query, [groupId, startDate, endDate]);
@@ -1188,12 +1160,6 @@ export class ChargesService {
                     COUNT(*) as payment_count
                 FROM loan_splits
                 WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                SELECT type, SUM(delta) as total_paid, 0 as total_fines, 0 as payment_count
-                FROM (${transferTypeDeltaCTE()}) transfer_moves
-                GROUP BY type
             )
             SELECT type, SUM(total_paid) as total_paid, SUM(total_fines) as total_fines, SUM(payment_count) as payment_count
             FROM combined
@@ -1230,10 +1196,7 @@ export class ChargesService {
                     AND l.user_id = c.user_id
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
-                -- Un cargo 'omitted' es una decisión explícita de un cierre de cuenta de
-                -- dejar de exigirlo -- no debe seguir "proyectándose" como pendiente para
-                -- siempre en el dashboard.
-                WHERE c.group_id = $1 AND c.period <= $2 AND c.status != 'omitted'
+                WHERE c.group_id = $1 AND c.period <= $2
             ),
             combined AS (
                 SELECT
@@ -1321,12 +1284,6 @@ export class ChargesService {
                     ), 0) as total_collected_prior
                 FROM loan_splits
                 WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                SELECT type, SUM(delta) as total_collected_prior
-                FROM (${transferTypeDeltaCTE('AND date < $2')}) transfer_moves
-                GROUP BY type
             )
             SELECT type, SUM(total_collected_prior) as total_collected_prior
             FROM combined
@@ -1389,12 +1346,6 @@ export class ChargesService {
                     0 as total_fines
                 FROM loan_splits
                 WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                SELECT type, SUM(delta) as total_collected, 0 as total_fines
-                FROM (${transferTypeDeltaCTE('AND date >= $2 AND date <= $3')}) transfer_moves
-                GROUP BY type
             )
             SELECT type, SUM(total_collected) as total_collected, SUM(total_fines) as total_fines
             FROM combined
@@ -1402,26 +1353,14 @@ export class ChargesService {
         `;
 
         // 3. Global Cash Flow up to end of this month
-        // Inflows: All voucher payments (excluding adminFee since that's an expense) --
-        // más los traspasos internos que cruzan la frontera adminFee (ver
-        // transferTypeDeltaCTE): si ahorro paga una cuota de gestión, esa plata sale de
-        // la liquidez igual que si se hubiera gastado, y si gestión "paga" hacia otro
-        // tipo (no ocurre en la práctica, pero por completitud) entraría de vuelta.
+        // Inflows: All voucher payments (excluding adminFee since that's an expense)
         const globalCollectedQuery = `
-            SELECT
-                (SELECT COALESCE(SUM(va.amount), 0)
-                 FROM voucher_allocations va
-                 JOIN vouchers v ON va.voucher_id = v.id
-                 JOIN charges c ON va.charge_id = c.id
-                 WHERE c.group_id = $1 AND c.type != 'adminFee' AND v.date <= $2)
-                +
-                (SELECT COALESCE(SUM(
-                    CASE WHEN to_type != 'adminFee' THEN amount ELSE 0 END
-                    - CASE WHEN from_type != 'adminFee' THEN amount ELSE 0 END
-                 ), 0)
-                 FROM internal_transfers
-                 WHERE group_id = $1 AND date <= $2)
-                as total_collected_all_time
+            SELECT COALESCE(SUM(va.amount), 0) as total_collected_all_time
+            FROM voucher_allocations va
+            JOIN vouchers v ON va.voucher_id = v.id
+            JOIN charges c ON va.charge_id = c.id
+            WHERE c.group_id = $1 AND c.type != 'adminFee'
+              AND v.date <= $2
         `;
 
         // Outflows: All loans disbursed (ALL statuses — the money left regardless)
@@ -1472,32 +1411,16 @@ export class ChargesService {
             ), 0) as remaining_balance
             FROM loans l
             LEFT JOIN LATERAL (
-                SELECT (
-                    COALESCE(SUM(
-                        CASE
-                            -- Un cargo loan_capital ya es 100% capital -- no se vuelve a partir
-                            -- proporcionalmente (esa fórmula es solo para el loan_payment
-                            -- histórico combinado).
-                            WHEN c.type = 'loan_capital' THEN va.amount - COALESCE(va.fine_amount, 0)
-                            WHEN l.term_months > 0 AND (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100) > 0
-                            THEN (va.amount - COALESCE(va.fine_amount, 0)) * (l.amount::numeric / l.term_months) / (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100)
-                            ELSE va.amount - COALESCE(va.fine_amount, 0)
-                        END
-                    ), 0)
-                    +
-                    -- Capital saldado por un traspaso interno (closeout.service.ts) --
-                    -- ese cargo loan_capital nunca tuvo voucher_allocation, así que sin
-                    -- esto el saldo pendiente del préstamo quedaría inflado tras un
-                    -- cierre de cuenta que saldó su capital consolidado con ahorro.
-                    COALESCE((
-                        SELECT SUM(it.amount)
-                        FROM internal_transfers it
-                        JOIN charges tc ON tc.id = it.to_charge_id
-                        WHERE tc.type = 'loan_capital'
-                          AND tc.user_id = l.user_id
-                          AND tc.notes LIKE '%' || l.id::text || '%'
-                          AND it.date <= $2
-                    ), 0)
+                SELECT SUM(
+                    CASE
+                        -- Un cargo loan_capital ya es 100% capital -- no se vuelve a partir
+                        -- proporcionalmente (esa fórmula es solo para el loan_payment
+                        -- histórico combinado).
+                        WHEN c.type = 'loan_capital' THEN va.amount - COALESCE(va.fine_amount, 0)
+                        WHEN l.term_months > 0 AND (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100) > 0
+                        THEN (va.amount - COALESCE(va.fine_amount, 0)) * (l.amount::numeric / l.term_months) / (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100)
+                        ELSE va.amount - COALESCE(va.fine_amount, 0)
+                    END
                 ) as total_capital_paid
                 FROM voucher_allocations va
                 JOIN vouchers v ON va.voucher_id = v.id
@@ -1507,7 +1430,7 @@ export class ChargesService {
                   AND c.notes LIKE '%' || l.id::text || '%'
                   AND v.date <= $2
             ) paid_capital ON true
-            WHERE l.group_id = $1
+            WHERE l.group_id = $1 
               AND l.created_at <= $2
               AND l.status IN('approved', 'active', 'completed', 'paid')
         `;
@@ -1564,12 +1487,6 @@ export class ChargesService {
                     0 as total_fines
                 FROM loan_splits
                 WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                SELECT type, SUM(delta) as total, 0 as total_fines
-                FROM (${transferTypeDeltaCTE('AND date >= $2 AND date <= $3')}) transfer_moves
-                GROUP BY type
             )
             SELECT type, SUM(total) as total, SUM(total_fines) as total_fines
             FROM combined
@@ -1593,7 +1510,7 @@ export class ChargesService {
                     AND l.user_id = c.user_id
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
-                WHERE c.group_id = $1 AND c.period >= $2 AND c.period <= $3 AND c.status != 'omitted'
+                WHERE c.group_id = $1 AND c.period >= $2 AND c.period <= $3
             ),
             combined AS (
                 SELECT
@@ -1743,16 +1660,6 @@ export class ChargesService {
                 UNION ALL
 
                 SELECT user_id, interest_amt as amt FROM interest_charge_payments
-
-                UNION ALL
-
-                -- Interés de préstamo saldado por un traspaso interno (closeout.service.ts)
-                -- -- ese cargo loan_interest nunca tuvo voucher_allocation, así que sin esto
-                -- el interés "generado" por un socio cerrado se subestimaría.
-                SELECT to_user_id as user_id, amount as amt
-                FROM internal_transfers
-                WHERE group_id = $1 AND to_type = 'loan_interest'
-                  AND date >= $2 AND date <= $3
             )
             SELECT user_id, COALESCE(SUM(amt), 0) as interest_generated
             FROM combined

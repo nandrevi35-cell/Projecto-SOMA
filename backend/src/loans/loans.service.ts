@@ -154,24 +154,12 @@ export class LoansService {
     async getLiquidity(groupId: string) {
         // Must match the same logic as getMonthlyMetrics in charges.service.ts
         // Available = Total collected (via voucher_allocations, excl adminFee) - Total loans ever disbursed
-        // Incluye traspasos internos (closeout.service.ts, cierre de cuenta) que crucen
-        // la frontera adminFee -- si el ahorro paga una cuota de gestión, esa plata sale
-        // de la liquidez, igual que globalCollectedQuery en charges.service.ts.
         const chargesQuery = `
-            SELECT
-                (SELECT COALESCE(SUM(va.amount), 0)
-                 FROM voucher_allocations va
-                 JOIN vouchers v ON va.voucher_id = v.id
-                 JOIN charges c ON va.charge_id = c.id
-                 WHERE c.group_id = $1 AND c.type != 'adminFee')
-                +
-                (SELECT COALESCE(SUM(
-                    CASE WHEN to_type != 'adminFee' THEN amount ELSE 0 END
-                    - CASE WHEN from_type != 'adminFee' THEN amount ELSE 0 END
-                 ), 0)
-                 FROM internal_transfers
-                 WHERE group_id = $1)
-                as total_collected
+            SELECT COALESCE(SUM(va.amount), 0) as total_collected
+            FROM voucher_allocations va
+            JOIN vouchers v ON va.voucher_id = v.id
+            JOIN charges c ON va.charge_id = c.id
+            WHERE c.group_id = $1 AND c.type != 'adminFee'
         `;
 
         const loansQuery = `

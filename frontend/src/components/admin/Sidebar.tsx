@@ -17,8 +17,7 @@ import {
     CreditCard,
     PartyPopper,
     Bell,
-    Award,
-    UserMinus
+    Award
 } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -65,7 +64,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     const currentSlug = isGroupView ? pathname.split('/')[3] : '';
 
     // Navigation items order state
-    const defaultOrder = ['miembros', 'configuracion', 'resumen', 'aportes', 'pagos', 'prestamos', 'distribucion', 'actividad-extra', 'notificaciones', 'cierre'];
+    const defaultOrder = ['miembros', 'configuracion', 'resumen', 'aportes', 'pagos', 'prestamos', 'distribucion', 'actividad-extra', 'notificaciones'];
     const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
 
     // Load saved order from localStorage
@@ -196,7 +195,6 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                             'distribucion': { icon: Award, label: 'Distribución', tab: 'distribucion', condition: enabledModules.includes('loans') },
                                             'actividad-extra': { icon: PartyPopper, label: 'Actividad Extra', tab: 'actividad-extra', condition: enabledModules.includes('extraActivity') },
                                             'notificaciones': { icon: Bell, label: 'Notificaciones', tab: 'notificaciones', condition: enabledModules.includes('fees') },
-                                            'cierre': { icon: UserMinus, label: 'Cierre de Cuenta', tab: 'cierre', condition: enabledModules.includes('fees') },
                                         };
 
                                         const item = navItems[itemId];

@@ -1,21 +1,16 @@
 import { MigrationBuilder } from 'node-pg-migrate';
 
-// Cierre de cuenta de socio (diseño fresco, no reutiliza el esquema del Suspension
-// panel eliminado en 1785400000000). "Socio cerrado" no es una columna en
-// group_members -- se DERIVA de la existencia de una fila member_closures con
-// status='active' (evita un booleano que pueda desincronizarse del historial).
-//
-// internal_transfers es el ledger de traspaso interno: reclasifica recaudación de un
-// cargo de ahorro (fee/agasajo, ya pagado) hacia un cargo de deuda (loan_interest/
-// loan_capital/adminFee/fee de otro socio) SIN crear un voucher_allocation nuevo y
-// SIN tocar el cargo origen -- así el mes de origen nunca se reabre. Todo cómputo de
-// recaudación/liquidez/interés debe sumar este ledger igual que suma
-// voucher_allocations (ver charges.service.ts).
-//
-// charges.status admite el valor lógico 'omitted' por convención (columna ya es
-// VARCHAR, no requiere migración de esquema) -- cargos futuros que un cierre decide
-// no seguir cobrando (aporte/agasajo/interés futuros).
+// El panel "Cierre de Cuenta" (que reemplazaba al Suspension panel eliminado en
+// 1785400000000) se elimina por completo a pedido explícito del admin -- el diseño no
+// convenció. Revierte exactamente lo que agregó 1785500000000_member-closeout.ts.
 export async function up(pgm: MigrationBuilder): Promise<void> {
+    pgm.sql(`
+        DROP TABLE IF EXISTS internal_transfers;
+        DROP TABLE IF EXISTS member_closures;
+    `);
+}
+
+export async function down(pgm: MigrationBuilder): Promise<void> {
     pgm.sql(`
         CREATE TABLE IF NOT EXISTS member_closures (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -38,8 +33,6 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_member_closures_group_user
             ON member_closures(group_id, user_id, performed_at DESC);
 
-        -- Un socio solo puede tener UN cierre activo a la vez -- evita ambigüedad de
-        -- cuál snapshot/ledger es la fuente de verdad si se intentara cerrar dos veces.
         CREATE UNIQUE INDEX IF NOT EXISTS idx_member_closures_one_active
             ON member_closures(group_id, user_id)
             WHERE status = 'active';
@@ -61,12 +54,5 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
 
         CREATE INDEX IF NOT EXISTS idx_internal_transfers_closure ON internal_transfers(closure_id);
         CREATE INDEX IF NOT EXISTS idx_internal_transfers_group ON internal_transfers(group_id, date);
-    `);
-}
-
-export async function down(pgm: MigrationBuilder): Promise<void> {
-    pgm.sql(`
-        DROP TABLE IF EXISTS internal_transfers;
-        DROP TABLE IF EXISTS member_closures;
     `);
 }
