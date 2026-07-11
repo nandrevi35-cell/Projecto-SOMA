@@ -19,6 +19,9 @@ export interface ChargeLike {
 
 export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig => {
     const type = (chargeType || '').toLowerCase();
+    // Una multa congelada (ver ChargesService.deletePendingFeesForMember) es ya el
+    // monto final de la penalización -- no debe volver a generar multa sobre sí misma.
+    if (type === 'fine') return { fineType: 'none' };
     if (type === 'agasajo') return groupConfig?.agasajo || {};
     if (type === 'loan_payment' || type === 'préstamo' || type === 'prestamo') return groupConfig?.loans || {};
     if (type === 'extra_activity') return groupConfig?.extraActivity || groupConfig?.agasajo || {};
@@ -27,7 +30,7 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
 
 export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
     if (charge.status !== 'pending' && charge.status !== 'partial') return false;
-    if (charge.type === 'adminFee' || charge.type === 'Gestión') return false;
+    if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine') return false;
 
     const dueDate = new Date(charge.due_date);
     const dueYear = dueDate.getFullYear();

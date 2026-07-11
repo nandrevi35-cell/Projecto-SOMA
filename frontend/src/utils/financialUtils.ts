@@ -16,6 +16,9 @@ interface FineConfig {
  */
 export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig => {
     const type = chargeType.toLowerCase();
+    // Una multa congelada (ver ChargesService.deletePendingFeesForMember en el backend)
+    // es ya el monto final de la penalización -- no debe volver a generar multa sobre sí misma.
+    if (type === 'fine') return { fineType: 'none' };
     if (type === 'agasajo') return groupConfig.agasajo || {};
     if (type === 'loan_payment' || type === 'préstamo' || type === 'prestamo') return groupConfig.loans || {};
     if (type === 'extra_activity') return groupConfig.extraActivity || groupConfig.agasajo || {};
@@ -29,7 +32,7 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
  */
 export const checkOverdue = (fee: Fee, currentTime: Date): boolean => {
     if (fee.status !== 'pending' && fee.status !== 'partial') return false;
-    if (fee.type === 'adminFee' || fee.type === 'Gestión') return false; // Admin fees typically don't have fines/overdue status in this system
+    if (fee.type === 'adminFee' || fee.type === 'Gestión' || fee.type === 'fine') return false; // Admin fees / multas congeladas no generan multa propia
 
     const dueDate = new Date(fee.due_date);
     const dueYear = dueDate.getFullYear();

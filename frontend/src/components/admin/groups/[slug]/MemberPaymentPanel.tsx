@@ -289,14 +289,15 @@ export default function MemberPaymentPanel({
             'agasajo': 'Agasajo', 'Agasajo': 'Agasajo',
             'adminFee': 'Gestión', 'admin': 'Gestión', 'Gestión': 'Gestión',
             'loan_payment': 'Préstamo',
+            'fine': 'Multa',
         };
         return labels[type] || type;
     };
 
     const getTypeSortOrder = (type: string): number => {
         const label = getTypeLabel(type);
-        const order: Record<string, number> = { 'Agasajo': 0, 'Aporte': 1, 'Gestión': 2, 'Préstamo': 3 };
-        return order[label] ?? 3;
+        const order: Record<string, number> = { 'Agasajo': 0, 'Aporte': 1, 'Gestión': 2, 'Préstamo': 3, 'Multa': 4 };
+        return order[label] ?? 4;
     };
 
     const formatPeriodLabel = (period: string) => {

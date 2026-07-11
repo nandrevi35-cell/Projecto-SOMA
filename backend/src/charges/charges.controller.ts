@@ -144,7 +144,7 @@ export class ChargesController {
         @Body() body: DeletePendingFeesDto,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.deletePendingFeesForMember(groupId, userId, body.chargeIds, currentUser.sub);
+        return this.chargesService.deletePendingFeesForMember(groupId, userId, body.chargeIds, currentUser.sub, body.asOfDate);
     }
 
     @Roles('admin')

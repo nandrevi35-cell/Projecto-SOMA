@@ -157,6 +157,10 @@ export class DeletePendingFeesDto {
     @ArrayMinSize(1)
     @IsUUID('4', { each: true })
     chargeIds: string[];
+
+    @IsOptional()
+    @IsISO8601()
+    asOfDate?: string;
 }
 
 export class UpdateDueDateByPeriodDto {

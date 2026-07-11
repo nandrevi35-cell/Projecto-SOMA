@@ -100,6 +100,14 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
             const remainingBase = amount - Number(f.paid_amount || 0);
             const isOverdue = new Date(f.due_date) < currentTime;
 
+            // Multa congelada (ver ChargesService.deletePendingFeesForMember): ya es el
+            // monto final de la penalización, no un cargo que siga generando multa propia.
+            if (f.type === 'fine') {
+                result.fines.pending += remainingBase;
+                result.fines.pendingCount += 1;
+                continue;
+            }
+
             if (f.type === 'loan_payment') {
                 const loanId = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
                 const associatedLoan = loanId
@@ -213,23 +221,27 @@ function useFamilySuspensionSummary(familyMembers: Member[], fees: Fee[], loans:
 }
 
 interface ItemModalCharge {
-    id: string; period: string; due_date: string; amount: number; paid_amount: number; status: string; ownerId: string; ownerName: string;
+    id: string; period: string; due_date: string; amount: number; paid_amount: number; status: string; ownerId: string; ownerName: string; fine: number;
 }
 
 // Cuotas individuales fee/agasajo/adminFee de una persona o familia, separadas
 // pagadas vs pendientes, para el modal de detalle por ítem donde el admin elige
-// puntualmente cuáles "Omitir" en vez de un botón de "eliminar todas".
-function buildItemModalCharges(type: 'fee' | 'agasajo' | 'adminFee', people: Member[], fees: Fee[]): { paid: ItemModalCharge[]; pending: ItemModalCharge[] } {
+// puntualmente cuáles "Omitir" en vez de un botón de "eliminar todas". La multa se
+// calcula en vivo solo para mostrarla -- si tiene multa y se omite, el backend la
+// congela en un cargo type='fine' aparte (ver ChargesService.deletePendingFeesForMember).
+function buildItemModalCharges(type: 'fee' | 'agasajo' | 'adminFee', people: Member[], fees: Fee[], groupConfig: any, currentTime: Date): { paid: ItemModalCharge[]; pending: ItemModalCharge[] } {
     const nameById = new Map(people.map(m => [m.id, displayName(m)]));
     const ids = new Set(people.map(m => m.id));
     const paid: ItemModalCharge[] = [];
     const pending: ItemModalCharge[] = [];
     for (const f of fees) {
         if (f.type !== type || !ids.has(f.user_id)) continue;
+        const isOverdue = f.status !== 'paid' && new Date(f.due_date) < currentTime;
+        const fine = isOverdue ? calculateFine(Number(f.amount) - Number(f.paid_amount || 0), new Date(f.due_date), f.type, groupConfig, currentTime) : 0;
         const row: ItemModalCharge = {
             id: f.id, period: f.period, due_date: f.due_date, amount: Number(f.amount),
             paid_amount: Number(f.paid_amount || 0), status: f.status,
-            ownerId: f.user_id, ownerName: nameById.get(f.user_id) || '',
+            ownerId: f.user_id, ownerName: nameById.get(f.user_id) || '', fine,
         };
         if (f.status === 'paid') paid.push(row);
         else if (f.status === 'pending' || f.status === 'partial') pending.push(row);
@@ -282,17 +294,19 @@ const ITEM_MODAL_LABELS: Record<'fee' | 'agasajo' | 'adminFee', string> = {
 };
 
 function ItemDetailModal({
-    type, people, fees, isFamilyMode, onClose, onOmit, busy,
+    type, people, fees, groupConfig, currentTime, isFamilyMode, onClose, onOmit, busy,
 }: {
     type: 'fee' | 'agasajo' | 'adminFee';
     people: Member[];
     fees: Fee[];
+    groupConfig: any;
+    currentTime: Date;
     isFamilyMode: boolean;
     onClose: () => void;
     onOmit: (selections: { memberId: string; chargeIds: string[] }[]) => Promise<void>;
     busy: boolean;
 }) {
-    const { paid, pending } = useMemo(() => buildItemModalCharges(type, people, fees), [type, people, fees]);
+    const { paid, pending } = useMemo(() => buildItemModalCharges(type, people, fees, groupConfig, currentTime), [type, people, fees, groupConfig, currentTime]);
     const [selected, setSelected] = useState<Set<string>>(new Set());
 
     const toggle = (id: string) => setSelected(prev => {
@@ -328,6 +342,11 @@ function ItemDetailModal({
                 <div className="flex-1 overflow-y-auto p-5 space-y-6">
                     <div>
                         <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Pendientes — elige cuáles omitir</h4>
+                        {pending.some(row => row.fine > 0) && (
+                            <p className="text-[11px] font-semibold text-amber-600 mb-2">
+                                Las que tienen multa acumulada se marcan aparte -- al omitirlas, esa multa NO desaparece: queda como un cargo de "Multa" pendiente por separado.
+                            </p>
+                        )}
                         {pending.length === 0 ? (
                             <p className="text-sm text-slate-400">Sin cuotas pendientes.</p>
                         ) : (
@@ -338,6 +357,7 @@ function ItemDetailModal({
                                         <div className="flex-1 min-w-0">
                                             <p className="text-sm font-bold text-slate-700">{row.period} {row.status === 'partial' ? '(parcial)' : ''}</p>
                                             {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
+                                            {row.fine > 0 && <p className="text-[11px] font-semibold text-amber-600 mt-0.5">+ {fmt(row.fine)} de multa se conservará aparte</p>}
                                         </div>
                                         <span className="text-sm font-black text-slate-700">{fmt(row.amount - row.paid_amount)}</span>
                                     </label>
@@ -905,6 +925,8 @@ export default function SuspensionTab({
                     type={itemModalType}
                     people={activeFamilyMode ? familyMembers : [selectedMember]}
                     fees={fees}
+                    groupConfig={groupConfig}
+                    currentTime={currentTime}
                     isFamilyMode={activeFamilyMode}
                     onClose={() => setItemModalType(null)}
                     onOmit={handleOmitFeeCharges}
