@@ -632,7 +632,13 @@ export class ChargesService {
             const targets = chargesRes.rows
                 .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
-                .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+                // Sin chargeIds (liquidación automática de todo lo pendiente): más antigua
+                // primero. Con chargeIds (el admin eligió puntualmente qué pagar desde el
+                // modal): respetar el orden exacto en que las seleccionó -- el ahorro se
+                // reparte en ese orden, no por fecha.
+                .sort((a: any, b: any) => chargeIds
+                    ? chargeIds.indexOf(a.id) - chargeIds.indexOf(b.id)
+                    : new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
                     let fine = 0;
@@ -852,7 +858,13 @@ export class ChargesService {
             const targets = chargesRes.rows
                 .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
-                .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+                // Sin chargeIds (liquidación automática de todo lo pendiente): más antigua
+                // primero. Con chargeIds (el admin eligió puntualmente qué pagar desde el
+                // modal): respetar el orden exacto en que las seleccionó -- el ahorro se
+                // reparte en ese orden, no por fecha.
+                .sort((a: any, b: any) => chargeIds
+                    ? chargeIds.indexOf(a.id) - chargeIds.indexOf(b.id)
+                    : new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
                     let fine = 0;

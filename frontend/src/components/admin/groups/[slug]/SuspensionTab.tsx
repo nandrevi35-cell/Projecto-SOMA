@@ -650,25 +650,29 @@ function PaySavingsModal({
     const selectedTotal = rows.filter(r => selected.has(r.id)).reduce((acc, r) => acc + r.owed, 0);
     const exceedsAvailable = selectedTotal > availableFavor;
 
-    // Simulación en vivo del mismo reparto que hace el backend (settleMemberSavings/
-    // settleFamilySavings): rows ya viene ordenado por vencimiento ascendente, así que
-    // recorrer los seleccionados en ese mismo orden y descontar del disponible replica
-    // exactamente qué cargo queda cubierto entero, cuál queda parcial, y cuánto sobra.
+    const rowById = useMemo(() => new Map(rows.map(r => [r.id, r])), [rows]);
+
+    // Simulación en vivo del reparto: el admin elige a mano qué pagar, así que el orden
+    // de cobertura es el orden en que fue marcando cada casilla (selected, un Set, ya
+    // preserva orden de inserción), no la fecha de vencimiento -- el backend
+    // (settleMemberSavings/settleFamilySavings) respeta ese mismo orden cuando recibe
+    // chargeIds explícitos.
     const { coverageById, remainingAvailable } = useMemo(() => {
         const map = new Map<string, { covered: number; remaining: number }>();
         let runningAvailable = availableFavor;
-        for (const r of rows) {
-            if (!selected.has(r.id)) continue;
+        for (const id of selected) {
+            const r = rowById.get(id);
+            if (!r) continue;
             const covered = roundCents(Math.min(r.owed, Math.max(runningAvailable, 0)));
             const remaining = roundCents(r.owed - covered);
-            map.set(r.id, { covered, remaining });
+            map.set(id, { covered, remaining });
             runningAvailable = roundCents(runningAvailable - covered);
         }
         return { coverageById: map, remainingAvailable: Math.max(runningAvailable, 0) };
-    }, [rows, selected, availableFavor]);
+    }, [rowById, selected, availableFavor]);
 
     const handleConfirm = async () => {
-        const chargeIds = rows.filter(r => selected.has(r.id)).map(r => r.id);
+        const chargeIds = Array.from(selected);
         if (chargeIds.length === 0) return;
         await onPay(chargeIds);
         setSelected(new Set());
@@ -686,7 +690,7 @@ function PaySavingsModal({
                 </div>
                 <div className="flex-1 overflow-y-auto p-5 space-y-5">
                     <p className="text-[11px] font-semibold text-slate-400">
-                        Se pagan en orden de vencimiento (más antigua primero) hasta agotar el ahorro disponible -- lo seleccionado que no alcance queda pendiente o parcial.
+                        Se pagan en el orden en que las vayas marcando, hasta agotar el ahorro disponible -- lo que no alcance a cubrir queda pendiente o parcial.
                     </p>
                     {sections.length === 0 ? (
                         <p className="text-sm text-slate-400">Sin deudas pendientes.</p>
