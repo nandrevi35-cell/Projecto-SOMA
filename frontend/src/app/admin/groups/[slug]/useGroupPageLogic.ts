@@ -1429,7 +1429,7 @@ export const useGroupPageLogic = () => {
     // Loan Management Derived
     const loanChargesMonthly = useMemo(() => {
         const period = `${selectedLoanMonthDate.getFullYear()}-${String(selectedLoanMonthDate.getMonth() + 1).padStart(2, '0')}`;
-        return fees.filter(f => f.type === 'loan_payment' && f.period === period);
+        return fees.filter(f => ['loan_payment', 'loan_capital', 'loan_interest'].includes(f.type) && f.period === period);
     }, [fees, selectedLoanMonthDate]);
 
     // Monthly Cash Flow (Real money entered in the selected month, regardless of fee period)

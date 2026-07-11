@@ -289,6 +289,7 @@ export default function MemberPaymentPanel({
             'agasajo': 'Agasajo', 'Agasajo': 'Agasajo',
             'adminFee': 'Gestión', 'admin': 'Gestión', 'Gestión': 'Gestión',
             'loan_payment': 'Préstamo',
+            'loan_capital': 'Capital Préstamo', 'loan_interest': 'Interés Préstamo',
             'fine': 'Multa',
         };
         return labels[type] || type;

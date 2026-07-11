@@ -144,6 +144,8 @@ export default function PagosTab({
             case 'Agasajo': case 'agasajo': return 'Agasajo';
             case 'adminFee': case 'admin_fee': case 'Gestión': return 'Gestión';
             case 'loan_payment': return 'Préstamo';
+            case 'loan_capital': return 'Capital Préstamo';
+            case 'loan_interest': return 'Interés Préstamo';
             case 'fine': return 'Multa';
             default: return type;
         }
@@ -243,7 +245,7 @@ export default function PagosTab({
             'fee': 0, 'Cuota': 0,
             'agasajo': 1, 'Agasajo': 1,
             'adminFee': 2, 'admin_fee': 2, 'Gestión': 2,
-            'loan_payment': 3,
+            'loan_payment': 3, 'loan_capital': 3, 'loan_interest': 3,
         };
 
         filtered.sort((a, b) => {
@@ -606,12 +608,12 @@ export default function PagosTab({
                                                                             'fee': 'fees', 'Cuota': 'fees',
                                                                             'agasajo': 'agasajo', 'Agasajo': 'agasajo',
                                                                             'adminFee': 'adminFee', 'admin_fee': 'adminFee',
-                                                                            'loan_payment': 'loans',
+                                                                            'loan_payment': 'loans', 'loan_interest': 'loans',
                                                                         };
                                                                         const configKey = configKeyMap[row.type] || 'fees';
                                                                         setLocalFineExplanation({
                                                                             show: true,
-                                                                            chargeType: row.type === 'loan_payment' ? 'Cuota de Préstamo (Multa sobre Interés)' : row.typeLabel,
+                                                                            chargeType: (row.type === 'loan_payment' || row.type === 'loan_interest') ? 'Cuota de Préstamo (Multa sobre Interés)' : row.typeLabel,
                                                                             amount: row.fineBaseAmount,
                                                                             fullAmount: row.pending,
                                                                             dueDate: row.dueDate,

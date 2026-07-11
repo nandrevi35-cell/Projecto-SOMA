@@ -154,7 +154,8 @@ export default function LoansTab({
             }
         });
 
-        const loanCharges = fees
+        // Préstamos viejos: un solo cargo 'loan_payment' combinado (capital+interés).
+        const legacyRows = fees
             .filter(f => f.type === 'loan_payment' && f.period === periodKey)
             .map(charge => {
                 const member = memberMap.get(charge.user_id);
@@ -164,6 +165,7 @@ export default function LoansTab({
 
                 return {
                     chargeId: charge.id,
+                    interestChargeId: undefined as string | undefined,
                     userId: charge.user_id,
                     member,
                     amount: Number(charge.amount),
@@ -178,6 +180,41 @@ export default function LoansTab({
                 };
             });
 
+        // Préstamos nuevos: capital e interés son cargos independientes (ver
+        // LoansService.createLoan) -- se emparejan por loan_id para seguir mostrando una
+        // sola fila por cuota, pero pagables por separado (ver handleRowTogglePay).
+        const newCapitalCharges = fees.filter(f => f.type === 'loan_capital' && f.period === periodKey);
+        const newInterestByLoan = new Map(
+            fees
+                .filter(f => f.type === 'loan_interest' && f.period === periodKey)
+                .map(f => [f.loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1], f])
+        );
+        const splitRows = newCapitalCharges.map(capCharge => {
+            const loanId = capCharge.loan_id || capCharge.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
+            const intCharge = loanId ? newInterestByLoan.get(loanId) : undefined;
+            const member = memberMap.get(capCharge.user_id);
+            const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(capCharge.user_id);
+            const bothPaid = capCharge.status === 'paid' && (!intCharge || intCharge.status === 'paid');
+
+            return {
+                chargeId: capCharge.id,
+                interestChargeId: intCharge?.id,
+                userId: capCharge.user_id,
+                member,
+                amount: Number(capCharge.amount) + Number(intCharge?.amount || 0),
+                status: bothPaid ? 'paid' : 'pending',
+                fine: Number(capCharge.fine_amount || 0) + Number(intCharge?.fine_amount || 0),
+                notes: capCharge.notes || '',
+                loanId: loan?.id,
+                loanAmount: loan ? Number(loan.amount) : 0,
+                loanTermMonths: loan?.term_months || 0,
+                loanInterestRate: loan ? Number(loan.interest_rate) : 0,
+                dueDate: capCharge.due_date ? new Date(capCharge.due_date) : new Date(),
+            };
+        });
+
+        const loanCharges = [...legacyRows, ...splitRows];
+
         const lowerSearch = searchQuery.toLowerCase();
         return loanCharges.filter(row => {
             if (!row.member) return false;
@@ -188,6 +225,18 @@ export default function LoansTab({
         });
     }, [fees, members, loans, periodKey, searchQuery, statusFilter]);
 
+    // Fila de préstamo nuevo (capital+interés independientes): paga/revierte los DOS
+    // cargos por separado, cada uno con su propio monto y multa (la multa nunca va sobre
+    // el capital). Fila vieja (loan_payment combinado): un solo cargo, como siempre.
+    const handleRowTogglePay = (row: (typeof cuotaRows)[number], capitalAmount: number, interestAmount: number, fine: number) => {
+        if (row.interestChargeId) {
+            handleTogglePayCharge?.(row.chargeId, row.status, capitalAmount, 0, 'loan_capital');
+            handleTogglePayCharge?.(row.interestChargeId, row.status, interestAmount, fine, 'loan_interest');
+        } else {
+            handleTogglePayCharge?.(row.chargeId, row.status, row.amount, fine, 'loan_payment');
+        }
+    };
+
     const activeLoansCount = loans.filter(l => l.status === 'active' || l.status === 'approved').length;
 
     // Sorted loans for history: active first (most pending cuotas first), finished last
@@ -197,7 +246,10 @@ export default function LoansTab({
         // Optimization: Precompute paid installments per loan using a Map
         const paidCountsMap = new Map<string, number>();
         fees.forEach(f => {
-            if (f.type === 'loan_payment' && f.status === 'paid') {
+            // loan_capital cuenta como "1 cuota paga" igual que loan_payment (viejo) --
+            // el capital es 1 cargo por período tanto en el modelo viejo como en el nuevo,
+            // así que sirve como ancla de progreso sin contar loan_interest aparte.
+            if ((f.type === 'loan_payment' || f.type === 'loan_capital') && f.status === 'paid') {
                 const loanId = f.loan_id || f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                 if (loanId) {
                     paidCountsMap.set(loanId, (paidCountsMap.get(loanId) || 0) + 1);
@@ -381,7 +433,9 @@ export default function LoansTab({
                                 </tr>
                             ) : (
                                 cuotaRows.map((row) => {
-                                    const cuotaMatch = row.notes.match(/Cuota\s+(\d+)\/(\d+)/);
+                                    // "Cuota" (préstamos viejos) o "Capital"/"Interés" (préstamos
+                                    // nuevos, cargos independientes) -- mismo número de cuota.
+                                    const cuotaMatch = row.notes.match(/(?:Cuota|Capital|Interés)\s+(\d+)\/(\d+)/);
                                     const cuotaNum = cuotaMatch ? cuotaMatch[1] : '?';
                                     const cuotaTotal = cuotaMatch ? cuotaMatch[2] : '?';
                                     const memberInitials = row.member ? getMemberInitials(row.member) : '??';
@@ -488,7 +542,7 @@ export default function LoansTab({
                                             {/* Estado de Pago Column */}
                                             <td className="py-5 px-6 text-center">
                                                 <button
-                                                    onClick={() => handleTogglePayCharge?.(row.chargeId, row.status, row.amount, displayFine, 'loan_payment')}
+                                                    onClick={() => handleRowTogglePay(row, capital, interest, displayFine)}
                                                     className="transition-transform active:scale-95"
                                                 >
                                                     {isPaid ? (
@@ -530,9 +584,11 @@ export default function LoansTab({
                     const rate = Number(loan.interest_rate);
                     const term = loan.term_months;
                     const { capitalPerMonth, interestPerMonth, totalPerMonth: cuotaMensual } = computeLoanSplit(loan);
-                    // Solo contar pagos ligados a este préstamo por su ID en notes
+                    // Solo contar pagos ligados a este préstamo por su ID en notes -- solo
+                    // loan_capital (no loan_interest) para no duplicar el conteo en
+                    // préstamos nuevos con capital/interés como cargos separados.
                     const paidCount = fees.filter(f =>
-                        f.type === 'loan_payment' &&
+                        (f.type === 'loan_payment' || f.type === 'loan_capital') &&
                         f.status === 'paid' &&
                         f.notes?.includes(loan.id)
                     ).length;
@@ -1001,7 +1057,7 @@ export default function LoansTab({
                     onClose={() => setRestructuringLoan(null)}
                     loan={restructuringLoan}
                     paidCharges={fees.filter(f =>
-                        f.type === 'loan_payment' &&
+                        (f.type === 'loan_payment' || f.type === 'loan_capital') &&
                         f.status === 'paid' &&
                         (f.loan_id === restructuringLoan.id || f.notes?.includes(restructuringLoan.id))
                     )}

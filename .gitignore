@@ -15,3 +15,6 @@ generated/
 # Local credentials vault (never commit)
 SECRETS_VAULT.md
 .dokploy-tmp/
+
+# Respaldos de la base de datos (datos reales de socios, nunca al repo)
+backups/

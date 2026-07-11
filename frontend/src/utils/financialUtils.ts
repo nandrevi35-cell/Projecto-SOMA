@@ -50,7 +50,7 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
     // es ya el monto final de la penalización -- no debe volver a generar multa sobre sí misma.
     if (type === 'fine') return { fineType: 'none' };
     if (type === 'agasajo') return groupConfig.agasajo || {};
-    if (type === 'loan_payment' || type === 'préstamo' || type === 'prestamo') return groupConfig.loans || {};
+    if (type === 'loan_payment' || type === 'loan_interest' || type === 'préstamo' || type === 'prestamo') return groupConfig.loans || {};
     if (type === 'extra_activity') return groupConfig.extraActivity || groupConfig.agasajo || {};
     // Default to fees for 'fee', 'monthly', 'aporte', or unknowns (safest fallback)
     return groupConfig.fees || {};
@@ -62,7 +62,7 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
  */
 export const checkOverdue = (fee: Fee, currentTime: Date): boolean => {
     if (fee.status !== 'pending' && fee.status !== 'partial') return false;
-    if (fee.type === 'adminFee' || fee.type === 'Gestión' || fee.type === 'fine') return false; // Admin fees / multas congeladas no generan multa propia
+    if (fee.type === 'adminFee' || fee.type === 'Gestión' || fee.type === 'fine' || fee.type === 'loan_capital') return false; // Admin fees / multas congeladas no generan multa propia
 
     const dueDate = new Date(fee.due_date);
     const dueYear = dueDate.getFullYear();
