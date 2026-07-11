@@ -1356,12 +1356,19 @@ export const useGroupPageLogic = () => {
 
                 let monthlyPending = 0;
 
+                // charge.fine es una etiqueta informativa de doble uso: en una cuota YA
+                // pagada es la multa que ya se cobró como parte del pago (histórico, no una
+                // deuda); en una cuota pendiente es la multa en vivo aún por cobrar. Sumarla
+                // sin distinguir infla "Pendiente" con una multa que ya se pagó y marca la
+                // fila como "Atrasado" aunque el pago (base + multa) ya esté completo.
                 if (feeCharge) {
-                    monthlyPending += Math.max(0, Number(feeCharge.amount) - Number(feeCharge.paid_amount || 0)) + Number(feeCharge.fine || 0);
+                    const feeFine = feeCharge.status === 'paid' ? 0 : Number(feeCharge.fine || 0);
+                    monthlyPending += Math.max(0, Number(feeCharge.amount) - Number(feeCharge.paid_amount || 0)) + feeFine;
                 }
 
                 agasajoCharges.forEach((agasajoCharge: any) => {
-                    monthlyPending += Math.max(0, Number(agasajoCharge.amount) - Number(agasajoCharge.paid_amount || 0)) + Number(agasajoCharge.fine || 0);
+                    const agasajoFine = agasajoCharge.status === 'paid' ? 0 : Number(agasajoCharge.fine || 0);
+                    monthlyPending += Math.max(0, Number(agasajoCharge.amount) - Number(agasajoCharge.paid_amount || 0)) + agasajoFine;
                 });
 
                 if (adminCharge) {
