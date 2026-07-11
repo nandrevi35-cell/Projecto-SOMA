@@ -259,6 +259,7 @@ export default function GroupDetailPage() {
                             groupId={group.id}
                             members={group.members}
                             loans={loans}
+                            fees={fees}
                             currentTime={currentTime}
                             getAvatarColor={getAvatarColor}
                             fetchFees={fetchFees}

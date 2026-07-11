@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
-import { Member } from '@/app/admin/groups/[slug]/types';
+import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
 
 // Mismo redondeo a centavos que ChargesService.roundCents en backend -- evita que la
@@ -18,9 +18,35 @@ interface CloseoutTabProps {
     groupId: string;
     members: Member[];
     loans: any[];
+    fees: Fee[];
     currentTime: Date;
     getAvatarColor: (firstName: string, lastName: string) => string;
     fetchFees: () => void;
+}
+
+// Resumen rápido e independiente del preview del backend -- se calcula apenas se
+// vincula un miembro, sin esperar a "Simular estado de cuenta", para que quede claro
+// de inmediato qué tiene esa persona (antes no se mostraba absolutamente nada de un
+// miembro vinculado). Mismo criterio de "pendiente" que el resto de la app
+// (amount - (paid_amount - fine_amount)), sin calcular multa -- esto es solo contexto,
+// el cálculo real y exacto vive en CloseoutService.buildStatement.
+function quickMemberSummary(userId: string, fees: Fee[]) {
+    let pendingFee = 0, pendingAgasajo = 0, pendingAdmin = 0, paidSavings = 0;
+    for (const f of fees) {
+        if (f.user_id !== userId) continue;
+        const amount = Number(f.amount);
+        const paidAmount = Number(f.paid_amount || 0);
+        const fineAmount = Number(f.fine_amount || 0);
+        if (f.status === 'paid' || f.status === 'partial') {
+            if (f.type === 'fee' || f.type === 'agasajo') paidSavings += Math.max(0, paidAmount - fineAmount);
+        }
+        if (f.status !== 'pending' && f.status !== 'partial') continue;
+        const pending = Math.max(0, amount - (paidAmount - fineAmount));
+        if (f.type === 'fee') pendingFee += pending;
+        else if (f.type === 'agasajo') pendingAgasajo += pending;
+        else if (f.type === 'adminFee') pendingAdmin += pending;
+    }
+    return { pendingFee, pendingAgasajo, pendingAdmin, paidSavings };
 }
 
 interface DebtItem {
@@ -280,7 +306,7 @@ function LinkMemberModal({ members, onClose, onPick }: { members: Member[]; onCl
     );
 }
 
-export default function CloseoutTab({ groupId, members, loans, currentTime, getAvatarColor, fetchFees }: CloseoutTabProps) {
+export default function CloseoutTab({ groupId, members, loans, fees, currentTime, getAvatarColor, fetchFees }: CloseoutTabProps) {
     const currentPeriod = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
 
     const [search, setSearch] = useState('');
@@ -319,6 +345,22 @@ export default function CloseoutTab({ groupId, members, loans, currentTime, getA
         if (!selectedMemberId) return [];
         return loans.filter(l => l.user_id === selectedMemberId && (l.status === 'active' || l.status === 'approved'));
     }, [loans, selectedMemberId]);
+
+    const linkedMembers = useMemo(
+        () => linkedUserIds.map(id => members.find(m => m.id === id)).filter((m): m is Member => !!m),
+        [linkedUserIds, members],
+    );
+
+    // Ahorro disponible desglosado por persona -- antes de esto, vincular a alguien
+    // solo subía un número total sin decir de quién venía esa plata.
+    const savingsByUser = useMemo(() => {
+        if (!statement) return new Map<string, number>();
+        const map = new Map<string, number>();
+        for (const s of statement.savingsAvailable) {
+            map.set(s.userId, roundCents((map.get(s.userId) || 0) + s.available));
+        }
+        return map;
+    }, [statement]);
 
     const loadClosures = async () => {
         setLoadingClosures(true);
@@ -546,20 +588,66 @@ export default function CloseoutTab({ groupId, members, loans, currentTime, getA
                             </div>
                         </div>
 
-                        {linkedUserIds.length > 0 && (
-                            <div className="flex flex-wrap gap-2 -mt-2">
-                                {linkedUserIds.map(id => {
-                                    const m = members.find(x => x.id === id);
-                                    if (!m) return null;
-                                    return (
-                                        <span key={id} className="text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full pl-3 pr-1.5 py-1 flex items-center gap-1.5 capitalize">
-                                            {displayName(m)}
-                                            <button onClick={() => setLinkedUserIds(prev => prev.filter(x => x !== id))} className="hover:bg-emerald-100 rounded-full p-0.5">
-                                                <X className="w-3 h-3" />
-                                            </button>
-                                        </span>
-                                    );
-                                })}
+                        {linkedMembers.length > 0 && (
+                            <div>
+                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-1.5">
+                                    <Users className="w-3.5 h-3.5" /> Ahorro Vinculado ({linkedMembers.length})
+                                </h3>
+                                <div className="space-y-2">
+                                    {linkedMembers.map(m => {
+                                        const q = quickMemberSummary(m.id, fees);
+                                        const theirLoans = loans.filter(l => l.user_id === m.id && (l.status === 'active' || l.status === 'approved'));
+                                        const contributed = savingsByUser.get(m.id) || 0;
+                                        return (
+                                            <div key={m.id} className="bg-white rounded-2xl border border-emerald-200 p-4">
+                                                <div className="flex items-center justify-between mb-3">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <div className={`w-9 h-9 rounded-lg flex items-center justify-center text-xs font-black shrink-0 border-2 border-white shadow-sm ${getAvatarColor(m.first_name, m.last_name)}`}>
+                                                            {(m.first_name?.[0] || '').toUpperCase()}{(m.last_name?.[0] || '').toUpperCase()}
+                                                        </div>
+                                                        <p className="text-sm font-black text-slate-800 capitalize">{displayName(m)}</p>
+                                                    </div>
+                                                    <button
+                                                        onClick={() => setLinkedUserIds(prev => prev.filter(x => x !== m.id))}
+                                                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                        title="Quitar de la lista de vinculados"
+                                                    >
+                                                        <X className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
+                                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                    <div className="bg-emerald-50 rounded-lg px-3 py-2">
+                                                        <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest">Ahorro pagado</p>
+                                                        <p className="text-sm font-black text-emerald-700">{fmt(q.paidSavings)}</p>
+                                                    </div>
+                                                    <div className="bg-slate-50 rounded-lg px-3 py-2">
+                                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Aporte pendiente</p>
+                                                        <p className="text-sm font-black text-slate-800">{fmt(q.pendingFee)}</p>
+                                                    </div>
+                                                    <div className="bg-slate-50 rounded-lg px-3 py-2">
+                                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Agasajo pendiente</p>
+                                                        <p className="text-sm font-black text-slate-800">{fmt(q.pendingAgasajo)}</p>
+                                                    </div>
+                                                    <div className="bg-slate-50 rounded-lg px-3 py-2">
+                                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Gestión pendiente</p>
+                                                        <p className="text-sm font-black text-slate-800">{fmt(q.pendingAdmin)}</p>
+                                                    </div>
+                                                </div>
+                                                {statement && (
+                                                    <p className="text-[11px] font-bold text-emerald-600 mt-2.5">
+                                                        Aporta {fmt(contributed)} al ahorro disponible de este cierre.
+                                                    </p>
+                                                )}
+                                                {theirLoans.length > 0 ? (
+                                                    <div className="mt-2.5 flex items-center gap-2 text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 font-semibold">
+                                                        <Banknote className="w-3.5 h-3.5 shrink-0" />
+                                                        Tiene préstamo propio activo (no se ve afectado por este cierre -- solo se usa su ahorro).
+                                                    </div>
+                                                ) : null}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             </div>
                         )}
 
