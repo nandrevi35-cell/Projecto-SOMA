@@ -3,7 +3,7 @@ import { LoansService } from './loans.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateLoanDto, UpdateLoanStatusDto, RestructureLoanDto } from './dto/loans.dto';
+import { CreateLoanDto, UpdateLoanStatusDto, RestructureLoanDto, WaiveInterestDto } from './dto/loans.dto';
 
 @Controller('loans')
 export class LoansController {
@@ -47,7 +47,7 @@ export class LoansController {
 
     @Roles('admin')
     @Post(':id/waive-interest')
-    async waiveLoanInterest(@Param('id') id: string, @CurrentUser() currentUser: AuthUser) {
-        return this.loansService.waiveLoanInterest(id, currentUser.sub);
+    async waiveLoanInterest(@Param('id') id: string, @Body() body: WaiveInterestDto, @CurrentUser() currentUser: AuthUser) {
+        return this.loansService.waiveLoanInterest(id, currentUser.sub, body?.chargeIds);
     }
 }

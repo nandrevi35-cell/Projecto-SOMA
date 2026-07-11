@@ -152,6 +152,13 @@ export class SettleMemberSavingsDto {
     asOfDate?: string;
 }
 
+export class DeletePendingFeesDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @IsUUID('4', { each: true })
+    chargeIds: string[];
+}
+
 export class UpdateDueDateByPeriodDto {
     @IsISO8601()
     due_date: string;

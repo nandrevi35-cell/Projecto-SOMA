@@ -282,7 +282,10 @@ export class LoansService {
     // es la que getGlobalCollections/getMonthlyMetrics/getInterestDistribution
     // (charges.service.ts) usan para dejar de contar ese interés. Cuotas ya
     // pagadas no se tocan: el interés que ya se cobró, se cobró.
-    async waiveLoanInterest(loanId: string, performedBy?: string) {
+    // chargeIds: selección puntual desde el modal de "Interés Préstamos" del Panel
+    // de Suspensión -- si se omite, condona todas las cuotas pendientes del
+    // préstamo (comportamiento previo, aún usado por otros llamadores si los hay).
+    async waiveLoanInterest(loanId: string, performedBy?: string, chargeIds?: string[]) {
         const client = await this.db.getPool().connect();
         try {
             await client.query('BEGIN');
@@ -301,11 +304,13 @@ export class LoansService {
             const termMonths = parseInt(loan.term_months) || 1;
             const capitalPerMonth = roundCents(parseFloat(loan.amount) / termMonths);
 
+            const hasChargeFilter = !!chargeIds && chargeIds.length > 0;
             const chargesRes = await client.query(
                 `SELECT id, amount, paid_amount FROM charges
                  WHERE loan_id = $1 AND type = 'loan_payment' AND status IN ('pending', 'partial')
+                 ${hasChargeFilter ? 'AND id = ANY($2::uuid[])' : ''}
                  FOR UPDATE`,
-                [loanId]
+                hasChargeFilter ? [loanId, chargeIds] : [loanId]
             );
 
             let waivedCount = 0;

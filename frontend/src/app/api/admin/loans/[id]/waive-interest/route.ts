@@ -6,5 +6,6 @@ export async function POST(
     { params }: { params: Promise<{ id: string }> }
 ) {
     const { id } = await params;
-    return proxyJsonToBackend(`/loans/${id}/waive-interest`, 'POST', {});
+    const body = await request.json().catch(() => ({}));
+    return proxyJsonToBackend(`/loans/${id}/waive-interest`, 'POST', body);
 }

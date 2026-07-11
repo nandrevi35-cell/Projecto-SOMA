@@ -6,5 +6,9 @@ export async function DELETE(
     { params }: { params: Promise<{ groupId: string, userId: string }> }
 ) {
     const { groupId, userId } = await params;
-    return proxyToBackend(`/charges/group/${groupId}/member/${userId}/pending-fees`, { method: 'DELETE' });
+    const body = await req.json().catch(() => ({}));
+    return proxyToBackend(`/charges/group/${groupId}/member/${userId}/pending-fees`, {
+        method: 'DELETE',
+        body: JSON.stringify(body),
+    });
 }
