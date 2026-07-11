@@ -52,14 +52,14 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
     // monto final de la penalización -- no debe volver a generar multa sobre sí misma.
     if (type === 'fine') return { fineType: 'none' };
     if (type === 'agasajo') return groupConfig?.agasajo || {};
-    if (type === 'loan_payment' || type === 'préstamo' || type === 'prestamo') return groupConfig?.loans || {};
+    if (type === 'loan_payment' || type === 'loan_interest' || type === 'préstamo' || type === 'prestamo') return groupConfig?.loans || {};
     if (type === 'extra_activity') return groupConfig?.extraActivity || groupConfig?.agasajo || {};
     return groupConfig?.fees || {};
 };
 
 export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
     if (charge.status !== 'pending' && charge.status !== 'partial') return false;
-    if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine') return false;
+    if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine' || charge.type === 'loan_capital') return false;
 
     const dueDate = new Date(charge.due_date);
     const dueYear = dueDate.getFullYear();

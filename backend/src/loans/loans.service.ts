@@ -26,8 +26,12 @@ export class LoansService {
 
             // 2. Generate Installment Charges (Cuotas)
             // Logic: Payments start next month from the simulated date
+            // Capital e interés como cargos independientes (type='loan_capital'/
+            // 'loan_interest') -- ver plan "Valores Independientes". Antes era un solo
+            // cargo 'loan_payment' con capital+interés combinados; los préstamos ya
+            // existentes conservan ese formato (los reportes siguen soportando ambos).
             // Fórmula única: ver loan-math.ts computeLoanSplit
-            const { totalPerMonth: totalMonthlyPayment } = computeLoanSplit({
+            const { capitalPerMonth, interestPerMonth } = computeLoanSplit({
                 amount: dto.amount, interest_rate: dto.interestRate, term_months: dto.termMonths,
             });
 
@@ -43,24 +47,26 @@ export class LoansService {
                 const dueDate = new Date(year, paymentDate.getMonth(), 15);
                 dueDate.setHours(23, 59, 59, 999);
 
+                // Mismo formato de notes que antes ("Préstamo <id>") -- varias queries y
+                // el frontend identifican a qué préstamo pertenece un cargo parseando este
+                // texto (c.notes LIKE '%'||loan.id||'%').
                 const chargeQuery = `
                     INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id)
-                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6, $7)
-                    ON CONFLICT (group_id, user_id, period, type) 
-                    DO UPDATE SET amount = charges.amount + EXCLUDED.amount, 
+                    VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8)
+                    ON CONFLICT (group_id, user_id, period, type)
+                    DO UPDATE SET amount = charges.amount + EXCLUDED.amount,
                                   notes = charges.notes || ' | ' || EXCLUDED.notes,
                                   loan_id = EXCLUDED.loan_id,
                                   updated_at = NOW()
                 `;
 
                 await client.query(chargeQuery, [
-                    dto.groupId,
-                    dto.userId,
-                    totalMonthlyPayment.toFixed(2),
-                    dueDate,
-                    period,
-                    `Cuota ${i}/${dto.termMonths} - Préstamo ${loanId}`,
-                    loanId
+                    dto.groupId, dto.userId, 'loan_capital', capitalPerMonth.toFixed(2), dueDate, period,
+                    `Capital ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
+                ]);
+                await client.query(chargeQuery, [
+                    dto.groupId, dto.userId, 'loan_interest', interestPerMonth.toFixed(2), dueDate, period,
+                    `Interés ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
                 ]);
             }
 
@@ -189,9 +195,12 @@ export class LoansService {
             const loan = loanRes.rows[0];
 
             // 1. Calculate progress
-            // We count fully PAID installments related to this loan
+            // We count fully PAID installments related to this loan. Solo loan_payment
+            // (viejo, combinado) o loan_capital (nuevo) -- si contáramos también
+            // loan_interest duplicaríamos el conteo de meses pagados en préstamos con
+            // capital/interés como cargos separados.
             const paidChargesRes = await client.query(
-                `SELECT COUNT(*) as count FROM charges WHERE loan_id = $1 AND status = 'paid'`,
+                `SELECT COUNT(*) as count FROM charges WHERE loan_id = $1 AND status = 'paid' AND type IN ('loan_payment', 'loan_capital')`,
                 [id]
             );
             const monthsPaid = parseInt(paidChargesRes.rows[0].count);
@@ -243,24 +252,24 @@ export class LoansService {
                 const dueDate = new Date(year, paymentDate.getMonth(), 15);
                 dueDate.setHours(23, 59, 59, 999);
 
+                // Capital e interés como cargos independientes -- ver createLoan.
                 const chargeQuery = `
                     INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id)
-                    VALUES ($1, $2, 'loan_payment', $3, $4, $5, 'pending', $6, $7)
-                    ON CONFLICT (group_id, user_id, period, type) 
-                    DO UPDATE SET amount = charges.amount + EXCLUDED.amount, 
+                    VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8)
+                    ON CONFLICT (group_id, user_id, period, type)
+                    DO UPDATE SET amount = charges.amount + EXCLUDED.amount,
                                   notes = charges.notes || ' | ' || EXCLUDED.notes,
                                   loan_id = EXCLUDED.loan_id,
                                   updated_at = NOW()
                 `;
 
                 await client.query(chargeQuery, [
-                    loan.group_id,
-                    loan.user_id,
-                    newTotalMonthlyPayment.toFixed(2),
-                    dueDate,
-                    period,
-                    `Cuota ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`,
-                    id
+                    loan.group_id, loan.user_id, 'loan_capital', newPrincipalPerMonth.toFixed(2), dueDate, period,
+                    `Capital ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`, id
+                ]);
+                await client.query(chargeQuery, [
+                    loan.group_id, loan.user_id, 'loan_interest', newInterestPerMonth.toFixed(2), dueDate, period,
+                    `Interés ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`, id
                 ]);
             }
 
@@ -305,10 +314,13 @@ export class LoansService {
             // Fórmula única: ver loan-math.ts computeLoanSplit
             const capitalPerMonth = roundCents(computeLoanSplit(loan).capitalPerMonth);
 
+            // type IN ('loan_payment', 'loan_interest'): préstamos viejos (capital+interés
+            // combinados en un solo cargo) y préstamos nuevos (interés ya es su propio
+            // cargo, ver createLoan) -- ambos se pueden condonar con el mismo endpoint.
             const hasChargeFilter = !!chargeIds && chargeIds.length > 0;
             const chargesRes = await client.query(
-                `SELECT id, amount, paid_amount FROM charges
-                 WHERE loan_id = $1 AND type = 'loan_payment' AND status IN ('pending', 'partial')
+                `SELECT id, type, amount, paid_amount FROM charges
+                 WHERE loan_id = $1 AND type IN ('loan_payment', 'loan_interest') AND status IN ('pending', 'partial')
                  ${hasChargeFilter ? 'AND id = ANY($2::uuid[])' : ''}
                  FOR UPDATE`,
                 hasChargeFilter ? [loanId, chargeIds] : [loanId]
@@ -321,15 +333,19 @@ export class LoansService {
             const touchedCharges: any[] = [];
             for (const charge of chargesRes.rows) {
                 const paidAmount = roundCents(parseFloat(charge.paid_amount || '0'));
-                const newStatus = paidAmount >= capitalPerMonth ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
+                // loan_payment (viejo, combinado): se reescribe a solo-capital, igual que
+                // siempre. loan_interest (nuevo, propio): toda la cuota ES interés, se
+                // condona a $0 -- el capital vive aparte en su propio cargo, intacto.
+                const newAmount = charge.type === 'loan_interest' ? 0 : capitalPerMonth;
+                const newStatus = paidAmount >= newAmount ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
                 await client.query(
                     `UPDATE charges SET amount = $1, interest_waived = true, status = $2, updated_at = NOW() WHERE id = $3`,
-                    [capitalPerMonth.toFixed(2), newStatus, charge.id]
+                    [newAmount.toFixed(2), newStatus, charge.id]
                 );
                 touchedCharges.push({
                     id: charge.id,
                     amountBefore: parseFloat(charge.amount),
-                    amountAfter: capitalPerMonth,
+                    amountAfter: newAmount,
                     statusAfter: newStatus,
                     paidAmountAfter: paidAmount,
                 });

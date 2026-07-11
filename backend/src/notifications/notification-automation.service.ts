@@ -11,7 +11,11 @@ const getTypeLabel = (type: string): string => {
         case 'fee': case 'Cuota': return 'Aporte';
         case 'agasajo': case 'Agasajo': return 'Agasajo';
         case 'adminFee': case 'admin_fee': case 'Gestión': return 'Gestión';
-        case 'loan_payment': return 'Préstamo';
+        // Mismo label "Préstamo" para capital e interés (ahora cargos independientes,
+        // ver plan "Valores Independientes") -- renderDebtList agrupa por concept y las
+        // suma, así el mensaje de WhatsApp sigue mostrando una sola línea "Préstamo" como
+        // antes, en vez de dos líneas separadas que confundirían al socio.
+        case 'loan_payment': case 'loan_capital': case 'loan_interest': return 'Préstamo';
         default: return type;
     }
 };
@@ -254,7 +258,7 @@ export class NotificationAutomationService {
         }
 
         // Tipos que SÍ generan multa y disparan notificación por sí solos.
-        const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment';
+        const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment' || t === 'loan_capital' || t === 'loan_interest';
 
         const userIdFilter = userIds && userIds.length > 0 ? new Set(userIds) : null;
 

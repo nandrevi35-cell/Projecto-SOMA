@@ -486,7 +486,7 @@ export class ChargesService {
                 .map((c: any) => ({ charge: c, remaining: roundCents(parseFloat(c.amount)) }));
 
             const targets = chargesRes.rows
-                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
                 .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
@@ -699,7 +699,7 @@ export class ChargesService {
                 .map((c: any) => ({ charge: c, remaining: roundCents(parseFloat(c.amount)) }));
 
             const targets = chargesRes.rows
-                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
                 .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
@@ -1685,6 +1685,12 @@ export class ChargesService {
     // cambio a esta fórmula debe replicarse ahí y en todas las CTEs `capital_per_month`/
     // `interest_per_month` de este archivo.
     async getGlobalCollections(groupId: string) {
+        // combined: puede tener DOS filas con el mismo type='loan_interest' -- una desde
+        // loan_payment históricos (splitteados proporcionalmente, segundo SELECT) y otra
+        // desde cargos loan_interest nuevos (ya su propio tipo, primer SELECT vía el
+        // "ELSE type" pass-through). El SELECT final agrupa por type para sumarlas en una
+        // sola fila -- si no, un consumidor que hace .find(r => r.type==='loan_interest')
+        // se queda solo con la primera y descarta plata real.
         const query = `
             WITH loan_splits AS (
                 SELECT
@@ -1705,40 +1711,45 @@ export class ChargesService {
                 FROM voucher_allocations va
                 JOIN vouchers v ON va.voucher_id = v.id
                 JOIN charges c ON va.charge_id = c.id
-                LEFT JOIN loans l ON c.type = 'loan_payment'
+                LEFT JOIN loans l ON c.type IN ('loan_payment', 'loan_capital', 'loan_interest')
                     AND l.user_id = c.user_id
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1
+            ),
+            combined AS (
+                SELECT
+                    CASE
+                        WHEN type = 'loan_payment' THEN 'loan_capital'
+                        ELSE type
+                    END as type,
+                    COALESCE(SUM(
+                        CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                        ELSE va_amount - COALESCE(fine_amount, 0) END
+                    ), 0) as total_paid,
+                    COALESCE(SUM(fine_amount), 0) as total_fines,
+                    COUNT(*) as payment_count
+                FROM loan_splits
+                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+                UNION ALL
+
+                SELECT
+                    'loan_interest' as type,
+                    COALESCE(SUM(
+                        CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                        ELSE 0 END
+                    ), 0) as total_paid,
+                    0 as total_fines,
+                    COUNT(*) as payment_count
+                FROM loan_splits
+                WHERE type = 'loan_payment'
             )
-            SELECT
-                CASE
-                    WHEN type = 'loan_payment' THEN 'loan_capital'
-                    ELSE type
-                END as type,
-                COALESCE(SUM(
-                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
-                    ELSE va_amount - COALESCE(fine_amount, 0) END
-                ), 0) as total_paid,
-                COALESCE(SUM(fine_amount), 0) as total_fines,
-                COUNT(*) as payment_count
-            FROM loan_splits
-            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
-
-            UNION ALL
-
-            SELECT
-                'loan_interest' as type,
-                COALESCE(SUM(
-                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
-                    ELSE 0 END
-                ), 0) as total_paid,
-                0 as total_fines,
-                COUNT(*) as payment_count
-            FROM loan_splits
-            WHERE type = 'loan_payment'
+            SELECT type, SUM(total_paid) as total_paid, SUM(total_fines) as total_fines, SUM(payment_count) as payment_count
+            FROM combined
+            GROUP BY type
         `;
 
         const result = await this.db.query(query, [groupId]);
@@ -1773,30 +1784,40 @@ export class ChargesService {
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1 AND c.period <= $2
-            )
-            SELECT
-                CASE
-                    WHEN type = 'loan_payment' THEN 'loan_capital'
-                    ELSE type
-                END as type,
-                SUM(
+            ),
+            combined AS (
+                SELECT
                     CASE
-                        WHEN type = 'loan_payment' THEN capital_per_month
-                        ELSE charge_amount
-                    END
-                ) as total_billed
-            FROM loan_data
-            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+                        WHEN type = 'loan_payment' THEN 'loan_capital'
+                        ELSE type
+                    END as type,
+                    SUM(
+                        CASE
+                            WHEN type = 'loan_payment' THEN capital_per_month
+                            ELSE charge_amount
+                        END
+                    ) as total_billed
+                FROM loan_data
+                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
 
-            UNION ALL
+                UNION ALL
 
-            -- Interés condonado (interest_waived): esa cuota ya no factura interés, solo
-            -- capital -- no debe seguir apareciendo como "proyectado" para el socio.
-            SELECT
-                'loan_interest' as type,
-                SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
-            FROM loan_data
-            WHERE type = 'loan_payment'
+                -- Interés condonado (interest_waived): esa cuota ya no factura interés, solo
+                -- capital -- no debe seguir apareciendo como "proyectado" para el socio.
+                SELECT
+                    'loan_interest' as type,
+                    SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
+                FROM loan_data
+                WHERE type = 'loan_payment'
+            )
+            -- Se agrupa por type al final porque puede haber DOS filas 'loan_interest'
+            -- (una desde loan_payment históricos, otra desde cargos loan_interest nuevos
+            -- que ya vienen con su propio type) -- sin este GROUP BY, el código que arma
+            -- billedMap[row.type] = ... (más abajo) se queda solo con la última y pierde
+            -- la otra silenciosamente.
+            SELECT type, SUM(total_billed) as total_billed
+            FROM combined
+            GROUP BY type
         `;
 
         // Total collected BEFORE this month (so it's subtracted from billed_to_date)
@@ -1826,31 +1847,36 @@ export class ChargesService {
                 WHERE c.group_id = $1
                   AND v.date < $2
                   AND c.period <= $3
+            ),
+            combined AS (
+                SELECT
+                    CASE
+                        WHEN type = 'loan_payment' THEN 'loan_capital'
+                        ELSE type
+                    END as type,
+                    COALESCE(SUM(
+                        CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                        ELSE va_amount - COALESCE(fine_amount, 0) END
+                    ), 0) as total_collected_prior
+                FROM loan_splits
+                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+                UNION ALL
+
+                SELECT
+                    'loan_interest' as type,
+                    COALESCE(SUM(
+                        CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                        ELSE 0 END
+                    ), 0) as total_collected_prior
+                FROM loan_splits
+                WHERE type = 'loan_payment'
             )
-            SELECT
-                CASE
-                    WHEN type = 'loan_payment' THEN 'loan_capital'
-                    ELSE type
-                END as type,
-                COALESCE(SUM(
-                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
-                    ELSE va_amount - COALESCE(fine_amount, 0) END
-                ), 0) as total_collected_prior
-            FROM loan_splits
-            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
-
-            UNION ALL
-
-            SELECT
-                'loan_interest' as type,
-                COALESCE(SUM(
-                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
-                    ELSE 0 END
-                ), 0) as total_collected_prior
-            FROM loan_splits
-            WHERE type = 'loan_payment'
+            SELECT type, SUM(total_collected_prior) as total_collected_prior
+            FROM combined
+            GROUP BY type
         `;
 
         // 2. Collected — based on VOUCHER DATE (what WAS actually collected in this month)
@@ -1881,33 +1907,38 @@ export class ChargesService {
                 WHERE c.group_id = $1
                   AND v.date >= $2
                   AND v.date <= $3
+            ),
+            combined AS (
+                SELECT
+                    CASE
+                        WHEN type = 'loan_payment' THEN 'loan_capital'
+                        ELSE type
+                    END as type,
+                    COALESCE(SUM(
+                        CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                        ELSE va_amount - COALESCE(fine_amount, 0) END
+                    ), 0) as total_collected,
+                    COALESCE(SUM(fine_amount), 0) as total_fines
+                FROM loan_splits
+                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+                UNION ALL
+
+                SELECT
+                    'loan_interest' as type,
+                    COALESCE(SUM(
+                        CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                        ELSE 0 END
+                    ), 0) as total_collected,
+                    0 as total_fines
+                FROM loan_splits
+                WHERE type = 'loan_payment'
             )
-            SELECT 
-                CASE 
-                    WHEN type = 'loan_payment' THEN 'loan_capital' 
-                    ELSE type 
-                END as type,
-                COALESCE(SUM(
-                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
-                    ELSE va_amount - COALESCE(fine_amount, 0) END
-                ), 0) as total_collected,
-                COALESCE(SUM(fine_amount), 0) as total_fines
-            FROM loan_splits
-            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
-
-            UNION ALL
-
-            SELECT 
-                'loan_interest' as type,
-                COALESCE(SUM(
-                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
-                    ELSE 0 END
-                ), 0) as total_collected,
-                0 as total_fines
-            FROM loan_splits
-            WHERE type = 'loan_payment'
+            SELECT type, SUM(total_collected) as total_collected, SUM(total_fines) as total_fines
+            FROM combined
+            GROUP BY type
         `;
 
         // 3. Global Cash Flow up to end of this month
@@ -1970,7 +2001,11 @@ export class ChargesService {
             FROM loans l
             LEFT JOIN LATERAL (
                 SELECT SUM(
-                    CASE 
+                    CASE
+                        -- Un cargo loan_capital ya es 100% capital -- no se vuelve a partir
+                        -- proporcionalmente (esa fórmula es solo para el loan_payment
+                        -- histórico combinado).
+                        WHEN c.type = 'loan_capital' THEN va.amount - COALESCE(va.fine_amount, 0)
                         WHEN l.term_months > 0 AND (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100) > 0
                         THEN (va.amount - COALESCE(va.fine_amount, 0)) * (l.amount::numeric / l.term_months) / (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100)
                         ELSE va.amount - COALESCE(va.fine_amount, 0)
@@ -1979,7 +2014,7 @@ export class ChargesService {
                 FROM voucher_allocations va
                 JOIN vouchers v ON va.voucher_id = v.id
                 JOIN charges c ON va.charge_id = c.id
-                WHERE c.type = 'loan_payment'
+                WHERE c.type IN ('loan_payment', 'loan_capital')
                   AND c.user_id = l.user_id
                   AND c.notes LIKE '%' || l.id::text || '%'
                   AND v.date <= $2
@@ -2013,33 +2048,38 @@ export class ChargesService {
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1
                   AND v.date >= $2 AND v.date <= $3
+            ),
+            combined AS (
+                SELECT
+                    CASE
+                        WHEN type = 'loan_payment' THEN 'loan_capital'
+                        ELSE type
+                    END as type,
+                    COALESCE(SUM(
+                        CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
+                        ELSE va_amount - COALESCE(fine_amount, 0) END
+                    ), 0) as total,
+                    COALESCE(SUM(fine_amount), 0) as total_fines
+                FROM loan_splits
+                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+
+                UNION ALL
+
+                SELECT
+                    'loan_interest' as type,
+                    COALESCE(SUM(
+                        CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
+                            (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
+                        ELSE 0 END
+                    ), 0) as total,
+                    0 as total_fines
+                FROM loan_splits
+                WHERE type = 'loan_payment'
             )
-            SELECT 
-                CASE 
-                    WHEN type = 'loan_payment' THEN 'loan_capital' 
-                    ELSE type 
-                END as type,
-                COALESCE(SUM(
-                    CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
-                    ELSE va_amount - COALESCE(fine_amount, 0) END
-                ), 0) as total,
-                COALESCE(SUM(fine_amount), 0) as total_fines
-            FROM loan_splits
-            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
-
-            UNION ALL
-
-            SELECT 
-                'loan_interest' as type,
-                COALESCE(SUM(
-                    CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
-                        (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
-                    ELSE 0 END
-                ), 0) as total,
-                0 as total_fines
-            FROM loan_splits
-            WHERE type = 'loan_payment'
+            SELECT type, SUM(total) as total, SUM(total_fines) as total_fines
+            FROM combined
+            GROUP BY type
         `;
 
         // 6. Yearly BILLED — what was expected for the whole year (charges created)
@@ -2061,28 +2101,33 @@ export class ChargesService {
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1 AND c.period >= $2 AND c.period <= $3
-            )
-            SELECT
-                CASE
-                    WHEN type = 'loan_payment' THEN 'loan_capital'
-                    ELSE type
-                END as type,
-                SUM(
+            ),
+            combined AS (
+                SELECT
                     CASE
-                        WHEN type = 'loan_payment' THEN capital_per_month
-                        ELSE charge_amount
-                    END
-                ) as total_billed
-            FROM loan_data
-            GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+                        WHEN type = 'loan_payment' THEN 'loan_capital'
+                        ELSE type
+                    END as type,
+                    SUM(
+                        CASE
+                            WHEN type = 'loan_payment' THEN capital_per_month
+                            ELSE charge_amount
+                        END
+                    ) as total_billed
+                FROM loan_data
+                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
 
-            UNION ALL
+                UNION ALL
 
-            SELECT
-                'loan_interest' as type,
-                SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
-            FROM loan_data
-            WHERE type = 'loan_payment'
+                SELECT
+                    'loan_interest' as type,
+                    SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
+                FROM loan_data
+                WHERE type = 'loan_payment'
+            )
+            SELECT type, SUM(total_billed) as total_billed
+            FROM combined
+            GROUP BY type
         `;
 
         const yearStartMonth = `${year}-01`;
@@ -2169,7 +2214,7 @@ export class ChargesService {
         //    "Interest generated by member X" = interest portion of all payments on X's loans
         const interestQuery = `
             WITH loan_payments AS (
-                SELECT 
+                SELECT
                     l.user_id,
                     va.amount as va_amount,
                     va.fine_amount,
@@ -2184,15 +2229,30 @@ export class ChargesService {
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1
                   AND v.date >= $2 AND v.date <= $3
-            )
-            SELECT 
-                user_id,
-                COALESCE(SUM(
+            ),
+            -- Cargos loan_interest nuevos (ya son 100% interés, no hay nada que partir).
+            interest_charge_payments AS (
+                SELECT c.user_id, va.amount - COALESCE(va.fine_amount, 0) as interest_amt
+                FROM voucher_allocations va
+                JOIN vouchers v ON va.voucher_id = v.id
+                JOIN charges c ON va.charge_id = c.id
+                WHERE c.group_id = $1 AND c.type = 'loan_interest'
+                  AND v.date >= $2 AND v.date <= $3
+            ),
+            combined AS (
+                SELECT
+                    user_id,
                     CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
                         (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
-                    ELSE 0 END
-                ), 0) as interest_generated
-            FROM loan_payments
+                    ELSE 0 END as amt
+                FROM loan_payments
+
+                UNION ALL
+
+                SELECT user_id, interest_amt as amt FROM interest_charge_payments
+            )
+            SELECT user_id, COALESCE(SUM(amt), 0) as interest_generated
+            FROM combined
             GROUP BY user_id
         `;
 
@@ -2234,17 +2294,37 @@ export class ChargesService {
                 FROM pending_charges pc
                 JOIN voucher_allocations va ON va.charge_id = pc.charge_id
                 GROUP BY pc.charge_id
-            )
-            SELECT
-                pc.user_id,
-                COALESCE(SUM(
+            ),
+            -- Cargos loan_interest nuevos, aún pendientes: el pendiente es directo
+            -- (amount - paid_amount), no hace falta partir nada.
+            pending_interest_charges AS (
+                SELECT c.user_id, c.amount, c.paid_amount, c.interest_waived
+                FROM charges c
+                JOIN loans l ON c.loan_id = l.id
+                WHERE l.group_id = $1 AND l.status IN ('active', 'approved')
+                  AND c.type = 'loan_interest' AND c.status IN ('pending', 'partial')
+            ),
+            combined AS (
+                SELECT
+                    pc.user_id,
                     CASE WHEN pc.interest_waived THEN 0
                          ELSE GREATEST(pc.interest_per_month - COALESCE(ci.collected_interest, 0), 0)
-                    END
-                ), 0) as pending_interest
-            FROM pending_charges pc
-            LEFT JOIN collected_interest_on_partial ci ON ci.charge_id = pc.charge_id
-            GROUP BY pc.user_id
+                    END as amt
+                FROM pending_charges pc
+                LEFT JOIN collected_interest_on_partial ci ON ci.charge_id = pc.charge_id
+
+                UNION ALL
+
+                SELECT
+                    pic.user_id,
+                    CASE WHEN pic.interest_waived THEN 0
+                         ELSE GREATEST(pic.amount - COALESCE(pic.paid_amount, 0), 0)
+                    END as amt
+                FROM pending_interest_charges pic
+            )
+            SELECT user_id, COALESCE(SUM(amt), 0) as pending_interest
+            FROM combined
+            GROUP BY user_id
         `;
 
         const [membersRes, interestRes, pendingRes] = await Promise.all([
