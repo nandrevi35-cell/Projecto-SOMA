@@ -363,7 +363,10 @@ export default function MemberPaymentPanel({
 
         const addChargeToGroup = (fee: Fee, period: string, precalculatedFine?: number) => {
             if (!grouped[period]) grouped[period] = [];
-            const pending = Number(fee.amount) - Number(fee.paid_amount || 0);
+            // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+            // finalizeSource en charges.service.ts) -- restar fine_amount evita mostrar de
+            // menos en un cargo tocado por una liquidación.
+            const pending = Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0));
             let fine = precalculatedFine !== undefined ? precalculatedFine : 0;
             if (precalculatedFine === undefined && checkOverdue(fee, currentTime) && fee.type !== 'adminFee') {
                 const fineBase = getFineBaseAmount(fee);
@@ -963,7 +966,10 @@ export default function MemberPaymentPanel({
                                                 const pendingAgasajos = fees.filter(f => f.user_id === userId && (f.type === 'agasajo' || f.type === 'Agasajo') && f.status !== 'paid');
 
                                                 return pendingAgasajos.map(f => {
-                                                    const unpaid = Number(f.amount) - Number(f.paid_amount || 0);
+                                                    // paid_amount puede ser solo multa preservada de un
+                                                    // reclamo de ahorro (ver finalizeSource en
+                                                    // charges.service.ts).
+                                                    const unpaid = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
                                                     const fine = (f.type !== 'adminFee')
                                                         ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, groupConfig, currentTime)
                                                         : 0;

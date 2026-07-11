@@ -22,6 +22,7 @@ export interface FineBaseChargeLike {
     type: string;
     amount: number | string;
     paid_amount?: number | string;
+    fine_amount?: number | string;
 }
 
 export interface FineBaseLoanLike {
@@ -40,7 +41,10 @@ export interface FineBaseLoanLike {
 // - cualquier otro tipo (o loan_payment sin préstamo resuelto, fallback): saldo
 //   pendiente de la cuota (amount - paid_amount) -- nunca se multa sobre lo ya pagado.
 export const computeFineBase = (charge: FineBaseChargeLike, associatedLoan?: FineBaseLoanLike | null): number => {
-    const remainingBase = Number(charge.amount) - Number(charge.paid_amount || 0);
+    // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+    // finalizeSource en charges.service.ts) -- restar fine_amount evita calcular una
+    // nueva multa sobre una base que en realidad ya está totalmente pendiente.
+    const remainingBase = Number(charge.amount) - (Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0));
     if (charge.type === 'loan_payment' && associatedLoan) {
         return Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
     }
