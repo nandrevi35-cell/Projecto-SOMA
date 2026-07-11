@@ -34,6 +34,17 @@ export class ChargesController {
         return this.chargesService.migrateToMultiVouchers();
     }
 
+    // Fase 4 del plan "Valores Independientes" -- migración retroactiva de un-shot,
+    // no expuesta en el frontend. dryRun=true (default) solo reporta sin comprometer nada.
+    @Roles('admin')
+    @Post('group/:groupId/migrate-loan-split')
+    async migrateLoanPaymentSplit(
+        @Param('groupId') groupId: string,
+        @Query('dryRun') dryRun?: string,
+    ) {
+        return this.chargesService.migrateLoanPaymentSplit(groupId, dryRun !== 'false');
+    }
+
     @Roles('admin')
     @Get('group/:groupId')
     getChargesByGroup(@Param('groupId') groupId: string) {
