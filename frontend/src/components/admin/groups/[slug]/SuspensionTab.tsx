@@ -6,7 +6,7 @@ import {
     Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, ArrowLeftRight, History, Undo2, CheckCircle2, X
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
-import { calculateFine } from '@/utils/financialUtils';
+import { calculateFine, checkOverdue } from '@/utils/financialUtils';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 
 interface SuspensionTabProps {
@@ -236,8 +236,11 @@ function buildItemModalCharges(type: 'fee' | 'agasajo' | 'adminFee', people: Mem
     const pending: ItemModalCharge[] = [];
     for (const f of fees) {
         if (f.type !== type || !ids.has(f.user_id)) continue;
-        const isOverdue = f.status !== 'paid' && new Date(f.due_date) < currentTime;
-        const fine = isOverdue ? calculateFine(Number(f.amount) - Number(f.paid_amount || 0), new Date(f.due_date), f.type, groupConfig, currentTime) : 0;
+        // checkOverdue (no una comparación de fecha a mano) excluye adminFee/fine --
+        // Administrativo nunca genera multa, mismo criterio que computeMemberSuspension.
+        const fine = checkOverdue(f, currentTime)
+            ? calculateFine(Number(f.amount) - Number(f.paid_amount || 0), new Date(f.due_date), f.type, groupConfig, currentTime)
+            : 0;
         const row: ItemModalCharge = {
             id: f.id, period: f.period, due_date: f.due_date, amount: Number(f.amount),
             paid_amount: Number(f.paid_amount || 0), status: f.status,
