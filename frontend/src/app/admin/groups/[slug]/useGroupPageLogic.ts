@@ -1213,6 +1213,11 @@ export const useGroupPageLogic = () => {
                 else if (f.type === 'agasajo') { acc.paid.agasajo.amount += basePaid; if (f.status === 'paid') acc.paid.agasajo.count += 1; }
                 else if (f.type === 'adminFee') { acc.paid.admin.amount += basePaid; if (f.status === 'paid') acc.paid.admin.count += 1; }
                 if (finePaid > 0) { acc.paid.fines.amount += finePaid; if (f.status === 'paid') acc.paid.fines.count += 1; }
+                // Una cuota type='fine' ya congelada ES la multa entera -- su fine_amount
+                // siempre es 0 (esa columna es para la multa que se agrega ENCIMA de otro
+                // cargo), así que sin este caso quedaba fuera del desglose de multas pagadas
+                // aunque sí contaba en acc.paid.total.
+                if (f.type === 'fine' && f.status === 'paid') { acc.paid.fines.amount += paidAmount; acc.paid.fines.count += 1; }
             }
 
             // Remaining debt
