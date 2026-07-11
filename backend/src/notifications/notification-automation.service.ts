@@ -240,6 +240,7 @@ export class NotificationAutomationService {
 
         const chargesRes = await this.db.query(
             `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
+                    c.interest_waived, c.fine_exempt,
                     u.first_name, u.telefono,
                     l.amount as loan_amount, l.interest_rate as loan_interest_rate
              FROM charges c
@@ -312,7 +313,7 @@ export class NotificationAutomationService {
                     continue;
                 }
 
-                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date };
+                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt };
                 if (!checkOverdue(chargeLike, currentTime)) {
                     paymentItems.push(line);
                     continue;

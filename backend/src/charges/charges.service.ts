@@ -642,7 +642,7 @@ export class ChargesService {
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
                     let fine = 0;
-                    if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date }, now)) {
+                    if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
                         const fineConfig = getFineConfig(c.type, groupConfig);
                         // Fórmula única: ver fine-utils.ts computeFineBase
@@ -692,17 +692,24 @@ export class ChargesService {
                 const src = sources[sIdx].charge;
                 const newPaid = roundCents(parseFloat(src.paid_amount || 0) - reclaimedFromCurrentSource);
                 const newStatus = newPaid >= parseFloat(src.amount) ? 'paid' : (newPaid > 0 ? 'partial' : 'pending');
+                // Reabrir una cuota que ya se había pagado a tiempo no es mora real del
+                // socio -- solo se reasignó el dinero después. fine_exempt evita que
+                // checkOverdue (fine-utils.ts) le calcule una multa fantasma por los meses
+                // que quede así, sin importar cuánto tiempo pase.
+                const newFineExempt = newStatus !== 'paid';
                 await client.query(
-                    `UPDATE charges SET paid_amount = $1, status = $2, updated_at = NOW() WHERE id = $3`,
-                    [newPaid.toFixed(2), newStatus, src.id]
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_exempt = $3, updated_at = NOW() WHERE id = $4`,
+                    [newPaid.toFixed(2), newStatus, newFineExempt, src.id]
                 );
                 touchedSources.push({ id: src.id, type: src.type, period: src.period, reclaimed: reclaimedFromCurrentSource, newStatus });
                 chargeChanges.push({
                     id: src.id,
                     paidAmountBefore: roundCents(parseFloat(src.paid_amount || 0)),
                     statusBefore: src.status,
+                    fineExemptBefore: !!src.fine_exempt,
                     paidAmountAfter: newPaid,
                     statusAfter: newStatus,
+                    fineExemptAfter: newFineExempt,
                 });
                 reclaimedFromCurrentSource = 0;
             };
@@ -868,7 +875,7 @@ export class ChargesService {
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
                     let fine = 0;
-                    if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date }, now)) {
+                    if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
                         const fineConfig = getFineConfig(c.type, groupConfig);
                         // Fórmula única: ver fine-utils.ts computeFineBase
@@ -915,17 +922,23 @@ export class ChargesService {
                 const src = sources[sIdx].charge;
                 const newPaid = roundCents(parseFloat(src.paid_amount || 0) - reclaimedFromCurrentSource);
                 const newStatus = newPaid >= parseFloat(src.amount) ? 'paid' : (newPaid > 0 ? 'partial' : 'pending');
+                // Ver comentario equivalente en settleMemberSavings: reabrir una cuota ya
+                // pagada a tiempo no es mora real, así que se exime de multa mientras dure
+                // reabierta.
+                const newFineExempt = newStatus !== 'paid';
                 await client.query(
-                    `UPDATE charges SET paid_amount = $1, status = $2, updated_at = NOW() WHERE id = $3`,
-                    [newPaid.toFixed(2), newStatus, src.id]
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_exempt = $3, updated_at = NOW() WHERE id = $4`,
+                    [newPaid.toFixed(2), newStatus, newFineExempt, src.id]
                 );
                 touchedSources.push({ id: src.id, userId: src.user_id, type: src.type, period: src.period, reclaimed: reclaimedFromCurrentSource, newStatus });
                 chargeChanges.push({
                     id: src.id,
                     paidAmountBefore: roundCents(parseFloat(src.paid_amount || 0)),
                     statusBefore: src.status,
+                    fineExemptBefore: !!src.fine_exempt,
                     paidAmountAfter: newPaid,
                     statusAfter: newStatus,
+                    fineExemptAfter: newFineExempt,
                 });
                 reclaimedFromCurrentSource = 0;
             };
@@ -1087,7 +1100,7 @@ export class ChargesService {
 
                 for (const charge of toDelete) {
                     if (charge.interest_waived) continue;
-                    if (!checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now)) continue;
+                    if (!checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, fine_exempt: charge.fine_exempt }, now)) continue;
                     const remainingBase = roundCents(parseFloat(charge.amount) - parseFloat(charge.paid_amount || 0));
                     const days = calculateDaysOverdue(new Date(charge.due_date), now);
                     const fineConfig = getFineConfig(charge.type, groupConfig);
@@ -1227,13 +1240,13 @@ export class ChargesService {
         }
         for (const charge of snapshot.charges) {
             await client.query(
-                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived, fine_exempt)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
                 [
                     charge.id, charge.group_id, charge.user_id, charge.type, charge.amount, charge.due_date,
                     charge.period, charge.status, charge.paid_at, charge.paid_amount, charge.fine_amount,
                     charge.notes, charge.created_at, charge.updated_at, charge.voucher_url, charge.loan_id,
-                    charge.interest_waived,
+                    charge.interest_waived, !!charge.fine_exempt,
                 ]
             );
         }
@@ -1324,9 +1337,13 @@ export class ChargesService {
                     [c.paidAmountBefore.toFixed(2), c.statusBefore, c.fineAmountBefore.toFixed(2), c.paidAtBefore, c.id]
                 );
             } else {
+                // Rama de cargos-fuente (reabiertos por la liquidación): restaurar también
+                // fine_exempt a su valor previo -- snapshots viejos (antes de este campo)
+                // no lo tienen, por lo que el fallback es `false` (ninguna liquidación
+                // anterior a este cambio pudo haberlo dejado en true).
                 await client.query(
-                    `UPDATE charges SET paid_amount = $1, status = $2, updated_at = NOW() WHERE id = $3`,
-                    [c.paidAmountBefore.toFixed(2), c.statusBefore, c.id]
+                    `UPDATE charges SET paid_amount = $1, status = $2, fine_exempt = $3, updated_at = NOW() WHERE id = $4`,
+                    [c.paidAmountBefore.toFixed(2), c.statusBefore, !!c.fineExemptBefore, c.id]
                 );
             }
         }

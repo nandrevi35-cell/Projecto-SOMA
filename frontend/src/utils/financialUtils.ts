@@ -63,6 +63,10 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
 export const checkOverdue = (fee: Fee, currentTime: Date): boolean => {
     if (fee.status !== 'pending' && fee.status !== 'partial') return false;
     if (fee.type === 'adminFee' || fee.type === 'Gestión' || fee.type === 'fine' || fee.type === 'loan_capital') return false; // Admin fees / multas congeladas no generan multa propia
+    // Cuota reabierta por una liquidación de ahorro (settleMemberSavings/
+    // settleFamilySavings): se pagó a tiempo originalmente, un admin solo reasignó
+    // ese dinero después -- nunca es "mora" real del socio.
+    if (fee.fine_exempt) return false;
 
     const dueDate = new Date(fee.due_date);
     const dueYear = dueDate.getFullYear();
