@@ -150,6 +150,11 @@ export class SettleMemberSavingsDto {
     @IsOptional()
     @IsISO8601()
     asOfDate?: string;
+
+    @IsOptional()
+    @IsArray()
+    @IsUUID('4', { each: true })
+    chargeIds?: string[];
 }
 
 export class DeletePendingFeesDto {

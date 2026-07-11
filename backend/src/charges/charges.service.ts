@@ -457,7 +457,12 @@ export class ChargesService {
         return ids.length > 0 ? ids : [userId];
     }
 
-    async settleMemberSavings(groupId: string, userId: string, asOfDate?: string, settledBy?: string) {
+    // chargeIds: selección puntual desde el modal "Pagar con ahorro" del Panel de
+    // Suspensión -- si se pasa, solo esas deudas pueden ser destino del ahorro (el
+    // resto de deudas pendientes queda intacto aunque el ahorro alcance). El orden
+    // de pago (más antigua primero) y el "paga lo que alcance" ya son el
+    // comportamiento del algoritmo -- restringir el universo de targets basta.
+    async settleMemberSavings(groupId: string, userId: string, asOfDate?: string, settledBy?: string, chargeIds?: string[]) {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
@@ -482,6 +487,7 @@ export class ChargesService {
 
             const targets = chargesRes.rows
                 .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
                 .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
@@ -669,7 +675,7 @@ export class ChargesService {
     // de un solo `user_id`, ordenando fuente/destino a través de TODOS los miembros
     // (no por miembro). El resto (merge de dos punteros, partir allocations, guarda
     // de inconsistencia, snapshot para deshacer) es idéntico.
-    async settleFamilySavings(groupId: string, anchorUserId: string, asOfDate?: string, settledBy?: string) {
+    async settleFamilySavings(groupId: string, anchorUserId: string, asOfDate?: string, settledBy?: string, chargeIds?: string[]) {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
@@ -696,6 +702,7 @@ export class ChargesService {
 
             const targets = chargesRes.rows
                 .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
                 .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));

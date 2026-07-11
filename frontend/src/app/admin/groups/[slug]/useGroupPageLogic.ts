@@ -841,12 +841,12 @@ export const useGroupPageLogic = () => {
     // pagados) de un socio contra sus deudas pendientes, reasignando comprobantes
     // ya existentes (no crea dinero nuevo). Puede reabrir una cuota vieja como
     // partial/pending si su comprobante se reasignó -- comportamiento esperado.
-    const handleSettleMemberSavings = async (memberId: string) => {
+    const handleSettleMemberSavings = async (memberId: string, chargeIds?: string[]) => {
         try {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/settle-savings`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ asOfDate: currentTime.toISOString() })
+                body: JSON.stringify({ asOfDate: currentTime.toISOString(), ...(chargeIds ? { chargeIds } : {}) })
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -871,12 +871,12 @@ export const useGroupPageLogic = () => {
     // cruzado entre todos los miembros del grupo familiar del socio ancla -- el
     // ahorro de un miembro puede saldar la deuda de otro. Ver
     // ChargesService.settleFamilySavings.
-    const handleSettleFamilySavings = async (anchorMemberId: string) => {
+    const handleSettleFamilySavings = async (anchorMemberId: string, chargeIds?: string[]) => {
         try {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${anchorMemberId}/settle-family-savings`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ asOfDate: currentTime.toISOString() })
+                body: JSON.stringify({ asOfDate: currentTime.toISOString(), ...(chargeIds ? { chargeIds } : {}) })
             });
             if (!res.ok) {
                 const err = await res.json();

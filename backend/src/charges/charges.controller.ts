@@ -155,7 +155,7 @@ export class ChargesController {
         @Body() body: SettleMemberSavingsDto,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub);
+        return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds);
     }
 
     @Roles('admin')
@@ -166,7 +166,7 @@ export class ChargesController {
         @Body() body: SettleMemberSavingsDto,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.settleFamilySavings(groupId, userId, body.asOfDate, currentUser.sub);
+        return this.chargesService.settleFamilySavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds);
     }
 
     @Roles('admin')
