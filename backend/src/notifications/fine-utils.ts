@@ -17,6 +17,35 @@ export interface ChargeLike {
     due_date: string | Date;
 }
 
+export interface FineBaseChargeLike {
+    type: string;
+    amount: number | string;
+    paid_amount?: number | string;
+}
+
+export interface FineBaseLoanLike {
+    amount: number | string;
+    interest_rate: number | string;
+}
+
+// Monto base sobre el cual se calcula la multa de una cuota vencida. Antes existían 3
+// convenciones distintas conviviendo en el código (amount - paid_amount, amount
+// completo, interés teórico del préstamo) que podían dar multas distintas para la
+// MISMA cuota según qué flujo la calculara -- ver plan "Valores Independientes".
+// Regla única:
+// - loan_payment con préstamo asociado: interés teórico mensual del préstamo
+//   (loan.amount * loan.interest_rate/100) -- la multa de un préstamo es solo sobre el
+//   interés, nunca sobre el capital (mismo criterio ya usado en LoansTab.tsx).
+// - cualquier otro tipo (o loan_payment sin préstamo resuelto, fallback): saldo
+//   pendiente de la cuota (amount - paid_amount) -- nunca se multa sobre lo ya pagado.
+export const computeFineBase = (charge: FineBaseChargeLike, associatedLoan?: FineBaseLoanLike | null): number => {
+    const remainingBase = Number(charge.amount) - Number(charge.paid_amount || 0);
+    if (charge.type === 'loan_payment' && associatedLoan) {
+        return Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
+    }
+    return remainingBase;
+};
+
 export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig => {
     const type = (chargeType || '').toLowerCase();
     // Una multa congelada (ver ChargesService.deletePendingFeesForMember) es ya el

@@ -4,7 +4,7 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, ArrowLeft, Calendar, Check, Pencil, Loader2, Upload, MessageCircle, ZoomIn, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
-import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig } from '@/utils/financialUtils';
+import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig, computeLoanSplit } from '@/utils/financialUtils';
 import ReceiptOCRModal from './ReceiptOCRModal';
 import ImageLightbox from '@/components/common/ImageLightbox';
 import DismissReceiptModal from './DismissReceiptModal';
@@ -261,7 +261,7 @@ export default function MemberPaymentPanel({
                 ? loans.find((l: any) => l.id === loanId)
                 : loans.find((l: any) => l.user_id === fee.user_id && (l.status === 'active' || l.status === 'approved'));
             if (loan) {
-                return Number(loan.amount) * (Number(loan.interest_rate) / 100);
+                return computeLoanSplit(loan).interestPerMonth;
             }
         }
         return Number(fee.amount);

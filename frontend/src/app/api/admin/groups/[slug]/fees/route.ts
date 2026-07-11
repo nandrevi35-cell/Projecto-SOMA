@@ -95,28 +95,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
                     });
                 }
 
-                // 4. Loan Interest (Préstamos)
-                // Logic: Find active loans for this member and generate interest charge for the period
-                const activeLoans = await backendFetch(`/loans/group/${groupId}`, { cache: 'no-store' }).then(r => r.json());
-                const memberLoans = activeLoans.filter((l: any) => l.user_id === memberId && (l.status === 'active' || l.status === 'approved'));
-
-                for (const loan of memberLoans) {
-                    const interestAmount = (Number(loan.amount) * (Number(loan.interest_rate) / 100));
-                    const paymentDay = parseInt(activeConfig.fees?.paymentDayOfMonth) || 15;
-                    const dueDate = new Date(year, monthNum - 1, paymentDay);
-                    dueDate.setHours(23, 59, 59, 999);
-
-                    fees.push({
-                        group_id: groupId,
-                        user_id: memberId,
-                        type: 'loan_payment',
-                        amount: interestAmount,
-                        due_date: dueDate.toISOString(),
-                        period: month,
-                        status: 'pending',
-                        notes: `Interés Préstamo #${loan.id.split('-')[0]}`
-                    });
-                }
+                // Las cuotas de préstamo (capital+interés combinados) NO se generan aquí --
+                // loans.service.ts createLoan/restructureLoan ya generan el cronograma
+                // completo del préstamo al crearlo/reestructurarlo. Generar una cuota de
+                // interés adicional en este endpoint chocaba (mismo group_id/user_id/
+                // period/type) contra la cuota ya combinada de createLoan y la
+                // SOBRESCRIBÍA con solo el monto de interés vía ON CONFLICT DO UPDATE
+                // (createBulkCharges usa amount = EXCLUDED.amount, no una suma) --
+                // perdiendo silenciosamente el capital de esa cuota. Bug preexistente,
+                // corregido quitando esta generación redundante.
             }
         }
 

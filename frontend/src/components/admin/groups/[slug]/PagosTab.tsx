@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
+import { computeLoanSplit } from '@/utils/financialUtils';
 import FineExplanationModal from './FineExplanationModal';
 import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
@@ -205,7 +206,7 @@ export default function PagosTab({
                     const loanId = charge.loan_id || charge.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                     const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(m.user_id || m.id);
                     if (loan && Number(loan.amount) > 0) {
-                        fineBaseAmount = Number(loan.amount) * (Number(loan.interest_rate) / 100);
+                        fineBaseAmount = computeLoanSplit(loan).interestPerMonth;
                     }
                 }
 

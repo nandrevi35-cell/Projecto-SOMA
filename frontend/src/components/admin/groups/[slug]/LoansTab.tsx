@@ -25,7 +25,7 @@ import {
 import { toast } from 'sonner';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { LoanRestructureModal } from './LoanRestructureModal';
-import { calculateFine, calculateDaysOverdue } from '@/utils/financialUtils';
+import { calculateFine, calculateDaysOverdue, computeLoanSplit } from '@/utils/financialUtils';
 
 interface LoansTabProps {
     loans: any[];
@@ -387,8 +387,9 @@ export default function LoansTab({
                                     const memberInitials = row.member ? getMemberInitials(row.member) : '??';
 
                                     // Calculations for separate columns
-                                    const capital = row.loanTermMonths > 0 ? row.loanAmount / row.loanTermMonths : 0;
-                                    const interest = row.loanTermMonths > 0 ? (row.loanAmount * (row.loanInterestRate / 100)) : 0;
+                                    const { capitalPerMonth: capital, interestPerMonth: interest } = computeLoanSplit({
+                                        amount: row.loanAmount, interest_rate: row.loanInterestRate, term_months: row.loanTermMonths,
+                                    });
 
                                     // Dynamic Fine Calculation (Based on INTEREST only, per user request)
                                     const calculatedFine = calculateFine(
@@ -528,9 +529,7 @@ export default function LoansTab({
                     const amount = Number(loan.amount);
                     const rate = Number(loan.interest_rate);
                     const term = loan.term_months;
-                    const capitalPerMonth = term > 0 ? amount / term : 0;
-                    const interestPerMonth = amount * (rate / 100);
-                    const cuotaMensual = capitalPerMonth + interestPerMonth;
+                    const { capitalPerMonth, interestPerMonth, totalPerMonth: cuotaMensual } = computeLoanSplit(loan);
                     // Solo contar pagos ligados a este préstamo por su ID en notes
                     const paidCount = fees.filter(f =>
                         f.type === 'loan_payment' &&

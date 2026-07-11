@@ -3,7 +3,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { useTime } from '@/context/TimeContext';
 import { Member, GroupDetails, Fee, GroupGlobalSummary } from './types';
-import { calculateFine, checkOverdue, calculateDaysOverdue } from '@/utils/financialUtils';
+import { calculateFine, checkOverdue, calculateDaysOverdue, computeLoanSplit } from '@/utils/financialUtils';
 
 export const useGroupPageLogic = () => {
     const params = useParams();
@@ -1128,8 +1128,8 @@ export const useGroupPageLogic = () => {
                     const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                     const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
                     if (associatedLoan) {
-                        const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
-                        fineAmount = calculateFine(interest, dueDate, fee.type, groupConfig, currentTime);
+                        const { interestPerMonth } = computeLoanSplit(associatedLoan);
+                        fineAmount = calculateFine(interestPerMonth, dueDate, fee.type, groupConfig, currentTime);
                     } else {
                         fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, groupConfig, currentTime);
                     }
@@ -1224,8 +1224,8 @@ export const useGroupPageLogic = () => {
                             ? loans.find((l: any) => l.id === loanId)
                             : loans.find((l: any) => l.user_id === f.user_id && (l.status === 'active' || l.status === 'approved'));
                         if (associatedLoan) {
-                            const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
-                            finePending = calculateFine(interest, new Date(f.due_date), f.type, groupConfig, currentTime);
+                            const { interestPerMonth } = computeLoanSplit(associatedLoan);
+                            finePending = calculateFine(interestPerMonth, new Date(f.due_date), f.type, groupConfig, currentTime);
                         } else {
                             finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
                         }
@@ -1328,8 +1328,8 @@ export const useGroupPageLogic = () => {
                         const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
                         if (associatedLoan) {
-                            const interest = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
-                            fine = calculateFine(interest, dueDate, fee.type, groupConfig, new Date(stableDayKey));
+                            const { interestPerMonth } = computeLoanSplit(associatedLoan);
+                            fine = calculateFine(interestPerMonth, dueDate, fee.type, groupConfig, new Date(stableDayKey));
                         } else {
                             fine = calculateFine(amount, dueDate, fee.type, groupConfig, new Date(stableDayKey));
                         }
