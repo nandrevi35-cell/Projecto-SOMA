@@ -18,7 +18,7 @@ describe('parsePaymentTextHints', () => {
     });
 
     it('detecta el tipo de cargo por sinónimo coloquial (préstamo, gestión, cuota)', () => {
-        expect(parsePaymentTextHints('el préstamo es de Ismael', SENDER, [ismael])[0].chargeTypes).toEqual(['loan_payment']);
+        expect(parsePaymentTextHints('el préstamo es de Ismael', SENDER, [ismael])[0].chargeTypes).toEqual(['loan_payment', 'loan_capital', 'loan_interest']);
         expect(parsePaymentTextHints('la gestión es de Ismael', SENDER, [ismael])[0].chargeTypes).toEqual(['adminFee']);
         expect(parsePaymentTextHints('la cuota es de Ismael', SENDER, [ismael])[0].chargeTypes).toEqual(['fee']);
     });
@@ -68,6 +68,6 @@ describe('parsePaymentTextHints', () => {
     it('ignora tildes y mayúsculas al detectar tipo y auto-referencia', () => {
         const hints = parsePaymentTextHints('EL PRÉSTAMO ES MÍO', SENDER, [ismael]);
 
-        expect(hints).toEqual([{ ownerUserId: 'carolina', chargeTypes: ['loan_payment'], amount: undefined }]);
+        expect(hints).toEqual([{ ownerUserId: 'carolina', chargeTypes: ['loan_payment', 'loan_capital', 'loan_interest'], amount: undefined }]);
     });
 });

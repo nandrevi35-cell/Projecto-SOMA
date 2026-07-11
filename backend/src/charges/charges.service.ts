@@ -428,19 +428,24 @@ export class ChargesService {
             const result = await client.query(query, params);
             const updatedCharge = result.rows[0];
 
-            // Auto-complete loan: if this was a loan_payment and it's now paid, check if all cuotas are done
-            if (updatedCharge && updatedCharge.type === 'loan_payment' && updatedCharge.status === 'paid') {
-                // Extract loan ID from notes (format: "Préstamo <uuid> — Cuota X/Y")
-                const loanIdMatch = updatedCharge.notes?.match(/Préstamo\s+([a-f0-9-]+)/i);
-                if (loanIdMatch) {
-                    const loanId = loanIdMatch[1];
+            // Auto-complete loan: si esta cuota quedó pagada, revisa si TODAS las cuotas del
+            // préstamo ya están pagadas -- soporta tanto el modelo viejo (un solo cargo
+            // 'loan_payment' combinado) como el nuevo (Fase 2: 'loan_capital'/'loan_interest'
+            // independientes, ambos deben estar 'paid' para dar el préstamo por completado).
+            if (updatedCharge && ['loan_payment', 'loan_capital', 'loan_interest'].includes(updatedCharge.type) && updatedCharge.status === 'paid') {
+                // loan_id es la relación real (siempre poblada por createLoan/restructureLoan/
+                // la migración de Fase 4) -- se prefiere sobre parsear notes, que solo queda
+                // como respaldo para cargos muy antiguos que no lo tuvieran seteado.
+                const loanId = updatedCharge.loan_id || updatedCharge.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
+                if (loanId) {
                     const cuotaStats = await client.query(
                         `SELECT
                         COUNT(*) as total,
                         COUNT(*) FILTER (WHERE status = 'paid') as paid
                      FROM charges
-                     WHERE type = 'loan_payment' AND notes ILIKE $1`,
-                        [`%${loanId}%`]
+                     WHERE type IN ('loan_payment', 'loan_capital', 'loan_interest')
+                       AND (loan_id = $1 OR notes ILIKE $2)`,
+                        [loanId, `%${loanId}%`]
                     );
                     const { total, paid } = cuotaStats.rows[0];
                     if (Number(total) > 0 && Number(paid) === Number(total)) {
