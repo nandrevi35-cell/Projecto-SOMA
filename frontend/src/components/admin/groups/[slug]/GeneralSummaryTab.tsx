@@ -16,8 +16,7 @@ const CHARGE_TYPE_ALIASES = {
     adminFee: ['adminFee', 'admin_fee'],
     loanCapital: ['loan_capital'],
     loanInterest: ['loan_interest'],
-    // Multa congelada al omitir una cuota vencida en el Panel de Suspensión (ver
-    // ChargesService.deletePendingFeesForMember) -- cargo propio, no confundir con
+    // Multa congelada (cargo type='fine') -- cargo propio, no confundir con
     // total_fines (la multa que ya venía embebida en el pago de otro cargo).
     fine: ['fine'],
 } as const;

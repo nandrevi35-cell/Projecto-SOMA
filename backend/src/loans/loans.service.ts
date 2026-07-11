@@ -1,6 +1,5 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
-import { roundCents } from '../charges/charges.service';
 import { computeLoanSplit } from '../charges/loan-math';
 
 @Injectable()
@@ -284,89 +283,4 @@ export class LoansService {
         }
     }
 
-    // Panel de Suspensión: condona el interés de un préstamo activo -- el capital
-    // pendiente se mantiene exigible. El interés no vive en su propia columna, va
-    // sumado dentro de `charges.amount` (capital/mes + interés/mes, ver
-    // createLoan), así que "condonar" es reescribir cada cuota loan_payment
-    // pendiente/parcial a solo-capital y marcarla `interest_waived` -- esa bandera
-    // es la que getGlobalCollections/getMonthlyMetrics/getInterestDistribution
-    // (charges.service.ts) usan para dejar de contar ese interés. Cuotas ya
-    // pagadas no se tocan: el interés que ya se cobró, se cobró.
-    // chargeIds: selección puntual desde el modal de "Interés Préstamos" del Panel
-    // de Suspensión -- si se omite, condona todas las cuotas pendientes del
-    // préstamo (comportamiento previo, aún usado por otros llamadores si los hay).
-    async waiveLoanInterest(loanId: string, performedBy?: string, chargeIds?: string[]) {
-        const client = await this.db.getPool().connect();
-        try {
-            await client.query('BEGIN');
-
-            const loanRes = await client.query('SELECT * FROM loans WHERE id = $1 FOR UPDATE', [loanId]);
-            if (loanRes.rows.length === 0) {
-                await client.query('ROLLBACK');
-                throw new NotFoundException('Préstamo no encontrado');
-            }
-            const loan = loanRes.rows[0];
-            if (!['active', 'approved'].includes(loan.status)) {
-                await client.query('ROLLBACK');
-                throw new BadRequestException('Solo se puede condonar interés de préstamos activos o aprobados.');
-            }
-
-            // Fórmula única: ver loan-math.ts computeLoanSplit
-            const capitalPerMonth = roundCents(computeLoanSplit(loan).capitalPerMonth);
-
-            // type IN ('loan_payment', 'loan_interest'): préstamos viejos (capital+interés
-            // combinados en un solo cargo) y préstamos nuevos (interés ya es su propio
-            // cargo, ver createLoan) -- ambos se pueden condonar con el mismo endpoint.
-            const hasChargeFilter = !!chargeIds && chargeIds.length > 0;
-            const chargesRes = await client.query(
-                `SELECT id, type, amount, paid_amount FROM charges
-                 WHERE loan_id = $1 AND type IN ('loan_payment', 'loan_interest') AND status IN ('pending', 'partial')
-                 ${hasChargeFilter ? 'AND id = ANY($2::uuid[])' : ''}
-                 FOR UPDATE`,
-                hasChargeFilter ? [loanId, chargeIds] : [loanId]
-            );
-
-            let waivedCount = 0;
-            // Snapshot para poder deshacer (Fase 5): amountBefore es lo que hay que
-            // restaurar; el resto ("after") es lo que se valida antes de deshacer para
-            // detectar si algo cambió sobre esta cuota desde que se condonó.
-            const touchedCharges: any[] = [];
-            for (const charge of chargesRes.rows) {
-                const paidAmount = roundCents(parseFloat(charge.paid_amount || '0'));
-                // loan_payment (viejo, combinado): se reescribe a solo-capital, igual que
-                // siempre. loan_interest (nuevo, propio): toda la cuota ES interés, se
-                // condona a $0 -- el capital vive aparte en su propio cargo, intacto.
-                const newAmount = charge.type === 'loan_interest' ? 0 : capitalPerMonth;
-                const newStatus = paidAmount >= newAmount ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
-                await client.query(
-                    `UPDATE charges SET amount = $1, interest_waived = true, status = $2, updated_at = NOW() WHERE id = $3`,
-                    [newAmount.toFixed(2), newStatus, charge.id]
-                );
-                touchedCharges.push({
-                    id: charge.id,
-                    amountBefore: parseFloat(charge.amount),
-                    amountAfter: newAmount,
-                    statusAfter: newStatus,
-                    paidAmountAfter: paidAmount,
-                });
-                waivedCount++;
-            }
-
-            if (touchedCharges.length > 0) {
-                await client.query(
-                    `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
-                     VALUES ($1, $2, 'waive_interest', $3, $4)`,
-                    [loan.group_id, loan.user_id, JSON.stringify({ loanId, charges: touchedCharges }), performedBy || null]
-                );
-            }
-
-            await client.query('COMMIT');
-            return { success: true, waivedCharges: waivedCount, capitalPerMonth };
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
-    }
 }
