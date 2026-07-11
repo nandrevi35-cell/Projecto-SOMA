@@ -158,7 +158,11 @@ export class GroupsService {
                             'family_head_id', gm.family_head_id,
                             'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END,
                             'notification_mode', gm.notification_mode,
-                            'is_group_admin', gm.is_group_admin
+                            'is_group_admin', gm.is_group_admin,
+                            'is_closed', EXISTS(
+                                SELECT 1 FROM member_closures mc
+                                WHERE mc.group_id = g.id AND mc.user_id = u.id AND mc.status = 'active'
+                            )
                         ) ORDER BY u.second_name ASC
                     ) FILTER (WHERE u.id IS NOT NULL), 
                     '[]'
@@ -436,23 +440,30 @@ export class GroupsService {
         // Best to duplicate the query or move query to a shared location.
         // For speed, I'll replicate the query here, ensuring voucher_url is included.
         const result = await this.db.query(
-            `SELECT c.*, 
-                    u.first_name, 
+            `SELECT c.*,
+                    u.first_name,
                     u.middle_name as second_name,
-                    u.second_name as last_name, 
-                    u.second_last_name, 
+                    u.second_name as last_name,
+                    u.second_last_name,
                     u.telefono,
-                    (SELECT json_agg(json_build_object(
-                        'id', v.id, 
-                        'url', v.url, 
-                        'amount', va.amount, 
-                        'allocation_id', va.id,
-                        'date', v.date,
-                        'notes', v.notes
-                     )) 
-                     FROM vouchers v 
-                     JOIN voucher_allocations va ON v.id = va.voucher_id 
-                     WHERE va.charge_id = c.id) as vouchers
+                    (
+                        SELECT json_agg(x) FROM (
+                            SELECT v.id, v.url, va.amount, va.id as allocation_id, v.date, v.notes
+                            FROM vouchers v
+                            JOIN voucher_allocations va ON v.id = va.voucher_id
+                            WHERE va.charge_id = c.id
+
+                            UNION ALL
+
+                            -- Traspaso interno de un cierre de cuenta (closeout.service.ts):
+                            -- no hay voucher real, pero sin esta fila el admin vería un cargo
+                            -- pagado sin ningún comprobante que lo explique.
+                            SELECT NULL as id, NULL as url, it.amount, NULL as allocation_id, it.date,
+                                   'Traspaso interno de ahorro (cierre de cuenta)' as notes
+                            FROM internal_transfers it
+                            WHERE it.to_charge_id = c.id
+                        ) x
+                    ) as vouchers
              FROM charges c
              LEFT JOIN users u ON c.user_id = u.id
              WHERE c.group_id = $1

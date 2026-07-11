@@ -245,7 +245,7 @@ export class NotificationAutomationService {
              FROM charges c
              JOIN users u ON u.id = c.user_id
              LEFT JOIN loans l ON l.id = c.loan_id
-             WHERE c.group_id = $1 AND c.status != 'paid' AND c.period <= $2`,
+             WHERE c.group_id = $1 AND c.status != 'paid' AND c.status != 'omitted' AND c.period <= $2`,
             [groupId, currentMonthKey]
         );
 
@@ -269,12 +269,13 @@ export class NotificationAutomationService {
         // una sola consulta -- se necesita tanto para el dueño de la deuda como para su
         // eventual jefe de familia (que puede no tener cargos propios este mes).
         const membersRes = await this.db.query(
-            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode
+            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode,
+                    EXISTS(SELECT 1 FROM member_closures mc WHERE mc.group_id = gm.group_id AND mc.user_id = gm.user_id AND mc.status = 'active') as is_closed
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              WHERE gm.group_id = $1`,
             [groupId]
         );
-        interface MemberInfo { firstName: string; phone: string; familyHeadId: string | null; mode: 'own' | 'head_only' | 'both'; }
+        interface MemberInfo { firstName: string; phone: string; familyHeadId: string | null; mode: 'own' | 'head_only' | 'both'; isClosed: boolean; }
         const memberInfo = new Map<string, MemberInfo>();
         for (const row of membersRes.rows) {
             memberInfo.set(row.user_id, {
@@ -282,6 +283,7 @@ export class NotificationAutomationService {
                 phone: row.telefono || '',
                 familyHeadId: row.family_head_id,
                 mode: row.notification_mode || 'own',
+                isClosed: row.is_closed,
             });
         }
 
@@ -290,6 +292,9 @@ export class NotificationAutomationService {
 
         for (const [userId, charges] of byUser) {
             if (userIdFilter && !userIdFilter.has(userId)) continue;
+            // Un socio con cierre de cuenta activo no genera recordatorios -- se retiró
+            // del grupo (ver closeout.service.ts / CloseoutService.getClosedUserIds).
+            if (memberInfo.get(userId)?.isClosed) continue;
             const paymentItems: DebtLine[] = [];   // aporte/préstamo aún no vencido
             const fineFresh: DebtLine[] = [];       // multa del período actual (recién vencida)
             const fineCarried: DebtLine[] = [];     // multa arrastrada de períodos anteriores

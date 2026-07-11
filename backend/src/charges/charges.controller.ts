@@ -1,14 +1,19 @@
 import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenException } from '@nestjs/common';
 import { ChargesService } from './charges.service';
+import { CloseoutService } from './closeout.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto } from './dto/charges.dto';
+import { PreviewCloseoutDto, ApplyCloseoutDto, ReverseCloseoutDto } from './dto/closeout.dto';
 
 @Controller('charges')
 export class ChargesController {
-    constructor(private readonly chargesService: ChargesService) { }
+    constructor(
+        private readonly chargesService: ChargesService,
+        private readonly closeoutService: CloseoutService,
+    ) { }
 
     @Public()
     @Get('ping')
@@ -155,6 +160,32 @@ export class ChargesController {
         @Body() body: UpdateDueDateByPeriodDto
     ) {
         return this.chargesService.updateDueDateByPeriod(groupId, period, body.due_date, body.types);
+    }
+
+    @Roles('admin')
+    @Post('closeout/preview')
+    previewCloseout(@Body() body: PreviewCloseoutDto) {
+        return this.closeoutService.buildStatement(body.groupId, body.userId, body.closeoutMonth, body.linkedUserIds || []);
+    }
+
+    @Roles('admin')
+    @Post('closeout/apply')
+    applyCloseout(@Body() body: ApplyCloseoutDto, @CurrentUser() currentUser: AuthUser) {
+        return this.closeoutService.applyCloseout(
+            body.groupId, body.userId, body.closeoutMonth, body.linkedUserIds || [], body.settleChargeIds || [], currentUser.sub,
+        );
+    }
+
+    @Roles('admin')
+    @Post('closeout/:id/reverse')
+    reverseCloseout(@Param('id') id: string, @Body() body: ReverseCloseoutDto, @CurrentUser() currentUser: AuthUser) {
+        return this.closeoutService.reverseCloseout(id, currentUser.sub);
+    }
+
+    @Roles('admin')
+    @Get('closeout/group/:groupId')
+    listClosures(@Param('groupId') groupId: string) {
+        return this.closeoutService.listClosures(groupId);
     }
 
     private assertSelfOrAdmin(targetUserId: string, currentUser: AuthUser) {
