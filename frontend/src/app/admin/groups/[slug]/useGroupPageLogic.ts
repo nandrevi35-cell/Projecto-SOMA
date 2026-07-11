@@ -1118,7 +1118,8 @@ export const useGroupPageLogic = () => {
 
             let fineAmount = 0;
             let daysOverdue = 0;
-            if (effectiveStatus === 'overdue' && fee.type !== 'adminFee') {
+            // loan_capital nunca genera multa (mismo criterio que financialUtils.ts checkOverdue).
+            if (effectiveStatus === 'overdue' && fee.type !== 'adminFee' && fee.type !== 'loan_capital') {
                 const dueDate = new Date(fee.due_date);
                 daysOverdue = calculateDaysOverdue(dueDate, currentTime);
 
@@ -1217,7 +1218,7 @@ export const useGroupPageLogic = () => {
             // Remaining debt
             if (f.status !== 'paid') {
                 let finePending = 0;
-                if (status === 'overdue' && f.type !== 'adminFee') {
+                if (status === 'overdue' && f.type !== 'adminFee' && f.type !== 'loan_capital') {
                     if (f.type === 'loan_payment') {
                         const loanId = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId
@@ -1323,7 +1324,7 @@ export const useGroupPageLogic = () => {
                     new Date(stableDayKey) > dueDate
                 );
 
-                if (isOverdue && fee.type !== 'adminFee') {
+                if (isOverdue && fee.type !== 'adminFee' && fee.type !== 'loan_capital') {
                     if (fee.type === 'loan_payment') {
                         const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];

@@ -997,7 +997,8 @@ export default function MemberPaymentPanel({
                                             // Re-reading backend logic: 
                                             // params.push(item.fine || 0) -> updates fine_amount column.
 
-                                            const fine = (originalFee?.type !== 'adminFee')
+                                            // loan_capital nunca genera multa (mismo criterio que financialUtils.ts checkOverdue).
+                                            const fine = (originalFee?.type !== 'adminFee' && originalFee?.type !== 'loan_capital')
                                                 ? calculateFine(
                                                     getFineBaseAmount(originalFee || { amount: 0, type: 'fee' } as any),
                                                     new Date(originalFee?.due_date || new Date()),
