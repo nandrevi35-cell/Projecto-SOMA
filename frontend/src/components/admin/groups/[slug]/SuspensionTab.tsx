@@ -7,6 +7,10 @@ import {
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { calculateFine, checkOverdue } from '@/utils/financialUtils';
+
+// Mismo redondeo a centavos que ChargesService.roundCents en backend -- evita que la
+// simulación en vivo del modal diverja del backend por arrastre de flotantes.
+const roundCents = (n: number) => Math.round(n * 100) / 100;
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 
 interface SuspensionTabProps {
@@ -646,6 +650,23 @@ function PaySavingsModal({
     const selectedTotal = rows.filter(r => selected.has(r.id)).reduce((acc, r) => acc + r.owed, 0);
     const exceedsAvailable = selectedTotal > availableFavor;
 
+    // Simulación en vivo del mismo reparto que hace el backend (settleMemberSavings/
+    // settleFamilySavings): rows ya viene ordenado por vencimiento ascendente, así que
+    // recorrer los seleccionados en ese mismo orden y descontar del disponible replica
+    // exactamente qué cargo queda cubierto entero, cuál queda parcial, y cuánto sobra.
+    const { coverageById, remainingAvailable } = useMemo(() => {
+        const map = new Map<string, { covered: number; remaining: number }>();
+        let runningAvailable = availableFavor;
+        for (const r of rows) {
+            if (!selected.has(r.id)) continue;
+            const covered = roundCents(Math.min(r.owed, Math.max(runningAvailable, 0)));
+            const remaining = roundCents(r.owed - covered);
+            map.set(r.id, { covered, remaining });
+            runningAvailable = roundCents(runningAvailable - covered);
+        }
+        return { coverageById: map, remainingAvailable: Math.max(runningAvailable, 0) };
+    }, [rows, selected, availableFavor]);
+
     const handleConfirm = async () => {
         const chargeIds = rows.filter(r => selected.has(r.id)).map(r => r.id);
         if (chargeIds.length === 0) return;
@@ -685,17 +706,26 @@ function PaySavingsModal({
                                     </button>
                                 </div>
                                 <div className="space-y-1.5">
-                                    {section.rows.map(row => (
+                                    {section.rows.map(row => {
+                                        const coverage = coverageById.get(row.id);
+                                        const isPartial = coverage && coverage.remaining > 0.005;
+                                        return (
                                         <label key={row.id} className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
                                             <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggle(row.id)} className="w-4 h-4 accent-emerald-600" />
                                             <div className="flex-1 min-w-0">
                                                 <p className="text-sm font-bold text-slate-700">{row.displayLabel}</p>
                                                 {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
                                                 {row.fine > 0 && <p className="text-[11px] font-semibold text-amber-600 mt-0.5">Incluye {fmt(row.fine)} de multa</p>}
+                                                {isPartial && (
+                                                    <p className="text-[11px] font-black text-amber-600 mt-0.5">
+                                                        Cubre {fmt(coverage!.covered)} · queda debiendo {fmt(coverage!.remaining)}
+                                                    </p>
+                                                )}
                                             </div>
-                                            <span className="text-sm font-black text-slate-700">{fmt(row.owed)}</span>
+                                            <span className={`text-sm font-black ${isPartial ? 'text-amber-600' : 'text-slate-700'}`}>{fmt(row.owed)}</span>
                                         </label>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             </div>
                         );
@@ -703,7 +733,10 @@ function PaySavingsModal({
                 </div>
                 <div className="p-4 border-t border-slate-100 shrink-0 space-y-3">
                     <div className="flex items-center justify-between text-xs font-semibold">
-                        <span className="text-slate-400">Ahorro disponible: <span className="text-slate-700 font-black">{fmt(availableFavor)}</span></span>
+                        <span className="text-slate-400">
+                            Ahorro disponible: <span className={`font-black ${exceedsAvailable ? 'text-amber-600' : 'text-slate-700'}`}>{fmt(remainingAvailable)}</span>
+                            {selected.size > 0 && <span className="text-slate-300"> (de {fmt(availableFavor)})</span>}
+                        </span>
                         <span className={exceedsAvailable ? 'text-amber-600' : 'text-slate-400'}>
                             Seleccionado: <span className="font-black">{fmt(selectedTotal)}</span>
                         </span>
