@@ -98,6 +98,12 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
             if (f.type === 'fee' && baseFavor > 0) result.fee.favor += baseFavor;
             if (f.type === 'agasajo' && baseFavor > 0) result.agasajo.favor += baseFavor;
             if (fineAlreadyPaid > 0) result.finesPaid += fineAlreadyPaid;
+            // Una cuota type='fine' (multa ya congelada, ver deletePendingFeesForMember) ES
+            // la multa entera -- no tiene una "base" separada, así que su fine_amount
+            // siempre queda en 0 al pagarse (esa columna es para la multa que se agrega
+            // ENCIMA de otro cargo). Sin este caso, una multa congelada pagada desaparecía
+            // de "Multas ya pagadas" sin dejar rastro, aunque el dinero sí se cobró.
+            if (f.type === 'fine' && f.status === 'paid') result.finesPaid += paidAmount;
 
             if (f.status === 'paid') continue;
 
