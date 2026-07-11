@@ -13,7 +13,7 @@ export const roundCents = (n: number): number => Math.round(n * 100) / 100;
 
 export interface BatchPaymentInput {
     charges: { id: string, amount: number, fine?: number }[],
-    voucherUrl: string,
+    voucherUrl?: string | null,
     notes: string,
     paidAt: string,
     transactionId?: string,
