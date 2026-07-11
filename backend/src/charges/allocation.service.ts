@@ -58,7 +58,6 @@ interface OutstandingCharge {
     totalToPay: number;
     outstandingCents: number;
     overdue: boolean;
-    fine_exempt?: boolean;
 }
 
 // Tope defensivo: la búsqueda de combinaciones exactas es 2^n sobre los CANDIDATOS
@@ -90,7 +89,7 @@ export class AllocationService {
         const moduleConfig = groupRes.rows[0]?.modules_config || {};
 
         const chargesRes = await runner.query(
-            `SELECT id, type, amount, paid_amount, fine_amount, fine_exempt, due_date, status
+            `SELECT id, type, amount, paid_amount, fine_amount, due_date, status
              FROM charges
              WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial')
              ORDER BY due_date ASC`,
@@ -100,9 +99,8 @@ export class AllocationService {
         const outstandingCharges: OutstandingCharge[] = chargesRes.rows
             .map((charge: any) => {
                 const totalToPay = Number(charge.amount);
-                // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
-                // finalizeSource en charges.service.ts) -- restar fine_amount evita asignar
-                // de menos a un cargo que en realidad sigue debiendo toda su base.
+                // paid_amount puede incluir una multa ya cobrada -- restar fine_amount evita
+                // asignar de menos a un cargo cuya base sigue sin cubrirse.
                 const trueBasePaid = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
                 const outstanding = roundCents(totalToPay - trueBasePaid);
                 return {
@@ -112,8 +110,7 @@ export class AllocationService {
                     due_date: charge.due_date,
                     totalToPay,
                     outstandingCents: Math.round(outstanding * 100),
-                    overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, fine_exempt: charge.fine_exempt }, now),
-                    fine_exempt: charge.fine_exempt,
+                    overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now),
                 };
             })
             .filter((c) => c.outstandingCents > 0);
@@ -212,7 +209,7 @@ export class AllocationService {
         const moduleConfig = groupRes.rows[0]?.modules_config || {};
 
         const chargesRes = await runner.query(
-            `SELECT id, user_id, type, amount, paid_amount, fine_amount, fine_exempt, due_date, status
+            `SELECT id, user_id, type, amount, paid_amount, fine_amount, due_date, status
              FROM charges
              WHERE user_id = ANY($1::uuid[]) AND group_id = $2 AND status IN ('pending', 'partial')
              ORDER BY due_date ASC`,
@@ -222,8 +219,8 @@ export class AllocationService {
         const outstandingCharges: OutstandingCharge[] = chargesRes.rows
             .map((charge: any) => {
                 const totalToPay = Number(charge.amount);
-                // Ver comentario equivalente en buildAllocation: paid_amount puede ser solo
-                // multa preservada de un reclamo de ahorro.
+                // Ver comentario equivalente en buildAllocation: paid_amount puede incluir una
+                // multa ya cobrada.
                 const trueBasePaid = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
                 const outstanding = roundCents(totalToPay - trueBasePaid);
                 return {
@@ -233,8 +230,7 @@ export class AllocationService {
                     due_date: charge.due_date,
                     totalToPay,
                     outstandingCents: Math.round(outstanding * 100),
-                    overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, fine_exempt: charge.fine_exempt }, now),
-                    fine_exempt: charge.fine_exempt,
+                    overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now),
                 };
             })
             .filter((c) => c.outstandingCents > 0)
