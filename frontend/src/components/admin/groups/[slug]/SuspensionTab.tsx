@@ -77,16 +77,23 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
             loanCapital: { pending: 0, pendingCount: 0 },
             loanInterest: { pending: 0, pendingCount: 0 },
             fines: { pending: 0, pendingCount: 0 },
+            finesPaid: 0,
         };
         const loanInterestByLoan: Record<string, number> = {};
 
         for (const f of memberFees) {
             const amount = Number(f.amount);
             const paidAmount = Number(f.paid_amount || (f.status === 'paid' ? f.amount : 0));
+            // El monto original ahorrado NO debe incluir la multa que ya se cobró
+            // dentro de ese mismo pago -- se muestran separados para no mezclar
+            // "ahorro puro" con "penalización ya pagada".
+            const fineAlreadyPaid = Number(f.fine_amount || 0);
+            const baseFavor = paidAmount - fineAlreadyPaid;
 
             // A favor: lo ya efectivamente pagado (el ahorro/agasajo acumulado del socio)
-            if (f.type === 'fee' && paidAmount > 0) result.fee.favor += paidAmount;
-            if (f.type === 'agasajo' && paidAmount > 0) result.agasajo.favor += paidAmount;
+            if (f.type === 'fee' && baseFavor > 0) result.fee.favor += baseFavor;
+            if (f.type === 'agasajo' && baseFavor > 0) result.agasajo.favor += baseFavor;
+            if (fineAlreadyPaid > 0) result.finesPaid += fineAlreadyPaid;
 
             if (f.status === 'paid') continue;
 
@@ -194,6 +201,7 @@ function useFamilySuspensionSummary(familyMembers: Member[], fees: Fee[], loans:
             loanCapital: { pending: sum('pending', 'loanCapital'), pendingCount: sumCount('loanCapital') },
             loanInterest: { pending: sum('pending', 'loanInterest'), pendingCount: sumCount('loanInterest') },
             fines: { pending: sum('pending', 'fines'), pendingCount: sumCount('fines') },
+            finesPaid: perMember.reduce((acc, p) => acc + p.summary.finesPaid, 0),
         };
         const totalPending = perMember.reduce((acc, p) => acc + p.summary.totalPending, 0);
         const totalFavor = perMember.reduce((acc, p) => acc + p.summary.totalFavor, 0);
@@ -573,7 +581,15 @@ export default function SuspensionTab({
                             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
                                 <Card icon={PiggyBank} label="Aportes Ahorrados" value={displaySummary.fee.favor} tone="favor" />
                                 <Card icon={Gift} label="Agasajo Pagado" value={displaySummary.agasajo.favor} tone="favor" />
+                                {displaySummary.finesPaid > 0 && (
+                                    <Card icon={AlertTriangle} label="Multas Ya Pagadas" value={displaySummary.finesPaid} tone="fine" />
+                                )}
                             </div>
+                            {displaySummary.finesPaid > 0 && (
+                                <p className="text-[11px] font-semibold text-slate-400 mt-2">
+                                    Las multas ya pagadas se muestran aparte -- no forman parte del ahorro reclamable para "Liquidar con ahorro".
+                                </p>
+                            )}
                         </div>
 
                         <div className="bg-slate-900 rounded-2xl p-5 flex items-center justify-between gap-4">
