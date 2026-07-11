@@ -1218,7 +1218,7 @@ export const useGroupPageLogic = () => {
             // Remaining debt
             if (f.status !== 'paid') {
                 let finePending = 0;
-                if (status === 'overdue' && f.type !== 'adminFee' && f.type !== 'loan_capital') {
+                if (status === 'overdue' && f.type !== 'adminFee' && f.type !== 'loan_capital' && !f.fine_exempt) {
                     if (f.type === 'loan_payment') {
                         const loanId = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId
@@ -1324,7 +1324,7 @@ export const useGroupPageLogic = () => {
                     new Date(stableDayKey) > dueDate
                 );
 
-                if (isOverdue && fee.type !== 'adminFee' && fee.type !== 'loan_capital') {
+                if (isOverdue && fee.type !== 'adminFee' && fee.type !== 'loan_capital' && !fee.fine_exempt) {
                     if (fee.type === 'loan_payment') {
                         const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
