@@ -57,7 +57,10 @@ export class EventsService {
 
         const allUserIds = [...new Set(voucherRes.rows.flatMap((r: any) => r.user_ids))];
         const pendingRes = await this.db.query(
-            `SELECT user_id, COALESCE(SUM(amount - COALESCE(paid_amount, 0)), 0) AS pending
+            // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+            // finalizeSource en charges.service.ts) -- restar fine_amount evita subestimar
+            // lo pendiente de un cargo tocado por una liquidación.
+            `SELECT user_id, COALESCE(SUM(amount - (COALESCE(paid_amount, 0) - COALESCE(fine_amount, 0))), 0) AS pending
              FROM charges
              WHERE group_id = $1 AND user_id = ANY($2) AND status IN ('pending', 'partial') AND period <= $3
              GROUP BY user_id`,

@@ -640,7 +640,11 @@ export class ChargesService {
                     ? chargeIds.indexOf(a.id) - chargeIds.indexOf(b.id)
                     : new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
-                    const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
+                    // paid_amount puede incluir una multa YA cobrada y preservada (ver
+                    // finalizeSource: al reclamar ahorro de un cargo, la porción de
+                    // fine_amount nunca se toca) -- restarla es necesario para no confundir
+                    // "multa preservada" con "base ya pagada" y subestimar lo que falta.
+                    const remainingBase = roundCents(parseFloat(c.amount) - (parseFloat(c.paid_amount || 0) - parseFloat(c.fine_amount || 0)));
                     let fine = 0;
                     if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
@@ -873,7 +877,11 @@ export class ChargesService {
                     ? chargeIds.indexOf(a.id) - chargeIds.indexOf(b.id)
                     : new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
-                    const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
+                    // paid_amount puede incluir una multa YA cobrada y preservada (ver
+                    // finalizeSource: al reclamar ahorro de un cargo, la porción de
+                    // fine_amount nunca se toca) -- restarla es necesario para no confundir
+                    // "multa preservada" con "base ya pagada" y subestimar lo que falta.
+                    const remainingBase = roundCents(parseFloat(c.amount) - (parseFloat(c.paid_amount || 0) - parseFloat(c.fine_amount || 0)));
                     let fine = 0;
                     if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date, fine_exempt: c.fine_exempt }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
@@ -1101,7 +1109,7 @@ export class ChargesService {
                 for (const charge of toDelete) {
                     if (charge.interest_waived) continue;
                     if (!checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, fine_exempt: charge.fine_exempt }, now)) continue;
-                    const remainingBase = roundCents(parseFloat(charge.amount) - parseFloat(charge.paid_amount || 0));
+                    const remainingBase = roundCents(parseFloat(charge.amount) - (parseFloat(charge.paid_amount || 0) - parseFloat(charge.fine_amount || 0)));
                     const days = calculateDaysOverdue(new Date(charge.due_date), now);
                     const fineConfig = getFineConfig(charge.type, groupConfig);
                     const fine = roundCents(calculateFineFromDays(remainingBase, days, fineConfig));
@@ -2696,7 +2704,11 @@ export class ChargesService {
                 }
 
                 const pendingRes = await this.db.query(
-                    `SELECT COALESCE(SUM(amount - COALESCE(paid_amount, 0)), 0) AS pending
+                    // paid_amount puede ser solo multa preservada de un reclamo de ahorro
+                    // (finalizeSource en settleMemberSavings/settleFamilySavings) -- restar
+                    // fine_amount evita reportar "pago completo" cuando en realidad sigue
+                    // debiendo la base.
+                    `SELECT COALESCE(SUM(amount - (COALESCE(paid_amount, 0) - COALESCE(fine_amount, 0))), 0) AS pending
                      FROM charges
                      WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial') AND period <= $3`,
                     [userId, groupId, currentPeriodKey],

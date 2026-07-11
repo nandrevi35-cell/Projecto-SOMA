@@ -195,7 +195,10 @@ export default function PagosTab({
                 seenChargeIds.add(charge.id);
 
                 const amount = Number(charge.amount);
-                const paidAmount = Number(charge.paid_amount || 0);
+                // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+                // finalizeSource en charges.service.ts) -- restar fine_amount evita ocultar
+                // de esta vista un cargo que en realidad sigue debiendo su base.
+                const paidAmount = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
                 const pending = Math.max(0, amount - paidAmount);
                 const fine = Number(charge.fine || 0);
 

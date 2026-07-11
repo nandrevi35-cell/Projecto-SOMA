@@ -239,7 +239,7 @@ export class NotificationAutomationService {
         const groupConfig = groupRes.rows[0].modules_config || {};
 
         const chargesRes = await this.db.query(
-            `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
+            `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
                     c.interest_waived, c.fine_exempt,
                     u.first_name, u.telefono,
                     l.amount as loan_amount, l.interest_rate as loan_interest_rate
@@ -252,7 +252,10 @@ export class NotificationAutomationService {
 
         const byUser = new Map<string, any[]>();
         for (const c of chargesRes.rows) {
-            const pending = Number(c.amount) - Number(c.paid_amount || 0);
+            // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+            // finalizeSource en charges.service.ts) -- restar fine_amount evita omitir del
+            // recordatorio una cuota que en realidad sigue debiendo su base.
+            const pending = Number(c.amount) - (Number(c.paid_amount || 0) - Number(c.fine_amount || 0));
             if (pending <= 0) continue;
             if (!byUser.has(c.user_id)) byUser.set(c.user_id, []);
             byUser.get(c.user_id)!.push(c);
@@ -299,7 +302,7 @@ export class NotificationAutomationService {
             const infoItems: DebtLine[] = [];       // Gestión/Agasajo (informativo, sin multa)
 
             for (const c of charges) {
-                const pending = Number(c.amount) - Number(c.paid_amount || 0);
+                const pending = Number(c.amount) - (Number(c.paid_amount || 0) - Number(c.fine_amount || 0));
                 const line: DebtLine = {
                     concept: getTypeLabel(c.type),
                     pending,

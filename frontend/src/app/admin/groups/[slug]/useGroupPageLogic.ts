@@ -358,7 +358,9 @@ export const useGroupPageLogic = () => {
                     await Promise.all(chargeIds.map(async (id: string) => {
                         const fee = fees.find((f: any) => f.id === id);
                         if (fee && fee.status !== 'paid') {
-                            const unpaidAmount = Number(fee.amount) - Number(fee.paid_amount || 0);
+                            // paid_amount puede ser solo multa preservada de un reclamo de
+                            // ahorro (ver finalizeSource en charges.service.ts).
+                            const unpaidAmount = Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0));
                             const currentFine = calculateFine(unpaidAmount, new Date(fee.due_date), 'agasajo', groupConfig, currentTime);
                             return handleProcessPayment(id, unpaidAmount + currentFine, currentFine, voucherUrl, notes);
                         }
@@ -1158,7 +1160,9 @@ export const useGroupPageLogic = () => {
             };
 
             if (effectiveStatus !== 'paid') {
-                const currentDebt = Number(fee.amount) - Number(fee.paid_amount || 0);
+                // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+                // finalizeSource en charges.service.ts).
+                const currentDebt = Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0));
                 m.pendingAmount += currentDebt + fineAmount;
             }
 
@@ -1239,7 +1243,9 @@ export const useGroupPageLogic = () => {
                         finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
                     }
                 }
-                const remainingBase = amount - Number(f.paid_amount || 0);
+                // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+                // finalizeSource en charges.service.ts).
+                const remainingBase = amount - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
 
                 acc.pending.total += remainingBase + finePending;
                 if (f.type === 'fee') { acc.pending.fees.amount += remainingBase; acc.pending.fees.count += 1; }
@@ -1318,7 +1324,9 @@ export const useGroupPageLogic = () => {
         return fees.reduce((acc, fee) => {
             if (fee.status !== 'paid') {
                 const amount = Number(fee.amount);
-                const paid = Number(fee.paid_amount || 0);
+                // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+                // finalizeSource en charges.service.ts).
+                const paid = Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0);
                 const remaining = amount - paid;
 
                 // Calculate fine if overdue (but NOT for adminFee)
@@ -1367,14 +1375,17 @@ export const useGroupPageLogic = () => {
                 // deuda); en una cuota pendiente es la multa en vivo aún por cobrar. Sumarla
                 // sin distinguir infla "Pendiente" con una multa que ya se pagó y marca la
                 // fila como "Atrasado" aunque el pago (base + multa) ya esté completo.
+                // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+                // finalizeSource en charges.service.ts) -- restar fine_amount evita
+                // subestimar lo pendiente de un cargo tocado por una liquidación.
                 if (feeCharge) {
                     const feeFine = feeCharge.status === 'paid' ? 0 : Number(feeCharge.fine || 0);
-                    monthlyPending += Math.max(0, Number(feeCharge.amount) - Number(feeCharge.paid_amount || 0)) + feeFine;
+                    monthlyPending += Math.max(0, Number(feeCharge.amount) - (Number(feeCharge.paid_amount || 0) - Number(feeCharge.fine_amount || 0))) + feeFine;
                 }
 
                 agasajoCharges.forEach((agasajoCharge: any) => {
                     const agasajoFine = agasajoCharge.status === 'paid' ? 0 : Number(agasajoCharge.fine || 0);
-                    monthlyPending += Math.max(0, Number(agasajoCharge.amount) - Number(agasajoCharge.paid_amount || 0)) + agasajoFine;
+                    monthlyPending += Math.max(0, Number(agasajoCharge.amount) - (Number(agasajoCharge.paid_amount || 0) - Number(agasajoCharge.fine_amount || 0))) + agasajoFine;
                 });
 
                 if (adminCharge) {

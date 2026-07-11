@@ -107,7 +107,10 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
 
             if (f.status === 'paid') continue;
 
-            const remainingBase = amount - Number(f.paid_amount || 0);
+            // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+            // finalizeSource en charges.service.ts) -- restar fineAlreadyPaid evita
+            // confundir "multa preservada" con "base ya pagada" y subestimar la deuda.
+            const remainingBase = amount - (paidAmount - fineAlreadyPaid);
             const isOverdue = new Date(f.due_date) < currentTime;
 
             // Multa congelada (ver ChargesService.deletePendingFeesForMember): ya es el
@@ -277,14 +280,18 @@ function buildItemModalCharges(type: 'fee' | 'agasajo' | 'adminFee', people: Mem
     const pending: ItemModalCharge[] = [];
     for (const f of fees) {
         if (f.type !== type || !ids.has(f.user_id)) continue;
+        // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+        // finalizeSource en charges.service.ts) -- restar fine_amount da la base
+        // REALMENTE paga, para no confundirla con multa preservada.
+        const trueBasePaid = Number(f.paid_amount || 0) - Number(f.fine_amount || 0);
         // checkOverdue (no una comparación de fecha a mano) excluye adminFee/fine --
         // Administrativo nunca genera multa, mismo criterio que computeMemberSuspension.
         const fine = checkOverdue(f, currentTime)
-            ? calculateFine(Number(f.amount) - Number(f.paid_amount || 0), new Date(f.due_date), f.type, groupConfig, currentTime)
+            ? calculateFine(Number(f.amount) - trueBasePaid, new Date(f.due_date), f.type, groupConfig, currentTime)
             : 0;
         const row: ItemModalCharge = {
             id: f.id, period: f.period, due_date: f.due_date, amount: Number(f.amount),
-            paid_amount: Number(f.paid_amount || 0), status: f.status,
+            paid_amount: trueBasePaid, status: f.status,
             ownerId: f.user_id, ownerName: nameById.get(f.user_id) || '', fine,
         };
         if (f.status === 'paid') paid.push(row);
@@ -582,7 +589,10 @@ function buildPayableCharges(people: Member[], fees: Fee[], loans: any[], groupC
         if (!ids.has(f.user_id)) continue;
         if (f.status !== 'pending' && f.status !== 'partial') continue;
         if (!['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(f.type)) continue;
-        const base = Number(f.amount) - Number(f.paid_amount || 0);
+        // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
+        // finalizeSource en charges.service.ts) -- restar fine_amount evita mostrar/cobrar
+        // de menos en un cargo tocado por una liquidación.
+        const base = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
         let fine = 0;
         if (!f.interest_waived && checkOverdue(f, currentTime)) {
             let fineBase = base;
