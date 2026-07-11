@@ -4,7 +4,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -141,9 +141,10 @@ export class ChargesController {
     deletePendingFeesForMember(
         @Param('groupId') groupId: string,
         @Param('userId') userId: string,
+        @Body() body: DeletePendingFeesDto,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.deletePendingFeesForMember(groupId, userId, currentUser.sub);
+        return this.chargesService.deletePendingFeesForMember(groupId, userId, body.chargeIds, currentUser.sub);
     }
 
     @Roles('admin')

@@ -873,18 +873,22 @@ export class ChargesService {
     // pagos ya aplicados vía voucher_allocations), pero en lote: los que sí tienen
     // pago se reportan como omitidos en vez de abortar todo el borrado, porque el
     // admin puede tener una mezcla de cuotas limpias y cuotas con abono parcial.
-    async deletePendingFeesForMember(groupId: string, userId: string, performedBy?: string): Promise<{ deleted: number; skipped: { id: string; period: string }[] }> {
+    // chargeIds: selección puntual hecha por el admin desde el modal de detalle por
+    // ítem (Aportes/Agasajo/Administrativo) en el Panel de Suspensión -- ya no borra
+    // "todos los pendientes" de un tipo, solo los cargos elegidos explícitamente.
+    async deletePendingFeesForMember(groupId: string, userId: string, chargeIds: string[], performedBy?: string): Promise<{ deleted: number; skipped: { id: string; period: string }[] }> {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
 
-            // SELECT * (no solo id/period): la fila completa es el snapshot que permite
+            // SELECT * (no solo id/período): la fila completa es el snapshot que permite
             // deshacer -- reinsertarla idéntica, con su mismo id, si el admin se equivoca.
             const candidatesRes = await client.query(
                 `SELECT * FROM charges
-                 WHERE group_id = $1 AND user_id = $2 AND type = 'fee' AND status IN ('pending', 'partial')
+                 WHERE group_id = $1 AND user_id = $2 AND type IN ('fee', 'agasajo', 'adminFee')
+                   AND status IN ('pending', 'partial') AND id = ANY($3::uuid[])
                  FOR UPDATE`,
-                [groupId, userId]
+                [groupId, userId, chargeIds]
             );
 
             const skipped: { id: string; period: string }[] = [];

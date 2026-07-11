@@ -805,13 +805,16 @@ export const useGroupPageLogic = () => {
         }
     };
 
-    // Panel de Suspensión: borra los aportes (fee) pendientes/parciales de un socio.
+    // Panel de Suspensión: omite (borra) las cuotas fee/agasajo/adminFee pendientes
+    // o parciales que el admin eligió puntualmente en el modal de detalle por ítem.
     // Los que ya tienen un pago aplicado (voucher_allocations) no se tocan -- el
     // backend los reporta en `skipped` en vez de borrarlos.
-    const handleDeletePendingFees = async (memberId: string) => {
+    const handleDeletePendingFees = async (memberId: string, chargeIds: string[]) => {
         try {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/pending-fees`, {
-                method: 'DELETE'
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chargeIds })
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -892,11 +895,17 @@ export const useGroupPageLogic = () => {
         }
     };
 
-    // Panel de Suspensión: condona el interés pendiente de un préstamo activo/aprobado
-    // (el capital se mantiene exigible). Ver LoansService.waiveLoanInterest.
-    const handleWaiveLoanInterest = async (loanId: string) => {
+    // Panel de Suspensión: condona el interés pendiente de las cuotas de un préstamo
+    // que el admin eligió puntualmente en el modal de "Interés Préstamos" (el capital
+    // se mantiene exigible). Sin chargeIds, condona todas las cuotas pendientes del
+    // préstamo. Ver LoansService.waiveLoanInterest.
+    const handleWaiveLoanInterest = async (loanId: string, chargeIds?: string[]) => {
         try {
-            const res = await fetch(`/api/admin/loans/${loanId}/waive-interest`, { method: 'POST' });
+            const res = await fetch(`/api/admin/loans/${loanId}/waive-interest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(chargeIds ? { chargeIds } : {})
+            });
             if (!res.ok) {
                 const err = await res.json();
                 throw new Error(err.message || 'Error condonando el interés');

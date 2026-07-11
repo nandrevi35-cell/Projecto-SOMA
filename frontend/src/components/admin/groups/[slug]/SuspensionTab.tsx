@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     UserMinus, UserCheck, Search, ChevronRight, Wallet, Gift, Briefcase,
-    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, Trash2, ArrowLeftRight, History, Undo2, CheckCircle2
+    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, ArrowLeftRight, History, Undo2, CheckCircle2, X
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { calculateFine } from '@/utils/financialUtils';
@@ -18,8 +18,8 @@ interface SuspensionTabProps {
     currentTime: Date;
     getAvatarColor: (firstName: string, lastName: string) => string;
     handleSetMemberSuspension: (memberId: string, suspended: boolean, reason?: string) => Promise<{ success: boolean }>;
-    handleDeletePendingFees: (memberId: string) => Promise<{ success: boolean }>;
-    handleWaiveLoanInterest: (loanId: string) => Promise<{ success: boolean }>;
+    handleDeletePendingFees: (memberId: string, chargeIds: string[]) => Promise<{ success: boolean }>;
+    handleWaiveLoanInterest: (loanId: string, chargeIds?: string[]) => Promise<{ success: boolean }>;
     handleSettleMemberSavings: (memberId: string) => Promise<{ success: boolean; applied?: number }>;
     handleSettleFamilySavings: (anchorMemberId: string) => Promise<{ success: boolean; applied?: number }>;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
@@ -212,18 +212,263 @@ function useFamilySuspensionSummary(familyMembers: Member[], fees: Fee[], loans:
     }, [familyMembers, fees, loans, groupConfig, currentTime]);
 }
 
+interface ItemModalCharge {
+    id: string; period: string; due_date: string; amount: number; paid_amount: number; status: string; ownerId: string; ownerName: string;
+}
+
+// Cuotas individuales fee/agasajo/adminFee de una persona o familia, separadas
+// pagadas vs pendientes, para el modal de detalle por ítem donde el admin elige
+// puntualmente cuáles "Omitir" en vez de un botón de "eliminar todas".
+function buildItemModalCharges(type: 'fee' | 'agasajo' | 'adminFee', people: Member[], fees: Fee[]): { paid: ItemModalCharge[]; pending: ItemModalCharge[] } {
+    const nameById = new Map(people.map(m => [m.id, displayName(m)]));
+    const ids = new Set(people.map(m => m.id));
+    const paid: ItemModalCharge[] = [];
+    const pending: ItemModalCharge[] = [];
+    for (const f of fees) {
+        if (f.type !== type || !ids.has(f.user_id)) continue;
+        const row: ItemModalCharge = {
+            id: f.id, period: f.period, due_date: f.due_date, amount: Number(f.amount),
+            paid_amount: Number(f.paid_amount || 0), status: f.status,
+            ownerId: f.user_id, ownerName: nameById.get(f.user_id) || '',
+        };
+        if (f.status === 'paid') paid.push(row);
+        else if (f.status === 'pending' || f.status === 'partial') pending.push(row);
+    }
+    paid.sort((a, b) => a.period.localeCompare(b.period));
+    pending.sort((a, b) => a.period.localeCompare(b.period));
+    return { paid, pending };
+}
+
+interface LoanInterestRow {
+    chargeId: string; loanId: string; period: string; capitalPortion: number; interestPortion: number; ownerId: string; ownerName: string;
+}
+
+// Igual desglose capital/interés por cuota que computeMemberSuspension, pero a
+// nivel de cada cargo individual (no sumado) -- necesario para que el modal
+// permita condonar el interés de una cuota puntual sin tocar las demás.
+function buildLoanInterestRows(people: Member[], fees: Fee[], loans: any[], currentTime: Date): LoanInterestRow[] {
+    const rows: LoanInterestRow[] = [];
+    for (const member of people) {
+        const memberFees = fees.filter(f => f.user_id === member.id && f.type === 'loan_payment' && f.status !== 'paid' && !f.interest_waived);
+        const memberLoans = loans.filter((l: any) => l.user_id === member.id);
+        for (const f of memberFees) {
+            const loanIdMatch = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
+            const associatedLoan = loanIdMatch
+                ? memberLoans.find((l: any) => l.id === loanIdMatch)
+                : memberLoans.find((l: any) => l.status === 'active' || l.status === 'approved');
+            if (!associatedLoan || !['active', 'approved'].includes(associatedLoan.status) || !(Number(associatedLoan.term_months) > 0)) continue;
+
+            const remainingBase = Number(f.amount) - Number(f.paid_amount || 0);
+            const capitalPerMonth = Number(associatedLoan.amount) / Number(associatedLoan.term_months);
+            const interestPerMonth = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
+            const totalPerMonth = capitalPerMonth + interestPerMonth;
+            if (totalPerMonth <= 0) continue;
+
+            const interestPortion = remainingBase * (interestPerMonth / totalPerMonth);
+            if (interestPortion <= 0) continue;
+            rows.push({
+                chargeId: f.id, loanId: associatedLoan.id, period: f.period,
+                capitalPortion: remainingBase * (capitalPerMonth / totalPerMonth),
+                interestPortion, ownerId: member.id, ownerName: displayName(member),
+            });
+        }
+    }
+    rows.sort((a, b) => a.period.localeCompare(b.period));
+    return rows;
+}
+
+const ITEM_MODAL_LABELS: Record<'fee' | 'agasajo' | 'adminFee', string> = {
+    fee: 'Aportes', agasajo: 'Agasajo', adminFee: 'Administrativo',
+};
+
+function ItemDetailModal({
+    type, people, fees, isFamilyMode, onClose, onOmit, busy,
+}: {
+    type: 'fee' | 'agasajo' | 'adminFee';
+    people: Member[];
+    fees: Fee[];
+    isFamilyMode: boolean;
+    onClose: () => void;
+    onOmit: (selections: { memberId: string; chargeIds: string[] }[]) => Promise<void>;
+    busy: boolean;
+}) {
+    const { paid, pending } = useMemo(() => buildItemModalCharges(type, people, fees), [type, people, fees]);
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+
+    const toggle = (id: string) => setSelected(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        return next;
+    });
+
+    const handleConfirm = async () => {
+        const byMember = new Map<string, string[]>();
+        for (const row of pending) {
+            if (!selected.has(row.id)) continue;
+            const arr = byMember.get(row.ownerId) || [];
+            arr.push(row.id);
+            byMember.set(row.ownerId, arr);
+        }
+        const selections = Array.from(byMember.entries()).map(([memberId, chargeIds]) => ({ memberId, chargeIds }));
+        if (selections.length === 0) return;
+        await onOmit(selections);
+        setSelected(new Set());
+    };
+
+    return (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
+            <div className="relative bg-white rounded-3xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+                <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                    <h3 className="text-lg font-black text-slate-800">{ITEM_MODAL_LABELS[type]} {isFamilyMode ? '(familia)' : ''}</h3>
+                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-5 space-y-6">
+                    <div>
+                        <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Pendientes — elige cuáles omitir</h4>
+                        {pending.length === 0 ? (
+                            <p className="text-sm text-slate-400">Sin cuotas pendientes.</p>
+                        ) : (
+                            <div className="space-y-1.5">
+                                {pending.map(row => (
+                                    <label key={row.id} className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+                                        <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggle(row.id)} className="w-4 h-4 accent-rose-600" />
+                                        <div className="flex-1 min-w-0">
+                                            <p className="text-sm font-bold text-slate-700">{row.period} {row.status === 'partial' ? '(parcial)' : ''}</p>
+                                            {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
+                                        </div>
+                                        <span className="text-sm font-black text-slate-700">{fmt(row.amount - row.paid_amount)}</span>
+                                    </label>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                    <div>
+                        <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Ya pagadas</h4>
+                        {paid.length === 0 ? (
+                            <p className="text-sm text-slate-400">Sin cuotas pagadas.</p>
+                        ) : (
+                            <div className="space-y-1.5">
+                                {paid.map(row => (
+                                    <div key={row.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-100">
+                                        <div className="flex-1 min-w-0">
+                                            <p className="text-sm font-bold text-slate-700">{row.period}</p>
+                                            {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
+                                        </div>
+                                        <span className="text-sm font-black text-emerald-700">{fmt(row.amount)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+                <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
+                    <p className="text-xs font-semibold text-slate-400">{selected.size} seleccionada{selected.size !== 1 ? 's' : ''}</p>
+                    <div className="flex items-center gap-2">
+                        <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-all">Cerrar</button>
+                        <button
+                            onClick={handleConfirm}
+                            disabled={selected.size === 0 || busy}
+                            className="px-4 py-2.5 rounded-xl text-sm font-black bg-rose-600 hover:bg-rose-700 text-white transition-all disabled:opacity-50"
+                        >
+                            Omitir seleccionadas
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function LoanInterestModal({
+    people, fees, loans, currentTime, isFamilyMode, onClose, onOmit, busy,
+}: {
+    people: Member[]; fees: Fee[]; loans: any[]; currentTime: Date; isFamilyMode: boolean;
+    onClose: () => void; onOmit: (selections: { loanId: string; chargeIds: string[] }[]) => Promise<void>; busy: boolean;
+}) {
+    const rows = useMemo(() => buildLoanInterestRows(people, fees, loans, currentTime), [people, fees, loans, currentTime]);
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+
+    const toggle = (id: string) => setSelected(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        return next;
+    });
+
+    const handleConfirm = async () => {
+        const byLoan = new Map<string, string[]>();
+        for (const row of rows) {
+            if (!selected.has(row.chargeId)) continue;
+            const arr = byLoan.get(row.loanId) || [];
+            arr.push(row.chargeId);
+            byLoan.set(row.loanId, arr);
+        }
+        const selections = Array.from(byLoan.entries()).map(([loanId, chargeIds]) => ({ loanId, chargeIds }));
+        if (selections.length === 0) return;
+        await onOmit(selections);
+        setSelected(new Set());
+    };
+
+    return (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
+            <div className="relative bg-white rounded-3xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+                <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                    <h3 className="text-lg font-black text-slate-800">Interés de Préstamos {isFamilyMode ? '(familia)' : ''}</h3>
+                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-5">
+                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Elige qué cuotas de interés omitir — el capital se mantiene exigible</h4>
+                    {rows.length === 0 ? (
+                        <p className="text-sm text-slate-400">Sin cuotas con interés pendiente.</p>
+                    ) : (
+                        <div className="space-y-1.5">
+                            {rows.map(row => (
+                                <label key={row.chargeId} className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+                                    <input type="checkbox" checked={selected.has(row.chargeId)} onChange={() => toggle(row.chargeId)} className="w-4 h-4 accent-amber-600" />
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm font-bold text-slate-700">{row.period} · Préstamo #{row.loanId.split('-')[0]}</p>
+                                        {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{row.ownerName}</p>}
+                                        <p className="text-[11px] font-semibold text-slate-400 mt-0.5">Capital {fmt(row.capitalPortion)} · Interés {fmt(row.interestPortion)}</p>
+                                    </div>
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+                <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
+                    <p className="text-xs font-semibold text-slate-400">{selected.size} seleccionada{selected.size !== 1 ? 's' : ''}</p>
+                    <div className="flex items-center gap-2">
+                        <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-all">Cerrar</button>
+                        <button
+                            onClick={handleConfirm}
+                            disabled={selected.size === 0 || busy}
+                            className="px-4 py-2.5 rounded-xl text-sm font-black bg-amber-500 hover:bg-amber-600 text-white transition-all disabled:opacity-50"
+                        >
+                            Omitir interés seleccionado
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export default function SuspensionTab({
     groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleSettleFamilySavings, handleUndoMemberAction
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | 'delete-fees' | 'settle-savings' | null>(null);
+    const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | 'settle-savings' | null>(null);
     const [reason, setReason] = useState('');
     const [saving, setSaving] = useState(false);
-    const [waivingLoanId, setWaivingLoanId] = useState<string | null>(null);
-    const [confirmWaiveLoanId, setConfirmWaiveLoanId] = useState<string | null>(null);
-    const [confirmWaiveAll, setConfirmWaiveAll] = useState(false);
-    const [waivingAll, setWaivingAll] = useState(false);
+    const [itemModalType, setItemModalType] = useState<'fee' | 'agasajo' | 'adminFee' | null>(null);
+    const [loanModalOpen, setLoanModalOpen] = useState(false);
+    const [modalBusy, setModalBusy] = useState(false);
     const [actions, setActions] = useState<MemberAction[]>([]);
     const [loadingActions, setLoadingActions] = useState(false);
     const [confirmUndoActionId, setConfirmUndoActionId] = useState<string | null>(null);
@@ -281,14 +526,7 @@ export default function SuspensionTab({
         if (!selectedMember || !confirmAction) return;
         setSaving(true);
         let res: { success: boolean };
-        if (confirmAction === 'delete-fees') {
-            if (activeFamilyMode) {
-                const results = await Promise.all(familyMembers.map(m => handleDeletePendingFees(m.id)));
-                res = { success: results.every(r => r.success) };
-            } else {
-                res = await handleDeletePendingFees(selectedMember.id);
-            }
-        } else if (confirmAction === 'settle-savings') {
+        if (confirmAction === 'settle-savings') {
             res = activeFamilyMode
                 ? await handleSettleFamilySavings(selectedMember.id)
                 : await handleSettleMemberSavings(selectedMember.id);
@@ -305,28 +543,32 @@ export default function SuspensionTab({
         if (res.success) {
             setConfirmAction(null);
             setReason('');
-            if (confirmAction === 'delete-fees' || confirmAction === 'settle-savings') fetchActions(historyScopeIds);
+            if (confirmAction === 'settle-savings') fetchActions(historyScopeIds);
         }
     };
 
-    const handleConfirmWaive = async () => {
-        if (!confirmWaiveLoanId || !selectedMember) return;
-        setWaivingLoanId(confirmWaiveLoanId);
-        const res = await handleWaiveLoanInterest(confirmWaiveLoanId);
-        setWaivingLoanId(null);
-        setConfirmWaiveLoanId(null);
-        if (res.success) fetchActions(historyScopeIds);
+    // Modal de detalle por ítem (Aportes/Agasajo/Administrativo): el admin elige
+    // puntualmente qué cuotas pendientes omitir, en vez de un botón "eliminar todas".
+    const handleOmitFeeCharges = async (selections: { memberId: string; chargeIds: string[] }[]) => {
+        setModalBusy(true);
+        const results = await Promise.all(selections.map(s => handleDeletePendingFees(s.memberId, s.chargeIds)));
+        setModalBusy(false);
+        if (results.every(r => r.success)) {
+            setItemModalType(null);
+            fetchActions(historyScopeIds);
+        }
     };
 
-    // Condona el interés de TODOS los préstamos con interés pendiente listados
-    // en la vista actual (uno o varios, según haya o no modo familia activo).
-    const handleConfirmWaiveAll = async () => {
-        if (!activeSummary || activeSummary.loansWithPendingInterest.length === 0) return;
-        setWaivingAll(true);
-        const results = await Promise.all(activeSummary.loansWithPendingInterest.map((l: any) => handleWaiveLoanInterest(l.id)));
-        setWaivingAll(false);
-        setConfirmWaiveAll(false);
-        if (results.every(r => r.success)) fetchActions(historyScopeIds);
+    // Modal de "Interés de Préstamos": el admin elige puntualmente qué cuotas de
+    // interés omitir por préstamo (agrupadas por loanId, una llamada por préstamo).
+    const handleOmitLoanInterest = async (selections: { loanId: string; chargeIds: string[] }[]) => {
+        setModalBusy(true);
+        const results = await Promise.all(selections.map(s => handleWaiveLoanInterest(s.loanId, s.chargeIds)));
+        setModalBusy(false);
+        if (results.every(r => r.success)) {
+            setLoanModalOpen(false);
+            fetchActions(historyScopeIds);
+        }
     };
 
     const handleConfirmUndo = async () => {
@@ -338,14 +580,18 @@ export default function SuspensionTab({
         if (res.success) fetchActions(historyScopeIds);
     };
 
-    const Card = ({ icon: Icon, label, value, count, tone }: { icon: any; label: string; value: number; count?: number; tone: 'debt' | 'favor' | 'fine' }) => {
+    const Card = ({ icon: Icon, label, value, count, tone, onClick }: { icon: any; label: string; value: number; count?: number; tone: 'debt' | 'favor' | 'fine'; onClick?: () => void }) => {
         const styles = {
             debt: { bg: 'bg-white', border: 'border-slate-200', iconBg: 'bg-slate-100', iconText: 'text-slate-500', valueText: 'text-slate-800' },
             fine: { bg: 'bg-rose-50/60', border: 'border-rose-100', iconBg: 'bg-rose-100', iconText: 'text-rose-500', valueText: 'text-rose-700' },
             favor: { bg: 'bg-emerald-50/60', border: 'border-emerald-100', iconBg: 'bg-emerald-100', iconText: 'text-emerald-600', valueText: 'text-emerald-700' },
         }[tone];
+        const Tag: any = onClick ? 'button' : 'div';
         return (
-            <div className={`${styles.bg} rounded-2xl border ${styles.border} p-4`}>
+            <Tag
+                onClick={onClick}
+                className={`${styles.bg} rounded-2xl border ${styles.border} p-4 text-left w-full ${onClick ? 'hover:border-slate-300 hover:shadow-sm transition-all cursor-pointer' : ''}`}
+            >
                 <div className="flex items-center gap-2.5 mb-3">
                     <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${styles.iconBg}`}>
                         <Icon className={`w-4 h-4 ${styles.iconText}`} />
@@ -354,9 +600,11 @@ export default function SuspensionTab({
                 </div>
                 <span className={`text-xl font-black tracking-tight ${styles.valueText}`}>{fmt(value)}</span>
                 {typeof count === 'number' && count > 0 && (
-                    <p className="text-[10px] font-semibold text-slate-400 mt-1">{count} cargo{count !== 1 ? 's' : ''} pendiente{count !== 1 ? 's' : ''}</p>
+                    <p className="text-[10px] font-semibold text-slate-400 mt-1">
+                        {count} cargo{count !== 1 ? 's' : ''} pendiente{count !== 1 ? 's' : ''}{onClick ? ' — ver detalle' : ''}
+                    </p>
                 )}
-            </div>
+            </Tag>
         );
     };
 
@@ -515,66 +763,21 @@ export default function SuspensionTab({
                         )}
 
                         <div>
-                            <div className="flex items-center justify-between mb-3">
-                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">
-                                    Valores Pendientes {activeFamilyMode ? '(familia)' : ''}
-                                </h3>
-                                {displaySummary.fee.pendingCount > 0 && (
-                                    <button
-                                        onClick={() => setConfirmAction('delete-fees')}
-                                        className="flex items-center gap-1.5 text-[11px] font-bold text-rose-600 hover:text-rose-700 transition-colors"
-                                    >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                        Eliminar aportes pendientes {activeFamilyMode ? '(familia)' : ''}
-                                    </button>
-                                )}
-                            </div>
+                            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">
+                                Valores Pendientes {activeFamilyMode ? '(familia)' : ''}
+                            </h3>
+                            <p className="text-[11px] font-semibold text-slate-400 mb-3">
+                                Toca Aportes, Agasajo, Administrativo o Interés Préstamos para ver el detalle por cuota y elegir cuáles omitir -- reversible desde el Historial.
+                            </p>
                             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                                <Card icon={Wallet} label="Aportes" value={displaySummary.fee.pending} count={displaySummary.fee.pendingCount} tone="debt" />
-                                <Card icon={Gift} label="Agasajo" value={displaySummary.agasajo.pending} count={displaySummary.agasajo.pendingCount} tone="debt" />
-                                <Card icon={Briefcase} label="Administrativo" value={displaySummary.adminFee.pending} count={displaySummary.adminFee.pendingCount} tone="debt" />
+                                <Card icon={Wallet} label="Aportes" value={displaySummary.fee.pending} count={displaySummary.fee.pendingCount} tone="debt" onClick={displaySummary.fee.pendingCount > 0 ? () => setItemModalType('fee') : undefined} />
+                                <Card icon={Gift} label="Agasajo" value={displaySummary.agasajo.pending} count={displaySummary.agasajo.pendingCount} tone="debt" onClick={displaySummary.agasajo.pendingCount > 0 ? () => setItemModalType('agasajo') : undefined} />
+                                <Card icon={Briefcase} label="Administrativo" value={displaySummary.adminFee.pending} count={displaySummary.adminFee.pendingCount} tone="debt" onClick={displaySummary.adminFee.pendingCount > 0 ? () => setItemModalType('adminFee') : undefined} />
                                 <Card icon={Landmark} label="Capital Préstamos" value={displaySummary.loanCapital.pending} count={displaySummary.loanCapital.pendingCount} tone="debt" />
-                                <Card icon={Percent} label="Interés Préstamos" value={displaySummary.loanInterest.pending} count={displaySummary.loanInterest.pendingCount} tone="debt" />
+                                <Card icon={Percent} label="Interés Préstamos" value={displaySummary.loanInterest.pending} count={displaySummary.loanInterest.pendingCount} tone="debt" onClick={displaySummary.loansWithPendingInterest.length > 0 ? () => setLoanModalOpen(true) : undefined} />
                                 <Card icon={AlertTriangle} label="Multas" value={displaySummary.fines.pending} count={displaySummary.fines.pendingCount} tone="fine" />
                             </div>
                         </div>
-
-                        {displaySummary.loansWithPendingInterest.length > 0 && (
-                            <div>
-                                <div className="flex items-center justify-between mb-3">
-                                    <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">Préstamos Activos — Condonar Interés</h3>
-                                    {displaySummary.loansWithPendingInterest.length > 1 && (
-                                        <button
-                                            onClick={() => setConfirmWaiveAll(true)}
-                                            disabled={waivingAll}
-                                            className="text-[11px] font-bold text-amber-600 hover:text-amber-700 transition-colors disabled:opacity-50"
-                                        >
-                                            Condonar todos ({displaySummary.loansWithPendingInterest.length})
-                                        </button>
-                                    )}
-                                </div>
-                                <div className="space-y-2">
-                                    {displaySummary.loansWithPendingInterest.map((loan: any) => (
-                                        <div key={loan.id} className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
-                                            <div>
-                                                <p className="text-sm font-black text-slate-700">Préstamo #{loan.id.split('-')[0]}</p>
-                                                <p className="text-xs font-semibold text-slate-400 mt-0.5">
-                                                    {activeFamilyMode ? `${loan.ownerName} · ` : ''}
-                                                    Capital {fmt(Number(loan.amount))} · Interés pendiente {fmt(loan.pendingInterest)}
-                                                </p>
-                                            </div>
-                                            <button
-                                                onClick={() => setConfirmWaiveLoanId(loan.id)}
-                                                disabled={waivingLoanId === loan.id || waivingAll}
-                                                className="px-3.5 py-2 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-600 text-white transition-all disabled:opacity-50"
-                                            >
-                                                Condonar interés
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
 
                         <div>
                             <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Valores A Favor {activeFamilyMode ? '(familia)' : ''}</h3>
@@ -674,41 +877,6 @@ export default function SuspensionTab({
             />
 
             <ConfirmationModal
-                isOpen={confirmAction === 'delete-fees'}
-                onClose={() => setConfirmAction(null)}
-                onConfirm={handleConfirm}
-                title={activeFamilyMode ? '¿Eliminar aportes pendientes de la familia?' : '¿Eliminar aportes pendientes?'}
-                message={activeFamilyMode
-                    ? `Se eliminarán ${displaySummary?.fee.pendingCount || 0} aporte(s) pendiente(s) en total entre ${familyMembers.map(displayName).join(', ')} (${fmt(displaySummary?.fee.pending || 0)}). Los que ya tengan un pago aplicado no se eliminarán. Cada eliminación queda deshacible por separado en el Historial.`
-                    : `Se eliminarán ${displaySummary?.fee.pendingCount || 0} aporte(s) pendiente(s) de ${selectedMember ? displayName(selectedMember) : 'este socio'} (${fmt(displaySummary?.fee.pending || 0)}). Los aportes que ya tengan un pago aplicado no se eliminarán. Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más los toque.`}
-                type="danger"
-                confirmText="Eliminar"
-                loading={saving}
-            />
-
-            <ConfirmationModal
-                isOpen={!!confirmWaiveLoanId}
-                onClose={() => setConfirmWaiveLoanId(null)}
-                onConfirm={handleConfirmWaive}
-                title="¿Condonar interés del préstamo?"
-                message="Las cuotas pendientes de este préstamo dejarán de facturar interés -- solo se seguirá cobrando el capital. Podrás deshacer esta acción después desde el Historial Reciente, mientras nada más las toque."
-                type="danger"
-                confirmText="Condonar"
-                loading={!!waivingLoanId}
-            />
-
-            <ConfirmationModal
-                isOpen={confirmWaiveAll}
-                onClose={() => setConfirmWaiveAll(false)}
-                onConfirm={handleConfirmWaiveAll}
-                title="¿Condonar interés de todos estos préstamos?"
-                message={`Se condonará el interés pendiente de ${displaySummary?.loansWithPendingInterest.length || 0} préstamo(s)${activeFamilyMode ? ' entre los miembros de la familia' : ''} -- solo se seguirá cobrando el capital de cada uno. Cada condonación queda deshacible por separado en el Historial.`}
-                type="danger"
-                confirmText="Condonar todos"
-                loading={waivingAll}
-            />
-
-            <ConfirmationModal
                 isOpen={confirmAction === 'settle-savings'}
                 onClose={() => setConfirmAction(null)}
                 onConfirm={handleConfirm}
@@ -731,6 +899,31 @@ export default function SuspensionTab({
                 confirmText="Deshacer"
                 loading={!!undoingActionId}
             />
+
+            {itemModalType && selectedMember && (
+                <ItemDetailModal
+                    type={itemModalType}
+                    people={activeFamilyMode ? familyMembers : [selectedMember]}
+                    fees={fees}
+                    isFamilyMode={activeFamilyMode}
+                    onClose={() => setItemModalType(null)}
+                    onOmit={handleOmitFeeCharges}
+                    busy={modalBusy}
+                />
+            )}
+
+            {loanModalOpen && selectedMember && (
+                <LoanInterestModal
+                    people={activeFamilyMode ? familyMembers : [selectedMember]}
+                    fees={fees}
+                    loans={loans}
+                    currentTime={currentTime}
+                    isFamilyMode={activeFamilyMode}
+                    onClose={() => setLoanModalOpen(false)}
+                    onOmit={handleOmitLoanInterest}
+                    busy={modalBusy}
+                />
+            )}
         </div>
     );
 }
