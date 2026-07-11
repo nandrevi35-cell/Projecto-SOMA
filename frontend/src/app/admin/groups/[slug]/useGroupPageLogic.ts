@@ -814,7 +814,7 @@ export const useGroupPageLogic = () => {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/pending-fees`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chargeIds })
+                body: JSON.stringify({ chargeIds, asOfDate: currentTime.toISOString() })
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -823,6 +823,8 @@ export const useGroupPageLogic = () => {
             const result = await res.json();
             if (result.skipped?.length > 0) {
                 toast.warning(`${result.deleted} aporte(s) eliminado(s). ${result.skipped.length} tenían pago aplicado y no se tocaron.`);
+            } else if (result.frozenFines > 0) {
+                toast.success(`${result.deleted} aporte(s) eliminado(s). ${result.frozenFines} multa(s) ya generada(s) se mantienen como deuda aparte.`);
             } else {
                 toast.success(`${result.deleted} aporte(s) pendiente(s) eliminado(s).`);
             }

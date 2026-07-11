@@ -16,6 +16,10 @@ const CHARGE_TYPE_ALIASES = {
     adminFee: ['adminFee', 'admin_fee'],
     loanCapital: ['loan_capital'],
     loanInterest: ['loan_interest'],
+    // Multa congelada al omitir una cuota vencida en el Panel de Suspensión (ver
+    // ChargesService.deletePendingFeesForMember) -- cargo propio, no confundir con
+    // total_fines (la multa que ya venía embebida en el pago de otro cargo).
+    fine: ['fine'],
 } as const;
 
 interface MonthlyMetrics {
@@ -81,6 +85,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
             collectedPaid(CHARGE_TYPE_ALIASES.agasajo) +
             collectedPaid(CHARGE_TYPE_ALIASES.loanCapital) +
             collectedPaid(CHARGE_TYPE_ALIASES.loanInterest) +
+            collectedPaid(CHARGE_TYPE_ALIASES.fine) +
             adminCollected +
             totalFinesLocal;
 
@@ -146,14 +151,15 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const capital = { proj: getProjected(CHARGE_TYPE_ALIASES.loanCapital), coll: getCollected(CHARGE_TYPE_ALIASES.loanCapital).paid };
     const interes = { proj: getProjected(CHARGE_TYPE_ALIASES.loanInterest), coll: getCollected(CHARGE_TYPE_ALIASES.loanInterest).paid };
     const gestion = { proj: getProjected(CHARGE_TYPE_ALIASES.adminFee), coll: getCollected(CHARGE_TYPE_ALIASES.adminFee).paid };
+    const multasCongeladas = { proj: getProjected(CHARGE_TYPE_ALIASES.fine), coll: getCollected(CHARGE_TYPE_ALIASES.fine).paid };
 
     const totalFines = (metrics?.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
     const monthlyDisbursed = metrics?.global.monthlyDisbursed || 0;
     const remainingBalance = metrics?.global.remainingBalance || 0;
     const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
 
-    const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj;
-    const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + totalFines;
+    const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj + multasCongeladas.proj;
+    const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + multasCongeladas.coll + totalFines;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCollectedMonth / totalProjectedMonth) * 100, 100) : 0;
     const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed + monthlyLiquidityNet;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;

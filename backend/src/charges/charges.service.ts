@@ -481,7 +481,7 @@ export class ChargesService {
                 .map((c: any) => ({ charge: c, remaining: roundCents(parseFloat(c.amount)) }));
 
             const targets = chargesRes.rows
-                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
@@ -695,7 +695,7 @@ export class ChargesService {
                 .map((c: any) => ({ charge: c, remaining: roundCents(parseFloat(c.amount)) }));
 
             const targets = chargesRes.rows
-                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment'].includes(c.type) && ['pending', 'partial'].includes(c.status))
+                .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
                 .map((c: any) => {
                     const remainingBase = roundCents(parseFloat(c.amount) - parseFloat(c.paid_amount || 0));
@@ -876,7 +876,7 @@ export class ChargesService {
     // chargeIds: selección puntual hecha por el admin desde el modal de detalle por
     // ítem (Aportes/Agasajo/Administrativo) en el Panel de Suspensión -- ya no borra
     // "todos los pendientes" de un tipo, solo los cargos elegidos explícitamente.
-    async deletePendingFeesForMember(groupId: string, userId: string, chargeIds: string[], performedBy?: string): Promise<{ deleted: number; skipped: { id: string; period: string }[] }> {
+    async deletePendingFeesForMember(groupId: string, userId: string, chargeIds: string[], performedBy?: string, asOfDate?: string): Promise<{ deleted: number; skipped: { id: string; period: string }[]; frozenFines: number }> {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
@@ -902,17 +902,53 @@ export class ChargesService {
                 toDelete.push(row);
             }
 
+            // La multa de una cuota pendiente nunca vive en su propia fila -- se calcula
+            // en vivo desde due_date (ver fine-utils.ts). Si se borra la cuota sin más, esa
+            // penalización ya devengada desaparece silenciosamente. En vez de eso, se
+            // "congela" en un cargo type='fine' nuevo (monto fijo, no vuelve a generar
+            // multa sobre sí mismo -- ver getFineConfig) que queda pendiente de cobro
+            // aparte, como cualquier otro cargo.
+            const frozenFines: any[] = [];
+            if (toDelete.length > 0) {
+                const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+                const groupConfig = groupRes.rows[0]?.modules_config || {};
+                const now = asOfDate ? new Date(asOfDate) : new Date();
+
+                for (const charge of toDelete) {
+                    if (charge.interest_waived) continue;
+                    if (!checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now)) continue;
+                    const remainingBase = roundCents(parseFloat(charge.amount) - parseFloat(charge.paid_amount || 0));
+                    const days = calculateDaysOverdue(new Date(charge.due_date), now);
+                    const fineConfig = getFineConfig(charge.type, groupConfig);
+                    const fine = roundCents(calculateFineFromDays(remainingBase, days, fineConfig));
+                    if (fine <= 0) continue;
+
+                    // period propio (no el de la cuota original): "type='fine'" comparte la
+                    // restricción UNIQUE(group_id,user_id,period,type) con todos los demás
+                    // cargos -- si dos cuotas de tipos distintos del mismo período se omiten
+                    // juntas, ambas generarían type='fine' con el mismo período y chocarían.
+                    const finePeriod = `${charge.period}-multa-${charge.type}`;
+                    const insertRes = await client.query(
+                        `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, paid_amount, notes, created_at, updated_at)
+                         VALUES ($1, $2, 'fine', $3, NOW(), $4, 'pending', 0, $5, NOW(), NOW())
+                         RETURNING *`,
+                        [groupId, userId, fine.toFixed(2), finePeriod, `Multa congelada -- cuota omitida de ${charge.period}`]
+                    );
+                    frozenFines.push(insertRes.rows[0]);
+                }
+            }
+
             if (toDelete.length > 0) {
                 await client.query('DELETE FROM charges WHERE id = ANY($1::uuid[])', [toDelete.map(c => c.id)]);
                 await client.query(
                     `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
                      VALUES ($1, $2, 'delete_pending_fees', $3, $4)`,
-                    [groupId, userId, JSON.stringify({ charges: toDelete }), performedBy || null]
+                    [groupId, userId, JSON.stringify({ charges: toDelete, frozenFines }), performedBy || null]
                 );
             }
 
             await client.query('COMMIT');
-            return { deleted: toDelete.length, skipped };
+            return { deleted: toDelete.length, skipped, frozenFines: frozenFines.length };
         } catch (e) {
             await client.query('ROLLBACK');
             throw e;
@@ -984,7 +1020,7 @@ export class ChargesService {
         }
     }
 
-    private async undoDeletePendingFees(client: PoolClient, snapshot: { charges: any[] }) {
+    private async undoDeletePendingFees(client: PoolClient, snapshot: { charges: any[]; frozenFines?: any[] }) {
         for (const charge of snapshot.charges) {
             const conflictRes = await client.query(
                 `SELECT 1 FROM charges WHERE group_id = $1 AND user_id = $2 AND period = $3 AND type = $4 AND id != $5`,
@@ -995,6 +1031,28 @@ export class ChargesService {
                     `No se puede deshacer: ya existe otro cargo de tipo '${charge.type}' para el periodo ${charge.period} de este socio (se generaron cuotas nuevas desde que se eliminó).`
                 );
             }
+        }
+        // Las multas que se congelaron como cargos nuevos también deben deshacerse --
+        // si el admin ya cobró o tocó esa multa, no se puede deshacer (mismo criterio
+        // todo-o-nada: aquí se traduce en "debe seguir intacta, pending, sin pagos").
+        for (const fine of snapshot.frozenFines || []) {
+            const currentRes = await client.query('SELECT status, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [fine.id]);
+            if (currentRes.rows.length === 0) {
+                throw new ConflictException(`No se puede deshacer: la multa congelada ${fine.id} ya no existe.`);
+            }
+            const current = currentRes.rows[0];
+            if (current.status !== 'pending' || roundCents(parseFloat(current.paid_amount || 0)) !== 0) {
+                throw new ConflictException(
+                    `No se puede deshacer: la multa congelada del periodo ${fine.period} ya fue tocada (ej. se registró un pago) desde que se generó.`
+                );
+            }
+            const allocRes = await client.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [fine.id]);
+            if (allocRes.rows.length > 0) {
+                throw new ConflictException(`No se puede deshacer: la multa congelada del periodo ${fine.period} ya tiene un comprobante aplicado.`);
+            }
+        }
+        for (const fine of snapshot.frozenFines || []) {
+            await client.query('DELETE FROM charges WHERE id = $1', [fine.id]);
         }
         for (const charge of snapshot.charges) {
             await client.query(

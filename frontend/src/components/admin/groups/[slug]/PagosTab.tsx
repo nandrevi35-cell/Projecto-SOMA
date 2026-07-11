@@ -143,6 +143,7 @@ export default function PagosTab({
             case 'Agasajo': case 'agasajo': return 'Agasajo';
             case 'adminFee': case 'admin_fee': case 'Gestión': return 'Gestión';
             case 'loan_payment': return 'Préstamo';
+            case 'fine': return 'Multa';
             default: return type;
         }
     };
@@ -331,6 +332,9 @@ export default function PagosTab({
                             break;
                         case 'loan_interest':
                             summary.interes += paid;
+                            break;
+                        case 'fine':
+                            summary.multas += paid;
                             break;
                     }
                     if (fines > 0) summary.multas += fines;
