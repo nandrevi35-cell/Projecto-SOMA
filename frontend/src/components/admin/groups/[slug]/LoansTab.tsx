@@ -162,6 +162,11 @@ export default function LoansTab({
                 // Find the associated loan from the new loan_id or fallback to notes (contains loan ID)
                 const loanId = charge.loan_id || charge.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                 const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(charge.user_id);
+                // paid_amount puede incluir multa ya cobrada (fine_amount) -- restarla evita
+                // confundir "multa preservada" con "base ya pagada" (mismo criterio que
+                // SuspensionTab/charges.service.ts).
+                const paidBase = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
+                const remaining = Math.max(0, Number(charge.amount) - paidBase);
 
                 return {
                     chargeId: charge.id,
@@ -169,7 +174,11 @@ export default function LoansTab({
                     userId: charge.user_id,
                     member,
                     amount: Number(charge.amount),
-                    status: charge.status,
+                    remaining,
+                    capRemaining: remaining,
+                    intRemaining: 0,
+                    paidBase: Math.max(0, paidBase),
+                    status: charge.status === 'paid' ? 'paid' : (paidBase > 0 ? 'partial' : 'pending'),
                     fine: Number(charge.fine_amount || 0),
                     notes: charge.notes || '',
                     loanId: loan?.id,
@@ -195,14 +204,33 @@ export default function LoansTab({
             const member = memberMap.get(capCharge.user_id);
             const loan = loanId ? loansMap.get(loanId) : userActiveLoanMap.get(capCharge.user_id);
             const bothPaid = capCharge.status === 'paid' && (!intCharge || intCharge.status === 'paid');
+            // Igual que en legacyRows: paid_amount puede traer multa preservada (fine_amount)
+            // mezclada -- restarla antes de sumar capital+interés para no subestimar lo
+            // pendiente cuando un traspaso de ahorro (Suspensión) dejó el cargo en 'partial'.
+            const capPaidBase = Number(capCharge.paid_amount || 0) - Number(capCharge.fine_amount || 0);
+            const intPaidBase = Number(intCharge?.paid_amount || 0) - Number(intCharge?.fine_amount || 0);
+            const totalAmount = Number(capCharge.amount) + Number(intCharge?.amount || 0);
+            const paidBase = capPaidBase + intPaidBase;
+            const remaining = Math.max(0, totalAmount - paidBase);
+            // Remanente real por cargo (no el teórico de computeLoanSplit) -- necesario para
+            // que "Pagar" en un cargo 'partial' no vuelva a cobrar lo que un traspaso de
+            // ahorro (Suspensión) ya cubrió (updateChargeStatus suma paidAmount al existente,
+            // así que mandar el monto teórico completo sobre-pagaría por el remanente ya
+            // aplicado).
+            const capRemaining = Math.max(0, Number(capCharge.amount) - capPaidBase);
+            const intRemaining = Math.max(0, Number(intCharge?.amount || 0) - intPaidBase);
 
             return {
                 chargeId: capCharge.id,
                 interestChargeId: intCharge?.id,
                 userId: capCharge.user_id,
                 member,
-                amount: Number(capCharge.amount) + Number(intCharge?.amount || 0),
-                status: bothPaid ? 'paid' : 'pending',
+                amount: totalAmount,
+                remaining,
+                capRemaining,
+                intRemaining,
+                paidBase: Math.max(0, paidBase),
+                status: bothPaid ? 'paid' : (paidBase > 0 ? 'partial' : 'pending'),
                 fine: Number(capCharge.fine_amount || 0) + Number(intCharge?.fine_amount || 0),
                 notes: capCharge.notes || '',
                 loanId: loan?.id,
@@ -229,11 +257,16 @@ export default function LoansTab({
     // cargos por separado, cada uno con su propio monto y multa (la multa nunca va sobre
     // el capital). Fila vieja (loan_payment combinado): un solo cargo, como siempre.
     const handleRowTogglePay = (row: (typeof cuotaRows)[number], capitalAmount: number, interestAmount: number, fine: number) => {
+        // Pagar/deshacer usa el remanente REAL del cargo (row.capRemaining/intRemaining/
+        // remaining), no el teórico de computeLoanSplit (capitalAmount/interestAmount) --
+        // updateChargeStatus suma lo que se le mande al paid_amount existente, así que un
+        // cargo 'partial' (ya cubierto en parte por un traspaso de ahorro de Suspensión)
+        // se sobre-pagaría si se le manda el monto completo de nuevo.
         if (row.interestChargeId) {
-            handleTogglePayCharge?.(row.chargeId, row.status, capitalAmount, 0, 'loan_capital');
-            handleTogglePayCharge?.(row.interestChargeId, row.status, interestAmount, fine, 'loan_interest');
+            handleTogglePayCharge?.(row.chargeId, row.status, row.capRemaining, 0, 'loan_capital');
+            handleTogglePayCharge?.(row.interestChargeId, row.status, row.intRemaining, fine, 'loan_interest');
         } else {
-            handleTogglePayCharge?.(row.chargeId, row.status, row.amount, fine, 'loan_payment');
+            handleTogglePayCharge?.(row.chargeId, row.status, row.remaining, fine, 'loan_payment');
         }
     };
 
@@ -341,6 +374,7 @@ export default function LoansTab({
                             >
                                 <option value="all">Todas las Cuotas</option>
                                 <option value="pending">Pendientes</option>
+                                <option value="partial">Parciales</option>
                                 <option value="paid">Pagadas</option>
                             </select>
 
@@ -464,6 +498,7 @@ export default function LoansTab({
                                     const avatarColor = row.member ? getAvatarColor(row.member.first_name || '', row.member.last_name || '') : 'bg-slate-100 text-slate-600';
 
                                     const isPaid = row.status === 'paid';
+                                    const isPartial = row.status === 'partial';
 
                                     return (
                                         <tr key={row.chargeId} className="hover:bg-slate-50/80 transition-all cursor-default group">
@@ -534,9 +569,16 @@ export default function LoansTab({
 
                                             {/* Pendiente Column */}
                                             <td className="py-5 px-8 text-center">
-                                                <span className={`text-sm font-black ${isPaid ? 'text-emerald-600' : 'text-slate-900'}`}>
-                                                    ${isPaid ? '0.00' : (row.amount + displayFine).toFixed(2)}
-                                                </span>
+                                                <div className="flex flex-col items-center">
+                                                    <span className={`text-sm font-black ${isPaid ? 'text-emerald-600' : 'text-slate-900'}`}>
+                                                        ${isPaid ? '0.00' : (row.remaining + displayFine).toFixed(2)}
+                                                    </span>
+                                                    {isPartial && (
+                                                        <span className="text-[9px] font-black text-sky-600 uppercase tracking-wider mt-0.5">
+                                                            ${row.paidBase.toFixed(2)} ya cubierto
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </td>
 
                                             {/* Estado de Pago Column */}
@@ -549,6 +591,11 @@ export default function LoansTab({
                                                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-emerald-50 text-emerald-600 border border-emerald-100">
                                                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                                             AL DÍA
+                                                        </span>
+                                                    ) : isPartial ? (
+                                                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-sky-50 text-sky-600 border border-sky-100">
+                                                            <span className="w-1.5 h-1.5 rounded-full bg-sky-500"></span>
+                                                            PARCIAL
                                                         </span>
                                                     ) : daysOverdue > 0 ? (
                                                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-rose-50 text-rose-600 border border-rose-100">
