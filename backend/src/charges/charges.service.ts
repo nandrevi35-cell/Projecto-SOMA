@@ -807,6 +807,39 @@ export class ChargesService {
                 }
             }
 
+            // El ahorro se agotó (o se llegó al presupuesto elegido) a mitad de un target:
+            // finalizeTarget() nunca se llamó para él porque nunca bajó a 0, así que las filas
+            // de internal_transfers que ya se insertaron para ese target quedaban huérfanas --
+            // el dinero se restaba bien del lado fuente (ahorro reclamable), pero el cargo
+            // destino seguía viéndose 100% pending/paid_amount=0 en todos lados (Pagos,
+            // Suspensión, "Deudas Pendientes"). Se persiste el avance parcial acumulado. No se
+            // toca fine_amount aquí -- igual que un pago parcial normal por voucher, la multa
+            // de un cargo 'partial' se sigue calculando en vivo, nunca se guarda hasta que el
+            // cargo quede 100% pagado (ver finalizeTarget).
+            if (tIdx < targets.length && targetLeft < targets[tIdx].owed) {
+                const t = targets[tIdx];
+                const appliedAmount = roundCents(t.owed - targetLeft);
+                if (appliedAmount > 0) {
+                    const newPaid = roundCents(parseFloat(t.charge.paid_amount || 0) + appliedAmount);
+                    await client.query(
+                        `UPDATE charges SET paid_amount = $1, status = 'partial', updated_at = NOW() WHERE id = $2`,
+                        [newPaid.toFixed(2), t.charge.id]
+                    );
+                    touchedTargets.push({ id: t.charge.id, userId: t.charge.user_id, type: t.charge.type, period: t.charge.period, covered: appliedAmount, fine: 0 });
+                    chargeChanges.push({
+                        id: t.charge.id,
+                        paidAmountBefore: roundCents(parseFloat(t.charge.paid_amount || 0)),
+                        statusBefore: t.charge.status,
+                        fineAmountBefore: roundCents(parseFloat(t.charge.fine_amount || 0)),
+                        paidAtBefore: t.charge.paid_at,
+                        paidAmountAfter: newPaid,
+                        statusAfter: 'partial',
+                        fineAmountAfter: roundCents(parseFloat(t.charge.fine_amount || 0)),
+                        paidAtAfter: t.charge.paid_at,
+                    });
+                }
+            }
+
             const logRes = await client.query(
                 `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
                  VALUES ($1, $2, 'settle_savings', $3, $4) RETURNING id`,
