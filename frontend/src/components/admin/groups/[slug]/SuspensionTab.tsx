@@ -89,9 +89,13 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
             const paidAmount = Number(f.paid_amount || (f.status === 'paid' ? f.amount : 0));
             // El monto original ahorrado NO debe incluir la multa que ya se cobró
             // dentro de ese mismo pago -- se muestran separados para no mezclar
-            // "ahorro puro" con "penalización ya pagada".
+            // "ahorro puro" con "penalización ya pagada". Tampoco debe incluir lo que
+            // ya se liquidó contra deuda vía internal_transfers (ver settleMemberSavings
+            // en charges.service.ts) -- de lo contrario el ahorro "a favor" se muestra
+            // como si no se hubiera consumido, aunque el backend ya no lo deje reusar.
             const fineAlreadyPaid = Number(f.fine_amount || 0);
-            const baseFavor = paidAmount - fineAlreadyPaid;
+            const alreadyTransferredOut = Number(f.transferred_out || 0);
+            const baseFavor = paidAmount - fineAlreadyPaid - alreadyTransferredOut;
 
             // A favor: lo ya efectivamente pagado (el ahorro/agasajo acumulado del socio)
             if (f.type === 'fee' && baseFavor > 0) result.fee.favor += baseFavor;

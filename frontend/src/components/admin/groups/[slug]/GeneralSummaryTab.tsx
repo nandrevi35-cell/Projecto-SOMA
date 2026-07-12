@@ -356,9 +356,18 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                 const yAgasajosExp = getYearlyBilled(CHARGE_TYPE_ALIASES.agasajo);
                 const yAdmin = getYearlyCollected(CHARGE_TYPE_ALIASES.adminFee);
                 const yAdminExp = getYearlyBilled(CHARGE_TYPE_ALIASES.adminFee);
-                const yMultas = getYearlyFinesTotal();
+                // "Multas" combina dos cosas distintas que ambas representan dinero cobrado por
+                // atraso/penalización: el recargo embebido en el pago de otro cargo (total_fines)
+                // y los cargos type='fine' propios (multa congelada al omitir una cuota vencida en
+                // Suspensión, ver ChargesService.deletePendingFeesForMember) que pueden pagarse
+                // directo o vía internal_transfers en una liquidación de ahorro -- si no se suman
+                // aquí, ese dinero cobrado no aparece en ningún lado del resumen anual.
+                const yMultasRecargo = getYearlyFinesTotal();
+                const yFineCharges = getYearlyCollected(CHARGE_TYPE_ALIASES.fine);
+                const yFineChargesExp = getYearlyBilled(CHARGE_TYPE_ALIASES.fine);
+                const yMultas = yMultasRecargo + yFineCharges;
                 const yTotal = yCuotas + yInteres + yAgasajos + yMultas;
-                const yTotalExp = yCuotasExp + yInteresExp + yAgasajosExp + yMultas;
+                const yTotalExp = yCuotasExp + yInteresExp + yAgasajosExp + yMultasRecargo + yFineChargesExp;
 
                 const YearlyCard = ({ icon: Icon, label, collected, expected, color }: {
                     icon: any; label: string; collected: number; expected: number; color: string;
