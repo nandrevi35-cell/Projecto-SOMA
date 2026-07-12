@@ -382,4 +382,106 @@ export class LoansService {
             client.release();
         }
     }
+
+    // Panel de Suspensión, Fase 2: consolida TODO el capital futuro pendiente/parcial
+    // de un préstamo en una sola cuota, que se comporta como el agasajo -- si no se
+    // paga en el mes de consolidación arrastra al siguiente (MemberPaymentPanel.tsx
+    // getChargesByPeriod), admite abonos parciales, y nunca genera multa (checkOverdue
+    // en fine-utils.ts ya excluye 'loan_capital' de raíz). Sin esto, un socio que se
+    // retira queda con N cuotas de capital sueltas sin un "monto final" único a cobrar.
+    // Mismo patrón transaccional que waiveLoanInterest: snapshot de cada cargo antes de
+    // borrarlo, para poder deshacer (undoConsolidateLoanCapital en charges.service.ts).
+    async consolidateLoanCapital(loanId: string, asOfDate?: string, performedBy?: string) {
+        const client = await this.db.getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            const loanRes = await client.query('SELECT * FROM loans WHERE id = $1 FOR UPDATE', [loanId]);
+            if (loanRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                throw new NotFoundException('Préstamo no encontrado');
+            }
+            const loan = loanRes.rows[0];
+            if (!['active', 'approved'].includes(loan.status)) {
+                await client.query('ROLLBACK');
+                throw new BadRequestException('Solo se puede consolidar capital de préstamos activos o aprobados.');
+            }
+
+            // type IN ('loan_payment', 'loan_capital'): igual que waiveLoanInterest, cubre
+            // tanto préstamos viejos (combinados) como nuevos (capital ya es su propio
+            // cargo). Un loan_payment consolidado pierde también su porción de interés no
+            // vencida -- si el admin quiere condonarla en vez de perderla, debe usar
+            // "Condonar interés" primero (mismo orden ya sugerido en el panel).
+            // SELECT * (no solo columnas puntuales): la fila completa es el snapshot que
+            // permite deshacer -- reinsertarla idéntica, con su mismo id, si el admin se
+            // equivoca (mismo criterio que deletePendingFeesForMember).
+            const chargesRes = await client.query(
+                `SELECT * FROM charges
+                 WHERE loan_id = $1 AND type IN ('loan_payment', 'loan_capital') AND status IN ('pending', 'partial')
+                 FOR UPDATE`,
+                [loanId]
+            );
+
+            if (chargesRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                return { success: true, consolidatedCharges: 0, remainingCapital: 0, chargeId: null };
+            }
+
+            // loan_payment (viejo, combinado): solo la porción de capital cuenta para la
+            // consolidación -- mismo split que waiveLoanInterest usa para separar interés.
+            const capitalPerMonth = roundCents(computeLoanSplit(loan).capitalPerMonth);
+            let remainingCapital = 0;
+            const deletedCharges: any[] = [];
+            for (const charge of chargesRes.rows) {
+                const paidAmount = roundCents(parseFloat(charge.paid_amount || '0'));
+                const chargeCapital = charge.type === 'loan_capital' ? roundCents(parseFloat(charge.amount)) : capitalPerMonth;
+                const capitalPaid = charge.type === 'loan_capital' ? paidAmount : Math.min(paidAmount, capitalPerMonth);
+                remainingCapital = roundCents(remainingCapital + Math.max(0, chargeCapital - capitalPaid));
+                deletedCharges.push(charge);
+            }
+
+            if (remainingCapital <= 0) {
+                await client.query('ROLLBACK');
+                return { success: true, consolidatedCharges: 0, remainingCapital: 0, chargeId: null };
+            }
+
+            const now = asOfDate ? new Date(asOfDate) : new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const period = `${year}-${month}`;
+            const dueDate = new Date(year, now.getMonth() + 1, 0, 23, 59, 59, 999); // fin de mes
+
+            await client.query(
+                `DELETE FROM charges WHERE id = ANY($1::uuid[])`,
+                [deletedCharges.map(c => c.id)]
+            );
+
+            // Sin ON CONFLICT: si el socio tiene OTRO préstamo con una cuota de capital
+            // pendiente en el mismo período, esto aborta con un error de constraint claro
+            // en vez de mezclar silenciosamente el capital de dos préstamos distintos bajo
+            // un solo loan_id -- caso raro, se resuelve consolidando ese otro préstamo
+            // primero o eligiendo otra fecha.
+            const insertRes = await client.query(
+                `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id, created_at, updated_at)
+                 VALUES ($1, $2, 'loan_capital', $3, $4, $5, 'pending', $6, $7, NOW(), NOW())
+                 RETURNING id`,
+                [loan.group_id, loan.user_id, remainingCapital.toFixed(2), dueDate, period, 'Capital consolidado (retiro)', loanId]
+            );
+            const newChargeId = insertRes.rows[0].id;
+
+            await client.query(
+                `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
+                 VALUES ($1, $2, 'consolidate_loan_capital', $3, $4)`,
+                [loan.group_id, loan.user_id, JSON.stringify({ loanId, deletedCharges, insertedChargeId: newChargeId }), performedBy || null]
+            );
+
+            await client.query('COMMIT');
+            return { success: true, consolidatedCharges: deletedCharges.length, remainingCapital, chargeId: newChargeId };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
 }

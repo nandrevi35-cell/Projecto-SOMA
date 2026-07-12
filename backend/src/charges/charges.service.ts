@@ -946,6 +946,8 @@ export class ChargesService {
                 await this.undoWaiveInterest(client, snapshot);
             } else if (log.action_type === 'settle_savings') {
                 await this.undoSettleSavings(client, snapshot);
+            } else if (log.action_type === 'consolidate_loan_capital') {
+                await this.undoConsolidateLoanCapital(client, snapshot);
             } else {
                 await client.query('ROLLBACK');
                 throw new ConflictException(`Tipo de acción desconocido: ${log.action_type}`);
@@ -1035,6 +1037,51 @@ export class ChargesService {
             await client.query(
                 `UPDATE charges SET amount = $1, interest_waived = false, status = $2, updated_at = NOW() WHERE id = $3`,
                 [c.amountBefore.toFixed(2), newStatus, c.id]
+            );
+        }
+    }
+
+    // Deshace consolidateLoanCapital (LoansService): valida que la cuota consolidada
+    // siga intacta (sin pagos ni comprobantes nuevos desde que se creó), la borra, y
+    // reinserta cada cuota de capital original con su id -- mismo criterio que
+    // undoDeletePendingFees para los conflictos de período/tipo.
+    private async undoConsolidateLoanCapital(client: PoolClient, snapshot: { loanId: string; deletedCharges: any[]; insertedChargeId: string }) {
+        const currentRes = await client.query('SELECT status, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [snapshot.insertedChargeId]);
+        if (currentRes.rows.length === 0) {
+            throw new ConflictException('No se puede deshacer: la cuota de capital consolidada ya no existe.');
+        }
+        const current = currentRes.rows[0];
+        if (current.status !== 'pending' || roundCents(parseFloat(current.paid_amount || 0)) !== 0) {
+            throw new ConflictException('No se puede deshacer: la cuota de capital consolidada ya fue tocada (ej. se registró un pago) desde que se creó.');
+        }
+        const allocRes = await client.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [snapshot.insertedChargeId]);
+        if (allocRes.rows.length > 0) {
+            throw new ConflictException('No se puede deshacer: la cuota de capital consolidada ya tiene un comprobante aplicado.');
+        }
+
+        for (const charge of snapshot.deletedCharges) {
+            const conflictRes = await client.query(
+                `SELECT 1 FROM charges WHERE group_id = $1 AND user_id = $2 AND period = $3 AND type = $4 AND id != $5`,
+                [charge.group_id, charge.user_id, charge.period, charge.type, charge.id]
+            );
+            if (conflictRes.rows.length > 0) {
+                throw new ConflictException(
+                    `No se puede deshacer: ya existe otro cargo de tipo '${charge.type}' para el periodo ${charge.period} de este socio (se generaron cuotas nuevas desde que se consolidó).`
+                );
+            }
+        }
+
+        await client.query('DELETE FROM charges WHERE id = $1', [snapshot.insertedChargeId]);
+        for (const charge of snapshot.deletedCharges) {
+            await client.query(
+                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+                [
+                    charge.id, charge.group_id, charge.user_id, charge.type, charge.amount, charge.due_date,
+                    charge.period, charge.status, charge.paid_at, charge.paid_amount, charge.fine_amount,
+                    charge.notes, charge.created_at, charge.updated_at, charge.voucher_url, charge.loan_id,
+                    charge.interest_waived,
+                ]
             );
         }
     }

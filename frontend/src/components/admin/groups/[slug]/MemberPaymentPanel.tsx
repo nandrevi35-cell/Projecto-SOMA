@@ -346,13 +346,17 @@ export default function MemberPaymentPanel({
             memberIds.includes(f.user_id) && f.status !== 'paid'
         );
 
-        // Separate agasajos from regular charges
+        // Separate agasajos (y el capital consolidado de Suspensión, que arrastra
+        // igual) de los cargos regulares.
         const regularCharges: Fee[] = [];
         const agasajoCharges: Fee[] = [];
+        const consolidatedCapitalCharges: Fee[] = [];
 
         pendingFees.forEach(fee => {
             if (fee.type === 'agasajo' || fee.type === 'Agasajo') {
                 agasajoCharges.push(fee);
+            } else if (fee.type === 'loan_capital' && fee.notes?.includes('Capital consolidado')) {
+                consolidatedCapitalCharges.push(fee);
             } else {
                 regularCharges.push(fee);
             }
@@ -432,6 +436,53 @@ export default function MemberPaymentPanel({
                         notes: `Acumulado de ${userFees.length} Agasajos`
                     } as any;
                     addChargeToGroup(virtualFee, period, totalFine);
+                }
+            });
+        });
+
+        // Capital consolidado (Panel de Suspensión, Fase 2): mismo arrastre que
+        // agasajo -- si su período ya pasó, se muestra bajo el mes actual en vez de
+        // quedar "perdido" en un mes viejo; nunca genera multa (checkOverdue ya
+        // excluye loan_capital de raíz, así que el fine calculado en
+        // addChargeToGroup siempre da 0 para estos).
+        const periodConsolidatedCapitalMap: Record<string, Record<string, Fee[]>> = {};
+
+        consolidatedCapitalCharges.forEach(fee => {
+            const currentTimeMonthKey = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+            let targetPeriod: string | null = null;
+
+            if (fee.period <= currentTimeMonthKey) {
+                if (currentPeriod === currentTimeMonthKey) {
+                    targetPeriod = currentPeriod;
+                }
+            } else {
+                targetPeriod = fee.period;
+            }
+
+            if (targetPeriod) {
+                if (!periodConsolidatedCapitalMap[targetPeriod]) periodConsolidatedCapitalMap[targetPeriod] = {};
+                if (!periodConsolidatedCapitalMap[targetPeriod][fee.user_id]) periodConsolidatedCapitalMap[targetPeriod][fee.user_id] = [];
+                periodConsolidatedCapitalMap[targetPeriod][fee.user_id].push(fee);
+            }
+        });
+
+        Object.entries(periodConsolidatedCapitalMap).forEach(([period, userMap]) => {
+            Object.entries(userMap).forEach(([userId, userFees]) => {
+                if (userFees.length === 1) {
+                    addChargeToGroup(userFees[0], period);
+                } else if (userFees.length > 1) {
+                    // Un socio con más de un préstamo consolidado en el mismo mes de
+                    // arrastre: se suman en una sola fila, igual que agasajo.
+                    const totalAmount = userFees.reduce((sum, f) => sum + Number(f.amount), 0);
+                    const totalPaid = userFees.reduce((sum, f) => sum + Number(f.paid_amount || 0), 0);
+                    const virtualFee: Fee = {
+                        ...userFees[0],
+                        id: `sum-loan_capital-${userId}`,
+                        amount: totalAmount,
+                        paid_amount: totalPaid,
+                        notes: `Capital consolidado de ${userFees.length} préstamos`,
+                    } as any;
+                    addChargeToGroup(virtualFee, period, 0);
                 }
             });
         });

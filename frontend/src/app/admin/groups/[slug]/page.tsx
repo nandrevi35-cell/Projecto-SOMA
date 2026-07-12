@@ -80,6 +80,7 @@ export default function GroupDetailPage() {
         handleSetMemberSuspension,
         handleDeletePendingFees,
         handleWaiveLoanInterest,
+        handleConsolidateLoanCapital,
         handleSettleMemberSavings,
         handleUndoMemberAction,
 
@@ -271,6 +272,7 @@ export default function GroupDetailPage() {
                             handleSetMemberSuspension={handleSetMemberSuspension}
                             handleDeletePendingFees={handleDeletePendingFees}
                             handleWaiveLoanInterest={handleWaiveLoanInterest}
+                            handleConsolidateLoanCapital={handleConsolidateLoanCapital}
                             handleSettleMemberSavings={handleSettleMemberSavings}
                             handleUndoMemberAction={handleUndoMemberAction}
                         />

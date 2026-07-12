@@ -901,6 +901,35 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    // Panel de Suspensión, Fase 2: consolida todo el capital futuro pendiente/parcial
+    // de un préstamo en una sola cuota que arrastra como el agasajo (sin multa). Ver
+    // LoansService.consolidateLoanCapital.
+    const handleConsolidateLoanCapital = async (loanId: string) => {
+        try {
+            const res = await fetch(`/api/admin/loans/${loanId}/consolidate-capital`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ asOfDate: currentTime.toISOString() })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error consolidando el capital');
+            }
+            const result = await res.json();
+            if (result.consolidatedCharges > 0) {
+                toast.success(`Capital consolidado: $${result.remainingCapital.toFixed(2)} en una sola cuota.`);
+            } else {
+                toast.info('No hay capital pendiente que consolidar en este préstamo.');
+            }
+            await fetchAllData(false);
+            return { success: true, ...result };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error consolidando el capital');
+            return { success: false };
+        }
+    };
+
     // Panel de Suspensión (Fase 5): deshace una acción registrada en
     // member_action_log (eliminar aportes, condonar interés o liquidar con
     // ahorro). El backend rechaza (todo o nada) si algo cambió desde entonces.
@@ -1512,6 +1541,7 @@ export const useGroupPageLogic = () => {
         handleSetMemberSuspension,
         handleDeletePendingFees,
         handleWaiveLoanInterest,
+        handleConsolidateLoanCapital,
         handleSettleMemberSavings,
         handleUndoMemberAction,
         selectedVoucherMemberId,
