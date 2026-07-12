@@ -2402,11 +2402,13 @@ export class ChargesService {
 
                 -- Traspasos internos (liquidación de ahorro) que saldaron directamente un
                 -- cargo loan_interest: 100% interés, sin partir (igual que
-                -- interest_charge_payments). Solo cubre el tipo loan_interest ya propio
-                -- (post "Valores Independientes") -- un loan_payment histórico combinado
-                -- pagado vía traspaso es un caso residual no cubierto aquí, igual que en
-                -- el resto de este método.
-                SELECT to_user_id as user_id, amount as amt
+                -- interest_charge_payments), restando la multa incluida en el traspaso
+                -- (fine_amount) -- esa parte no es interés generado, es una penalización
+                -- (ver el mismo criterio en getMonthlyMetrics/getGlobalCollections). Solo
+                -- cubre el tipo loan_interest ya propio (post "Valores Independientes") --
+                -- un loan_payment histórico combinado pagado vía traspaso es un caso
+                -- residual no cubierto aquí, igual que en el resto de este método.
+                SELECT to_user_id as user_id, amount - COALESCE(fine_amount, 0) as amt
                 FROM internal_transfers
                 WHERE group_id = $1 AND to_type = 'loan_interest'
                   AND date >= $2 AND date <= $3
