@@ -2487,10 +2487,33 @@ export class ChargesService {
             GROUP BY user_id
         `;
 
-        const [membersRes, interestRes, pendingRes] = await Promise.all([
+        // 4. Ahorro actual por socio: total en cuotas (type='fee') pagadas, neto de lo que
+        //    ya se haya reclasificado contra deuda vía internal_transfers (Panel de
+        //    Suspensión, ver settleMemberSavings) -- mismo criterio de "ahorro reclamable"
+        //    que SuspensionTab.tsx computeMemberSuspension, pero para todos los socios del
+        //    grupo, no solo el que se está evaluando para suspender. No está acotado por
+        //    año (a diferencia del interés): es el ahorro acumulado a la fecha, en vivo.
+        const ahorroQuery = `
+            SELECT c.user_id,
+                   COALESCE(SUM(GREATEST(
+                       COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0) - COALESCE(it.transferred_out, 0),
+                       0
+                   )), 0) as ahorro
+            FROM charges c
+            LEFT JOIN (
+                SELECT from_charge_id, SUM(amount) as transferred_out
+                FROM internal_transfers
+                GROUP BY from_charge_id
+            ) it ON it.from_charge_id = c.id
+            WHERE c.group_id = $1 AND c.type = 'fee' AND c.status = 'paid'
+            GROUP BY c.user_id
+        `;
+
+        const [membersRes, interestRes, pendingRes, ahorroRes] = await Promise.all([
             this.db.query(membersQuery, [groupId]),
             this.db.query(interestQuery, [groupId, yearStart, yearEnd]),
-            this.db.query(pendingInterestQuery, [groupId])
+            this.db.query(pendingInterestQuery, [groupId]),
+            this.db.query(ahorroQuery, [groupId])
         ]);
 
         const members = membersRes.rows;
@@ -2502,10 +2525,15 @@ export class ChargesService {
         for (const row of pendingRes.rows) {
             pendingMap[row.user_id] = Number(row.pending_interest || 0);
         }
+        const ahorroMap: Record<string, number> = {};
+        for (const row of ahorroRes.rows) {
+            ahorroMap[row.user_id] = Number(row.ahorro || 0);
+        }
 
         const totalMembers = members.length;
         const totalInterestCollected = Object.values(interestMap).reduce((a, b) => a + b, 0);
         const totalInterestPending = Object.values(pendingMap).reduce((a, b) => a + b, 0);
+        const totalAhorro = Object.values(ahorroMap).reduce((a, b) => a + b, 0);
 
         // Dos apartados independientes del mismo reglamento (Art. 21-26):
         // - "current": reparto real con el dinero YA cobrado este año (lo que el reglamento
@@ -2533,6 +2561,9 @@ export class ChargesService {
                     fullName: m.full_name,
                     interestGenerated: generated,
                     interestPending: pending,
+                    // Ahorro no depende de includePending -- es el acumulado actual de cuotas
+                    // pagadas, no algo que se "genera" a lo largo del año como el interés.
+                    ahorro: ahorroMap[m.id] || 0,
                     qualifyingAmount,
                     reachesThreshold,
                     // Placeholder for final payout
@@ -2586,6 +2617,7 @@ export class ChargesService {
                         payout: Math.round(rest.payout * 100) / 100,
                         interestGenerated: Math.round(rest.interestGenerated * 100) / 100,
                         interestPending: Math.round(rest.interestPending * 100) / 100,
+                        ahorro: Math.round(rest.ahorro * 100) / 100,
                     })),
             };
         };
@@ -2595,6 +2627,7 @@ export class ChargesService {
             totalMembers,
             totalInterestCollected: Math.round(totalInterestCollected * 100) / 100,
             totalInterestPending: Math.round(totalInterestPending * 100) / 100,
+            totalAhorro: Math.round(totalAhorro * 100) / 100,
             current: buildDistribution(false),
             future: buildDistribution(true),
         };
