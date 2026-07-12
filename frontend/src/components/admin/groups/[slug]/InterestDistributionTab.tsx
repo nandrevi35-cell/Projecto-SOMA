@@ -10,6 +10,7 @@ interface DistributionMember {
     fullName: string;
     interestGenerated: number;
     interestPending: number;
+    ahorro: number;
     reachesThreshold: boolean;
     payout: number;
 }
@@ -27,6 +28,7 @@ interface DistributionData {
     totalMembers: number;
     totalInterestCollected: number;
     totalInterestPending: number;
+    totalAhorro: number;
     current: DistributionSection;
     future: DistributionSection;
 }
@@ -170,6 +172,7 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                 <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">
                                                     {showPending ? 'Interés Final Teórico' : 'Interés Generado'}
                                                 </th>
+                                                <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Ahorro</th>
                                                 <th className="py-3 px-4 text-center text-[10px] font-black uppercase tracking-widest text-slate-400">Calificación</th>
                                                 <th className="py-3 px-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Cálculo Detallado</th>
                                                 <th className="py-3 px-6 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Total Recibir</th>
@@ -179,6 +182,7 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                             {section.distribution.map((m, i) => {
                                                 const redistAmount = m.reachesThreshold ? m.payout - section.baseShare : 0;
                                                 const qualifyingAmount = showPending ? m.interestGenerated + m.interestPending : m.interestGenerated;
+                                                const totalToReceive = m.payout + m.ahorro;
                                                 return (
                                                     <tr key={m.userId} className={`hover:bg-slate-50/50 transition-colors ${m.reachesThreshold ? '' : 'bg-amber-50/10'}`}>
                                                         <td className="py-3.5 px-6">
@@ -191,6 +195,9 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                             <span className={`text-sm font-black ${qualifyingAmount > 0 ? (showPending ? 'text-sky-600' : 'text-indigo-600') : 'text-slate-300'}`}>
                                                                 {fmt(qualifyingAmount)}
                                                             </span>
+                                                        </td>
+                                                        <td className="py-3.5 px-4 text-right">
+                                                            <span className="text-sm font-black text-teal-600">{fmt(m.ahorro)}</span>
                                                         </td>
                                                         <td className="py-3.5 px-4 text-center">
                                                             {m.reachesThreshold ? (
@@ -221,7 +228,10 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                         <td className="py-3.5 px-6 text-right">
                                                             <div className="flex flex-col items-end">
                                                                 <span className={`text-base font-black tracking-tight ${m.reachesThreshold ? 'text-emerald-600' : 'text-amber-600'}`}>
-                                                                    {fmt(m.payout)}
+                                                                    {fmt(totalToReceive)}
+                                                                </span>
+                                                                <span className="text-[9px] font-bold text-slate-400">
+                                                                    {fmt(m.payout)} interés + {fmt(m.ahorro)} ahorro
                                                                 </span>
                                                             </div>
                                                         </td>
@@ -229,6 +239,30 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
                                                 );
                                             })}
                                         </tbody>
+                                        <tfoot>
+                                            <tr className="border-t-2 border-slate-200 bg-slate-50/70">
+                                                <td className="py-3.5 px-6" colSpan={2}>
+                                                    <span className="text-[11px] font-black uppercase tracking-widest text-slate-500">Total todos los socios</span>
+                                                </td>
+                                                <td className="py-3.5 px-4 text-right">
+                                                    <span className="text-sm font-black text-slate-800">
+                                                        {fmt(section.distribution.reduce((s, m) => s + (showPending ? m.interestGenerated + m.interestPending : m.interestGenerated), 0))}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3.5 px-4 text-right">
+                                                    <span className="text-sm font-black text-teal-700">
+                                                        {fmt(section.distribution.reduce((s, m) => s + m.ahorro, 0))}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3.5 px-4"></td>
+                                                <td className="py-3.5 px-4"></td>
+                                                <td className="py-3.5 px-6 text-right">
+                                                    <span className="text-base font-black tracking-tight text-slate-900">
+                                                        {fmt(section.distribution.reduce((s, m) => s + m.payout + m.ahorro, 0))}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        </tfoot>
                                     </table>
                                 </div>
                                 <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between">
