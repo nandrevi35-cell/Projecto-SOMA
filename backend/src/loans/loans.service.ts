@@ -445,11 +445,17 @@ export class LoansService {
                 return { success: true, consolidatedCharges: 0, remainingCapital: 0, chargeId: null };
             }
 
-            const now = asOfDate ? new Date(asOfDate) : new Date();
-            const year = now.getFullYear();
-            const month = String(now.getMonth() + 1).padStart(2, '0');
-            const period = `${year}-${month}`;
-            const dueDate = new Date(year, now.getMonth() + 1, 0, 23, 59, 59, 999); // fin de mes
+            // El período/due_date de la cuota consolidada es el de la cuota pendiente MÁS
+            // ANTIGUA que se está consolidando -- no "el mes de asOfDate". Ese mes casi
+            // siempre está ocupado por la cuota YA PAGADA de este mismo préstamo (la
+            // primera cuota, pagada a tiempo, vive en el mismo period+type+user+group que
+            // UNIQUE(group_id,user_id,period,type) exige), lo que rompía el INSERT con un
+            // 500 -- descubierto probando esto en producción contra un préstamo real. El
+            // período de la cuota más antigua PENDIENTE, en cambio, queda libre porque la
+            // borramos en la misma transacción.
+            const sortedCharges = [...deletedCharges].sort((a, b) => String(a.period).localeCompare(String(b.period)));
+            const period = sortedCharges[0].period;
+            const dueDate = sortedCharges[0].due_date;
 
             await client.query(
                 `DELETE FROM charges WHERE id = ANY($1::uuid[])`,
@@ -457,10 +463,10 @@ export class LoansService {
             );
 
             // Sin ON CONFLICT: si el socio tiene OTRO préstamo con una cuota de capital
-            // pendiente en el mismo período, esto aborta con un error de constraint claro
+            // pendiente en ese mismo período, esto aborta con un error de constraint claro
             // en vez de mezclar silenciosamente el capital de dos préstamos distintos bajo
-            // un solo loan_id -- caso raro, se resuelve consolidando ese otro préstamo
-            // primero o eligiendo otra fecha.
+            // un solo loan_id -- caso raro (dos préstamos activos con cuotas alineadas al
+            // mismo mes), se resuelve consolidando ese otro préstamo primero.
             const insertRes = await client.query(
                 `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id, created_at, updated_at)
                  VALUES ($1, $2, 'loan_capital', $3, $4, $5, 'pending', $6, $7, NOW(), NOW())
