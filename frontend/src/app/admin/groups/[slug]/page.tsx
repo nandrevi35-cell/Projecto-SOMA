@@ -81,7 +81,6 @@ export default function GroupDetailPage() {
         handleDeletePendingFees,
         handleWaiveLoanInterest,
         handleSettleMemberSavings,
-        handleSettleFamilySavings,
         handleUndoMemberAction,
 
         showChargeDeleteConfirm,
@@ -273,7 +272,6 @@ export default function GroupDetailPage() {
                             handleDeletePendingFees={handleDeletePendingFees}
                             handleWaiveLoanInterest={handleWaiveLoanInterest}
                             handleSettleMemberSavings={handleSettleMemberSavings}
-                            handleSettleFamilySavings={handleSettleFamilySavings}
                             handleUndoMemberAction={handleUndoMemberAction}
                         />
                     ) : null}

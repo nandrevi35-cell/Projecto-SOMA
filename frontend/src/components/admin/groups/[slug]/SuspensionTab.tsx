@@ -24,14 +24,13 @@ interface SuspensionTabProps {
     handleSetMemberSuspension: (memberId: string, suspended: boolean, reason?: string) => Promise<{ success: boolean }>;
     handleDeletePendingFees: (memberId: string, chargeIds: string[]) => Promise<{ success: boolean }>;
     handleWaiveLoanInterest: (loanId: string, chargeIds?: string[]) => Promise<{ success: boolean }>;
-    handleSettleMemberSavings: (memberId: string, chargeIds?: string[]) => Promise<{ success: boolean; applied?: number }>;
-    handleSettleFamilySavings: (anchorMemberId: string, chargeIds?: string[]) => Promise<{ success: boolean; applied?: number }>;
+    handleSettleMemberSavings: (memberId: string, chargeIds?: string[], linkedUserIds?: string[]) => Promise<{ success: boolean; applied?: number }>;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
 }
 
 interface MemberAction {
     id: string;
-    action_type: 'delete_pending_fees' | 'waive_interest' | 'settle_savings' | 'settle_family_savings';
+    action_type: 'delete_pending_fees' | 'waive_interest' | 'settle_savings';
     performed_by: string | null;
     performed_at: string;
     undone_at: string | null;
@@ -41,7 +40,6 @@ const ACTION_LABELS: Record<string, string> = {
     delete_pending_fees: 'Eliminó aportes pendientes',
     waive_interest: 'Condonó interés de préstamo',
     settle_savings: 'Liquidó con ahorro',
-    settle_family_savings: 'Liquidó con ahorro (familiar, cruzado)',
 };
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -153,7 +151,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                     loanInterestByLoan[associatedLoan.id] = (loanInterestByLoan[associatedLoan.id] || 0) + interestPortion;
                 }
 
-                if (isOverdue && !f.fine_exempt) {
+                if (isOverdue) {
                     const fine = calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
                     if (fine > 0) {
                         result.fines.pending += fine;
@@ -184,7 +182,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                     loanInterestByLoan[associatedLoan.id] = (loanInterestByLoan[associatedLoan.id] || 0) + remainingBase;
                 }
 
-                if (!f.interest_waived && !f.fine_exempt && isOverdue) {
+                if (!f.interest_waived && isOverdue) {
                     const fine = calculateFine(remainingBase, new Date(f.due_date), f.type, groupConfig, currentTime);
                     if (fine > 0) {
                         result.fines.pending += fine;
@@ -205,7 +203,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                 result.adminFee.pendingCount += 1;
             }
 
-            if (isOverdue && f.type !== 'adminFee' && !f.fine_exempt) {
+            if (isOverdue && f.type !== 'adminFee') {
                 const fine = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
                 if (fine > 0) {
                     result.fines.pending += fine;
@@ -410,7 +408,7 @@ function ItemDetailModal({
             <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
             <div className="relative bg-white rounded-3xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
                 <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
-                    <h3 className="text-lg font-black text-slate-800">{ITEM_MODAL_LABELS[type]} {isFamilyMode ? '(familia)' : ''}</h3>
+                    <h3 className="text-lg font-black text-slate-800">{ITEM_MODAL_LABELS[type]} {isFamilyMode ? '(vinculado)' : ''}</h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
                         <X className="w-5 h-5" />
                     </button>
@@ -512,7 +510,7 @@ function LoanInterestModal({
             <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
             <div className="relative bg-white rounded-3xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
                 <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
-                    <h3 className="text-lg font-black text-slate-800">Interés de Préstamos {isFamilyMode ? '(familia)' : ''}</h3>
+                    <h3 className="text-lg font-black text-slate-800">Interés de Préstamos {isFamilyMode ? '(vinculado)' : ''}</h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
                         <X className="w-5 h-5" />
                     </button>
@@ -671,8 +669,7 @@ function PaySavingsModal({
     // Simulación en vivo del reparto: el admin elige a mano qué pagar, así que el orden
     // de cobertura es el orden en que fue marcando cada casilla (selected, un Set, ya
     // preserva orden de inserción), no la fecha de vencimiento -- el backend
-    // (settleMemberSavings/settleFamilySavings) respeta ese mismo orden cuando recibe
-    // chargeIds explícitos.
+    // (settleMemberSavings) respeta ese mismo orden cuando recibe chargeIds explícitos.
     const { coverageById, remainingAvailable } = useMemo(() => {
         const map = new Map<string, { covered: number; remaining: number }>();
         let runningAvailable = availableFavor;
@@ -699,7 +696,7 @@ function PaySavingsModal({
             <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
             <div className="relative bg-white rounded-3xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
                 <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
-                    <h3 className="text-lg font-black text-slate-800">Pagar con ahorro {isFamilyMode ? '(familia)' : ''}</h3>
+                    <h3 className="text-lg font-black text-slate-800">Pagar con ahorro {isFamilyMode ? '(vinculado)' : ''}</h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
                         <X className="w-5 h-5" />
                     </button>
@@ -786,7 +783,7 @@ function PaySavingsModal({
 }
 
 export default function SuspensionTab({
-    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleSettleFamilySavings, handleUndoMemberAction
+    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleUndoMemberAction
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -801,7 +798,13 @@ export default function SuspensionTab({
     const [loadingActions, setLoadingActions] = useState(false);
     const [confirmUndoActionId, setConfirmUndoActionId] = useState<string | null>(null);
     const [undoingActionId, setUndoingActionId] = useState<string | null>(null);
-    const [familyMode, setFamilyMode] = useState(false);
+    // Vínculo libre (Nivel 2): linkMode ya no está atado a la familia -- arranca
+    // sugiriendo la familia del socio (si tiene) pero extraLinkedIds permite agregar
+    // cualquier otro socio del grupo vía el picker.
+    const [linkMode, setLinkMode] = useState(false);
+    const [extraLinkedIds, setExtraLinkedIds] = useState<string[]>([]);
+    const [linkPickerOpen, setLinkPickerOpen] = useState(false);
+    const [linkPickerSearch, setLinkPickerSearch] = useState('');
 
     const filteredMembers = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -817,15 +820,24 @@ export default function SuspensionTab({
         [selectedMember, members]
     );
     const hasFamily = familyMembers.length > 1;
-    const familySummary = useFamilySuspensionSummary(hasFamily ? familyMembers : [], fees, loans, groupConfig, currentTime);
-    const activeFamilyMode = familyMode && hasFamily;
-    const activeSummary = activeFamilyMode ? familySummary : summary;
+    // Conjunto vinculado real: familia (sugerencia por defecto) + lo que el admin haya
+    // agregado a mano con el picker, sin duplicados.
+    const linkedMembers = useMemo(() => {
+        if (!selectedMember) return [];
+        const base = hasFamily ? familyMembers : [selectedMember];
+        const extra = members.filter(m => extraLinkedIds.includes(m.id) && !base.some(b => b.id === m.id));
+        return [...base, ...extra];
+    }, [selectedMember, hasFamily, familyMembers, members, extraLinkedIds]);
+    const canLink = linkedMembers.length > 1;
+    const familySummary = useFamilySuspensionSummary(canLink ? linkedMembers : [], fees, loans, groupConfig, currentTime);
+    const activeLinkMode = linkMode && canLink;
+    const activeSummary = activeLinkMode ? familySummary : summary;
     const isSuspended = selectedMember?.status === 'suspended';
 
-    // En modo familia se combina el Historial de TODOS los miembros -- una
-    // liquidación cruzada queda guardada solo bajo el socio "ancla" desde el que
-    // se disparó, así que verla desde el perfil de otro miembro de la familia
-    // requiere traer las acciones de todos y mezclarlas.
+    // En modo vinculado se combina el Historial de TODOS los miembros vinculados --
+    // una liquidación cruzada queda guardada solo bajo el socio "ancla" desde el que
+    // se disparó, así que verla desde el perfil de otro miembro vinculado requiere
+    // traer las acciones de todos y mezclarlas.
     const fetchActions = async (memberIds: string[]) => {
         setLoadingActions(true);
         try {
@@ -843,20 +855,25 @@ export default function SuspensionTab({
         }
     };
 
-    const historyScopeIds = activeFamilyMode ? familyMembers.map(m => m.id) : (selectedMember ? [selectedMember.id] : []);
+    const historyScopeIds = activeLinkMode ? linkedMembers.map(m => m.id) : (selectedMember ? [selectedMember.id] : []);
+
+    useEffect(() => {
+        setExtraLinkedIds([]);
+        setLinkMode(false);
+    }, [selectedMember?.id]);
 
     useEffect(() => {
         if (selectedMember) fetchActions(historyScopeIds);
         else setActions([]);
-    }, [selectedMember?.id, activeFamilyMode]);
+    }, [selectedMember?.id, activeLinkMode, extraLinkedIds.join(',')]);
 
     const handleConfirm = async () => {
         if (!selectedMember || !confirmAction) return;
         setSaving(true);
         const targetState = confirmAction === 'suspend';
         let res: { success: boolean };
-        if (activeFamilyMode) {
-            const results = await Promise.all(familyMembers.map(m => handleSetMemberSuspension(m.id, targetState, reason.trim() || undefined)));
+        if (activeLinkMode) {
+            const results = await Promise.all(linkedMembers.map(m => handleSetMemberSuspension(m.id, targetState, reason.trim() || undefined)));
             res = { success: results.every(r => r.success) };
         } else {
             res = await handleSetMemberSuspension(selectedMember.id, targetState, reason.trim() || undefined);
@@ -870,12 +887,16 @@ export default function SuspensionTab({
 
     // Modal "Pagar con ahorro": el admin elige puntualmente qué deudas pagar con el
     // ahorro disponible, en vez de liquidar automáticamente todo lo que alcance.
+    // linkedUserIds va directo al backend (que valida contra el grupo) -- un solo
+    // endpoint cubre tanto el caso individual como cualquier combinación vinculada.
     const handleConfirmPaySavings = async (chargeIds: string[]) => {
         if (!selectedMember) return;
         setModalBusy(true);
-        const res = activeFamilyMode
-            ? await handleSettleFamilySavings(selectedMember.id, chargeIds)
-            : await handleSettleMemberSavings(selectedMember.id, chargeIds);
+        const res = await handleSettleMemberSavings(
+            selectedMember.id,
+            chargeIds,
+            activeLinkMode ? linkedMembers.map(m => m.id) : undefined
+        );
         setModalBusy(false);
         if (res.success) {
             setPaySavingsModalOpen(false);
@@ -1061,46 +1082,111 @@ export default function SuspensionTab({
                                     onClick={() => isSuspended ? setConfirmAction('reactivate') : setConfirmAction('suspend')}
                                     className={`px-4 py-2.5 rounded-xl text-sm font-black transition-all ${isSuspended ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'}`}
                                 >
-                                    {activeFamilyMode
-                                        ? (isSuspended ? 'Reactivar familia' : 'Suspender familia')
+                                    {activeLinkMode
+                                        ? (isSuspended ? 'Reactivar vinculados' : 'Suspender vinculados')
                                         : (isSuspended ? 'Reactivar socio' : 'Suspender socio')}
                                 </button>
                             )}
                         </div>
 
-                        {hasFamily && (
-                            <div className={`rounded-2xl border p-4 flex items-center justify-between gap-4 ${activeFamilyMode ? 'bg-indigo-50/60 border-indigo-200' : 'bg-white border-slate-200'}`}>
-                                <div className="flex items-center gap-3 min-w-0">
-                                    <div className="flex -space-x-2 shrink-0">
-                                        {familyMembers.slice(0, 5).map(m => (
-                                            <div
+                        <div className={`rounded-2xl border p-4 flex items-center justify-between gap-4 ${activeLinkMode ? 'bg-indigo-50/60 border-indigo-200' : 'bg-white border-slate-200'}`}>
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="flex -space-x-2 shrink-0">
+                                    {linkedMembers.slice(0, 5).map(m => (
+                                        <div
+                                            key={m.id}
+                                            title={displayName(m)}
+                                            className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black border-2 border-white ${getAvatarColor(m.first_name, m.last_name)}`}
+                                        >
+                                            {(m.first_name?.[0] || '').toUpperCase()}{(m.last_name?.[0] || '').toUpperCase()}
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="min-w-0">
+                                    <p className="text-sm font-black text-slate-700">
+                                        {canLink ? `Vinculado con ${linkedMembers.length - 1} más` : 'Sin vínculos'}
+                                    </p>
+                                    <p className="text-[11px] font-semibold text-slate-400 truncate">
+                                        {canLink ? linkedMembers.map(displayName).join(' · ') : 'Agregá cualquier socio del grupo para cruzar ahorro/deuda'}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                    onClick={() => setLinkPickerOpen(true)}
+                                    className="px-3.5 py-2 rounded-xl text-xs font-black bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all"
+                                >
+                                    + Vincular miembro
+                                </button>
+                                {canLink && (
+                                    <button
+                                        onClick={() => setLinkMode(v => !v)}
+                                        className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${activeLinkMode ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
+                                    >
+                                        {activeLinkMode ? 'Viendo análisis conjunto' : 'Ver análisis conjunto'}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {linkPickerOpen && (
+                            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                                <div className="flex items-center justify-between mb-3">
+                                    <p className="text-xs font-black uppercase tracking-widest text-slate-400">Vincular socio del grupo</p>
+                                    <button onClick={() => { setLinkPickerOpen(false); setLinkPickerSearch(''); }} className="text-slate-400 hover:text-slate-600">
+                                        <X size={16} />
+                                    </button>
+                                </div>
+                                <div className="relative mb-2">
+                                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                                    <input
+                                        value={linkPickerSearch}
+                                        onChange={e => setLinkPickerSearch(e.target.value)}
+                                        placeholder="Buscar por nombre o cédula..."
+                                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-indigo-400"
+                                    />
+                                </div>
+                                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                    {members
+                                        .filter(m => !linkedMembers.some(l => l.id === m.id))
+                                        .filter(m => {
+                                            const q = linkPickerSearch.trim().toLowerCase();
+                                            return !q || displayName(m).includes(q) || (m.cedula || '').includes(q);
+                                        })
+                                        .map(m => (
+                                            <button
                                                 key={m.id}
-                                                title={displayName(m)}
-                                                className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black border-2 border-white ${getAvatarColor(m.first_name, m.last_name)}`}
+                                                onClick={() => {
+                                                    setExtraLinkedIds(ids => [...ids, m.id]);
+                                                    setLinkMode(true);
+                                                }}
+                                                className="w-full flex items-center gap-3 py-2 text-left hover:bg-slate-50 rounded-lg px-1"
                                             >
-                                                {(m.first_name?.[0] || '').toUpperCase()}{(m.last_name?.[0] || '').toUpperCase()}
-                                            </div>
+                                                <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black ${getAvatarColor(m.first_name, m.last_name)}`}>
+                                                    {(m.first_name?.[0] || '').toUpperCase()}{(m.last_name?.[0] || '').toUpperCase()}
+                                                </div>
+                                                <span className="text-sm font-semibold text-slate-700 capitalize">{displayName(m)}</span>
+                                            </button>
+                                        ))}
+                                </div>
+                                {extraLinkedIds.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-slate-100">
+                                        {members.filter(m => extraLinkedIds.includes(m.id)).map(m => (
+                                            <span key={m.id} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-bold capitalize">
+                                                {displayName(m)}
+                                                <button onClick={() => setExtraLinkedIds(ids => ids.filter(id => id !== m.id))} className="hover:text-indigo-900">
+                                                    <X size={11} />
+                                                </button>
+                                            </span>
                                         ))}
                                     </div>
-                                    <div className="min-w-0">
-                                        <p className="text-sm font-black text-slate-700">Familia de {familyMembers.length} miembros</p>
-                                        <p className="text-[11px] font-semibold text-slate-400 truncate">
-                                            {familyMembers.map(displayName).join(' · ')}
-                                        </p>
-                                    </div>
-                                </div>
-                                <button
-                                    onClick={() => setFamilyMode(v => !v)}
-                                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-black transition-all ${activeFamilyMode ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
-                                >
-                                    {activeFamilyMode ? 'Viendo análisis conjunto' : 'Ver análisis conjunto'}
-                                </button>
+                                )}
                             </div>
                         )}
 
                         <div>
                             <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">
-                                Valores Pendientes {activeFamilyMode ? '(familia)' : ''}
+                                Valores Pendientes {activeLinkMode ? '(familia)' : ''}
                             </h3>
                             <p className="text-[11px] font-semibold text-slate-400 mb-3">
                                 Toca Aportes, Agasajo, Administrativo o Interés Préstamos para ver el detalle por cuota y elegir cuáles omitir -- reversible desde el Historial.
@@ -1116,7 +1202,7 @@ export default function SuspensionTab({
                         </div>
 
                         <div>
-                            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Valores A Favor {activeFamilyMode ? '(familia)' : ''}</h3>
+                            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Valores A Favor {activeLinkMode ? '(familia)' : ''}</h3>
                             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
                                 <Card icon={PiggyBank} label="Aportes Ahorrados" value={displaySummary.fee.favor} tone="favor" />
                                 <Card icon={Gift} label="Agasajo Pagado" value={displaySummary.agasajo.favor} tone="favor" />
@@ -1134,7 +1220,7 @@ export default function SuspensionTab({
                         <div className="bg-slate-900 rounded-2xl p-5 flex items-center justify-between gap-4">
                             <div>
                                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                                    Neto {activeFamilyMode ? 'Familiar' : ''} (A favor − Pendiente)
+                                    Neto {activeLinkMode ? 'Familiar' : ''} (A favor − Pendiente)
                                 </p>
                                 <p className={`text-2xl font-black tracking-tighter mt-1 ${displaySummary.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                                     {displaySummary.net >= 0 ? '+' : ''}{fmt(displaySummary.net)}
@@ -1149,7 +1235,7 @@ export default function SuspensionTab({
                                     className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-black bg-emerald-500 hover:bg-emerald-600 text-white transition-all"
                                 >
                                     <ArrowLeftRight className="w-4 h-4" />
-                                    {activeFamilyMode ? 'Pagar con ahorro (cruzado)' : 'Pagar con ahorro'}
+                                    {activeLinkMode ? 'Pagar con ahorro (cruzado)' : 'Pagar con ahorro'}
                                 </button>
                             )}
                         </div>
@@ -1157,7 +1243,7 @@ export default function SuspensionTab({
                         <div>
                             <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-1.5">
                                 <History className="w-3.5 h-3.5" />
-                                Historial Reciente {activeFamilyMode ? '(familia)' : ''}
+                                Historial Reciente {activeLinkMode ? '(familia)' : ''}
                             </h3>
                             {loadingActions ? (
                                 <p className="text-sm text-slate-400">Cargando...</p>
@@ -1201,9 +1287,9 @@ export default function SuspensionTab({
                 isOpen={confirmAction === 'reactivate'}
                 onClose={() => setConfirmAction(null)}
                 onConfirm={handleConfirm}
-                title={activeFamilyMode ? '¿Reactivar a toda la familia?' : '¿Reactivar socio?'}
-                message={activeFamilyMode
-                    ? `${familyMembers.map(displayName).join(', ')} volverán a recibir cuotas y notificaciones normalmente.`
+                title={activeLinkMode ? '¿Reactivar a todos los vinculados?' : '¿Reactivar socio?'}
+                message={activeLinkMode
+                    ? `${linkedMembers.map(displayName).join(', ')} volverán a recibir cuotas y notificaciones normalmente.`
                     : `${selectedMember ? displayName(selectedMember) : 'Este socio'} volverá a recibir cuotas y notificaciones normalmente.`}
                 type="success"
                 confirmText="Reactivar"
@@ -1224,11 +1310,11 @@ export default function SuspensionTab({
             {itemModalType && selectedMember && (
                 <ItemDetailModal
                     type={itemModalType}
-                    people={activeFamilyMode ? familyMembers : [selectedMember]}
+                    people={activeLinkMode ? linkedMembers : [selectedMember]}
                     fees={fees}
                     groupConfig={groupConfig}
                     currentTime={currentTime}
-                    isFamilyMode={activeFamilyMode}
+                    isFamilyMode={activeLinkMode}
                     onClose={() => setItemModalType(null)}
                     onOmit={handleOmitFeeCharges}
                     busy={modalBusy}
@@ -1237,11 +1323,11 @@ export default function SuspensionTab({
 
             {loanModalOpen && selectedMember && (
                 <LoanInterestModal
-                    people={activeFamilyMode ? familyMembers : [selectedMember]}
+                    people={activeLinkMode ? linkedMembers : [selectedMember]}
                     fees={fees}
                     loans={loans}
                     currentTime={currentTime}
-                    isFamilyMode={activeFamilyMode}
+                    isFamilyMode={activeLinkMode}
                     onClose={() => setLoanModalOpen(false)}
                     onOmit={handleOmitLoanInterest}
                     busy={modalBusy}
@@ -1250,13 +1336,13 @@ export default function SuspensionTab({
 
             {paySavingsModalOpen && selectedMember && displaySummary && (
                 <PaySavingsModal
-                    people={activeFamilyMode ? familyMembers : [selectedMember]}
+                    people={activeLinkMode ? linkedMembers : [selectedMember]}
                     fees={fees}
                     loans={loans}
                     groupConfig={groupConfig}
                     currentTime={currentTime}
                     availableFavor={displaySummary.fee.favor + displaySummary.agasajo.favor}
-                    isFamilyMode={activeFamilyMode}
+                    isFamilyMode={activeLinkMode}
                     onClose={() => setPaySavingsModalOpen(false)}
                     onPay={handleConfirmPaySavings}
                     busy={modalBusy}

@@ -80,7 +80,6 @@ export interface Fee {
     vouchers?: any[];
     fine_amount?: string;
     interest_waived?: boolean;
-    fine_exempt?: boolean;
     first_name?: string;
     second_name?: string;
     last_name?: string;

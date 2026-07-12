@@ -155,12 +155,25 @@ export class LoansService {
     async getLiquidity(groupId: string) {
         // Must match the same logic as getMonthlyMetrics in charges.service.ts
         // Available = Total collected (via voucher_allocations, excl adminFee) - Total loans ever disbursed
+        // + el neto de internal_transfers (Panel de Suspensión: liquidar ahorro contra
+        // deuda) con el mismo filtro adminFee: un traspaso HACIA adminFee no cuenta
+        // (misma lógica que un pago real de gestión, que ya está excluido arriba), un
+        // traspaso DESDE ahorro (fee/agasajo, nunca adminFee) sí resta -- así la
+        // liquidez baja cuando ahorro paga gestión, sin cambiar cuando ahorro paga otra
+        // deuda que sí cuenta en liquidez (el crédito al destino y el débito al origen
+        // se cancelan).
         const chargesQuery = `
-            SELECT COALESCE(SUM(va.amount), 0) as total_collected
-            FROM voucher_allocations va
-            JOIN vouchers v ON va.voucher_id = v.id
-            JOIN charges c ON va.charge_id = c.id
-            WHERE c.group_id = $1 AND c.type != 'adminFee'
+            SELECT (
+                (SELECT COALESCE(SUM(va.amount), 0)
+                 FROM voucher_allocations va
+                 JOIN vouchers v ON va.voucher_id = v.id
+                 JOIN charges c ON va.charge_id = c.id
+                 WHERE c.group_id = $1 AND c.type != 'adminFee')
+                + (SELECT COALESCE(SUM(CASE WHEN to_type != 'adminFee' THEN amount ELSE 0 END), 0)
+                     - COALESCE(SUM(CASE WHEN from_type != 'adminFee' THEN amount ELSE 0 END), 0)
+                   FROM internal_transfers
+                   WHERE group_id = $1)
+            ) as total_collected
         `;
 
         const loansQuery = `
