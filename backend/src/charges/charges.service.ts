@@ -735,6 +735,11 @@ export class ChargesService {
             let sIdx = 0, tIdx = 0;
             let sourceLeft = sources[0]?.remaining || 0;
             let targetLeft = targets[0]?.owed || 0;
+            // Multa del target actual aún sin "asignar" a ninguna fila de internal_transfers
+            // -- no importa a qué chunk específico se la carguemos (varios chunks/fuentes
+            // pueden financiar el mismo target), solo que la suma de fine_amount de sus filas
+            // termine dando t.fine. Se carga en los primeros chunks hasta agotarla.
+            let targetFineLeft = targets[0]?.fine || 0;
             let remainingBudget = offsetBudget;
 
             const touchedSources: any[] = [];
@@ -773,15 +778,17 @@ export class ChargesService {
 
                 const src = sources[sIdx].charge;
                 const tgt = targets[tIdx].charge;
+                const fineChunk = roundCents(Math.min(chunk, targetFineLeft));
                 const insertRes = await client.query(
                     `INSERT INTO internal_transfers (group_id, from_charge_id, to_charge_id, from_user_id, to_user_id, from_type, to_type, amount, fine_amount, date)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9) RETURNING id`,
-                    [groupId, src.id, tgt.id, src.user_id, tgt.user_id, src.type, tgt.type, chunk.toFixed(2), now]
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+                    [groupId, src.id, tgt.id, src.user_id, tgt.user_id, src.type, tgt.type, chunk.toFixed(2), fineChunk.toFixed(2), now]
                 );
                 transferIds.push(insertRes.rows[0].id);
 
                 sourceLeft = roundCents(sourceLeft - chunk);
                 targetLeft = roundCents(targetLeft - chunk);
+                targetFineLeft = roundCents(targetFineLeft - fineChunk);
                 remainingBudget = roundCents(remainingBudget - chunk);
 
                 if (sourceLeft <= 0) {
@@ -793,7 +800,10 @@ export class ChargesService {
                 if (targetLeft <= 0) {
                     await finalizeTarget();
                     tIdx++;
-                    if (tIdx < targets.length) targetLeft = targets[tIdx].owed;
+                    if (tIdx < targets.length) {
+                        targetLeft = targets[tIdx].owed;
+                        targetFineLeft = targets[tIdx].fine;
+                    }
                 }
             }
 
@@ -1662,8 +1672,8 @@ export class ChargesService {
 
             SELECT
                 CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                COALESCE(SUM(amount), 0) as total_paid,
-                0 as total_fines,
+                COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total_paid,
+                COALESCE(SUM(fine_amount), 0) as total_fines,
                 0 as payment_count
             FROM internal_transfers
             WHERE group_id = $1 AND date >= $2 AND date <= $3
@@ -1767,14 +1777,13 @@ export class ChargesService {
 
                 -- Traspasos internos (Panel de Suspensión: liquidar ahorro contra deuda vía
                 -- internal_transfers) reclasifican recaudación entre tipos sin crear ni
-                -- destruir dinero: +amount al tipo destino, -amount al tipo origen. Nunca
-                -- llevan fine_amount propio (igual que las voucher_allocations que generaba
-                -- la liquidación vieja) -- la multa cobrada en la liquidación queda solo en
-                -- charges.fine_amount del cargo destino, no se reporta aparte aquí.
+                -- destruir dinero: +amount al tipo destino, -amount al tipo origen. La multa
+                -- cobrada dentro del traspaso (fine_amount) se resta del monto del tipo
+                -- destino y se reporta aparte en total_fines, igual que voucher_allocations.
                 SELECT
                     CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                    COALESCE(SUM(amount), 0) as total_paid,
-                    0 as total_fines,
+                    COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total_paid,
+                    COALESCE(SUM(fine_amount), 0) as total_fines,
                     0 as payment_count
                 FROM internal_transfers
                 WHERE group_id = $1
@@ -2004,8 +2013,8 @@ export class ChargesService {
 
                 SELECT
                     CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                    COALESCE(SUM(amount), 0) as total_collected,
-                    0 as total_fines
+                    COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total_collected,
+                    COALESCE(SUM(fine_amount), 0) as total_fines
                 FROM internal_transfers
                 WHERE group_id = $1 AND date >= $2 AND date <= $3
                 GROUP BY CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END
@@ -2095,26 +2104,49 @@ export class ChargesService {
             ), 0) as remaining_balance
             FROM loans l
             LEFT JOIN LATERAL (
-                SELECT SUM(
-                    CASE
+                SELECT COALESCE(SUM(amt), 0) as total_capital_paid
+                FROM (
+                    SELECT
                         -- Un cargo loan_capital ya es 100% capital -- no se vuelve a partir
                         -- proporcionalmente (esa fórmula es solo para el loan_payment
                         -- histórico combinado).
-                        WHEN c.type = 'loan_capital' THEN va.amount - COALESCE(va.fine_amount, 0)
-                        WHEN l.term_months > 0 AND (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100) > 0
-                        THEN (va.amount - COALESCE(va.fine_amount, 0)) * (l.amount::numeric / l.term_months) / (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100)
-                        ELSE va.amount - COALESCE(va.fine_amount, 0)
-                    END
-                ) as total_capital_paid
-                FROM voucher_allocations va
-                JOIN vouchers v ON va.voucher_id = v.id
-                JOIN charges c ON va.charge_id = c.id
-                WHERE c.type IN ('loan_payment', 'loan_capital')
-                  AND c.user_id = l.user_id
-                  AND c.notes LIKE '%' || l.id::text || '%'
-                  AND v.date <= $2
+                        CASE
+                            WHEN c.type = 'loan_capital' THEN va.amount - COALESCE(va.fine_amount, 0)
+                            WHEN l.term_months > 0 AND (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100) > 0
+                            THEN (va.amount - COALESCE(va.fine_amount, 0)) * (l.amount::numeric / l.term_months) / (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100)
+                            ELSE va.amount - COALESCE(va.fine_amount, 0)
+                        END as amt
+                    FROM voucher_allocations va
+                    JOIN vouchers v ON va.voucher_id = v.id
+                    JOIN charges c ON va.charge_id = c.id
+                    WHERE c.type IN ('loan_payment', 'loan_capital')
+                      AND c.user_id = l.user_id
+                      AND c.notes LIKE '%' || l.id::text || '%'
+                      AND v.date <= $2
+
+                    UNION ALL
+
+                    -- Capital saldado con ahorro (Panel de Suspensión, settleMemberSavings) --
+                    -- nunca genera un voucher, solo una fila en internal_transfers, así que
+                    -- sin esto el préstamo se queda "pendiente" para siempre aunque el cargo
+                    -- ya esté paid (ver discrepancia Capital Disponible + Saldo Pendiente +
+                    -- Movimientos != Recaudación Anual).
+                    SELECT
+                        CASE
+                            WHEN c2.type = 'loan_capital' THEN it.amount
+                            WHEN l.term_months > 0 AND (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100) > 0
+                            THEN it.amount * (l.amount::numeric / l.term_months) / (l.amount::numeric / l.term_months + l.amount::numeric * l.interest_rate / 100)
+                            ELSE it.amount
+                        END as amt
+                    FROM internal_transfers it
+                    JOIN charges c2 ON c2.id = it.to_charge_id
+                    WHERE c2.type IN ('loan_payment', 'loan_capital')
+                      AND c2.user_id = l.user_id
+                      AND c2.notes LIKE '%' || l.id::text || '%'
+                      AND it.date <= $2
+                ) combined_payments
             ) paid_capital ON true
-            WHERE l.group_id = $1 
+            WHERE l.group_id = $1
               AND l.created_at <= $2
               AND l.status IN('approved', 'active', 'completed', 'paid')
         `;
@@ -2176,8 +2208,8 @@ export class ChargesService {
 
                 SELECT
                     CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                    COALESCE(SUM(amount), 0) as total,
-                    0 as total_fines
+                    COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total,
+                    COALESCE(SUM(fine_amount), 0) as total_fines
                 FROM internal_transfers
                 WHERE group_id = $1 AND date >= $2 AND date <= $3
                 GROUP BY CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END
