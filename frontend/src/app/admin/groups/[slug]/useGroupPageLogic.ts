@@ -811,12 +811,12 @@ export const useGroupPageLogic = () => {
     // o parciales que el admin eligió puntualmente en el modal de detalle por ítem.
     // Los que ya tienen un pago aplicado (voucher_allocations) no se tocan -- el
     // backend los reporta en `skipped` en vez de borrarlos.
-    const handleDeletePendingFees = async (memberId: string, chargeIds: string[]) => {
+    const handleDeletePendingFees = async (memberId: string, chargeIds: string[], asOfDate?: string) => {
         try {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/pending-fees`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chargeIds, asOfDate: currentTime.toISOString() })
+                body: JSON.stringify({ chargeIds, asOfDate: asOfDate || currentTime.toISOString() })
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -845,13 +845,13 @@ export const useGroupPageLogic = () => {
     // cualquier combinación de socios del grupo) -- contra deudas pendientes. Usa un
     // ledger de traspaso interno (internal_transfers): nunca reasigna comprobantes ni
     // toca la cuota de ahorro ya pagada, así que un mes ya cerrado no se reabre.
-    const handleSettleMemberSavings = async (memberId: string, chargeIds?: string[], linkedUserIds?: string[]) => {
+    const handleSettleMemberSavings = async (memberId: string, chargeIds?: string[], linkedUserIds?: string[], asOfDate?: string) => {
         try {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/settle-savings`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    asOfDate: currentTime.toISOString(),
+                    asOfDate: asOfDate || currentTime.toISOString(),
                     ...(chargeIds ? { chargeIds } : {}),
                     ...(linkedUserIds ? { linkedUserIds } : {}),
                 })
@@ -904,12 +904,12 @@ export const useGroupPageLogic = () => {
     // Panel de Suspensión, Fase 2: consolida todo el capital futuro pendiente/parcial
     // de un préstamo en una sola cuota que arrastra como el agasajo (sin multa). Ver
     // LoansService.consolidateLoanCapital.
-    const handleConsolidateLoanCapital = async (loanId: string) => {
+    const handleConsolidateLoanCapital = async (loanId: string, asOfDate?: string) => {
         try {
             const res = await fetch(`/api/admin/loans/${loanId}/consolidate-capital`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ asOfDate: currentTime.toISOString() })
+                body: JSON.stringify({ asOfDate: asOfDate || currentTime.toISOString() })
             });
             if (!res.ok) {
                 const err = await res.json();

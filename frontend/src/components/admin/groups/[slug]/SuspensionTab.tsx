@@ -22,10 +22,10 @@ interface SuspensionTabProps {
     currentTime: Date;
     getAvatarColor: (firstName: string, lastName: string) => string;
     handleSetMemberSuspension: (memberId: string, suspended: boolean, reason?: string) => Promise<{ success: boolean }>;
-    handleDeletePendingFees: (memberId: string, chargeIds: string[]) => Promise<{ success: boolean }>;
+    handleDeletePendingFees: (memberId: string, chargeIds: string[], asOfDate?: string) => Promise<{ success: boolean }>;
     handleWaiveLoanInterest: (loanId: string, chargeIds?: string[]) => Promise<{ success: boolean }>;
-    handleConsolidateLoanCapital: (loanId: string) => Promise<{ success: boolean }>;
-    handleSettleMemberSavings: (memberId: string, chargeIds?: string[], linkedUserIds?: string[]) => Promise<{ success: boolean; applied?: number }>;
+    handleConsolidateLoanCapital: (loanId: string, asOfDate?: string) => Promise<{ success: boolean }>;
+    handleSettleMemberSavings: (memberId: string, chargeIds?: string[], linkedUserIds?: string[], asOfDate?: string) => Promise<{ success: boolean; applied?: number }>;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
 }
 
@@ -847,6 +847,13 @@ export default function SuspensionTab({
     const [extraLinkedIds, setExtraLinkedIds] = useState<string[]>([]);
     const [linkPickerOpen, setLinkPickerOpen] = useState(false);
     const [linkPickerSearch, setLinkPickerSearch] = useState('');
+    // Fecha de cierre: cuando el cierre real de un socio pasó desde entonces (ej. 3 días),
+    // las multas calculadas EN VIVO contra "hoy" (currentTime) siguen creciendo aunque ya
+    // debieron congelarse. Este estado hace que todo el panel -- preview y las acciones que
+    // se disparan desde aquí (omitir aportes, condonar interés, liquidar ahorro, consolidar
+    // capital) -- calculen contra la fecha elegida en vez de currentTime, sin tocar el reloj
+    // simulado global (que afectaría todo el resto de la app).
+    const [closureDate, setClosureDate] = useState<Date>(currentTime);
 
     const filteredMembers = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -856,7 +863,7 @@ export default function SuspensionTab({
     }, [members, search]);
 
     const selectedMember = members.find(m => m.id === selectedId) || null;
-    const summary = useMemberSuspensionSummary(selectedMember, fees, loans, groupConfig, currentTime);
+    const summary = useMemberSuspensionSummary(selectedMember, fees, loans, groupConfig, closureDate);
     const familyMembers = useMemo(
         () => selectedMember ? getFamilyMembers(selectedMember.id, members) : [],
         [selectedMember, members]
@@ -871,7 +878,7 @@ export default function SuspensionTab({
         return [...base, ...extra];
     }, [selectedMember, hasFamily, familyMembers, members, extraLinkedIds]);
     const canLink = linkedMembers.length > 1;
-    const familySummary = useFamilySuspensionSummary(canLink ? linkedMembers : [], fees, loans, groupConfig, currentTime);
+    const familySummary = useFamilySuspensionSummary(canLink ? linkedMembers : [], fees, loans, groupConfig, closureDate);
     const activeLinkMode = linkMode && canLink;
     const activeSummary = activeLinkMode ? familySummary : summary;
     const isSuspended = selectedMember?.status === 'suspended';
@@ -937,7 +944,8 @@ export default function SuspensionTab({
         const res = await handleSettleMemberSavings(
             selectedMember.id,
             chargeIds,
-            activeLinkMode ? linkedMembers.map(m => m.id) : undefined
+            activeLinkMode ? linkedMembers.map(m => m.id) : undefined,
+            closureDate.toISOString()
         );
         setModalBusy(false);
         if (res.success) {
@@ -950,7 +958,7 @@ export default function SuspensionTab({
     // puntualmente qué cuotas pendientes omitir, en vez de un botón "eliminar todas".
     const handleOmitFeeCharges = async (selections: { memberId: string; chargeIds: string[] }[]) => {
         setModalBusy(true);
-        const results = await Promise.all(selections.map(s => handleDeletePendingFees(s.memberId, s.chargeIds)));
+        const results = await Promise.all(selections.map(s => handleDeletePendingFees(s.memberId, s.chargeIds, closureDate.toISOString())));
         setModalBusy(false);
         if (results.every(r => r.success)) {
             setItemModalType(null);
@@ -973,7 +981,7 @@ export default function SuspensionTab({
     const [consolidatingLoanId, setConsolidatingLoanId] = useState<string | null>(null);
     const handleConsolidateCapitalClick = async (loanId: string) => {
         setConsolidatingLoanId(loanId);
-        const res = await handleConsolidateLoanCapital(loanId);
+        const res = await handleConsolidateLoanCapital(loanId, closureDate.toISOString());
         setConsolidatingLoanId(null);
         if (res.success) fetchActions(historyScopeIds);
     };
@@ -1234,6 +1242,36 @@ export default function SuspensionTab({
                             </div>
                         )}
 
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 flex items-center justify-between gap-4 flex-wrap">
+                            <div className="min-w-0">
+                                <p className="text-xs font-black uppercase tracking-widest text-amber-700">Fecha de cierre</p>
+                                <p className="text-[11px] font-semibold text-amber-700/70 mt-0.5 max-w-md">
+                                    Las multas y lo que se congele desde aquí (omitir aportes, condonar interés, liquidar ahorro, consolidar capital) se calculan a esta fecha, no a hoy -- útil si el cierre real del socio fue hace unos días.
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <input
+                                    type="date"
+                                    value={closureDate.toISOString().slice(0, 10)}
+                                    max={currentTime.toISOString().slice(0, 10)}
+                                    onChange={(e) => {
+                                        if (!e.target.value) return;
+                                        const [y, m, d] = e.target.value.split('-').map(Number);
+                                        setClosureDate(new Date(y, m - 1, d, 23, 59, 59, 999));
+                                    }}
+                                    className="px-3 py-2.5 bg-white border border-amber-300 rounded-xl text-sm font-bold text-amber-800 focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+                                />
+                                {closureDate.toDateString() !== currentTime.toDateString() && (
+                                    <button
+                                        onClick={() => setClosureDate(currentTime)}
+                                        className="px-3 py-2.5 rounded-xl text-xs font-black text-amber-700 hover:bg-amber-100 transition-all"
+                                    >
+                                        Volver a hoy
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
                         <div>
                             <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">
                                 Valores Pendientes {activeLinkMode ? '(familia)' : ''}
@@ -1363,7 +1401,7 @@ export default function SuspensionTab({
                     people={activeLinkMode ? linkedMembers : [selectedMember]}
                     fees={fees}
                     groupConfig={groupConfig}
-                    currentTime={currentTime}
+                    currentTime={closureDate}
                     isFamilyMode={activeLinkMode}
                     onClose={() => setItemModalType(null)}
                     onOmit={handleOmitFeeCharges}
@@ -1376,7 +1414,7 @@ export default function SuspensionTab({
                     people={activeLinkMode ? linkedMembers : [selectedMember]}
                     fees={fees}
                     loans={loans}
-                    currentTime={currentTime}
+                    currentTime={closureDate}
                     isFamilyMode={activeLinkMode}
                     onClose={() => setLoanModalOpen(false)}
                     onOmit={handleOmitLoanInterest}
@@ -1392,7 +1430,7 @@ export default function SuspensionTab({
                     fees={fees}
                     loans={loans}
                     groupConfig={groupConfig}
-                    currentTime={currentTime}
+                    currentTime={closureDate}
                     availableFavor={displaySummary.fee.favor + displaySummary.agasajo.favor}
                     isFamilyMode={activeLinkMode}
                     onClose={() => setPaySavingsModalOpen(false)}
