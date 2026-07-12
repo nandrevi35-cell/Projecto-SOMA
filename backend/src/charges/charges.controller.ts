@@ -158,6 +158,9 @@ export class ChargesController {
         return this.chargesService.deletePendingFeesForMember(groupId, userId, body.chargeIds, currentUser.sub, body.asOfDate);
     }
 
+    // Único endpoint de liquidación (Nivel 2): linkedUserIds opcional generaliza el caso
+    // individual ([]/omitido -> familia por defecto) y el cruce libre entre cualquier
+    // combinación de socios del grupo -- ya no hace falta un endpoint "-family-" aparte.
     @Roles('admin')
     @Post('group/:groupId/member/:userId/settle-savings')
     settleMemberSavings(
@@ -166,18 +169,7 @@ export class ChargesController {
         @Body() body: SettleMemberSavingsDto,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds);
-    }
-
-    @Roles('admin')
-    @Post('group/:groupId/member/:userId/settle-family-savings')
-    settleFamilySavings(
-        @Param('groupId') groupId: string,
-        @Param('userId') userId: string,
-        @Body() body: SettleMemberSavingsDto,
-        @CurrentUser() currentUser: AuthUser,
-    ) {
-        return this.chargesService.settleFamilySavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds);
+        return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds, body.linkedUserIds);
     }
 
     @Roles('admin')

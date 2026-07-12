@@ -160,6 +160,14 @@ export class SettleMemberSavingsDto {
     @IsArray()
     @IsUUID('4', { each: true })
     chargeIds?: string[];
+
+    // Vínculo libre (Nivel 2): si se pasa, define exactamente qué socios del grupo
+    // participan como fuente/destino de la liquidación en vez del default (familia de
+    // user_id vía family_head_id).
+    @IsOptional()
+    @IsArray()
+    @IsUUID('4', { each: true })
+    linkedUserIds?: string[];
 }
 
 export class DeletePendingFeesDto {

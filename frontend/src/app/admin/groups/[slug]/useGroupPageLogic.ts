@@ -839,16 +839,22 @@ export const useGroupPageLogic = () => {
         }
     };
 
-    // Panel de Suspensión (Fase 4): compensa el ahorro consolidado (fee/agasajo
-    // pagados) de un socio contra sus deudas pendientes, reasignando comprobantes
-    // ya existentes (no crea dinero nuevo). Puede reabrir una cuota vieja como
-    // partial/pending si su comprobante se reasignó -- comportamiento esperado.
-    const handleSettleMemberSavings = async (memberId: string, chargeIds?: string[]) => {
+    // Panel de Suspensión, nivel 2: compensa el ahorro (fee/agasajo pagados) de un
+    // socio -- o del conjunto de socios en linkedUserIds (por defecto su familia,
+    // resuelta en el backend; el picker de "vincular miembro" del panel puede pasar
+    // cualquier combinación de socios del grupo) -- contra deudas pendientes. Usa un
+    // ledger de traspaso interno (internal_transfers): nunca reasigna comprobantes ni
+    // toca la cuota de ahorro ya pagada, así que un mes ya cerrado no se reabre.
+    const handleSettleMemberSavings = async (memberId: string, chargeIds?: string[], linkedUserIds?: string[]) => {
         try {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/settle-savings`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ asOfDate: currentTime.toISOString(), ...(chargeIds ? { chargeIds } : {}) })
+                body: JSON.stringify({
+                    asOfDate: currentTime.toISOString(),
+                    ...(chargeIds ? { chargeIds } : {}),
+                    ...(linkedUserIds ? { linkedUserIds } : {}),
+                })
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -865,36 +871,6 @@ export const useGroupPageLogic = () => {
         } catch (e: any) {
             console.error(e);
             toast.error(e.message || 'Error liquidando ahorro');
-            return { success: false };
-        }
-    };
-
-    // Panel de Suspensión (Fase 6): igual que handleSettleMemberSavings pero
-    // cruzado entre todos los miembros del grupo familiar del socio ancla -- el
-    // ahorro de un miembro puede saldar la deuda de otro. Ver
-    // ChargesService.settleFamilySavings.
-    const handleSettleFamilySavings = async (anchorMemberId: string, chargeIds?: string[]) => {
-        try {
-            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${anchorMemberId}/settle-family-savings`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ asOfDate: currentTime.toISOString(), ...(chargeIds ? { chargeIds } : {}) })
-            });
-            if (!res.ok) {
-                const err = await res.json();
-                throw new Error(err.message || 'Error liquidando ahorro familiar');
-            }
-            const result = await res.json();
-            if (result.applied > 0) {
-                toast.success(`Se compensaron $${result.applied.toFixed(2)} de ahorro entre la familia contra deudas pendientes.`);
-            } else {
-                toast.info('No hay ahorro y deuda pendiente que compensar en esta familia.');
-            }
-            await fetchAllData(false);
-            return { success: true, ...result };
-        } catch (e: any) {
-            console.error(e);
-            toast.error(e.message || 'Error liquidando ahorro familiar');
             return { success: false };
         }
     };
@@ -1227,7 +1203,7 @@ export const useGroupPageLogic = () => {
             // Remaining debt
             if (f.status !== 'paid') {
                 let finePending = 0;
-                if (status === 'overdue' && f.type !== 'adminFee' && f.type !== 'loan_capital' && !f.fine_exempt) {
+                if (status === 'overdue' && f.type !== 'adminFee' && f.type !== 'loan_capital') {
                     if (f.type === 'loan_payment') {
                         const loanId = f.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId
@@ -1337,7 +1313,7 @@ export const useGroupPageLogic = () => {
                     new Date(stableDayKey) > dueDate
                 );
 
-                if (isOverdue && fee.type !== 'adminFee' && fee.type !== 'loan_capital' && !fee.fine_exempt) {
+                if (isOverdue && fee.type !== 'adminFee' && fee.type !== 'loan_capital') {
                     if (fee.type === 'loan_payment') {
                         const loanId = fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1];
                         const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
@@ -1537,7 +1513,6 @@ export const useGroupPageLogic = () => {
         handleDeletePendingFees,
         handleWaiveLoanInterest,
         handleSettleMemberSavings,
-        handleSettleFamilySavings,
         handleUndoMemberAction,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,

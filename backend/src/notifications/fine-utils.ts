@@ -15,7 +15,6 @@ export interface ChargeLike {
     type: string;
     status: string;
     due_date: string | Date;
-    fine_exempt?: boolean;
 }
 
 export interface FineBaseChargeLike {
@@ -65,10 +64,6 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
 export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
     if (charge.status !== 'pending' && charge.status !== 'partial') return false;
     if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine' || charge.type === 'loan_capital') return false;
-    // Cuota reabierta por una liquidación de ahorro (settleMemberSavings/
-    // settleFamilySavings): se pagó a tiempo originalmente, un admin solo reasignó
-    // ese dinero después -- nunca es "mora" real del socio.
-    if (charge.fine_exempt) return false;
 
     const dueDate = new Date(charge.due_date);
     const dueYear = dueDate.getFullYear();
