@@ -138,14 +138,20 @@ export class ChargesService {
 
     async getChargesByGroup(groupId: string) {
         const result = await this.db.query(
-            `SELECT c.*, 
-                    u.first_name, 
+            `SELECT c.*,
+                    u.first_name,
                     u.middle_name as second_name,
-                    u.second_name as last_name, 
-                    u.second_last_name, 
-                    u.telefono
+                    u.second_name as last_name,
+                    u.second_last_name,
+                    u.telefono,
+                    COALESCE(it.transferred_out, 0) as transferred_out
              FROM charges c
              LEFT JOIN users u ON c.user_id = u.id
+             LEFT JOIN (
+                 SELECT from_charge_id, SUM(amount) as transferred_out
+                 FROM internal_transfers
+                 GROUP BY from_charge_id
+             ) it ON it.from_charge_id = c.id
              WHERE c.group_id = $1
              ORDER BY c.due_date DESC, u.second_name, u.first_name`,
             [groupId]
