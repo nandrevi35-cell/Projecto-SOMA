@@ -1059,10 +1059,15 @@ export class ChargesService {
             throw new ConflictException('No se puede deshacer: la cuota de capital consolidada ya tiene un comprobante aplicado.');
         }
 
+        // La propia cuota consolidada (insertedChargeId) toma el period de la cuota
+        // pendiente más antigua que se consolidó (ver consolidateLoanCapital) -- así que
+        // SIEMPRE aparece como "conflicto" de esa cuota en particular si no se excluye
+        // explícitamente, aunque no sea un cargo generado por otra operación. Se excluye
+        // aparte del id de cada cargo a restaurar.
         for (const charge of snapshot.deletedCharges) {
             const conflictRes = await client.query(
-                `SELECT 1 FROM charges WHERE group_id = $1 AND user_id = $2 AND period = $3 AND type = $4 AND id != $5`,
-                [charge.group_id, charge.user_id, charge.period, charge.type, charge.id]
+                `SELECT 1 FROM charges WHERE group_id = $1 AND user_id = $2 AND period = $3 AND type = $4 AND id != $5 AND id != $6`,
+                [charge.group_id, charge.user_id, charge.period, charge.type, charge.id, snapshot.insertedChargeId]
             );
             if (conflictRes.rows.length > 0) {
                 throw new ConflictException(
