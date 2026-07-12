@@ -1,4 +1,4 @@
-import { IsArray, IsIn, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsArray, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class CreateLoanDto {
     @IsUUID()
@@ -40,4 +40,10 @@ export class WaiveInterestDto {
     @IsArray()
     @IsUUID('4', { each: true })
     chargeIds?: string[];
+}
+
+export class ConsolidateLoanCapitalDto {
+    @IsOptional()
+    @IsISO8601()
+    asOfDate?: string;
 }

@@ -24,6 +24,7 @@ interface SuspensionTabProps {
     handleSetMemberSuspension: (memberId: string, suspended: boolean, reason?: string) => Promise<{ success: boolean }>;
     handleDeletePendingFees: (memberId: string, chargeIds: string[]) => Promise<{ success: boolean }>;
     handleWaiveLoanInterest: (loanId: string, chargeIds?: string[]) => Promise<{ success: boolean }>;
+    handleConsolidateLoanCapital: (loanId: string) => Promise<{ success: boolean }>;
     handleSettleMemberSavings: (memberId: string, chargeIds?: string[], linkedUserIds?: string[]) => Promise<{ success: boolean; applied?: number }>;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
 }
@@ -477,13 +478,29 @@ function ItemDetailModal({
 }
 
 function LoanInterestModal({
-    people, fees, loans, currentTime, isFamilyMode, onClose, onOmit, busy,
+    people, fees, loans, currentTime, isFamilyMode, onClose, onOmit, busy, onConsolidateCapital, consolidatingLoanId,
 }: {
     people: Member[]; fees: Fee[]; loans: any[]; currentTime: Date; isFamilyMode: boolean;
     onClose: () => void; onOmit: (selections: { loanId: string; chargeIds: string[] }[]) => Promise<void>; busy: boolean;
+    onConsolidateCapital: (loanId: string) => Promise<void>; consolidatingLoanId: string | null;
 }) {
     const rows = useMemo(() => buildLoanInterestRows(people, fees, loans, currentTime), [people, fees, loans, currentTime]);
     const [selected, setSelected] = useState<Set<string>>(new Set());
+
+    // Un botón de consolidar por préstamo (no por cuota): junta todo el capital
+    // futuro pendiente de ese préstamo en una sola cuota tipo agasajo. Se calcula
+    // sobre los mismos rows ya armados por buildLoanInterestRows, agrupando por
+    // loanId.
+    const loanCapitalTotals = useMemo(() => {
+        const byLoan = new Map<string, { loanId: string; ownerName: string; totalCapital: number; quotas: number }>();
+        for (const row of rows) {
+            const entry = byLoan.get(row.loanId) || { loanId: row.loanId, ownerName: row.ownerName, totalCapital: 0, quotas: 0 };
+            entry.totalCapital += row.capitalPortion;
+            entry.quotas += 1;
+            byLoan.set(row.loanId, entry);
+        }
+        return Array.from(byLoan.values()).filter(e => e.totalCapital > 0 && e.quotas > 1);
+    }, [rows]);
 
     const toggle = (id: string) => setSelected(prev => {
         const next = new Set(prev);
@@ -516,6 +533,27 @@ function LoanInterestModal({
                     </button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-5">
+                    {loanCapitalTotals.length > 0 && (
+                        <div className="mb-4 space-y-1.5">
+                            <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Consolidar capital restante en una sola cuota (sin multa, arrastra como el agasajo)</h4>
+                            {loanCapitalTotals.map(entry => (
+                                <div key={entry.loanId} className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-indigo-100 bg-indigo-50/40">
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-bold text-slate-700">Préstamo #{entry.loanId.split('-')[0]} · {entry.quotas} cuotas de capital</p>
+                                        {isFamilyMode && <p className="text-[11px] font-semibold text-slate-400 capitalize">{entry.ownerName}</p>}
+                                        <p className="text-[11px] font-semibold text-slate-400 mt-0.5">Capital pendiente: {fmt(entry.totalCapital)}</p>
+                                    </div>
+                                    <button
+                                        onClick={() => onConsolidateCapital(entry.loanId)}
+                                        disabled={consolidatingLoanId === entry.loanId || busy}
+                                        className="shrink-0 px-3.5 py-2 rounded-xl text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white transition-all disabled:opacity-50"
+                                    >
+                                        {consolidatingLoanId === entry.loanId ? 'Consolidando...' : 'Consolidar capital'}
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Elige qué cuotas de interés omitir — el capital se mantiene exigible</h4>
                     {rows.length === 0 ? (
                         <p className="text-sm text-slate-400">Sin cuotas con interés pendiente.</p>
@@ -783,7 +821,7 @@ function PaySavingsModal({
 }
 
 export default function SuspensionTab({
-    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleSettleMemberSavings, handleUndoMemberAction
+    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -926,6 +964,14 @@ export default function SuspensionTab({
             setLoanModalOpen(false);
             fetchActions(historyScopeIds);
         }
+    };
+
+    const [consolidatingLoanId, setConsolidatingLoanId] = useState<string | null>(null);
+    const handleConsolidateCapitalClick = async (loanId: string) => {
+        setConsolidatingLoanId(loanId);
+        const res = await handleConsolidateLoanCapital(loanId);
+        setConsolidatingLoanId(null);
+        if (res.success) fetchActions(historyScopeIds);
     };
 
     const handleConfirmUndo = async () => {
@@ -1331,6 +1377,8 @@ export default function SuspensionTab({
                     onClose={() => setLoanModalOpen(false)}
                     onOmit={handleOmitLoanInterest}
                     busy={modalBusy}
+                    onConsolidateCapital={handleConsolidateCapitalClick}
+                    consolidatingLoanId={consolidatingLoanId}
                 />
             )}
 
