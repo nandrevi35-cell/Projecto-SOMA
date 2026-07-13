@@ -15,7 +15,6 @@ import {
     LayoutDashboard,
     GripVertical,
     CreditCard,
-    PartyPopper,
     Bell,
     UserMinus
 } from 'lucide-react';
@@ -64,7 +63,9 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     const currentSlug = isGroupView ? pathname.split('/')[3] : '';
 
     // Navigation items order state
-    const defaultOrder = ['miembros', 'configuracion', 'reportes', 'aportes', 'pagos', 'prestamos', 'actividad-extra', 'notificaciones', 'suspension'];
+    // Aportes/Préstamos/Actividad-Extra dejaron de ser pestañas de nivel superior: ahora
+    // se acceden como "Gestionar" desde el hub Caja (tab 'pagos'). Sus rutas siguen vivas.
+    const defaultOrder = ['miembros', 'configuracion', 'reportes', 'pagos', 'notificaciones', 'suspension'];
     const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
 
     // Load saved order from localStorage
@@ -78,9 +79,10 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                     // Migración: "Resumen General" y "Distribución" se fusionaron en una
                     // sola entrada "Reportes". Se renombra resumen->reportes en su lugar y
                     // se descarta el id viejo distribucion para no dejarlo huérfano.
+                    const RETIRED_NAV_IDS = ['distribucion', 'aportes', 'prestamos', 'actividad-extra'];
                     const migratedOrder = savedOrder
                         .map((id: string) => (id === 'resumen' ? 'reportes' : id))
-                        .filter((id: string) => id !== 'distribucion');
+                        .filter((id: string) => !RETIRED_NAV_IDS.includes(id));
                     // Merge saved order with default order to include any new items
                     const mergedOrder = [...migratedOrder];
                     defaultOrder.forEach(item => {
@@ -195,10 +197,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                             'miembros': { icon: Users, label: 'Miembros', tab: 'overview' },
                                             'configuracion': { icon: Settings, label: 'Configuración', tab: 'config' },
                                             'reportes': { icon: LayoutDashboard, label: 'Reportes', tab: 'reportes', condition: enabledModules.length > 0 },
-                                            'aportes': { icon: Wallet, label: 'Aportes', tab: 'aportes', condition: enabledModules.includes('fees') },
-                                            'pagos': { icon: CreditCard, label: 'Caja', tab: 'pagos', condition: enabledModules.includes('fees') },
-                                            'prestamos': { icon: Banknote, label: 'Préstamos', tab: 'prestamos', condition: enabledModules.includes('loans') },
-                                            'actividad-extra': { icon: PartyPopper, label: 'Actividad Extra', tab: 'actividad-extra', condition: enabledModules.includes('extraActivity') },
+                                            'pagos': { icon: CreditCard, label: 'Caja', tab: 'pagos', condition: enabledModules.some(m => ['fees', 'adminFee', 'loans', 'extraActivity'].includes(m)) },
                                             'notificaciones': { icon: Bell, label: 'Notificaciones', tab: 'notificaciones', condition: enabledModules.includes('fees') },
                                             'suspension': { icon: UserMinus, label: 'Suspensión', tab: 'suspension', condition: enabledModules.length > 0 },
                                         };
