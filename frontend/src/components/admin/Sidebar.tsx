@@ -17,7 +17,6 @@ import {
     CreditCard,
     PartyPopper,
     Bell,
-    Award,
     UserMinus
 } from 'lucide-react';
 // Helper object for dynamic usage
@@ -65,7 +64,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     const currentSlug = isGroupView ? pathname.split('/')[3] : '';
 
     // Navigation items order state
-    const defaultOrder = ['miembros', 'configuracion', 'resumen', 'aportes', 'pagos', 'prestamos', 'distribucion', 'actividad-extra', 'notificaciones', 'suspension'];
+    const defaultOrder = ['miembros', 'configuracion', 'reportes', 'aportes', 'pagos', 'prestamos', 'actividad-extra', 'notificaciones', 'suspension'];
     const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
 
     // Load saved order from localStorage
@@ -76,8 +75,14 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
             if (saved) {
                 try {
                     const savedOrder = JSON.parse(saved);
+                    // Migración: "Resumen General" y "Distribución" se fusionaron en una
+                    // sola entrada "Reportes". Se renombra resumen->reportes en su lugar y
+                    // se descarta el id viejo distribucion para no dejarlo huérfano.
+                    const migratedOrder = savedOrder
+                        .map((id: string) => (id === 'resumen' ? 'reportes' : id))
+                        .filter((id: string) => id !== 'distribucion');
                     // Merge saved order with default order to include any new items
-                    const mergedOrder = [...savedOrder];
+                    const mergedOrder = [...migratedOrder];
                     defaultOrder.forEach(item => {
                         if (!mergedOrder.includes(item)) {
                             mergedOrder.push(item);
@@ -189,11 +194,10 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                         const navItems: Record<string, { icon: any; label: string; tab: string; condition?: boolean }> = {
                                             'miembros': { icon: Users, label: 'Miembros', tab: 'overview' },
                                             'configuracion': { icon: Settings, label: 'Configuración', tab: 'config' },
-                                            'resumen': { icon: LayoutDashboard, label: 'Resumen General', tab: 'summary', condition: enabledModules.length > 0 },
+                                            'reportes': { icon: LayoutDashboard, label: 'Reportes', tab: 'reportes', condition: enabledModules.length > 0 },
                                             'aportes': { icon: Wallet, label: 'Aportes', tab: 'aportes', condition: enabledModules.includes('fees') },
                                             'pagos': { icon: CreditCard, label: 'Pagos', tab: 'pagos', condition: enabledModules.includes('fees') },
                                             'prestamos': { icon: Banknote, label: 'Préstamos', tab: 'prestamos', condition: enabledModules.includes('loans') },
-                                            'distribucion': { icon: Award, label: 'Distribución', tab: 'distribucion', condition: enabledModules.includes('loans') },
                                             'actividad-extra': { icon: PartyPopper, label: 'Actividad Extra', tab: 'actividad-extra', condition: enabledModules.includes('extraActivity') },
                                             'notificaciones': { icon: Bell, label: 'Notificaciones', tab: 'notificaciones', condition: enabledModules.includes('fees') },
                                             'suspension': { icon: UserMinus, label: 'Suspensión', tab: 'suspension', condition: enabledModules.length > 0 },

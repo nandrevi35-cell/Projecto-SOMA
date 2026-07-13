@@ -11,6 +11,7 @@ import OverviewTab from '@/components/admin/groups/[slug]/OverviewTab';
 import ConfigTab from '@/components/admin/groups/[slug]/ConfigTab';
 import GeneralSummaryTab from '@/components/admin/groups/[slug]/GeneralSummaryTab';
 import InterestDistributionTab from '@/components/admin/groups/[slug]/InterestDistributionTab';
+import ReportsTab from '@/components/admin/groups/[slug]/ReportsTab';
 import AportesTab from '@/components/admin/groups/[slug]/AportesTab';
 import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
 import LoansTab from '@/components/admin/groups/[slug]/LoansTab';
@@ -151,6 +152,11 @@ export default function GroupDetailPage() {
                             setShowUnifiedConfig={setShowUnifiedConfig}
                         />
 
+                    ) : activeTab === 'reportes' ? (
+                        <ReportsTab
+                            groupId={group.id}
+                            loansEnabled={enabledModules.includes('loans')}
+                        />
                     ) : activeTab === 'summary' ? (
                         <GeneralSummaryTab
                             groupId={group.id}
