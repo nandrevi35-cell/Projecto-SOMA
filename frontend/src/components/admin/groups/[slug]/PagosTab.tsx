@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
 import FineExplanationModal from './FineExplanationModal';
@@ -43,6 +44,12 @@ export default function PagosTab({
     getAvatarColor,
     setFineExplanation,
 }: PagosTabProps) {
+    const router = useRouter();
+    const pathname = usePathname();
+    // Navega a las vistas de gestión (antes pestañas de nivel superior) preservando la
+    // ruta actual; solo cambia el query ?tab=. Esas vistas siguen existiendo en page.tsx.
+    const goToTab = (tab: string) => router.push(`${pathname}?tab=${tab}`);
+
     const [searchQuery, setSearchQuery] = useState('');
     // Selector de concepto de la "Caja": filtra la tabla de pendientes por área
     // (aportes / préstamos / actividad extra) sin salir de la vista unificada.
@@ -413,24 +420,58 @@ export default function PagosTab({
                         </div>
                     </div>
 
-                    {/* Selector de concepto -- filtra la tabla de pendientes por área */}
-                    <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl w-fit">
-                        {([
-                            { key: 'all', label: 'Todos' },
-                            { key: 'aportes', label: 'Aportes' },
-                            { key: 'prestamos', label: 'Préstamos' },
-                            { key: 'actividad', label: 'Actividad Extra' },
-                        ] as const).map(opt => (
-                            <button
-                                key={opt.key}
-                                onClick={() => setConceptFilter(opt.key)}
-                                className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${conceptFilter === opt.key
-                                    ? 'bg-white text-emerald-700 shadow-sm'
-                                    : 'text-slate-500 hover:text-slate-800'}`}
-                            >
-                                {opt.label}
-                            </button>
-                        ))}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        {/* Selector de concepto -- filtra la tabla de pendientes por área */}
+                        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl w-fit">
+                            {([
+                                { key: 'all', label: 'Todos' },
+                                { key: 'aportes', label: 'Aportes' },
+                                { key: 'prestamos', label: 'Préstamos' },
+                                { key: 'actividad', label: 'Actividad Extra' },
+                            ] as const).map(opt => (
+                                <button
+                                    key={opt.key}
+                                    onClick={() => setConceptFilter(opt.key)}
+                                    className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${conceptFilter === opt.key
+                                        ? 'bg-white text-emerald-700 shadow-sm'
+                                        : 'text-slate-500 hover:text-slate-800'}`}
+                                >
+                                    {opt.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Accesos de gestión -- llevan a las vistas de definir/generar
+                            (antes pestañas). Se muestran según el concepto y los módulos activos. */}
+                        <div className="flex flex-wrap items-center gap-2">
+                            {(conceptFilter === 'all' || conceptFilter === 'aportes') && groupConfig?.fees?.enabled && (
+                                <button
+                                    onClick={() => goToTab('aportes')}
+                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
+                                >
+                                    <Wallet className="w-4 h-4" />
+                                    Gestionar aportes
+                                </button>
+                            )}
+                            {(conceptFilter === 'all' || conceptFilter === 'prestamos') && groupConfig?.loans?.enabled && (
+                                <button
+                                    onClick={() => goToTab('prestamos')}
+                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
+                                >
+                                    <Landmark className="w-4 h-4" />
+                                    Gestionar préstamos
+                                </button>
+                            )}
+                            {(conceptFilter === 'all' || conceptFilter === 'actividad') && groupConfig?.extraActivity?.enabled && (
+                                <button
+                                    onClick={() => goToTab('actividad-extra')}
+                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
+                                >
+                                    <PartyPopper className="w-4 h-4" />
+                                    Gestionar actividad
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>
