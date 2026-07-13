@@ -94,7 +94,10 @@ export default function ExtraActivityTab({
             const res = await fetch(`/api/admin/charges/group/${groupId}/metrics/${currentMonthKey}`);
             if (res.ok) {
                 const data = await res.json();
-                setCapitalDisponible(data?.global?.availableLiquidity ?? 0);
+                // Efectivo real en caja (no patrimonio): no se puede invertir dinero que
+                // está prestado y aún no vuelve. physicalCash = recaudado − prestado −
+                // invertido + movimientos. Ver unificación de liquidez.
+                setCapitalDisponible(data?.global?.physicalCash ?? data?.global?.availableLiquidity ?? 0);
             }
         } catch (e) { console.error('Error fetching capital:', e); }
     }, [groupId, currentMonthKey]);

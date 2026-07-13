@@ -182,18 +182,42 @@ export class LoansService {
             WHERE group_id = $1
         `;
 
-        const [chargesRes, loansRes] = await Promise.all([
+        // Invertido en actividades extra (egreso) -- antes NO se restaba aquí, lo que
+        // sobreestimaba la liquidez para prestar. Ahora sí, para igualar physicalCash.
+        const investedQuery = `
+            SELECT COALESCE(SUM(investment_cost), 0) as total_invested
+            FROM extra_activities
+            WHERE group_id = $1
+        `;
+
+        // Neto de movimientos de liquidez no oficiales (modal de Movimientos en Reportes):
+        // in suma, out reserva, lo recuperado de un out (paid_amount) vuelve a caja.
+        const movementsQuery = `
+            SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0)
+                 - COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0)
+                 + COALESCE(SUM(CASE WHEN type = 'out' THEN paid_amount ELSE 0 END), 0)
+                 AS movements_net
+            FROM liquidity_movements
+            WHERE group_id = $1
+        `;
+
+        const [chargesRes, loansRes, investedRes, movementsRes] = await Promise.all([
             this.db.query(chargesQuery, [groupId]),
-            this.db.query(loansQuery, [groupId])
+            this.db.query(loansQuery, [groupId]),
+            this.db.query(investedQuery, [groupId]),
+            this.db.query(movementsQuery, [groupId])
         ]);
 
         const totalCollected = Number(chargesRes.rows[0].total_collected || 0);
         const totalLent = Number(loansRes.rows[0].total_lent || 0);
+        const totalInvested = Number(investedRes.rows[0].total_invested || 0);
+        const movementsNet = Number(movementsRes.rows[0].movements_net || 0);
 
+        // Efectivo disponible en caja (physicalCash), misma fórmula que getMonthlyMetrics.
         return {
             totalPaid: totalCollected,
             totalApproved: totalLent,
-            availableLiquidity: Math.max(0, totalCollected - totalLent)
+            availableLiquidity: Math.max(0, totalCollected - totalLent - totalInvested + movementsNet)
         };
     }
 

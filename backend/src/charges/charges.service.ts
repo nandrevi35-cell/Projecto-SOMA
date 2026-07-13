@@ -2110,6 +2110,20 @@ export class ChargesService {
             WHERE group_id = $1 AND created_at <= $2
         `;
 
+        // Neto ALL-TIME de movimientos de liquidez no oficiales (modal de Movimientos en
+        // Reportes): un 'in' suma efectivo, un 'out' lo reserva de inmediato, y lo que se
+        // recupera de un 'out' (paid_amount) vuelve a caja. Hasta ahora esto solo entraba al
+        // neto MENSUAL; ahora también al efectivo disponible (physicalCash) para que el
+        // "capital disponible" refleje estos movimientos. Mismo corte de fecha (<= fin de mes).
+        const globalMovementsQuery = `
+            SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0)
+                 - COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0)
+                 + COALESCE(SUM(CASE WHEN type = 'out' THEN paid_amount ELSE 0 END), 0)
+                 AS movements_net
+            FROM liquidity_movements
+            WHERE group_id = $1 AND date <= $2
+        `;
+
         // Movimientos de liquidez de ESTE mes (período de origen): un ingreso suma completo,
         // un egreso resta su monto completo desde que se registra (se reserva de inmediato).
         const monthlyLiquidityMovementsQuery = `
@@ -2313,7 +2327,7 @@ export class ChargesService {
         const yearStartMonth = `${year}-01`;
         const yearEndMonth = `${year}-12`;
 
-        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes] = await Promise.all([
+        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, globalMovementsRes] = await Promise.all([
             this.db.query(billedToDateQuery, [groupId, month]),
             this.db.query(collectedPriorQuery, [groupId, startDate, month]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
@@ -2325,7 +2339,8 @@ export class ChargesService {
             this.db.query(yearlyBilledQuery, [groupId, yearStartMonth, yearEndMonth]),
             this.db.query(totalInvestedQuery, [groupId, endDate]),
             this.db.query(monthlyLiquidityMovementsQuery, [groupId, month]),
-            this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month])
+            this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month]),
+            this.db.query(globalMovementsQuery, [groupId, endDate])
         ]);
 
         // Build projected = billed_to_date - collected_prior (per type)
@@ -2355,8 +2370,12 @@ export class ChargesService {
         const monthlyLiquidityOut = Number(monthlyLiquidityRes.rows[0].total_out || 0);
         const monthlyLiquidityPaid = Number(monthlyLiquidityPaymentsRes.rows[0].total_paid || 0);
         const monthlyLiquidityNet = monthlyLiquidityIn - monthlyLiquidityOut + monthlyLiquidityPaid;
-        // Capital total del grupo = efectivo físico + saldo pendiente de préstamos (dinero que retorna)
-        const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested);
+        const movementsNet = Number(globalMovementsRes.rows[0].movements_net || 0);
+        // Efectivo físico en caja = recaudado − prestado − invertido en actividades + neto de
+        // movimientos no oficiales (in/out del modal de Reportes). Es el "capital disponible"
+        // real para prestar o invertir hoy (no incluye lo que aún deben los socios).
+        const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested + movementsNet);
+        // Patrimonio total = efectivo + saldo pendiente de préstamos (dinero que retornará).
         const availableLiquidity = physicalCash + remainingBalance;
 
         return {
@@ -2364,6 +2383,7 @@ export class ChargesService {
             collected,
             global: {
                 availableLiquidity,
+                physicalCash,
                 totalCollectedAllTime,
                 totalDisbursedAllTime,
                 totalInvested,
