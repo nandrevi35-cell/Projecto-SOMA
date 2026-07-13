@@ -196,7 +196,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                             'configuracion': { icon: Settings, label: 'Configuración', tab: 'config' },
                                             'reportes': { icon: LayoutDashboard, label: 'Reportes', tab: 'reportes', condition: enabledModules.length > 0 },
                                             'aportes': { icon: Wallet, label: 'Aportes', tab: 'aportes', condition: enabledModules.includes('fees') },
-                                            'pagos': { icon: CreditCard, label: 'Pagos', tab: 'pagos', condition: enabledModules.includes('fees') },
+                                            'pagos': { icon: CreditCard, label: 'Caja', tab: 'pagos', condition: enabledModules.includes('fees') },
                                             'prestamos': { icon: Banknote, label: 'Préstamos', tab: 'prestamos', condition: enabledModules.includes('loans') },
                                             'actividad-extra': { icon: PartyPopper, label: 'Actividad Extra', tab: 'actividad-extra', condition: enabledModules.includes('extraActivity') },
                                             'notificaciones': { icon: Bell, label: 'Notificaciones', tab: 'notificaciones', condition: enabledModules.includes('fees') },

@@ -44,6 +44,9 @@ export default function PagosTab({
     setFineExplanation,
 }: PagosTabProps) {
     const [searchQuery, setSearchQuery] = useState('');
+    // Selector de concepto de la "Caja": filtra la tabla de pendientes por área
+    // (aportes / préstamos / actividad extra) sin salir de la vista unificada.
+    const [conceptFilter, setConceptFilter] = useState<'all' | 'aportes' | 'prestamos' | 'actividad'>('all');
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [showEventsModal, setShowEventsModal] = useState(false);
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
@@ -238,11 +241,18 @@ export default function PagosTab({
             });
         });
 
-        // Filter by search
+        // Filter by search + concepto seleccionado
         const lowerQuery = searchQuery.toLowerCase();
-        const filtered = searchQuery
-            ? rows.filter(r => r.memberName.toLowerCase().includes(lowerQuery))
-            : rows;
+        const typeConcept = (type: string): 'aportes' | 'prestamos' | 'actividad' => {
+            if (type === 'loan_payment' || type === 'loan_capital' || type === 'loan_interest') return 'prestamos';
+            if (type === 'extra_activity') return 'actividad';
+            return 'aportes'; // fee, agasajo, adminFee, fine
+        };
+        const filtered = rows.filter(r => {
+            if (conceptFilter !== 'all' && typeConcept(r.type) !== conceptFilter) return false;
+            if (searchQuery && !r.memberName.toLowerCase().includes(lowerQuery)) return false;
+            return true;
+        });
 
         // Sort: group by member name, then by type order
         const typeOrder: Record<string, number> = {
@@ -260,7 +270,7 @@ export default function PagosTab({
         });
 
         return filtered;
-    }, [members, searchQuery, selectedMonthDate, loans]);
+    }, [members, searchQuery, conceptFilter, selectedMonthDate, loans]);
 
     // Roster completo: a diferencia de antes (solo miembros con algo pendiente), ahora
     // se agrupa TODO el roster -- un miembro sin cargos pendientes aparece con `rows: []`
@@ -369,9 +379,9 @@ export default function PagosTab({
                     <div>
                         <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
                             <CreditCard className="w-8 h-8 text-emerald-600" />
-                            Gestión de Pagos
+                            Caja del Grupo
                         </h2>
-                        <p className="text-slate-500 font-medium mt-1">Visualiza los valores pendientes de aportes y préstamos del mes seleccionado</p>
+                        <p className="text-slate-500 font-medium mt-1">Cobros y valores pendientes de aportes, préstamos y actividad extra del mes seleccionado</p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4">
@@ -401,6 +411,26 @@ export default function PagosTab({
                                 Eventos
                             </button>
                         </div>
+                    </div>
+
+                    {/* Selector de concepto -- filtra la tabla de pendientes por área */}
+                    <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl w-fit">
+                        {([
+                            { key: 'all', label: 'Todos' },
+                            { key: 'aportes', label: 'Aportes' },
+                            { key: 'prestamos', label: 'Préstamos' },
+                            { key: 'actividad', label: 'Actividad Extra' },
+                        ] as const).map(opt => (
+                            <button
+                                key={opt.key}
+                                onClick={() => setConceptFilter(opt.key)}
+                                className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${conceptFilter === opt.key
+                                    ? 'bg-white text-emerald-700 shadow-sm'
+                                    : 'text-slate-500 hover:text-slate-800'}`}
+                            >
+                                {opt.label}
+                            </button>
+                        ))}
                     </div>
                 </div>
             </div>
