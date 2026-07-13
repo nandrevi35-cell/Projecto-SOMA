@@ -7,7 +7,8 @@ import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
 import DismissReceiptModal from './DismissReceiptModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper } from 'lucide-react';
+import GenerateFeesModal from '@/components/admin/GenerateFeesModal';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper, Plus } from 'lucide-react';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -29,6 +30,9 @@ interface PagosTabProps {
     navigateMonth: (direction: 'prev' | 'next') => void;
     getAvatarColor: (first: string, last: string) => string;
     setFineExplanation: (exp: any) => void;
+    // Roster crudo (group.members) para el modal de generar cuotas -- mismo shape que usa AportesTab.
+    rosterMembers?: any[];
+    handleGenerateFees?: (data: any) => void;
 }
 
 export default function PagosTab({
@@ -43,6 +47,8 @@ export default function PagosTab({
     navigateMonth,
     getAvatarColor,
     setFineExplanation,
+    rosterMembers,
+    handleGenerateFees,
 }: PagosTabProps) {
     const router = useRouter();
     const pathname = usePathname();
@@ -54,6 +60,8 @@ export default function PagosTab({
     // Selector de concepto de la "Caja": filtra la tabla de pendientes por área
     // (aportes / préstamos / actividad extra) sin salir de la vista unificada.
     const [conceptFilter, setConceptFilter] = useState<'all' | 'aportes' | 'prestamos' | 'actividad'>('all');
+    // Generar cuotas en el sitio (mismo modal que Aportes) sin salir de Caja.
+    const [showGenerateFeesModal, setShowGenerateFeesModal] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [showEventsModal, setShowEventsModal] = useState(false);
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
@@ -444,6 +452,15 @@ export default function PagosTab({
                         {/* Accesos de gestión -- llevan a las vistas de definir/generar
                             (antes pestañas). Se muestran según el concepto y los módulos activos. */}
                         <div className="flex flex-wrap items-center gap-2">
+                            {(conceptFilter === 'all' || conceptFilter === 'aportes') && groupConfig?.fees?.enabled && handleGenerateFees && rosterMembers && (
+                                <button
+                                    onClick={() => setShowGenerateFeesModal(true)}
+                                    className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-4 py-2 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95"
+                                >
+                                    <Plus className="w-4 h-4" />
+                                    Generar cuotas
+                                </button>
+                            )}
                             {(conceptFilter === 'all' || conceptFilter === 'aportes') && groupConfig?.fees?.enabled && (
                                 <button
                                     onClick={() => goToTab('aportes')}
@@ -793,6 +810,23 @@ export default function PagosTab({
                 onConfirm={handleDismissReceipt}
                 submitting={dismissing}
             />
+
+            {/* Generar cuotas desde Caja -- mismo componente y props que AportesTab. */}
+            {rosterMembers && handleGenerateFees && showGenerateFeesModal && (
+                <GenerateFeesModal
+                    key="generate-fees-modal-caja"
+                    isOpen={showGenerateFeesModal}
+                    onClose={() => setShowGenerateFeesModal(false)}
+                    onGenerate={(selectedMembers, selectedMonths) => handleGenerateFees({
+                        memberIds: selectedMembers,
+                        periods: selectedMonths
+                    })}
+                    members={rosterMembers}
+                    frequency="monthly"
+                    existingCharges={fees}
+                    currentDate={currentTime}
+                />
+            )}
 
         </div>
     );
