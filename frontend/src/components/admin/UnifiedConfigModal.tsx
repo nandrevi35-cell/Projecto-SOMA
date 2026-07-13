@@ -20,7 +20,9 @@ const TAB_ICONS: Record<string, any> = {
 };
 
 export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSave, saving }: UnifiedConfigModalProps) {
-    const FINANCIAL_MODULE_KEYS = ['fees', 'agasajo', 'adminFee'];
+    // Todos los módulos del grupo se configuran desde este único modal (antes
+    // Préstamos y Actividad Extra usaban el ModuleConfigModal por separado).
+    const FINANCIAL_MODULE_KEYS = ['fees', 'agasajo', 'loans', 'adminFee', 'extraActivity'];
     const financialModules = Object.entries(MODULES).filter(([key]) => FINANCIAL_MODULE_KEYS.includes(key));
     const [localConfig, setLocalConfig] = useState(groupConfig || {});
     const [activeTab, setActiveTab] = useState<string>(FINANCIAL_MODULE_KEYS[0]);
@@ -32,7 +34,12 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
     const simulation = useMemo(() => {
         const activeModuleConfig = localConfig[activeTab] || {};
         const isEnabled = activeModuleConfig.enabled;
-        if (!isEnabled || (activeTab === 'adminFee')) return null;
+        // La proyección en vivo se basa en un monto fijo de cuota (`amount`). adminFee no
+        // cobra multa; préstamos (multa sobre el interés de cada préstamo) y actividad
+        // extra (monto por actividad) no tienen un `amount` fijo en su config, así que su
+        // proyección sería sobre base $0 y engañosa -- se omite el panel para esos módulos.
+        const MODULES_WITHOUT_FIXED_BASE = ['adminFee', 'loans', 'extraActivity'];
+        if (!isEnabled || MODULES_WITHOUT_FIXED_BASE.includes(activeTab)) return null;
 
         // Base amount for simulation
         const baseForFine = parseFloat(activeModuleConfig.amount) || 0;
@@ -135,7 +142,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                     {/* Sidebar Tabs */}
                     <div className="w-64 bg-slate-50 border-r border-slate-100 overflow-y-auto p-4 space-y-2 z-10 shrink-0 hidden md:block">
                         <div className="mb-6 mt-2 ml-2">
-                            <span className="text-[10px] uppercase font-black text-slate-400 tracking-widest">Aportes y Pagos</span>
+                            <span className="text-[10px] uppercase font-black text-slate-400 tracking-widest">Módulos del Grupo</span>
                         </div>
                         {financialModules.map(([key, module]) => {
                             const Icon = module.icon;
@@ -173,7 +180,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                         {/* Header */}
                         <div className="px-8 py-6 border-b border-slate-100 flex items-center justify-between bg-white relative z-10 shrink-0">
                             <div>
-                                <h3 className="text-2xl font-bold text-slate-800 tracking-tight">Gestión de Aportes</h3>
+                                <h3 className="text-2xl font-bold text-slate-800 tracking-tight">Configuración del Grupo</h3>
                                 <p className="text-slate-500 text-sm mt-1 font-medium">Gestiona todos los parámetros de tu grupo.</p>
                             </div>
                             {(!simulation || activeModuleConfig.fineType === 'none') && (

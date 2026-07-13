@@ -290,6 +290,7 @@ export default function MemberPaymentPanel({
             'adminFee': 'Gestión', 'admin': 'Gestión', 'Gestión': 'Gestión',
             'loan_payment': 'Préstamo',
             'loan_capital': 'Capital Préstamo', 'loan_interest': 'Interés Préstamo',
+            'extra_activity': 'Actividad',
             'fine': 'Multa',
         };
         return labels[type] || type;

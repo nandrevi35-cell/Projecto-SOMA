@@ -6,7 +6,7 @@ import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
 import DismissReceiptModal from './DismissReceiptModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw } from 'lucide-react';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper } from 'lucide-react';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -52,7 +52,7 @@ export default function PagosTab({
     // Local fine explanation for this tab's own modal
     const [localFineExplanation, setLocalFineExplanation] = useState<any>(null);
     // Monthly collection summary from voucher data
-    const [monthlySummary, setMonthlySummary] = useState({ cuotas: 0, gestion: 0, agasajo: 0, capital: 0, interes: 0, multas: 0 });
+    const [monthlySummary, setMonthlySummary] = useState({ cuotas: 0, gestion: 0, agasajo: 0, capital: 0, interes: 0, actividad: 0, multas: 0 });
     const [collectionsRefresh, setCollectionsRefresh] = useState(0);
 
     // Descarte auditable de un comprobante detectado por error (duplicado, ilegible, de
@@ -146,6 +146,7 @@ export default function PagosTab({
             case 'loan_payment': return 'Préstamo';
             case 'loan_capital': return 'Capital Préstamo';
             case 'loan_interest': return 'Interés Préstamo';
+            case 'extra_activity': return 'Actividad';
             case 'fine': return 'Multa';
             default: return type;
         }
@@ -249,6 +250,7 @@ export default function PagosTab({
             'agasajo': 1, 'Agasajo': 1,
             'adminFee': 2, 'admin_fee': 2, 'Gestión': 2,
             'loan_payment': 3, 'loan_capital': 3, 'loan_interest': 3,
+            'extra_activity': 4,
         };
 
         filtered.sort((a, b) => {
@@ -317,7 +319,7 @@ export default function PagosTab({
                 if (!res.ok) return;
                 const rows: { type: string; total_paid: string; total_fines: string; payment_count: string }[] = await res.json();
 
-                const summary = { cuotas: 0, gestion: 0, agasajo: 0, capital: 0, interes: 0, multas: 0 };
+                const summary = { cuotas: 0, gestion: 0, agasajo: 0, capital: 0, interes: 0, actividad: 0, multas: 0 };
 
                 rows.forEach(row => {
                     const paid = Number(row.total_paid || 0);
@@ -339,6 +341,9 @@ export default function PagosTab({
                         case 'loan_interest':
                             summary.interes += paid;
                             break;
+                        case 'extra_activity':
+                            summary.actividad += paid;
+                            break;
                         case 'fine':
                             summary.multas += paid;
                             break;
@@ -354,7 +359,7 @@ export default function PagosTab({
         fetchCollections();
     }, [groupId, selectedMonthString, collectionsRefresh]);
 
-    const totalCollected = monthlySummary.cuotas + monthlySummary.gestion + monthlySummary.agasajo + monthlySummary.capital + monthlySummary.interes + monthlySummary.multas;
+    const totalCollected = monthlySummary.cuotas + monthlySummary.gestion + monthlySummary.agasajo + monthlySummary.capital + monthlySummary.interes + monthlySummary.actividad + monthlySummary.multas;
 
     return (
         <div className="space-y-6">
@@ -412,13 +417,14 @@ export default function PagosTab({
                         <span className="text-lg font-black text-emerald-700">${totalCollected.toFixed(2)}</span>
                     </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-x divide-slate-100">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 divide-x divide-slate-100">
                     {[
                         { label: 'Cuotas', value: monthlySummary.cuotas, icon: DollarSign, color: 'emerald' },
                         { label: 'Gestión', value: monthlySummary.gestion, icon: Briefcase, color: 'slate' },
                         { label: 'Agasajo', value: monthlySummary.agasajo, icon: Gift, color: 'violet' },
                         { label: 'Capital', value: monthlySummary.capital, icon: Landmark, color: 'blue' },
                         { label: 'Interés', value: monthlySummary.interes, icon: Percent, color: 'amber' },
+                        { label: 'Actividad', value: monthlySummary.actividad, icon: PartyPopper, color: 'teal' },
                         { label: 'Multas', value: monthlySummary.multas, icon: AlertTriangle, color: 'rose' },
                     ].map((item) => {
                         const Icon = item.icon;
@@ -428,6 +434,7 @@ export default function PagosTab({
                             violet: { bg: 'bg-violet-50', icon: 'text-violet-500', text: 'text-violet-700', label: 'text-violet-600' },
                             blue: { bg: 'bg-blue-50', icon: 'text-blue-500', text: 'text-blue-700', label: 'text-blue-600' },
                             amber: { bg: 'bg-amber-50', icon: 'text-amber-500', text: 'text-amber-700', label: 'text-amber-600' },
+                            teal: { bg: 'bg-teal-50', icon: 'text-teal-500', text: 'text-teal-700', label: 'text-teal-600' },
                             rose: { bg: 'bg-rose-50', icon: 'text-rose-500', text: 'text-rose-700', label: 'text-rose-600' },
                         };
                         const colors = colorMap[item.color];
@@ -612,6 +619,7 @@ export default function PagosTab({
                                                                             'agasajo': 'agasajo', 'Agasajo': 'agasajo',
                                                                             'adminFee': 'adminFee', 'admin_fee': 'adminFee',
                                                                             'loan_payment': 'loans', 'loan_interest': 'loans',
+                                                                            'extra_activity': 'extraActivity',
                                                                         };
                                                                         const configKey = configKeyMap[row.type] || 'fees';
                                                                         setLocalFineExplanation({
