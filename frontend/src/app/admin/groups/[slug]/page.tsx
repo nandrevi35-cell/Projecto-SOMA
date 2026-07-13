@@ -212,6 +212,7 @@ export default function GroupDetailPage() {
                         <PagosTab
                             fees={fees}
                             members={sortedMembers as any}
+                            rosterMembers={group.members}
                             groupConfig={groupConfig}
                             currentTime={currentTime}
                             groupId={group.id}
@@ -221,6 +222,7 @@ export default function GroupDetailPage() {
                             navigateMonth={navigateMonth}
                             getAvatarColor={getAvatarColor}
                             setFineExplanation={setFineExplanation}
+                            handleGenerateFees={handleGenerateFees}
                         />
                     ) : activeTab === 'prestamos' ? (
                         <LoansTab
