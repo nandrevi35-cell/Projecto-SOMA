@@ -3,14 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { LogOut, LayoutDashboard, Users, Wallet, Banknote, LayoutGrid } from 'lucide-react';
+import { LogOut, LayoutDashboard, Users, LayoutGrid } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
     const pathname = usePathname();
     const router = useRouter();
     const [isMobile, setIsMobile] = useState(false);
-    const [groupConfig, setGroupConfig] = useState<any>(null);
 
     // Check if we are inside a group
     // Path structure: /groups/[slug]
@@ -31,26 +30,6 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
         return () => window.removeEventListener('resize', checkMobile);
     }, [setCollapsed]);
 
-    // Fetch group config when in group context
-    useEffect(() => {
-        if (isGroupContext && groupSlug) {
-            const fetchConfig = async () => {
-                try {
-                    const res = await fetch(`/api/user/groups/${groupSlug}/member-view`);
-                    if (res.ok) {
-                        const data = await res.json();
-                        setGroupConfig(data.modules_config || {});
-                    }
-                } catch (error) {
-                    console.error('Error fetching group config for sidebar:', error);
-                }
-            };
-            fetchConfig();
-        } else {
-            setGroupConfig(null);
-        }
-    }, [isGroupContext, groupSlug]);
-
     const handleLogout = async () => {
         try {
             await fetch('/api/auth/logout', { method: 'POST' });
@@ -65,34 +44,13 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
     let navItems = [];
 
     if (isGroupContext) {
-        // Resumen: vista ejecutiva (landing del grupo)
+        // Resumen: todo el detalle financiero del miembro (ahorro, deuda, préstamos,
+        // vencimientos, matriz anual) vive aquí -- ya no hay páginas separadas.
         navItems.push({
             name: 'Resumen',
             path: `/groups/${groupSlug}`,
             icon: LayoutGrid
         });
-
-        // Aportes: detalle por periodo (cuotas / agasajo / gestión)
-        const hasAportes =
-            groupConfig?.fees?.enabled ||
-            groupConfig?.agasajo?.enabled ||
-            groupConfig?.adminFee?.enabled;
-        if (hasAportes) {
-            navItems.push({
-                name: 'Aportes',
-                path: `/groups/${groupSlug}/pagos`,
-                icon: Wallet
-            });
-        }
-
-        // Préstamos: amortización + progreso
-        if (groupConfig?.loans?.enabled) {
-            navItems.push({
-                name: 'Préstamos',
-                path: `/groups/${groupSlug}/prestamos`,
-                icon: Banknote
-            });
-        }
 
         // Miembros: roster del grupo
         navItems.push({

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { LogOut, LayoutDashboard, Menu, X, ChevronLeft, LayoutGrid, Wallet, Banknote, Users } from 'lucide-react';
+import { LogOut, LayoutDashboard, Menu, X, ChevronLeft, LayoutGrid, Users } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function MobileHeader() {
@@ -69,8 +69,6 @@ export default function MobileHeader() {
                                 <>
                                     {[
                                         { name: 'Resumen', path: `/groups/${groupSlug}`, icon: LayoutGrid, exact: true },
-                                        { name: 'Aportes', path: `/groups/${groupSlug}/pagos`, icon: Wallet, exact: false },
-                                        { name: 'Préstamos', path: `/groups/${groupSlug}/prestamos`, icon: Banknote, exact: false },
                                         { name: 'Miembros', path: `/groups/${groupSlug}/miembros`, icon: Users, exact: false },
                                     ].map((item) => {
                                         const active = item.exact ? pathname === item.path : pathname.startsWith(item.path);
