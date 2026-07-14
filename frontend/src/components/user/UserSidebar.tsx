@@ -36,7 +36,7 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
         if (isGroupContext && groupSlug) {
             const fetchConfig = async () => {
                 try {
-                    const res = await fetch(`/api/admin/groups/${groupSlug}`);
+                    const res = await fetch(`/api/user/groups/${groupSlug}/member-view`);
                     if (res.ok) {
                         const data = await res.json();
                         setGroupConfig(data.modules_config || {});

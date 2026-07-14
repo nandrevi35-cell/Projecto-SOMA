@@ -43,7 +43,7 @@ export default function UserGroupMembersPage() {
         if (!params.slug) return;
         (async () => {
             try {
-                const res = await fetch(`/api/admin/groups/${params.slug}`);
+                const res = await fetch(`/api/user/groups/${params.slug}/member-view`);
                 if (res.ok) setGroup(await res.json());
             } finally {
                 setLoading(false);
