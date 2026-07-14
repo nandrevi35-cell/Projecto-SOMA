@@ -141,25 +141,36 @@ export function enrichAll(raw: RawCharge[], groupConfig: any, currentTime: Date)
 // ── KPIs ────────────────────────────────────────────────────────────────────
 export interface MemberKpis {
     ahorroTotal: number;     // fee + agasajo efectivamente pagados
+    ahorroCuotas: number;    // solo cuotas mensuales pagadas
+    ahorroAgasajo: number;   // solo agasajo pagado
     deudaPendiente: number;  // base + multa viva de todo lo abierto
+    deudaBase: number;       // solo base (sin multa)
+    deudaMulta: number;      // solo multa viva
     saldoPrestamo: number;   // capital + interés de préstamo aún pendiente
+    prestamoCapital: number; // solo capital pendiente
+    prestamoInteres: number; // solo interés pendiente
     cumplimiento: number;    // % de cargos ya vencidos que están pagados (0-100)
     proximoVencimiento: EnrichedCharge | null;
     enMora: number;          // # de cargos en mora
 }
 
 export function computeKpis(charges: EnrichedCharge[], currentTime: Date): MemberKpis {
-    const ahorroTotal = round2(
-        charges.filter((c) => SAVINGS_TYPES.has(String(c.type))).reduce((s, c) => s + c.paidNum, 0),
+    const ahorroCuotas = round2(charges.filter((c) => c.type === 'fee').reduce((s, c) => s + c.paidNum, 0));
+    const ahorroAgasajo = round2(charges.filter((c) => c.type === 'agasajo').reduce((s, c) => s + c.paidNum, 0));
+    const ahorroTotal = round2(ahorroCuotas + ahorroAgasajo);
+
+    const open = charges.filter((c) => c.liveStatus !== 'paid');
+    const deudaBase = round2(open.reduce((s, c) => s + c.pendingBase, 0));
+    const deudaMulta = round2(open.reduce((s, c) => s + c.fine, 0));
+    const deudaPendiente = round2(deudaBase + deudaMulta);
+
+    const prestamoCapital = round2(
+        open.filter((c) => c.type === 'loan_capital' || c.type === 'loan_payment').reduce((s, c) => s + c.pendingBase, 0),
     );
-    const deudaPendiente = round2(
-        charges.filter((c) => c.liveStatus !== 'paid').reduce((s, c) => s + c.totalPending, 0),
+    const prestamoInteres = round2(
+        open.filter((c) => c.type === 'loan_interest').reduce((s, c) => s + c.pendingBase, 0),
     );
-    const saldoPrestamo = round2(
-        charges
-            .filter((c) => LOAN_TYPES.has(String(c.type)) && c.liveStatus !== 'paid')
-            .reduce((s, c) => s + c.pendingBase, 0),
-    );
+    const saldoPrestamo = round2(prestamoCapital + prestamoInteres);
 
     // Cumplimiento: de los cargos cuya fecha ya venció, cuántos están pagados.
     const dueSoFar = charges.filter((c) => new Date(c.due_date) <= currentTime);
@@ -167,13 +178,16 @@ export function computeKpis(charges: EnrichedCharge[], currentTime: Date): Membe
     const cumplimiento = dueSoFar.length > 0 ? Math.round((paidOfDue / dueSoFar.length) * 100) : 100;
 
     const proximoVencimiento =
-        charges
-            .filter((c) => c.liveStatus !== 'paid')
-            .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())[0] || null;
+        open.sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())[0] || null;
 
     const enMora = charges.filter((c) => c.liveStatus === 'overdue').length;
 
-    return { ahorroTotal, deudaPendiente, saldoPrestamo, cumplimiento, proximoVencimiento, enMora };
+    return {
+        ahorroTotal, ahorroCuotas, ahorroAgasajo,
+        deudaPendiente, deudaBase, deudaMulta,
+        saldoPrestamo, prestamoCapital, prestamoInteres,
+        cumplimiento, proximoVencimiento, enMora,
+    };
 }
 
 // ── Crecimiento del ahorro (acumulado por periodo) ──────────────────────────
@@ -199,27 +213,94 @@ export function savingsSeries(charges: EnrichedCharge[]): SavingsPoint[] {
     });
 }
 
+// Serie apilada del ahorro diferenciando cuota vs agasajo (acumulado por concepto).
+export interface StackedSavingsPoint {
+    period: string;
+    label: string;
+    cuota: number;          // pagado en cuotas ese mes
+    agasajo: number;        // pagado en agasajo ese mes
+    cumCuota: number;
+    cumAgasajo: number;
+    cumTotal: number;
+}
+
+export function savingsSeriesStacked(charges: EnrichedCharge[]): StackedSavingsPoint[] {
+    const byPeriod = new Map<string, { cuota: number; agasajo: number }>();
+    for (const c of charges) {
+        if (c.paidNum <= 0) continue;
+        if (c.type !== 'fee' && c.type !== 'agasajo') continue;
+        const cur = byPeriod.get(c.period) || { cuota: 0, agasajo: 0 };
+        if (c.type === 'fee') cur.cuota = round2(cur.cuota + c.paidNum);
+        else cur.agasajo = round2(cur.agasajo + c.paidNum);
+        byPeriod.set(c.period, cur);
+    }
+    const periods = Array.from(byPeriod.keys()).sort();
+    let cc = 0, ca = 0;
+    return periods.map((p) => {
+        const v = byPeriod.get(p)!;
+        cc = round2(cc + v.cuota); ca = round2(ca + v.agasajo);
+        return { period: p, label: periodLabel(p), cuota: v.cuota, agasajo: v.agasajo, cumCuota: cc, cumAgasajo: ca, cumTotal: round2(cc + ca) };
+    });
+}
+
+// ── Desglose por concepto (todo diferenciado en un solo lugar) ──────────────
+export interface ConceptStat {
+    key: ConceptKey;
+    label: string;
+    color: string;
+    paid: number;     // efectivamente pagado
+    pending: number;  // base pendiente
+    fine: number;     // multa viva acumulada en este concepto
+    count: number;    // # de cargos
+    total: number;    // monto total emitido (amount)
+}
+
+export function conceptBreakdown(charges: EnrichedCharge[]): ConceptStat[] {
+    const map = new Map<ConceptKey, ConceptStat>();
+    const ensure = (k: ConceptKey): ConceptStat => {
+        let s = map.get(k);
+        if (!s) { s = { key: k, label: CONCEPTS[k].label, color: CONCEPTS[k].color, paid: 0, pending: 0, fine: 0, count: 0, total: 0 }; map.set(k, s); }
+        return s;
+    };
+    for (const c of charges) {
+        const s = ensure(c.conceptKey);
+        s.count += 1;
+        s.paid = round2(s.paid + c.paidNum);
+        s.total = round2(s.total + c.amountNum);
+        if (c.liveStatus !== 'paid') s.pending = round2(s.pending + c.pendingBase);
+        s.fine = round2(s.fine + c.fine);
+    }
+    return CONCEPT_ORDER.filter((k) => map.has(k)).map((k) => map.get(k)!);
+}
+
 // ── Composición de la deuda pendiente por concepto ──────────────────────────
 export interface CompositionSlice {
     key: ConceptKey;
     label: string;
     color: string;
     amount: number;
+    count: number;
 }
 
 export function pendingComposition(charges: EnrichedCharge[]): CompositionSlice[] {
     const byConcept = new Map<ConceptKey, number>();
+    const counts = new Map<ConceptKey, number>();
     for (const c of charges) {
         if (c.liveStatus === 'paid') continue;
         // La base pendiente va a su concepto; la multa viva va al bucket "fine".
         byConcept.set(c.conceptKey, round2((byConcept.get(c.conceptKey) || 0) + c.pendingBase));
-        if (c.fine > 0) byConcept.set('fine', round2((byConcept.get('fine') || 0) + c.fine));
+        counts.set(c.conceptKey, (counts.get(c.conceptKey) || 0) + 1);
+        if (c.fine > 0) {
+            byConcept.set('fine', round2((byConcept.get('fine') || 0) + c.fine));
+            counts.set('fine', (counts.get('fine') || 0) + 1);
+        }
     }
     return CONCEPT_ORDER.filter((k) => (byConcept.get(k) || 0) > 0).map((k) => ({
         key: k,
         label: CONCEPTS[k].label,
         color: CONCEPTS[k].color,
         amount: byConcept.get(k) || 0,
+        count: counts.get(k) || 0,
     }));
 }
 

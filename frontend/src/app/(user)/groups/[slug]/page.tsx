@@ -8,10 +8,11 @@ import {
     Coins, Percent, CheckCircle2, ArrowRight, Calendar,
 } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
-import { fmtMoney2 } from '@/lib/memberFinance';
-import KpiTile from '@/components/user/resumen/KpiTile';
+import { fmtMoney2, CONCEPTS } from '@/lib/memberFinance';
+import KpiTile, { KpiBreakdownItem } from '@/components/user/resumen/KpiTile';
 import SavingsChart from '@/components/user/resumen/SavingsChart';
 import CompositionBar from '@/components/user/resumen/CompositionBar';
+import ConceptBreakdown from '@/components/user/resumen/ConceptBreakdown';
 import AnnualMatrix from '@/components/user/resumen/AnnualMatrix';
 import UpcomingTable from '@/components/user/resumen/UpcomingTable';
 import LoanCard from '@/components/user/resumen/LoanCard';
@@ -20,7 +21,7 @@ const ICON_MAP: any = { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2
 
 export default function UserGroupResumenPage() {
     const {
-        slug, loading, error, group, kpis, savings, composition,
+        slug, loading, error, group, kpis, savingsStacked, composition, breakdown,
         years, year, setYear, matrix, loanViews, charges,
     } = useMemberFinance();
 
@@ -38,6 +39,20 @@ export default function UserGroupResumenPage() {
     const Icon = ICON_MAP[group?.icon || 'PiggyBank'] || PiggyBank;
     const activeLoan = loanViews.find((l) => l.remaining > 0) || loanViews[0];
 
+    // Desgloses de cada KPI (nada mezclado en un solo número).
+    const ahorroBd: KpiBreakdownItem[] = [
+        { label: 'Cuotas', value: fmtMoney2(kpis.ahorroCuotas), color: CONCEPTS.fee.color },
+        ...(kpis.ahorroAgasajo > 0 ? [{ label: 'Agasajo', value: fmtMoney2(kpis.ahorroAgasajo), color: CONCEPTS.agasajo.color }] : []),
+    ];
+    const deudaBd: KpiBreakdownItem[] = kpis.deudaPendiente > 0 ? [
+        { label: 'Base', value: fmtMoney2(kpis.deudaBase), color: '#94a3b8' },
+        ...(kpis.deudaMulta > 0 ? [{ label: 'Multa', value: fmtMoney2(kpis.deudaMulta), color: CONCEPTS.fine.color }] : []),
+    ] : [];
+    const prestamoBd: KpiBreakdownItem[] = kpis.saldoPrestamo > 0 ? [
+        { label: 'Capital', value: fmtMoney2(kpis.prestamoCapital), color: CONCEPTS.capital.color },
+        ...(kpis.prestamoInteres > 0 ? [{ label: 'Interés', value: fmtMoney2(kpis.prestamoInteres), color: CONCEPTS.interest.color }] : []),
+    ] : [];
+
     return (
         <div className="p-4 md:p-8 max-w-[1200px] mx-auto space-y-6 md:space-y-8">
             {/* Banner */}
@@ -54,15 +69,15 @@ export default function UserGroupResumenPage() {
                 </div>
             </div>
 
-            {/* KPIs */}
+            {/* KPIs — cada uno desglosado en sus conceptos */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-                <KpiTile label="Ahorro total" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald" hint="Cuotas y agasajos pagados" hintTone="good" />
+                <KpiTile label="Ahorro total" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald" breakdown={ahorroBd} />
                 <KpiTile label="Deuda pendiente" value={fmtMoney2(kpis.deudaPendiente)} icon={Coins} tone="amber"
-                    hint={kpis.enMora > 0 ? `${kpis.enMora} en mora` : 'Incluye multas'} hintTone={kpis.enMora > 0 ? 'danger' : 'default'} />
+                    breakdown={deudaBd} hint="Sin deudas pendientes" hintTone="good" />
                 <KpiTile label="Saldo préstamo" value={fmtMoney2(kpis.saldoPrestamo)} icon={Banknote} tone="blue"
-                    hint={kpis.saldoPrestamo > 0 ? 'Capital + interés por pagar' : 'Sin préstamos activos'} />
+                    breakdown={prestamoBd} hint="Sin préstamos activos" />
                 <KpiTile label="Cumplimiento" value={`${kpis.cumplimiento}%`} icon={Percent} tone="slate"
-                    hint="Cargos vencidos pagados" hintTone={kpis.cumplimiento >= 80 ? 'good' : 'danger'} />
+                    hint={kpis.enMora > 0 ? `${kpis.enMora} ${kpis.enMora === 1 ? 'cargo' : 'cargos'} en mora` : 'Cargos vencidos pagados'} hintTone={kpis.enMora > 0 ? 'danger' : 'good'} />
             </div>
 
             {/* Próximo vencimiento destacado */}
@@ -87,9 +102,12 @@ export default function UserGroupResumenPage() {
 
             {/* Ahorro + Composición */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <SavingsChart points={savings} />
+                <SavingsChart points={savingsStacked} />
                 <CompositionBar slices={composition} />
             </div>
+
+            {/* Desglose por concepto (máxima especificidad) */}
+            <ConceptBreakdown stats={breakdown} />
 
             {/* Préstamo destacado */}
             {activeLoan && (
