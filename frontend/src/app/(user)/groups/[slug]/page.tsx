@@ -1,14 +1,13 @@
 "use client";
 
 import React from 'react';
-import Link from 'next/link';
 import {
     PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase,
     TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck,
-    Coins, Percent, CheckCircle2, ArrowRight, Calendar,
+    Coins, Percent, CheckCircle2, Calendar,
 } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
-import { fmtMoney2, LOAN_CONCEPT_KEYS } from '@/lib/memberFinance';
+import { fmtMoney2, CONCEPTS, LOAN_CONCEPT_KEYS } from '@/lib/memberFinance';
 import KpiTile from '@/components/user/resumen/KpiTile';
 import SavingsChart from '@/components/user/resumen/SavingsChart';
 import CompositionBar from '@/components/user/resumen/CompositionBar';
@@ -20,7 +19,7 @@ const ICON_MAP: any = { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2
 
 export default function UserGroupResumenPage() {
     const {
-        slug, loading, error, group, kpis, savingsStacked, composition,
+        loading, error, group, kpis, savingsStacked, composition,
         years, year, setYear, matrix, loanViews, charges,
     } = useMemberFinance();
 
@@ -36,7 +35,6 @@ export default function UserGroupResumenPage() {
     if (error) return <div className="min-h-screen flex items-center justify-center text-rose-500 font-bold p-8">{error}</div>;
 
     const Icon = ICON_MAP[group?.icon || 'PiggyBank'] || PiggyBank;
-    const activeLoan = loanViews.find((l) => l.remaining > 0) || loanViews[0];
 
     // La deuda se separa en dos buckets disjuntos (aportes vs préstamo). El desglose
     // fino por concepto vive UNA sola vez, abajo en "Lo que debo" -- las tarjetas solo
@@ -88,12 +86,13 @@ export default function UserGroupResumenPage() {
                             {kpis.proximoVencimiento.liveStatus === 'overdue' ? 'Pago vencido' : 'Tu próximo pago'}
                         </p>
                         <p className="font-black text-slate-900 truncate">
-                            {fmtMoney2(kpis.proximoVencimiento.totalPending)} · vence el {new Date(kpis.proximoVencimiento.due_date).toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}
+                            {CONCEPTS[kpis.proximoVencimiento.conceptKey].label} · {fmtMoney2(kpis.proximoVencimiento.totalPending)}
                         </p>
                     </div>
-                    <Link href={`/groups/${slug}/pagos`} className="shrink-0 inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-4 py-2.5 rounded-xl transition">
-                        Ver aportes <ArrowRight className="w-4 h-4" />
-                    </Link>
+                    <div className="shrink-0 text-right">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">Vence</p>
+                        <p className="font-black text-slate-900">{new Date(kpis.proximoVencimiento.due_date).toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}</p>
+                    </div>
                 </div>
             )}
 
@@ -103,18 +102,11 @@ export default function UserGroupResumenPage() {
                 <CompositionBar slices={composition} />
             </div>
 
-            {/* Préstamo destacado */}
-            {activeLoan && (
-                <div>
-                    <div className="flex items-center justify-between mb-3">
-                        <h2 className="text-lg font-black text-slate-800">Mi préstamo</h2>
-                        {loanViews.length > 1 && (
-                            <Link href={`/groups/${slug}/prestamos`} className="text-sm font-bold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1">
-                                Ver los {loanViews.length} <ArrowRight className="w-4 h-4" />
-                            </Link>
-                        )}
-                    </div>
-                    <LoanCard loan={activeLoan} compact />
+            {/* Préstamos con amortización completa */}
+            {loanViews.length > 0 && (
+                <div className="space-y-4">
+                    <h2 className="text-lg font-black text-slate-800">{loanViews.length > 1 ? 'Mis préstamos' : 'Mi préstamo'}</h2>
+                    {loanViews.map((loan) => <LoanCard key={loan.id} loan={loan} />)}
                 </div>
             )}
 
