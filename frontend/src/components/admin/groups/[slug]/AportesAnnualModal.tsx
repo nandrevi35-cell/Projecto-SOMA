@@ -93,6 +93,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
                     members={members}
                     fees={fees}
                     chargeTypes={APORTES_TYPES}
+                    conceptLabel="Aportes"
                     groupConfig={groupConfig}
                     currentTime={currentTime}
                     getAvatarColor={getAvatarColor}

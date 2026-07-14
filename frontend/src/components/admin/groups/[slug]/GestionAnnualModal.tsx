@@ -44,6 +44,7 @@ export default function GestionAnnualModal({
                 members={members}
                 fees={fees}
                 chargeTypes={GESTION_TYPES}
+                conceptLabel="Gestión"
                 groupConfig={groupConfig}
                 currentTime={currentTime}
                 getAvatarColor={getAvatarColor}

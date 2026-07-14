@@ -464,9 +464,38 @@ export default function PagosTab({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        {/* Selector de concepto -- filtra la tabla de pendientes por área */}
-                        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl w-fit">
+                    {/* Vistas anuales por concepto -- protagonistas: abren el modal con la
+                        matriz miembro × mes + las acciones de gestión de cada área. */}
+                    <div className="flex flex-col gap-1.5">
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Vista anual por concepto</span>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            {([
+                                { on: groupConfig?.fees?.enabled, label: 'Aportes', icon: Wallet, onClick: () => setShowAportesModal(true) },
+                                { on: groupConfig?.adminFee?.enabled, label: 'Gestión', icon: Briefcase, onClick: () => setShowGestionModal(true) },
+                                { on: groupConfig?.loans?.enabled, label: 'Préstamos', icon: Landmark, onClick: () => setShowPrestamosModal(true) },
+                                { on: groupConfig?.extraActivity?.enabled, label: 'Actividad Extra', icon: PartyPopper, onClick: () => setShowActividadModal(true) },
+                            ]).filter(b => b.on).map(b => {
+                                const Icon = b.icon;
+                                return (
+                                    <button
+                                        key={b.label}
+                                        onClick={b.onClick}
+                                        className="group flex items-center gap-2.5 bg-white text-slate-700 border border-slate-200 pl-3 pr-4 py-2.5 rounded-2xl font-bold text-sm shadow-sm hover:shadow-md hover:border-emerald-300 hover:text-emerald-700 transition-all active:scale-95"
+                                    >
+                                        <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-100 transition-colors">
+                                            <Icon className="w-4 h-4" />
+                                        </span>
+                                        {b.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {/* Filtro de la tabla del mes (secundario) */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Filtrar tabla</span>
+                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-fit">
                             {([
                                 { key: 'all', label: 'Todos' },
                                 { key: 'aportes', label: 'Aportes' },
@@ -476,54 +505,13 @@ export default function PagosTab({
                                 <button
                                     key={opt.key}
                                     onClick={() => setConceptFilter(opt.key)}
-                                    className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${conceptFilter === opt.key
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${conceptFilter === opt.key
                                         ? 'bg-white text-emerald-700 shadow-sm'
                                         : 'text-slate-500 hover:text-slate-800'}`}
                                 >
                                     {opt.label}
                                 </button>
                             ))}
-                        </div>
-
-                        {/* Vistas anuales por concepto -- abren un modal instantáneo con la
-                            matriz miembro × mes y las acciones de gestión de cada área. */}
-                        <div className="flex flex-wrap items-center gap-2">
-                            {groupConfig?.fees?.enabled && (
-                                <button
-                                    onClick={() => setShowAportesModal(true)}
-                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
-                                >
-                                    <Wallet className="w-4 h-4" />
-                                    Aportes
-                                </button>
-                            )}
-                            {groupConfig?.adminFee?.enabled && (
-                                <button
-                                    onClick={() => setShowGestionModal(true)}
-                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
-                                >
-                                    <Briefcase className="w-4 h-4" />
-                                    Gestión
-                                </button>
-                            )}
-                            {groupConfig?.loans?.enabled && (
-                                <button
-                                    onClick={() => setShowPrestamosModal(true)}
-                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
-                                >
-                                    <Landmark className="w-4 h-4" />
-                                    Préstamos
-                                </button>
-                            )}
-                            {groupConfig?.extraActivity?.enabled && (
-                                <button
-                                    onClick={() => setShowActividadModal(true)}
-                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
-                                >
-                                    <PartyPopper className="w-4 h-4" />
-                                    Actividad Extra
-                                </button>
-                            )}
                         </div>
                     </div>
                 </div>
@@ -541,6 +529,31 @@ export default function PagosTab({
                         <span className="text-lg font-black text-emerald-700">${totalCollected.toFixed(2)}</span>
                     </div>
                 </div>
+
+                {/* Barra de proporción: peso visual de cada concepto sobre el total del mes */}
+                {totalCollected > 0.009 && (
+                    <div className="px-5 pt-4">
+                        <div className="flex h-2.5 w-full rounded-full overflow-hidden bg-slate-100">
+                            {[
+                                { label: 'Cuotas', value: monthlySummary.cuotas, bar: 'bg-emerald-500' },
+                                { label: 'Gestión', value: monthlySummary.gestion, bar: 'bg-slate-400' },
+                                { label: 'Agasajo', value: monthlySummary.agasajo, bar: 'bg-violet-500' },
+                                { label: 'Capital', value: monthlySummary.capital, bar: 'bg-blue-500' },
+                                { label: 'Interés', value: monthlySummary.interes, bar: 'bg-amber-500' },
+                                { label: 'Actividad', value: monthlySummary.actividad, bar: 'bg-teal-500' },
+                                { label: 'Multas', value: monthlySummary.multas, bar: 'bg-rose-500' },
+                            ].filter(s => s.value > 0.009).map(s => (
+                                <div
+                                    key={s.label}
+                                    className={`${s.bar} h-full`}
+                                    style={{ width: `${(s.value / totalCollected) * 100}%` }}
+                                    title={`${s.label}: $${s.value.toFixed(2)} (${((s.value / totalCollected) * 100).toFixed(0)}%)`}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 divide-x divide-slate-100">
                     {[
                         { label: 'Cuotas', value: monthlySummary.cuotas, icon: DollarSign, color: 'emerald' },
