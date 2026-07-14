@@ -424,9 +424,9 @@ export default function PagosTab({
 
     return (
         <div className="space-y-6">
-            {/* Header Actions - Matching AportesTab/LoansTab */}
-            <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6 mb-8 w-full">
-                <div className="flex flex-col gap-4 w-full xl:w-auto">
+            {/* Header Actions */}
+            <div className="flex flex-col gap-5 mb-8 w-full">
+                <div className="flex flex-col gap-4 w-full">
                     <div>
                         <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
                             <CreditCard className="w-8 h-8 text-emerald-600" />
@@ -435,8 +435,8 @@ export default function PagosTab({
                         <p className="text-slate-500 font-medium mt-1">Cobros y valores pendientes de aportes, préstamos y actividad extra del mes seleccionado</p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4">
-                        <div className="relative group w-full sm:w-80">
+                    <div className="flex flex-wrap items-center gap-3 w-full">
+                        <div className="relative group flex-1 min-w-[260px]">
                             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-emerald-500 transition-colors" />
                             <input
                                 type="text"
@@ -446,7 +446,7 @@ export default function PagosTab({
                                 className="w-full pl-12 pr-6 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all shadow-sm"
                             />
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 shrink-0">
                             <button
                                 onClick={() => setShowHistoryModal(true)}
                                 className="flex items-center gap-2 bg-white text-slate-700 hover:text-slate-900 border border-slate-200 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-slate-300 transition-all active:scale-95"
@@ -466,9 +466,9 @@ export default function PagosTab({
 
                     {/* Vistas anuales por concepto -- protagonistas: abren el modal con la
                         matriz miembro × mes + las acciones de gestión de cada área. */}
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1.5 w-full">
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Vista anual por concepto</span>
-                        <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 w-full">
                             {([
                                 { on: groupConfig?.fees?.enabled, label: 'Aportes', icon: Wallet, onClick: () => setShowAportesModal(true) },
                                 { on: groupConfig?.adminFee?.enabled, label: 'Gestión', icon: Briefcase, onClick: () => setShowGestionModal(true) },
@@ -482,7 +482,7 @@ export default function PagosTab({
                                         onClick={b.onClick}
                                         className="group flex items-center gap-2.5 bg-white text-slate-700 border border-slate-200 pl-3 pr-4 py-2.5 rounded-2xl font-bold text-sm shadow-sm hover:shadow-md hover:border-emerald-300 hover:text-emerald-700 transition-all active:scale-95"
                                     >
-                                        <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-100 transition-colors">
+                                        <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-100 transition-colors shrink-0">
                                             <Icon className="w-4 h-4" />
                                         </span>
                                         {b.label}

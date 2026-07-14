@@ -108,8 +108,19 @@ export default function AnnualMatrix({
             if (py !== year || !pm || pm < 1 || pm > 12) return;
 
             const cell = ensure(fee.user_id)[pm - 1];
-
             const amount = Number(fee.amount);
+
+            // Cargo type='fine' = multa CONGELADA como cargo aparte (ej. cuota omitida vía
+            // Suspensión). No tiene base propia: su monto ES la multa. Se muestra como multa,
+            // no como aporte/base, para que no quede invisible en la matriz.
+            if (fee.type === 'fine') {
+                cell.count += 1;
+                const paid = Math.min(amount, Number(fee.paid_amount || 0));
+                cell.finePaid += paid;
+                if (fee.status !== 'paid') cell.fineLive += Math.max(0, amount - paid);
+                return;
+            }
+
             // paid_amount puede incluir la multa cobrada (fine_amount) y/o multa preservada
             // de un reclamo de ahorro -> restarla para que "pagado" sea solo base.
             const finePaid = Number(fee.fine_amount || 0);
@@ -132,11 +143,11 @@ export default function AnnualMatrix({
             if (lid && !cell.loanIds.includes(lid)) cell.loanIds.push(lid);
         });
 
-        // Estado agregado por celda
+        // Estado agregado por celda (una multa viva/pendiente cuenta como no-saldado).
         byMember.forEach((cells) => {
             cells.forEach((cell) => {
                 if (cell.count === 0) { cell.status = 'none'; return; }
-                if (cell.pending <= 0.009) { cell.status = 'paid'; return; }
+                if (cell.pending <= 0.009 && cell.fineLive <= 0.009) { cell.status = 'paid'; return; }
                 if (cell.fineLive > 0) { cell.status = 'overdue'; return; }
                 if (cell.paid > 0.009) { cell.status = 'partial'; return; }
                 cell.status = 'pending';
@@ -171,8 +182,18 @@ export default function AnnualMatrix({
     const grandPaid = monthTotals.reduce((s, t) => s + t.paid, 0);
     const grandFines = monthTotals.reduce((s, t) => s + t.fine, 0);
 
+    // Formato: entero si es monto redondo, 2 decimales si hay centavos (ej. Gestión $0.50).
+    const fmt = (v: number): string => {
+        const r = Math.round(v * 100) / 100;
+        return Number.isInteger(r) ? r.toFixed(0) : r.toFixed(2);
+    };
+
+    // Celda "solo multa" = sin base propia (ej. multa congelada). Su valor mostrado es la multa.
+    const isFineOnly = (c: CellData): boolean => c.total <= 0.009 && (c.finePaid + c.fineLive) > 0.009;
+
     // Valor mostrado en la celda: verde/ámbar = dinero cobrado; gris/rosa = adeudado.
     const cellValue = (c: CellData): number => {
+        if (isFineOnly(c)) return c.finePaid + c.fineLive;
         if (c.status === 'paid' || c.status === 'partial') return c.paid;
         if (c.status === 'overdue') return c.pending + c.fineLive;
         return c.total; // pending -> lo que se debe pagar
@@ -250,8 +271,10 @@ export default function AnnualMatrix({
                                         </button>
                                     </td>
                                     {r.cells.map((c, i) => {
-                                        const st = STATUS_STYLES[c.status];
                                         const fine = c.finePaid + c.fineLive;
+                                        const fineOnly = isFineOnly(c);
+                                        const cellStyle = fineOnly ? 'bg-rose-50 text-rose-700 border-rose-100' : STATUS_STYLES[c.status].cell;
+                                        const label = fineOnly ? 'Multa' : STATUS_STYLES[c.status].label;
                                         const loanBorder = loanColoring && c.loanIds.length > 0 ? `border-l-4 ${loanBorderColor(c.loanIds[0])}` : '';
                                         const clickable = c.status !== 'none';
                                         return (
@@ -263,13 +286,15 @@ export default function AnnualMatrix({
                                                         type="button"
                                                         disabled={!clickable}
                                                         onClick={() => setDetail({ memberId: r.id, memberName: r.name, monthIndex: i, year })}
-                                                        className={`mx-auto flex flex-col items-center min-w-[50px] px-2 py-1 rounded-lg border text-[11px] font-black tabular-nums transition-all ${st.cell} ${loanBorder} ${clickable ? 'hover:brightness-95 hover:shadow-sm cursor-pointer active:scale-95' : 'cursor-default'} ${c.loanIds.length > 1 ? 'ring-1 ring-inset ring-slate-300' : ''}`}
-                                                        title={`${st.label} — pagado $${c.paid.toFixed(2)} / total $${c.total.toFixed(2)}${fine > 0 ? ` · multa $${fine.toFixed(2)}` : ''}${c.loanIds.length > 1 ? ' · varios préstamos' : ''}`}
+                                                        className={`mx-auto flex flex-col items-center min-w-[52px] px-2 py-1 rounded-lg border text-[11px] font-black tabular-nums transition-all ${cellStyle} ${loanBorder} ${clickable ? 'hover:brightness-95 hover:shadow-sm cursor-pointer active:scale-95' : 'cursor-default'} ${c.loanIds.length > 1 ? 'ring-1 ring-inset ring-slate-300' : ''}`}
+                                                        title={`${label} — pagado $${c.paid.toFixed(2)} / total $${c.total.toFixed(2)}${fine > 0 ? ` · multa $${fine.toFixed(2)}` : ''}${c.loanIds.length > 1 ? ' · varios préstamos' : ''}`}
                                                     >
-                                                        <span>${cellValue(c).toFixed(0)}</span>
-                                                        {fine > 0.009 && (
-                                                            <span className="text-[8px] font-bold text-rose-500 leading-none mt-0.5">+${fine.toFixed(0)}</span>
-                                                        )}
+                                                        <span>${fmt(cellValue(c))}</span>
+                                                        {fineOnly ? (
+                                                            <span className="text-[8px] font-black text-rose-500 leading-none mt-0.5 uppercase">multa</span>
+                                                        ) : fine > 0.009 ? (
+                                                            <span className="text-[8px] font-bold text-rose-500 leading-none mt-0.5">+${fmt(fine)}</span>
+                                                        ) : null}
                                                     </button>
                                                 )}
                                             </td>
@@ -277,12 +302,12 @@ export default function AnnualMatrix({
                                     })}
                                     <td className="py-2 px-3 text-center bg-slate-50/50">
                                         <div className="flex flex-col items-center leading-tight">
-                                            <span className="text-xs font-black text-emerald-700 tabular-nums">${r.totalPaid.toFixed(0)}</span>
+                                            <span className="text-xs font-black text-emerald-700 tabular-nums">${fmt(r.totalPaid)}</span>
                                             {r.totalFine > 0.009 && (
-                                                <span className="text-[9px] font-bold text-rose-400 tabular-nums">multa ${r.totalFine.toFixed(0)}</span>
+                                                <span className="text-[9px] font-bold text-rose-400 tabular-nums">multa ${fmt(r.totalFine)}</span>
                                             )}
                                             {r.totalPending > 0.009 && (
-                                                <span className="text-[10px] font-bold text-rose-500 tabular-nums">-${r.totalPending.toFixed(0)}</span>
+                                                <span className="text-[10px] font-bold text-rose-500 tabular-nums">-${fmt(r.totalPending)}</span>
                                             )}
                                         </div>
                                     </td>
@@ -296,10 +321,10 @@ export default function AnnualMatrix({
                                 <td className="sticky left-0 z-10 bg-slate-50 py-2.5 px-4 text-[11px] font-black text-slate-400 uppercase tracking-widest">Recaudado</td>
                                 {monthTotals.map((t, i) => (
                                     <td key={i} className="py-2 px-1.5 text-center text-[11px] font-black text-slate-600 tabular-nums">
-                                        {t.paid > 0 ? `$${t.paid.toFixed(0)}` : <span className="text-slate-300">·</span>}
+                                        {t.paid > 0 ? `$${fmt(t.paid)}` : <span className="text-slate-300">·</span>}
                                     </td>
                                 ))}
-                                <td className="py-2 px-3 text-center text-xs font-black text-emerald-700 tabular-nums bg-slate-100">${grandPaid.toFixed(0)}</td>
+                                <td className="py-2 px-3 text-center text-xs font-black text-emerald-700 tabular-nums bg-slate-100">${fmt(grandPaid)}</td>
                             </tr>
                         </tfoot>
                     )}
