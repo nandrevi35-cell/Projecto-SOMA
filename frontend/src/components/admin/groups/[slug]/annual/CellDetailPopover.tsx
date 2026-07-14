@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { X, CheckCircle2, Clock, AlertTriangle, Receipt, ZoomIn, Landmark, FileText, Building2, ArrowRight } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, computeLoanSplit } from '@/utils/financialUtils';
@@ -67,6 +68,12 @@ export default function CellDetailPopover({
             })
             .map((f) => {
                 const amount = Number(f.amount);
+                // Cargo type='fine' (multa congelada): su monto ES la multa, no base.
+                if (f.type === 'fine') {
+                    const paid = Math.min(amount, Number(f.paid_amount || 0));
+                    const owed = Math.max(0, amount - paid);
+                    return { fee: f, amount, paidBase: 0, pendingBase: 0, finePaid: paid, fineLive: owed, status: (owed <= 0.009 ? 'paid' : 'overdue') as 'paid' | 'overdue', loanId: undefined as string | undefined };
+                }
                 const finePaid = Number(f.fine_amount || 0);
                 const paidBase = Math.max(0, Number(f.paid_amount || 0) - finePaid);
                 const pendingBase = Math.max(0, amount - paidBase);
@@ -103,7 +110,7 @@ export default function CellDetailPopover({
         return Array.from(seen.values());
     }, [items]);
 
-    if (!isOpen || !memberId) return null;
+    if (!isOpen || !memberId || typeof document === 'undefined') return null;
 
     const totalPaid = items.reduce((s, i) => s + i.paidBase, 0);
     const totalPending = items.reduce((s, i) => s + i.pendingBase + i.fineLive, 0);
@@ -127,7 +134,9 @@ export default function CellDetailPopover({
 
     const imgUrl = (v: any) => v.voucher_url || v.url || v.image_url;
 
-    return (
+    // Portal a document.body: evita que el modal padre (con backdrop-blur/scroll) capture
+    // el posicionamiento `fixed` y lo empuje "hacia arriba" cuando el socio está abajo.
+    return createPortal(
         <>
             <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[70] flex items-center justify-center p-4" onClick={onClose}>
                 <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
@@ -242,6 +251,7 @@ export default function CellDetailPopover({
                     <img src={lightbox} alt="Comprobante" className="max-w-full max-h-full object-contain rounded-lg" onClick={(e) => e.stopPropagation()} />
                 </div>
             )}
-        </>
+        </>,
+        document.body
     );
 }

@@ -33,7 +33,9 @@ interface AportesAnnualModalProps {
     setShowEditDueDateModal: (s: boolean) => void;
 }
 
-const APORTES_TYPES = ['fee', 'Cuota', 'agasajo', 'Agasajo'];
+// Incluye 'fine' para que las multas congeladas como cargo aparte (ej. cuota omitida
+// saldada vía Suspensión) no queden invisibles -- se muestran como multa, no como base.
+const APORTES_TYPES = ['fee', 'Cuota', 'agasajo', 'Agasajo', 'fine'];
 
 export default function AportesAnnualModal(props: AportesAnnualModalProps) {
     const {
