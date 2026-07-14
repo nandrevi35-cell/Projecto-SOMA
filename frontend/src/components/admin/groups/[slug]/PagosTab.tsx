@@ -1,5 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
 import FineExplanationModal from './FineExplanationModal';
@@ -7,8 +6,11 @@ import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
 import DismissReceiptModal from './DismissReceiptModal';
 import MemberPaymentPanel from './MemberPaymentPanel';
-import GenerateFeesModal from '@/components/admin/GenerateFeesModal';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper, Plus } from 'lucide-react';
+import AportesAnnualModal from './AportesAnnualModal';
+import GestionAnnualModal from './GestionAnnualModal';
+import PrestamosAnnualModal from './PrestamosAnnualModal';
+import ActividadAnnualModal from './ActividadAnnualModal';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper } from 'lucide-react';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -24,8 +26,11 @@ interface PagosTabProps {
     groupConfig: any;
     currentTime: Date;
     groupId?: string;
+    slug?: string;
+    groupName?: string;
     fetchFees?: () => void;
     loans?: any[];
+    liquidity?: { totalPaid: number; totalApproved: number; availableLiquidity: number };
     selectedMonthDate: Date;
     navigateMonth: (direction: 'prev' | 'next') => void;
     getAvatarColor: (first: string, last: string) => string;
@@ -33,6 +38,22 @@ interface PagosTabProps {
     // Roster crudo (group.members) para el modal de generar cuotas -- mismo shape que usa AportesTab.
     rosterMembers?: any[];
     handleGenerateFees?: (data: any) => void;
+    // Handlers/estado migrados desde AportesTab/LoansTab para los modales anuales.
+    handleDeleteMonthlyCharges?: (months: string[]) => Promise<void>;
+    setShowUnifiedConfig?: (show: boolean) => void;
+    newDueDate?: string;
+    setNewDueDate?: (d: string) => void;
+    selectedDueDateTypes?: string[];
+    setSelectedDueDateTypes?: (t: string[]) => void;
+    updatingDueDate?: boolean;
+    handleUpdateDueDate?: () => void;
+    showEditDueDateModal?: boolean;
+    setShowEditDueDateModal?: (s: boolean) => void;
+    handleLoanRequest?: (data: any) => Promise<void>;
+    handleRestructureSuccess?: () => void;
+    loanToDelete?: any;
+    setLoanToDelete?: (loan: any) => void;
+    handleDeleteLoan?: () => Promise<void>;
 }
 
 export default function PagosTab({
@@ -41,27 +62,42 @@ export default function PagosTab({
     groupConfig,
     currentTime,
     groupId,
+    slug,
+    groupName,
     fetchFees,
     loans = [],
+    liquidity,
     selectedMonthDate,
     navigateMonth,
     getAvatarColor,
     setFineExplanation,
     rosterMembers,
     handleGenerateFees,
+    handleDeleteMonthlyCharges,
+    setShowUnifiedConfig,
+    newDueDate,
+    setNewDueDate,
+    selectedDueDateTypes,
+    setSelectedDueDateTypes,
+    updatingDueDate,
+    handleUpdateDueDate,
+    showEditDueDateModal,
+    setShowEditDueDateModal,
+    handleLoanRequest,
+    handleRestructureSuccess,
+    loanToDelete,
+    setLoanToDelete,
+    handleDeleteLoan,
 }: PagosTabProps) {
-    const router = useRouter();
-    const pathname = usePathname();
-    // Navega a las vistas de gestión (antes pestañas de nivel superior) preservando la
-    // ruta actual; solo cambia el query ?tab=. Esas vistas siguen existiendo en page.tsx.
-    const goToTab = (tab: string) => router.push(`${pathname}?tab=${tab}`);
-
     const [searchQuery, setSearchQuery] = useState('');
     // Selector de concepto de la "Caja": filtra la tabla de pendientes por área
     // (aportes / préstamos / actividad extra) sin salir de la vista unificada.
     const [conceptFilter, setConceptFilter] = useState<'all' | 'aportes' | 'prestamos' | 'actividad'>('all');
-    // Generar cuotas en el sitio (mismo modal que Aportes) sin salir de Caja.
-    const [showGenerateFeesModal, setShowGenerateFeesModal] = useState(false);
+    // Modales anuales por concepto (reemplazan la navegación a las páginas completas).
+    const [showAportesModal, setShowAportesModal] = useState(false);
+    const [showGestionModal, setShowGestionModal] = useState(false);
+    const [showPrestamosModal, setShowPrestamosModal] = useState(false);
+    const [showActividadModal, setShowActividadModal] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [showEventsModal, setShowEventsModal] = useState(false);
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
@@ -449,43 +485,43 @@ export default function PagosTab({
                             ))}
                         </div>
 
-                        {/* Accesos de gestión -- llevan a las vistas de definir/generar
-                            (antes pestañas). Se muestran según el concepto y los módulos activos. */}
+                        {/* Vistas anuales por concepto -- abren un modal instantáneo con la
+                            matriz miembro × mes y las acciones de gestión de cada área. */}
                         <div className="flex flex-wrap items-center gap-2">
-                            {(conceptFilter === 'all' || conceptFilter === 'aportes') && groupConfig?.fees?.enabled && handleGenerateFees && rosterMembers && (
+                            {groupConfig?.fees?.enabled && (
                                 <button
-                                    onClick={() => setShowGenerateFeesModal(true)}
-                                    className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-4 py-2 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95"
-                                >
-                                    <Plus className="w-4 h-4" />
-                                    Generar cuotas
-                                </button>
-                            )}
-                            {(conceptFilter === 'all' || conceptFilter === 'aportes') && groupConfig?.fees?.enabled && (
-                                <button
-                                    onClick={() => goToTab('aportes')}
+                                    onClick={() => setShowAportesModal(true)}
                                     className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
                                 >
                                     <Wallet className="w-4 h-4" />
-                                    Gestionar aportes
+                                    Aportes
                                 </button>
                             )}
-                            {(conceptFilter === 'all' || conceptFilter === 'prestamos') && groupConfig?.loans?.enabled && (
+                            {groupConfig?.adminFee?.enabled && (
                                 <button
-                                    onClick={() => goToTab('prestamos')}
+                                    onClick={() => setShowGestionModal(true)}
+                                    className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
+                                >
+                                    <Briefcase className="w-4 h-4" />
+                                    Gestión
+                                </button>
+                            )}
+                            {groupConfig?.loans?.enabled && (
+                                <button
+                                    onClick={() => setShowPrestamosModal(true)}
                                     className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
                                 >
                                     <Landmark className="w-4 h-4" />
-                                    Gestionar préstamos
+                                    Préstamos
                                 </button>
                             )}
-                            {(conceptFilter === 'all' || conceptFilter === 'actividad') && groupConfig?.extraActivity?.enabled && (
+                            {groupConfig?.extraActivity?.enabled && (
                                 <button
-                                    onClick={() => goToTab('actividad-extra')}
+                                    onClick={() => setShowActividadModal(true)}
                                     className="flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-emerald-100 transition-all active:scale-95"
                                 >
                                     <PartyPopper className="w-4 h-4" />
-                                    Gestionar actividad
+                                    Actividad Extra
                                 </button>
                             )}
                         </div>
@@ -811,20 +847,80 @@ export default function PagosTab({
                 submitting={dismissing}
             />
 
-            {/* Generar cuotas desde Caja -- mismo componente y props que AportesTab. */}
-            {rosterMembers && handleGenerateFees && showGenerateFeesModal && (
-                <GenerateFeesModal
-                    key="generate-fees-modal-caja"
-                    isOpen={showGenerateFeesModal}
-                    onClose={() => setShowGenerateFeesModal(false)}
-                    onGenerate={(selectedMembers, selectedMonths) => handleGenerateFees({
-                        memberIds: selectedMembers,
-                        periods: selectedMonths
-                    })}
-                    members={rosterMembers}
-                    frequency="monthly"
-                    existingCharges={fees}
-                    currentDate={currentTime}
+            {/* ─── Modales anuales por concepto ─── */}
+            {handleGenerateFees && handleDeleteMonthlyCharges && setShowUnifiedConfig && rosterMembers && (
+                <AportesAnnualModal
+                    isOpen={showAportesModal}
+                    onClose={() => setShowAportesModal(false)}
+                    members={members}
+                    rosterMembers={rosterMembers}
+                    fees={fees}
+                    groupConfig={groupConfig}
+                    groupName={groupName || ''}
+                    currentTime={currentTime}
+                    getAvatarColor={getAvatarColor}
+                    onSelectMember={(id) => setSelectedMemberId(id)}
+                    handleGenerateFees={handleGenerateFees}
+                    handleDeleteMonthlyCharges={handleDeleteMonthlyCharges}
+                    setShowUnifiedConfig={setShowUnifiedConfig}
+                    newDueDate={newDueDate || ''}
+                    setNewDueDate={setNewDueDate || (() => {})}
+                    selectedDueDateTypes={selectedDueDateTypes || []}
+                    setSelectedDueDateTypes={setSelectedDueDateTypes || (() => {})}
+                    updatingDueDate={!!updatingDueDate}
+                    handleUpdateDueDate={handleUpdateDueDate || (() => {})}
+                    showEditDueDateModal={!!showEditDueDateModal}
+                    setShowEditDueDateModal={setShowEditDueDateModal || (() => {})}
+                />
+            )}
+
+            {setShowUnifiedConfig && (
+                <GestionAnnualModal
+                    isOpen={showGestionModal}
+                    onClose={() => setShowGestionModal(false)}
+                    members={members}
+                    fees={fees}
+                    groupConfig={groupConfig}
+                    currentTime={currentTime}
+                    getAvatarColor={getAvatarColor}
+                    onSelectMember={(id) => setSelectedMemberId(id)}
+                    setShowUnifiedConfig={setShowUnifiedConfig}
+                />
+            )}
+
+            {liquidity && handleLoanRequest && handleRestructureSuccess && handleDeleteLoan && setLoanToDelete && (
+                <PrestamosAnnualModal
+                    isOpen={showPrestamosModal}
+                    onClose={() => setShowPrestamosModal(false)}
+                    members={rosterMembers || members}
+                    fees={fees}
+                    loans={loans}
+                    liquidity={liquidity}
+                    groupConfig={groupConfig}
+                    currentTime={currentTime}
+                    getAvatarColor={getAvatarColor}
+                    onSelectMember={(id) => setSelectedMemberId(id)}
+                    handleLoanRequest={handleLoanRequest}
+                    handleRestructureSuccess={handleRestructureSuccess}
+                    loanToDelete={loanToDelete}
+                    setLoanToDelete={setLoanToDelete}
+                    handleDeleteLoan={handleDeleteLoan}
+                />
+            )}
+
+            {groupId && slug && (
+                <ActividadAnnualModal
+                    isOpen={showActividadModal}
+                    onClose={() => setShowActividadModal(false)}
+                    groupId={groupId}
+                    slug={slug}
+                    members={rosterMembers || members}
+                    fees={fees}
+                    groupConfig={groupConfig}
+                    currentTime={currentTime}
+                    getAvatarColor={getAvatarColor}
+                    onSelectMember={(id) => setSelectedMemberId(id)}
+                    onDataChanged={() => { if (fetchFees) fetchFees(); setCollectionsRefresh(prev => prev + 1); }}
                 />
             )}
 

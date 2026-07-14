@@ -18,3 +18,4 @@ SECRETS_VAULT.md
 
 # Respaldos de la base de datos (datos reales de socios, nunca al repo)
 backups/
+/_caja_backup/
