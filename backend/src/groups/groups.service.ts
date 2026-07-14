@@ -178,6 +178,58 @@ export class GroupsService {
         return result.rows[0];
     }
 
+    // Versión acotada al miembro: mismos metadatos del grupo + config, pero el roster
+    // NO expone datos sensibles de otros miembros (cédula, email, teléfono, fecha de
+    // nacimiento, relaciones de familia, etc.) -- solo nombre, estado y fecha de ingreso.
+    // Devuelve null si el grupo no existe; el controller valida la pertenencia.
+    async getGroupForMember(slugOrId: string) {
+        const query = `
+            SELECT
+                g.id,
+                g.name,
+                g.icon,
+                g.slug,
+                g.created_at,
+                g.modules_config,
+                COALESCE(
+                    json_agg(
+                        json_build_object(
+                            'id', u.id,
+                            'first_name', u.first_name,
+                            'middle_name', u.middle_name,
+                            'last_name', u.second_name,
+                            'second_last_name', u.second_last_name,
+                            'is_active', u.is_active,
+                            'status', gm.status,
+                            'created_at', u.created_at
+                        ) ORDER BY u.second_name ASC
+                    ) FILTER (WHERE u.id IS NOT NULL),
+                    '[]'
+                ) as members,
+                COUNT(gm.user_id)::int as member_count
+            FROM savings_groups g
+            LEFT JOIN group_members gm ON g.id = gm.group_id
+            LEFT JOIN users u ON gm.user_id = u.id
+            WHERE g.slug = $1 OR g.id::text = $1
+            GROUP BY g.id
+        `;
+        const result = await this.db.query(query, [slugOrId]);
+        return result.rows[0] || null;
+    }
+
+    // ¿El usuario pertenece a este grupo (por slug o id)?
+    async isGroupMember(slugOrId: string, userId: string): Promise<boolean> {
+        const res = await this.db.query(
+            `SELECT 1
+             FROM group_members gm
+             JOIN savings_groups g ON g.id = gm.group_id
+             WHERE (g.slug = $1 OR g.id::text = $1) AND gm.user_id = $2
+             LIMIT 1`,
+            [slugOrId, userId],
+        );
+        return (res.rowCount ?? 0) > 0;
+    }
+
     async removeMember(groupId: string, userId: string) {
         await this.db.query(
             'DELETE FROM group_members WHERE group_id = $1 AND user_id = $2',

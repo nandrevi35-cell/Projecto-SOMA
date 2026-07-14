@@ -52,6 +52,20 @@ export class GroupsController {
         return this.groupsService.getUserGroups(userId);
     }
 
+    // Vista de grupo acotada al miembro: roster saneado (sin PII de terceros) + config.
+    // Solo miembros del grupo (o admin) pueden consultarlo.
+    @Roles('admin', 'user')
+    @Get(':id/member-view')
+    async getGroupMemberView(@Param('id') id: string, @CurrentUser() currentUser: AuthUser) {
+        if (currentUser.role !== 'admin') {
+            const isMember = await this.groupsService.isGroupMember(id, currentUser.sub);
+            if (!isMember) throw new ForbiddenException('No perteneces a este grupo');
+        }
+        const group = await this.groupsService.getGroupForMember(id);
+        if (!group) throw new ForbiddenException('Grupo no encontrado');
+        return group;
+    }
+
     // Config es JSONB de forma libre (módulos activos/ajustes), no tiene un shape fijo
     // por eso no se valida con un DTO estricto -- solo admins pueden tocarlo.
     @Roles('admin')
