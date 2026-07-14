@@ -1,20 +1,17 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTime } from '@/context/TimeContext';
+import {
+    RawCharge, EnrichedCharge, enrichAll, LiveStatus,
+} from '@/lib/memberFinance';
+import { getFineConfig } from '@/utils/financialUtils';
 
-export interface UserCharge {
-    id: string;
-    type: 'fee' | 'agasajo' | 'adminFee';
-    amount: string;
-    status: 'pending' | 'paid';
-    due_date: string;
-    period: string;
-    paid_at?: string;
-    fine_amount?: string;
-    created_at: string;
-}
-
-export type ChargeStatus = 'paid' | 'overdue' | 'pending';
+// Panel "Aportes": detalle por periodo de todo lo que NO es préstamo
+// (cuota, agasajo, gestión, multa congelada, actividad extra). Los préstamos
+// viven en su propia página. Reutiliza la capa memberFinance para que parciales,
+// abonos y multas vivas se reflejen correctamente (antes trataba todo como
+// pending/paid binario con monto completo).
+const LOAN_TYPES = new Set(['loan_capital', 'loan_interest', 'loan_payment']);
 
 export const useUserPaymentLogic = () => {
     const params = useParams();
@@ -23,187 +20,118 @@ export const useUserPaymentLogic = () => {
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [charges, setCharges] = useState<UserCharge[]>([]);
+    const [raw, setRaw] = useState<RawCharge[]>([]);
     const [groupConfig, setGroupConfig] = useState<any>({});
     const [userId, setUserId] = useState<string | null>(null);
     const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
     const [fineExplanation, setFineExplanation] = useState<any>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-    // Initial User Check
     useEffect(() => {
-        const storedUser = localStorage.getItem('soma_user');
-        if (storedUser) {
-            const userData = JSON.parse(storedUser);
-            setUserId(userData.id);
-        } else {
-            router.push('/login');
-        }
+        const stored = localStorage.getItem('soma_user');
+        if (stored) { try { setUserId(JSON.parse(stored).id); } catch { router.push('/login'); } }
+        else router.push('/login');
     }, [router]);
 
-    // Fetch Charges
     useEffect(() => {
-        if (userId && params.slug) {
-            fetchUserCharges();
-        }
+        if (!userId || !params.slug) return;
+        (async () => {
+            try {
+                const res = await fetch(`/api/user/groups/details/${params.slug}/fees?userId=${userId}`);
+                if (!res.ok) throw new Error('Error al cargar tus aportes');
+                const data = await res.json();
+                setRaw(data.fees || []);
+                setGroupConfig(data.groupConfig || {});
+            } catch (err: any) {
+                setError(err.message);
+            } finally {
+                setLoading(false);
+            }
+        })();
     }, [userId, params.slug]);
 
-    const getStatus = (charge: UserCharge): ChargeStatus => {
-        if (charge.status === 'paid') return 'paid';
-        const due = new Date(charge.due_date);
-        return currentTime > due ? 'overdue' : 'pending';
-    };
+    // Cargos de aportes (no préstamo), respetando módulos activos.
+    const charges = useMemo(() => {
+        const enriched = enrichAll(raw, groupConfig, currentTime);
+        return enriched.filter((c) => {
+            if (LOAN_TYPES.has(String(c.type))) return false;
+            if (c.type === 'fee' && groupConfig.fees && !groupConfig.fees.enabled) return false;
+            if (c.type === 'agasajo' && groupConfig.agasajo && !groupConfig.agasajo.enabled) return false;
+            if (c.type === 'adminFee' && groupConfig.adminFee && !groupConfig.adminFee.enabled) return false;
+            return true;
+        });
+    }, [raw, groupConfig, currentTime]);
 
-    const fetchUserCharges = async () => {
-        try {
-            const res = await fetch(`/api/user/groups/details/${params.slug}/fees?userId=${userId}`);
-            if (!res.ok) throw new Error('Error al cargar tus aportes');
-            const data = await res.json();
-            const fetchedCharges = data.fees || [];
-            const config = data.groupConfig || {};
+    const periods = useMemo(
+        () => Array.from(new Set(charges.map((c) => c.period))).sort(),
+        [charges],
+    );
 
-            // Filter charges based on active modules
-            const activeCharges = fetchedCharges.filter((c: any) => {
-                if (c.type === 'fee' && !config.fees?.enabled) return false;
-                if (c.type === 'agasajo' && !config.agasajo?.enabled) return false;
-                if (c.type === 'adminFee' && !config.adminFee?.enabled) return false;
-                return true;
-            });
+    // Selección inteligente inicial: primer periodo con mora, si no con pendiente,
+    // si no el más reciente.
+    useEffect(() => {
+        if (selectedPeriod || periods.length === 0) return;
+        const statusOf = (p: string): LiveStatus[] => charges.filter((c) => c.period === p).map((c) => c.liveStatus);
+        const firstOverdue = periods.find((p) => statusOf(p).includes('overdue'));
+        const firstOpen = periods.find((p) => statusOf(p).some((s) => s !== 'paid'));
+        setSelectedPeriod(firstOverdue || firstOpen || periods[periods.length - 1]);
+    }, [periods, charges, selectedPeriod]);
 
-            setCharges(activeCharges);
-            setGroupConfig(config);
+    const totalAhorrado = useMemo(
+        () => charges.filter((c) => (c.type === 'fee' || c.type === 'agasajo')).reduce((s, c) => s + c.paidNum, 0),
+        [charges],
+    );
+    const pendientePago = useMemo(
+        () => charges.filter((c) => c.liveStatus !== 'paid').reduce((s, c) => s + c.totalPending, 0),
+        [charges],
+    );
+    const nextDue = useMemo(
+        () => charges.filter((c) => c.liveStatus !== 'paid')
+            .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())[0] || undefined,
+        [charges],
+    );
 
-            // Smart Default Selection
-            const sortedPeriods = Array.from(new Set(activeCharges.map((c: any) => c.period))).sort() as string[];
-            if (sortedPeriods.length > 0) {
-                let defaultPeriod = sortedPeriods[sortedPeriods.length - 1]; // Fallback to latest
-
-                // Find status for all periods using LOCAL getStatus (which depends on currentTime)
-                const periodStatuses = sortedPeriods.map(p => {
-                    const pCharges = activeCharges.filter((c: any) => c.period === p);
-                    // We need to re-implement getStatus logic here or hoist it. 
-                    // Since getStatus uses currentTime from context, it is safe to use inside this effect/component scope? 
-                    // Yes, but `getStatus` is defined above.
-                    const someOverdue = pCharges.some((c: any) => {
-                        if (c.status === 'paid') return false;
-                        const due = new Date(c.due_date);
-                        return currentTime > due;
-                    });
-                    const somePending = pCharges.some((c: any) => {
-                        if (c.status === 'paid') return false;
-                        const due = new Date(c.due_date);
-                        return currentTime <= due;
-                    });
-                    return { period: p, someOverdue, somePending };
-                });
-
-                const firstOverdue = periodStatuses.find(ps => ps.someOverdue);
-                if (firstOverdue) {
-                    defaultPeriod = firstOverdue.period;
-                } else {
-                    const firstPending = periodStatuses.find(ps => ps.somePending);
-                    if (firstPending) {
-                        defaultPeriod = firstPending.period;
-                    }
-                }
-
-                setSelectedPeriod(defaultPeriod);
-            }
-        } catch (err: any) {
-            setError(err.message);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const calculateFine = (chargeAmount: number, dueDateStr: string, type: string) => {
-        const fineConfig = groupConfig.fees || {};
-        const fineType = fineConfig.fineType || 'none';
-        // Agasajo usually shares fine config or has its own? The original code used groupConfig.fees for everything?
-        // Checking original code: `const fineConfig = groupConfig.fees || {};` was used generally.
-        // Actually, let's start by assuming fees config applies to fees. Agasajo might have its own.
-        // The original code used `groupConfig.fees` for ALL fine calculations. We will maintain that behavior for now.
-
-        if (fineType === 'none' || type === 'adminFee') return 0;
-
-        const now = new Date(currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate());
-        const dueRaw = new Date(dueDateStr);
-        const due = new Date(dueRaw.getFullYear(), dueRaw.getMonth(), dueRaw.getDate());
-        const diffTime = now.getTime() - due.getTime();
-        const daysOverdue = Math.max(0, Math.floor(diffTime / (1000 * 60 * 60 * 24)));
-
-        if (daysOverdue === 0) return 0;
-
-        switch (fineType) {
-            case 'fixed':
-                return parseFloat(fineConfig.fineAmount) || 0;
-            case 'percentage_fixed':
-                return chargeAmount * ((parseFloat(fineConfig.finePercentage) || 0) / 100);
-            case 'daily_simple':
-                return chargeAmount * ((parseFloat(fineConfig.fineDailyPercentage) || 0) / 100) * daysOverdue;
-            case 'step_cumulative':
-                const initial = chargeAmount * ((parseFloat(fineConfig.fineInitialPercentage) || 0) / 100);
-                const daily = chargeAmount * ((parseFloat(fineConfig.fineDailyPercentageStep) || 0) / 100) * (daysOverdue - 1);
-                return initial + Math.max(0, daily);
-            default:
-                return 0;
-        }
-    };
-
-    // Summaries
-    const totalAhorrado = charges
-        .filter(c => c.status === 'paid' && c.type === 'fee')
-        .reduce((sum, c) => sum + parseFloat(c.amount), 0);
-
-    const pendientePago = charges
-        .filter(c => c.status === 'pending')
-        .reduce((sum, c) => {
-            const amount = parseFloat(c.amount);
-            const status = getStatus(c);
-            const fine = status === 'overdue' ? calculateFine(amount, c.due_date, c.type) : 0;
-            return sum + amount + fine;
-        }, 0);
-
-    const nextDue = charges
-        .filter(c => c.status === 'pending')
-        .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())[0];
-
-    // Navigation
-    const periods = Array.from(new Set(charges.map(c => c.period))).sort();
+    const activeCharges = useMemo(
+        () => (selectedPeriod ? charges.filter((c) => c.period === selectedPeriod) : []),
+        [charges, selectedPeriod],
+    );
 
     const handlePrevPeriod = () => {
         if (!selectedPeriod) return;
         const idx = periods.indexOf(selectedPeriod);
         if (idx > 0) setSelectedPeriod(periods[idx - 1]);
     };
-
     const handleNextPeriod = () => {
         if (!selectedPeriod) return;
         const idx = periods.indexOf(selectedPeriod);
         if (idx < periods.length - 1) setSelectedPeriod(periods[idx + 1]);
     };
 
-    const activeCharges = selectedPeriod ? charges.filter(c => c.period === selectedPeriod) : [];
+    // Abre el modal de multa con la config de multa RESUELTA para ese tipo de cargo
+    // (fee/agasajo/extra pueden tener configuraciones distintas).
+    const openFineExplanation = (charge: EnrichedCharge) => {
+        setFineExplanation({
+            chargeType: charge.type === 'fee' ? 'Cuota Mensual'
+                : charge.type === 'agasajo' ? 'Aporte Agasajo'
+                : charge.type === 'adminFee' ? 'Gasto Administrativo'
+                : charge.type === 'extra_activity' ? 'Actividad Extra' : 'Cargo',
+            amount: charge.pendingBase,
+            dueDate: charge.due_date,
+            daysOverdue: charge.daysOverdue,
+            fineAmount: charge.fine,
+            config: getFineConfig(String(charge.type), groupConfig),
+        });
+    };
 
     return {
-        slug: params.slug,
-        loading,
-        error,
-        totalAhorrado,
-        pendientePago,
-        nextDue,
-        periods,
-        selectedPeriod,
-        setSelectedPeriod,
+        slug: params.slug as string,
+        loading, error,
+        totalAhorrado, pendientePago, nextDue,
+        periods, selectedPeriod, setSelectedPeriod,
         activeCharges,
-        handlePrevPeriod,
-        handleNextPeriod,
+        handlePrevPeriod, handleNextPeriod,
         scrollContainerRef,
-        fineExplanation,
-        setFineExplanation,
-        getStatus, // exposed for UI
-        calculateFine, // exposed for UI
-        groupConfig, // needed for fine explanation modal details
-        currentTime
+        fineExplanation, setFineExplanation, openFineExplanation,
+        groupConfig, currentTime,
     };
 };

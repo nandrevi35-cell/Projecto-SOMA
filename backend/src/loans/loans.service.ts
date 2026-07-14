@@ -114,6 +114,39 @@ export class LoansService {
         return res.rows;
     }
 
+    // Versión acotada al miembro: solo sus propios préstamos en el grupo, sin exponer
+    // datos de otros miembros. Usada por el panel de usuario (Resumen / Mis Préstamos).
+    async getLoansByUserInGroup(userId: string, groupId: string) {
+        const query = `
+            SELECT
+                CASE
+                    WHEN NOT EXISTS (
+                        SELECT 1
+                        FROM charges c
+                        WHERE c.loan_id = l.id
+                          AND c.status <> 'paid'
+                    )
+                    THEN 'paid'
+                    ELSE l.status
+                END AS status,
+                l.id,
+                l.group_id,
+                l.user_id,
+                l.amount,
+                l.original_amount,
+                l.interest_rate,
+                l.term_months,
+                l.notes,
+                l.created_at,
+                l.updated_at
+            FROM loans l
+            WHERE l.group_id = $1 AND l.user_id = $2
+            ORDER BY l.created_at DESC
+        `;
+        const res = await this.db.query(query, [groupId, userId]);
+        return res.rows;
+    }
+
     async updateLoanStatus(loanId: string, status: 'approved' | 'active' | 'rejected' | 'paid') {
         const query = `
             UPDATE loans 

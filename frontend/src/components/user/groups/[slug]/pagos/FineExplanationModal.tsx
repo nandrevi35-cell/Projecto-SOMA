@@ -10,6 +10,10 @@ interface FineExplanationModalProps {
 export default function FineExplanationModal({ explanation, onClose, groupConfig }: FineExplanationModalProps) {
     if (!explanation) return null;
 
+    // Config de multa RESUELTA para el tipo de cargo (fee/agasajo/extra pueden diferir).
+    const cfg = explanation.config || groupConfig.fees || {};
+    const fineType = cfg.fineType;
+
     return (
         <AnimatePresence>
             <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4" onClick={onClose}>
@@ -55,23 +59,23 @@ export default function FineExplanationModal({ explanation, onClose, groupConfig
                             <div className="flex justify-between items-center border-b border-rose-200 pb-2">
                                 <span className="text-xs font-black text-rose-700 uppercase tracking-widest">Desglose de Multa</span>
                                 <span className="text-[10px] bg-rose-200 text-rose-800 px-2 py-0.5 rounded-full font-black uppercase tracking-tighter">
-                                    {explanation.fineType === 'fixed' && 'Fija'}
-                                    {explanation.fineType === 'percentage_fixed' && 'Porcentual'}
-                                    {explanation.fineType === 'daily_simple' && 'Diaria'}
-                                    {explanation.fineType === 'step_cumulative' && 'Escalonada'}
+                                    {fineType === 'fixed' && 'Fija'}
+                                    {fineType === 'percentage_fixed' && 'Porcentual'}
+                                    {fineType === 'daily_simple' && 'Diaria'}
+                                    {fineType === 'step_cumulative' && 'Escalonada'}
                                 </span>
                             </div>
 
                             <div className="space-y-2">
-                                {explanation.fineType === 'fixed' && (
+                                {fineType === 'fixed' && (
                                     <div className="flex justify-between text-sm">
                                         <span className="text-rose-600 font-bold">Multa única establecida:</span>
-                                        <span className="font-black text-rose-700">${parseFloat(groupConfig.fees?.fineAmount || 0).toFixed(2)}</span>
+                                        <span className="font-black text-rose-700">${parseFloat(cfg.fineAmount || 0).toFixed(2)}</span>
                                     </div>
                                 )}
 
-                                {explanation.fineType === 'percentage_fixed' && (() => {
-                                    const pct = parseFloat(groupConfig.fees?.finePercentage || 0);
+                                {fineType === 'percentage_fixed' && (() => {
+                                    const pct = parseFloat(cfg.finePercentage || 0);
                                     const result = Number(explanation.amount) * (pct / 100);
                                     return (
                                         <div className="flex justify-between text-sm">
@@ -81,8 +85,8 @@ export default function FineExplanationModal({ explanation, onClose, groupConfig
                                     );
                                 })()}
 
-                                {explanation.fineType === 'daily_simple' && (() => {
-                                    const dailyPct = parseFloat(groupConfig.fees?.fineDailyPercentage || 0);
+                                {fineType === 'daily_simple' && (() => {
+                                    const dailyPct = parseFloat(cfg.fineDailyPercentage || 0);
                                     const dailyAmount = Number(explanation.amount) * (dailyPct / 100);
                                     const total = dailyAmount * explanation.daysOverdue;
                                     return (
@@ -99,9 +103,9 @@ export default function FineExplanationModal({ explanation, onClose, groupConfig
                                     );
                                 })()}
 
-                                {explanation.fineType === 'step_cumulative' && (() => {
-                                    const initialPct = parseFloat(groupConfig.fees?.fineInitialPercentage || 0);
-                                    const dailyPct = parseFloat(groupConfig.fees?.fineDailyPercentageStep || 0);
+                                {fineType === 'step_cumulative' && (() => {
+                                    const initialPct = parseFloat(cfg.fineInitialPercentage || 0);
+                                    const dailyPct = parseFloat(cfg.fineDailyPercentageStep || 0);
                                     const initialAmount = Number(explanation.amount) * (initialPct / 100);
                                     const daysAfterFirst = Math.max(0, explanation.daysOverdue - 1);
                                     const dailyAmount = Number(explanation.amount) * (dailyPct / 100);

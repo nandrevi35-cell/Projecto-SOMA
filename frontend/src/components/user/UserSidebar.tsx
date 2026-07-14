@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Home, LogOut, LayoutDashboard, Settings, Users, Wallet, Briefcase, Banknote, PiggyBank } from 'lucide-react';
+import { LogOut, LayoutDashboard, Users, Wallet, Banknote, LayoutGrid } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
@@ -65,45 +65,41 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
     let navItems = [];
 
     if (isGroupContext) {
-        // Miembros is mandatory in group view (the "User Panel")
+        // Resumen: vista ejecutiva (landing del grupo)
         navItems.push({
-            name: 'Miembros',
+            name: 'Resumen',
             path: `/groups/${groupSlug}`,
-            icon: Users
+            icon: LayoutGrid
         });
 
-        // Realizar Pagos (Savings detail)
-        if (groupConfig?.fees?.enabled) {
+        // Aportes: detalle por periodo (cuotas / agasajo / gestión)
+        const hasAportes =
+            groupConfig?.fees?.enabled ||
+            groupConfig?.agasajo?.enabled ||
+            groupConfig?.adminFee?.enabled;
+        if (hasAportes) {
             navItems.push({
-                name: 'Realizar Pagos',
+                name: 'Aportes',
                 path: `/groups/${groupSlug}/pagos`,
                 icon: Wallet
             });
         }
 
-        // Combined "Mis Aportes" Panel (Aggregator)
-        const hasPaymentModules =
-            groupConfig?.fees?.enabled ||
-            groupConfig?.agasajo?.enabled ||
-            groupConfig?.loans?.enabled ||
-            groupConfig?.adminFee?.enabled;
-
-        if (hasPaymentModules) {
-            navItems.push({
-                name: 'Mis Aportes',
-                path: `/groups/${groupSlug}/pagos`,
-                icon: PiggyBank
-            });
-        }
-
-        // Mis Préstamos
+        // Préstamos: amortización + progreso
         if (groupConfig?.loans?.enabled) {
             navItems.push({
-                name: 'Mis Préstamos',
+                name: 'Préstamos',
                 path: `/groups/${groupSlug}/prestamos`,
                 icon: Banknote
             });
         }
+
+        // Miembros: roster del grupo
+        navItems.push({
+            name: 'Miembros',
+            path: `/groups/${groupSlug}/miembros`,
+            icon: Users
+        });
     } else {
         // Outside group (Dashboard)
         navItems.push({
@@ -156,7 +152,10 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
             <nav className="flex-1 py-10 px-4 space-y-2 overflow-y-auto">
                 <AnimatePresence>
                     {navItems.map((item) => {
-                        const isActive = pathname === item.path || (pathname.startsWith(item.path) && item.path !== '/dashboard' && item.path !== '/groups/');
+                        // Las rutas "raíz" (Dashboard y Resumen del grupo) solo se marcan
+                        // activas con match exacto; el resto también en sus subrutas.
+                        const isRoot = item.path === '/dashboard' || item.path === `/groups/${groupSlug}`;
+                        const isActive = pathname === item.path || (!isRoot && pathname.startsWith(item.path + '/'));
 
                         return (
                             <Link
