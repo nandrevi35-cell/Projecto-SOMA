@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTime } from '@/context/TimeContext';
 import {
-    RawCharge, enrichAll, computeKpis, savingsSeries, pendingComposition,
-    buildMatrix, availableYears, buildLoanViews,
+    RawCharge, enrichAll, computeKpis, savingsSeries, savingsSeriesStacked,
+    pendingComposition, conceptBreakdown, buildMatrix, availableYears, buildLoanViews,
 } from '@/lib/memberFinance';
 
 // Hook único del panel de usuario dentro de un grupo. Reúne cargos + préstamos +
@@ -51,7 +51,9 @@ export function useMemberFinance() {
     const charges = useMemo(() => enrichAll(raw, groupConfig, currentTime), [raw, groupConfig, currentTime]);
     const kpis = useMemo(() => computeKpis(charges, currentTime), [charges, currentTime]);
     const savings = useMemo(() => savingsSeries(charges), [charges]);
+    const savingsStacked = useMemo(() => savingsSeriesStacked(charges), [charges]);
     const composition = useMemo(() => pendingComposition(charges), [charges]);
+    const breakdown = useMemo(() => conceptBreakdown(charges), [charges]);
     const years = useMemo(() => availableYears(charges), [charges]);
     const matrix = useMemo(() => buildMatrix(charges, year), [charges, year]);
     const loanViews = useMemo(() => buildLoanViews(loans, charges), [loans, charges]);
@@ -65,7 +67,7 @@ export function useMemberFinance() {
         slug: params.slug as string,
         loading, error,
         group, groupConfig, currentTime,
-        charges, kpis, savings, composition,
+        charges, kpis, savings, savingsStacked, composition, breakdown,
         years, year, setYear, matrix,
         loanViews,
     };

@@ -1,143 +1,107 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertCircle, X } from 'lucide-react';
+import { AlertTriangle, X, CalendarClock, Receipt } from 'lucide-react';
 
 interface FineExplanationModalProps {
-    explanation: any; // Using any for now to match flexible explanation object structure
+    explanation: any;
     onClose: () => void;
     groupConfig: any;
 }
 
+const TYPE_LABEL: Record<string, string> = {
+    fixed: 'Multa fija', percentage_fixed: 'Porcentual', daily_simple: 'Diaria', step_cumulative: 'Escalonada',
+};
+
 export default function FineExplanationModal({ explanation, onClose, groupConfig }: FineExplanationModalProps) {
     if (!explanation) return null;
 
-    // Config de multa RESUELTA para el tipo de cargo (fee/agasajo/extra pueden diferir).
     const cfg = explanation.config || groupConfig.fees || {};
     const fineType = cfg.fineType;
+    const base = Number(explanation.amount) || 0;
+    const days = explanation.daysOverdue || 0;
+    const num = (v: any) => parseFloat(String(v ?? 0)) || 0;
+
+    // Renglones del cálculo según el tipo de multa configurado.
+    const rows: { desc: string; value: string }[] = [];
+    if (fineType === 'fixed') {
+        rows.push({ desc: 'Multa única establecida', value: `$${num(cfg.fineAmount).toFixed(2)}` });
+    } else if (fineType === 'percentage_fixed') {
+        const pct = num(cfg.finePercentage);
+        rows.push({ desc: `${pct}% sobre $${base.toFixed(2)}`, value: `$${(base * pct / 100).toFixed(2)}` });
+    } else if (fineType === 'daily_simple') {
+        const pct = num(cfg.fineDailyPercentage);
+        const perDay = base * pct / 100;
+        rows.push({ desc: `${pct}% diario · $${perDay.toFixed(2)}/día`, value: '' });
+        rows.push({ desc: `× ${days} ${days === 1 ? 'día' : 'días'} de atraso`, value: `$${(perDay * days).toFixed(2)}` });
+    } else if (fineType === 'step_cumulative') {
+        const iPct = num(cfg.fineInitialPercentage);
+        const dPct = num(cfg.fineDailyPercentageStep);
+        const extra = Math.max(0, days - 1);
+        rows.push({ desc: `Inscripción de mora (${iPct}%)`, value: `$${(base * iPct / 100).toFixed(2)}` });
+        rows.push({ desc: `${dPct}% × ${extra} ${extra === 1 ? 'día' : 'días'} extra`, value: `$${(base * dPct / 100 * extra).toFixed(2)}` });
+    }
 
     return (
         <AnimatePresence>
-            <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4" onClick={onClose}>
+            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4" onClick={onClose}>
                 <motion.div
-                    initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                    className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8"
-                    onClick={e => e.stopPropagation()}
+                    initial={{ opacity: 0, scale: 0.96, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96, y: 16 }}
+                    transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+                    className="bg-white rounded-3xl shadow-2xl max-w-sm w-full overflow-hidden"
+                    onClick={(e) => e.stopPropagation()}
                 >
-                    <div className="flex items-center justify-between mb-6">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-rose-100 rounded-2xl flex items-center justify-center text-rose-600">
-                                <AlertCircle className="w-6 h-6" />
-                            </div>
-                            <h3 className="text-xl font-black text-slate-900">Detalle de Multa</h3>
+                    {/* Cabecera */}
+                    <div className="bg-gradient-to-br from-rose-500 to-rose-600 p-6 text-white relative">
+                        <button onClick={onClose} className="absolute top-4 right-4 p-1.5 hover:bg-white/20 rounded-lg transition-colors">
+                            <X className="w-5 h-5" />
+                        </button>
+                        <div className="flex items-center gap-2 text-rose-100 text-xs font-black uppercase tracking-widest mb-2">
+                            <AlertTriangle className="w-4 h-4" /> Multa por mora
                         </div>
-                        <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-xl transition-colors">
-                            <X className="w-5 h-5 text-slate-400" />
+                        <p className="text-4xl font-black tabular-nums">${Number(explanation.fineAmount).toFixed(2)}</p>
+                        <p className="text-rose-100 text-sm font-bold mt-1">{explanation.chargeType}</p>
+                    </div>
+
+                    {/* Contexto */}
+                    <div className="grid grid-cols-2 divide-x divide-slate-100 border-b border-slate-100">
+                        <div className="p-4 flex items-center gap-2.5">
+                            <Receipt className="w-4 h-4 text-slate-400 shrink-0" />
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Base</p>
+                                <p className="text-sm font-black text-slate-900 tabular-nums">${base.toFixed(2)}</p>
+                            </div>
+                        </div>
+                        <div className="p-4 flex items-center gap-2.5">
+                            <CalendarClock className="w-4 h-4 text-rose-400 shrink-0" />
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Atraso</p>
+                                <p className="text-sm font-black text-rose-600 tabular-nums">{days} {days === 1 ? 'día' : 'días'}</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Desglose */}
+                    <div className="p-6">
+                        <div className="flex items-center justify-between mb-3">
+                            <span className="text-xs font-black uppercase tracking-widest text-slate-400">Cómo se calcula</span>
+                            {fineType && <span className="text-[10px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full font-black uppercase tracking-tight">{TYPE_LABEL[fineType]}</span>}
+                        </div>
+                        <div className="space-y-2">
+                            {rows.map((r, i) => (
+                                <div key={i} className="flex justify-between items-baseline text-sm gap-3">
+                                    <span className="text-slate-500 font-semibold">{r.desc}</span>
+                                    {r.value && <span className="font-black text-slate-800 tabular-nums shrink-0">{r.value}</span>}
+                                </div>
+                            ))}
+                        </div>
+                        <div className="flex justify-between items-center mt-4 pt-4 border-t border-slate-100">
+                            <span className="font-black text-slate-900 uppercase text-xs tracking-widest">Total multa</span>
+                            <span className="text-2xl font-black text-rose-600 tabular-nums">${Number(explanation.fineAmount).toFixed(2)}</span>
+                        </div>
+
+                        <button onClick={onClose} className="w-full mt-6 py-3.5 bg-slate-900 text-white rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-slate-800 transition-all active:scale-95">
+                            Entendido
                         </button>
                     </div>
-
-                    <div className="space-y-4">
-                        <div className="flex justify-between py-2 border-b border-slate-50">
-                            <span className="text-sm text-slate-500 font-bold uppercase tracking-wider">Tipo de Cargo</span>
-                            <span className="text-sm font-black text-slate-900">{explanation.chargeType}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b border-slate-50">
-                            <span className="text-sm text-slate-500 font-bold uppercase tracking-wider">Monto Original</span>
-                            <span className="text-sm font-black text-slate-900">${Number(explanation.amount).toFixed(2)}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b border-slate-50">
-                            <span className="text-sm text-slate-500 font-bold uppercase tracking-wider">Vencimiento</span>
-                            <span className="text-sm font-black text-slate-900">{new Date(explanation.dueDate).toLocaleDateString()}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b border-slate-50">
-                            <span className="text-sm text-slate-500 font-bold uppercase tracking-wider">Días de Atraso</span>
-                            <span className="text-sm font-black text-rose-600">{explanation.daysOverdue} días</span>
-                        </div>
-
-                        {/* Calculation Breakdown */}
-                        <div className="bg-rose-50 rounded-[1.5rem] p-6 mt-4 space-y-4 border border-rose-100">
-                            <div className="flex justify-between items-center border-b border-rose-200 pb-2">
-                                <span className="text-xs font-black text-rose-700 uppercase tracking-widest">Desglose de Multa</span>
-                                <span className="text-[10px] bg-rose-200 text-rose-800 px-2 py-0.5 rounded-full font-black uppercase tracking-tighter">
-                                    {fineType === 'fixed' && 'Fija'}
-                                    {fineType === 'percentage_fixed' && 'Porcentual'}
-                                    {fineType === 'daily_simple' && 'Diaria'}
-                                    {fineType === 'step_cumulative' && 'Escalonada'}
-                                </span>
-                            </div>
-
-                            <div className="space-y-2">
-                                {fineType === 'fixed' && (
-                                    <div className="flex justify-between text-sm">
-                                        <span className="text-rose-600 font-bold">Multa única establecida:</span>
-                                        <span className="font-black text-rose-700">${parseFloat(cfg.fineAmount || 0).toFixed(2)}</span>
-                                    </div>
-                                )}
-
-                                {fineType === 'percentage_fixed' && (() => {
-                                    const pct = parseFloat(cfg.finePercentage || 0);
-                                    const result = Number(explanation.amount) * (pct / 100);
-                                    return (
-                                        <div className="flex justify-between text-sm">
-                                            <span className="text-rose-600 font-bold">${Number(explanation.amount).toFixed(2)} × {pct}%:</span>
-                                            <span className="font-black text-rose-700">${result.toFixed(2)}</span>
-                                        </div>
-                                    );
-                                })()}
-
-                                {fineType === 'daily_simple' && (() => {
-                                    const dailyPct = parseFloat(cfg.fineDailyPercentage || 0);
-                                    const dailyAmount = Number(explanation.amount) * (dailyPct / 100);
-                                    const total = dailyAmount * explanation.daysOverdue;
-                                    return (
-                                        <div className="space-y-2">
-                                            <div className="flex justify-between text-xs">
-                                                <span className="text-rose-600">Porcentaje diario: {dailyPct}%</span>
-                                                <span className="text-rose-700 font-bold">${dailyAmount.toFixed(2)} / día</span>
-                                            </div>
-                                            <div className="flex justify-between text-sm pt-2 border-t border-rose-200/50">
-                                                <span className="text-rose-600 font-bold">${dailyAmount.toFixed(2)} × {explanation.daysOverdue} días:</span>
-                                                <span className="font-black text-rose-700">${total.toFixed(2)}</span>
-                                            </div>
-                                        </div>
-                                    );
-                                })()}
-
-                                {fineType === 'step_cumulative' && (() => {
-                                    const initialPct = parseFloat(cfg.fineInitialPercentage || 0);
-                                    const dailyPct = parseFloat(cfg.fineDailyPercentageStep || 0);
-                                    const initialAmount = Number(explanation.amount) * (initialPct / 100);
-                                    const daysAfterFirst = Math.max(0, explanation.daysOverdue - 1);
-                                    const dailyAmount = Number(explanation.amount) * (dailyPct / 100);
-                                    const dailyTotal = dailyAmount * daysAfterFirst;
-                                    return (
-                                        <div className="space-y-3">
-                                            <div className="flex justify-between text-xs">
-                                                <span className="text-rose-600">Inscripción Mora ({initialPct}%):</span>
-                                                <span className="text-rose-700 font-bold">${initialAmount.toFixed(2)}</span>
-                                            </div>
-                                            <div className="flex justify-between text-xs">
-                                                <span className="text-rose-600">Día extra ({dailyPct}% × {daysAfterFirst} d):</span>
-                                                <span className="text-rose-700 font-bold">${dailyTotal.toFixed(2)}</span>
-                                            </div>
-                                        </div>
-                                    );
-                                })()}
-                            </div>
-
-                            <div className="flex justify-between items-center pt-4 border-t border-rose-200">
-                                <span className="font-black text-rose-800 uppercase tracking-widest">Total Multa</span>
-                                <span className="text-2xl font-black text-rose-600">${Number(explanation.fineAmount).toFixed(2)}</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <button
-                        onClick={onClose}
-                        className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase tracking-widest hover:bg-slate-800 transition-all active:scale-95 shadow-lg shadow-slate-200"
-                    >
-                        Entendido
-                    </button>
                 </motion.div>
             </div>
         </AnimatePresence>
