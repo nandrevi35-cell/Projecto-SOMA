@@ -69,11 +69,13 @@ export default function PrestamosAnnualModal({
                     members={members}
                     fees={fees}
                     chargeTypes={LOAN_TYPES}
+                    conceptLabel="Préstamos"
                     groupConfig={groupConfig}
                     currentTime={currentTime}
                     loans={loans}
                     getAvatarColor={getAvatarColor}
                     onSelectMember={onSelectMember}
+                    loanColoring
                 />
             </ConceptModalShell>
 

@@ -153,6 +153,7 @@ export default function ActividadAnnualModal({
                     members={members}
                     fees={fees}
                     chargeTypes={ACTIVIDAD_TYPES}
+                    conceptLabel="Actividad Extra"
                     groupConfig={groupConfig}
                     currentTime={currentTime}
                     getAvatarColor={getAvatarColor}
