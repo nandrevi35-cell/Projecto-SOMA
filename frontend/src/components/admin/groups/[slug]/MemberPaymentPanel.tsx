@@ -164,12 +164,38 @@ export default function MemberPaymentPanel({
         setIntakeId(item.intakeId);
         setActiveIntakeId(item.intakeId);
 
+        // Blindaje: la propuesta del comprobante puede venir mal repartida (ej. un pago
+        // de préstamo con capital recibiendo parte de lo que era del interés). Nunca se
+        // asigna a un cargo más que su pendiente REAL (base + multa): se topa cada cargo
+        // a ese máximo y el excedente rebalsa al siguiente cargo de la propuesta que
+        // tenga espacio. Así el capital nunca puede pasarse de su monto.
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        const proposals = item.allocation.allocations.map(a => {
+            const fee = fees.find(f => f.id === a.chargeId);
+            // pending base -- restar fine_amount evita subestimar un cargo tocado por una
+            // liquidación de ahorro (mismo criterio que addChargeToGroup).
+            const pendingBase = fee ? Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0)) : a.amount;
+            const max = Math.max(0, pendingBase) + Math.max(0, a.fine || 0);
+            return { chargeId: a.chargeId, amount: a.amount, max };
+        });
+        let overflow = 0;
+        for (const p of proposals) {
+            const capped = Math.min(p.amount, p.max);
+            overflow += p.amount - capped;
+            p.amount = capped;
+        }
+        for (const p of proposals) {
+            if (overflow <= 0.001) break;
+            const room = p.max - p.amount;
+            if (room > 0.001) { const add = Math.min(room, overflow); p.amount = r2(p.amount + add); overflow = r2(overflow - add); }
+        }
+
         const preAllocations: Record<string, PaymentAllocation> = {};
-        item.allocation.allocations.forEach(a => {
-            preAllocations[a.chargeId] = { feeId: a.chargeId, amount: a.amount, maxAmount: a.amount + a.fine };
+        proposals.forEach(p => {
+            preAllocations[p.chargeId] = { feeId: p.chargeId, amount: r2(p.amount), maxAmount: r2(p.max) };
         });
         setAllocations(preAllocations);
-    }, []);
+    }, [fees]);
 
     // Trae (o refresca) la lista completa de comprobantes pendientes de este miembro.
     // Se reusa tanto al abrir el panel como después de confirmar un pago -- volver a
@@ -1066,9 +1092,19 @@ export default function MemberPaymentPanel({
                                                 )
                                                 : 0;
 
+                                            // Defensa final: nunca enviar más que el pendiente real del
+                                            // cargo (base + multa). Para datos válidos alloc.amount ya
+                                            // es <= ese máximo, así que este min es no-op; solo blinda
+                                            // contra cualquier ruta que hubiera sobre-asignado (ej. una
+                                            // propuesta de comprobante mal repartida).
+                                            const pendingBase = originalFee
+                                                ? Number(originalFee.amount) - (Number(originalFee.paid_amount || 0) - Number(originalFee.fine_amount || 0))
+                                                : alloc.amount;
+                                            const maxPayable = Math.max(0, pendingBase) + Math.max(0, fine);
+
                                             return [{
                                                 id: alloc.feeId,
-                                                amount: alloc.amount,
+                                                amount: Math.min(alloc.amount, maxPayable),
                                                 fine: fine
                                             }];
                                         }),
