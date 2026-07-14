@@ -12,10 +12,7 @@ import ConfigTab from '@/components/admin/groups/[slug]/ConfigTab';
 import GeneralSummaryTab from '@/components/admin/groups/[slug]/GeneralSummaryTab';
 import InterestDistributionTab from '@/components/admin/groups/[slug]/InterestDistributionTab';
 import ReportsTab from '@/components/admin/groups/[slug]/ReportsTab';
-import AportesTab from '@/components/admin/groups/[slug]/AportesTab';
 import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
-import LoansTab from '@/components/admin/groups/[slug]/LoansTab';
-import ExtraActivityTab from '@/components/admin/groups/[slug]/ExtraActivityTab';
 import NotificationsPanel from '@/components/admin/groups/[slug]/NotificationsPanel';
 import SuspensionTab from '@/components/admin/groups/[slug]/SuspensionTab';
 import GroupHeader from '@/components/admin/groups/[slug]/GroupHeader';
@@ -130,7 +127,7 @@ export default function GroupDetailPage() {
             <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} enabledModules={enabledModules} />
 
             <div className={`flex-1 transition-all duration-300 ${collapsed ? 'ml-[80px]' : 'ml-[280px]'}`}>
-                <div className={`p-8 ${['aportes', 'overview', 'prestamos', 'actividad-extra', 'notificaciones', 'suspension'].includes(activeTab) ? 'max-w-none px-12' : 'max-w-[1200px] mx-auto'}`}>
+                <div className={`p-8 ${['overview', 'pagos', 'notificaciones', 'suspension'].includes(activeTab) ? 'max-w-none px-12' : 'max-w-[1200px] mx-auto'}`}>
 
                     <GroupHeader savingConfig={savingConfig} />
 
@@ -161,104 +158,43 @@ export default function GroupDetailPage() {
                         <GeneralSummaryTab
                             groupId={group.id}
                         />
-                    ) : activeTab === 'aportes' ? (
-                        <AportesTab
-                            setShowUnifiedConfig={setShowUnifiedConfig} // Pass the setter
-                            feeSearchQuery={feeSearchQuery}
-                            setFeeSearchQuery={setFeeSearchQuery}
-                            showGenerateFeesModal={showGenerateFeesModal}
-                            setShowGenerateFeesModal={setShowGenerateFeesModal}
-                            showDeleteFeesModal={showDeleteFeesModal}
-                            setShowDeleteFeesModal={setShowDeleteFeesModal}
-                            showEditDueDateModal={showEditDueDateModal}
-                            setShowEditDueDateModal={setShowEditDueDateModal}
-                            newDueDate={newDueDate}
-                            setNewDueDate={setNewDueDate}
-                            selectedDueDateTypes={selectedDueDateTypes}
-                            setSelectedDueDateTypes={setSelectedDueDateTypes}
-                            updatingDueDate={updatingDueDate}
-                            fineExplanation={fineExplanation}
-                            setFineExplanation={setFineExplanation}
-
-                            selectedMonthDate={selectedMonthDate}
-                            periodData={periodData}
-                            sortedMembers={sortedMembers as any}
-                            showAgasajoColumn={showAgasajoColumn}
-                            showAdminColumn={showAdminColumn}
-                            fees={fees}
-                            groupConfig={groupConfig}
-                            groupName={group.name}
-                            members={group.members}
-
-                            navigateMonth={navigateMonth}
-                            fetchFees={fetchFees}
-                            handleUpdateDueDate={handleUpdateDueDate}
-                            handleDeleteCharge={handleDeleteCharge}
-                            handleGenerateFees={handleGenerateFees}
-                            handleDeleteMonthlyCharges={handleDeleteMonthlyCharges}
-                            currentTime={currentTime}
-                            monthlyCashFlow={monthlyCashFlow}
-
-                            // Props migrated from PagosTab
-                            groupGlobalSummary={groupGlobalSummary}
-                            setShowVoucherModal={setShowVoucherModal}
-                            handleViewVoucher={handleViewVoucher}
-                            getAvatarColor={getAvatarColor}
-                            showChargeDeleteConfirm={showChargeDeleteConfirm}
-                            setShowChargeDeleteConfirm={setShowChargeDeleteConfirm}
-                            confirmDeleteCharge={confirmDeleteCharge}
-                        />
                     ) : activeTab === 'pagos' ? (
                         <PagosTab
                             fees={fees}
                             members={sortedMembers as any}
                             rosterMembers={group.members}
                             groupConfig={groupConfig}
+                            groupName={group.name}
+                            slug={group.slug}
                             currentTime={currentTime}
                             groupId={group.id}
                             fetchFees={fetchFees}
                             loans={loans}
+                            liquidity={liquidity}
                             selectedMonthDate={selectedMonthDate}
                             navigateMonth={navigateMonth}
                             getAvatarColor={getAvatarColor}
                             setFineExplanation={setFineExplanation}
                             handleGenerateFees={handleGenerateFees}
-                        />
-                    ) : activeTab === 'prestamos' ? (
-                        <LoansTab
-                            loans={loans}
-                            liquidity={liquidity}
-                            fees={fees}
-                            members={group.members}
-                            groupConfig={groupConfig}
-                            currentTime={currentTime}
-                            selectedLoanMonthDate={selectedLoanMonthDate}
-                            navigateLoanMonth={navigateLoanMonth}
+                            handleDeleteMonthlyCharges={handleDeleteMonthlyCharges}
+                            setShowUnifiedConfig={setShowUnifiedConfig}
+                            newDueDate={newDueDate}
+                            setNewDueDate={setNewDueDate}
+                            selectedDueDateTypes={selectedDueDateTypes}
+                            setSelectedDueDateTypes={setSelectedDueDateTypes}
+                            updatingDueDate={updatingDueDate}
+                            handleUpdateDueDate={handleUpdateDueDate}
+                            showEditDueDateModal={showEditDueDateModal}
+                            setShowEditDueDateModal={setShowEditDueDateModal}
                             handleLoanRequest={handleLoanRequest}
                             handleRestructureSuccess={handleRestructureSuccess}
-
-                            handleDeleteLoan={handleDeleteLoan}
                             loanToDelete={loanToDelete}
                             setLoanToDelete={setLoanToDelete}
-                            loading={loadingLoans}
-                            handleTogglePayCharge={handleTogglePayCharge}
-                            setFineExplanation={setFineExplanation}
-                            getAvatarColor={getAvatarColor}
+                            handleDeleteLoan={handleDeleteLoan}
                         />
                     ) : activeTab === 'distribucion' ? (
                         <InterestDistributionTab
                             groupId={group.id}
-                        />
-                    ) : activeTab === 'actividad-extra' ? (
-                        <ExtraActivityTab
-                            groupId={group.id}
-                            slug={group.slug}
-                            members={group.members}
-                            groupConfig={groupConfig}
-                            currentTime={currentTime}
-                            getAvatarColor={getAvatarColor}
-                            selectedActivityMonthDate={selectedActivityMonthDate}
-                            navigateActivityMonth={navigateActivityMonth}
                         />
                     ) : activeTab === 'notificaciones' ? (
                         <NotificationsPanel
