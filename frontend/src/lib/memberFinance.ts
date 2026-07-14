@@ -56,20 +56,24 @@ export type ConceptKey = 'fee' | 'agasajo' | 'capital' | 'interest' | 'loan' | '
 
 export interface ConceptMeta {
     key: ConceptKey;
-    label: string;
+    label: string;   // etiqueta completa
+    short: string;   // etiqueta corta (para chips/tiles estrechos)
     color: string;
 }
 
 export const CONCEPTS: Record<ConceptKey, ConceptMeta> = {
-    fee: { key: 'fee', label: 'Cuota mensual', color: '#059669' },
-    agasajo: { key: 'agasajo', label: 'Agasajo', color: '#7c3aed' },
-    capital: { key: 'capital', label: 'Capital préstamo', color: '#2563eb' },
-    interest: { key: 'interest', label: 'Interés préstamo', color: '#d97706' },
-    loan: { key: 'loan', label: 'Cuota préstamo', color: '#2563eb' },
-    fine: { key: 'fine', label: 'Multa por mora', color: '#e11d48' },
-    admin: { key: 'admin', label: 'Gestión', color: '#0891b2' },
-    extra: { key: 'extra', label: 'Actividad extra', color: '#c026d3' },
+    fee: { key: 'fee', label: 'Cuota mensual', short: 'Cuota', color: '#059669' },
+    agasajo: { key: 'agasajo', label: 'Agasajo', short: 'Agasajo', color: '#7c3aed' },
+    capital: { key: 'capital', label: 'Capital préstamo', short: 'Capital', color: '#2563eb' },
+    interest: { key: 'interest', label: 'Interés préstamo', short: 'Interés', color: '#d97706' },
+    loan: { key: 'loan', label: 'Cuota préstamo', short: 'Préstamo', color: '#2563eb' },
+    fine: { key: 'fine', label: 'Multa por mora', short: 'Multa', color: '#e11d48' },
+    admin: { key: 'admin', label: 'Gestión', short: 'Gestión', color: '#0891b2' },
+    extra: { key: 'extra', label: 'Actividad extra', short: 'Actividad', color: '#c026d3' },
 };
+
+// Conceptos que pertenecen al préstamo (para separar deuda de aportes vs préstamo).
+export const LOAN_CONCEPT_KEYS = new Set<ConceptKey>(['capital', 'interest', 'loan']);
 
 // Orden de apilado (validado como adyacencias seguras para daltonismo).
 export const CONCEPT_ORDER: ConceptKey[] = ['fee', 'capital', 'interest', 'fine', 'agasajo', 'admin', 'extra', 'loan'];

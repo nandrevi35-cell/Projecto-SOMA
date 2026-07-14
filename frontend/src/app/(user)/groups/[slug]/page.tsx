@@ -8,7 +8,7 @@ import {
     Coins, Percent, CheckCircle2, ArrowRight, Calendar,
 } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
-import { fmtMoney2, CONCEPTS } from '@/lib/memberFinance';
+import { fmtMoney2, CONCEPTS, LOAN_CONCEPT_KEYS } from '@/lib/memberFinance';
 import KpiTile, { KpiBreakdownItem } from '@/components/user/resumen/KpiTile';
 import SavingsChart from '@/components/user/resumen/SavingsChart';
 import CompositionBar from '@/components/user/resumen/CompositionBar';
@@ -39,19 +39,20 @@ export default function UserGroupResumenPage() {
     const Icon = ICON_MAP[group?.icon || 'PiggyBank'] || PiggyBank;
     const activeLoan = loanViews.find((l) => l.remaining > 0) || loanViews[0];
 
-    // Desgloses de cada KPI (nada mezclado en un solo número).
+    // Desgloses de cada KPI (nada mezclado, cada línea nombra su concepto).
     const ahorroBd: KpiBreakdownItem[] = [
         { label: 'Cuotas', value: fmtMoney2(kpis.ahorroCuotas), color: CONCEPTS.fee.color },
         ...(kpis.ahorroAgasajo > 0 ? [{ label: 'Agasajo', value: fmtMoney2(kpis.ahorroAgasajo), color: CONCEPTS.agasajo.color }] : []),
     ];
-    const deudaBd: KpiBreakdownItem[] = kpis.deudaPendiente > 0 ? [
-        { label: 'Base', value: fmtMoney2(kpis.deudaBase), color: '#94a3b8' },
-        ...(kpis.deudaMulta > 0 ? [{ label: 'Multa', value: fmtMoney2(kpis.deudaMulta), color: CONCEPTS.fine.color }] : []),
-    ] : [];
-    const prestamoBd: KpiBreakdownItem[] = kpis.saldoPrestamo > 0 ? [
-        { label: 'Capital', value: fmtMoney2(kpis.prestamoCapital), color: CONCEPTS.capital.color },
-        ...(kpis.prestamoInteres > 0 ? [{ label: 'Interés', value: fmtMoney2(kpis.prestamoInteres), color: CONCEPTS.interest.color }] : []),
-    ] : [];
+
+    // La deuda se separa en dos buckets disjuntos (aportes vs préstamo), tomando la
+    // misma composición por concepto que "Lo que debo" -- así cada tarjeta dice DE QUÉ.
+    const aportesSlices = composition.filter((s) => !LOAN_CONCEPT_KEYS.has(s.key));
+    const prestamoSlices = composition.filter((s) => LOAN_CONCEPT_KEYS.has(s.key));
+    const aportesTotal = aportesSlices.reduce((a, s) => a + s.amount, 0);
+    const prestamoTotal = prestamoSlices.reduce((a, s) => a + s.amount, 0);
+    const aportesBd: KpiBreakdownItem[] = aportesSlices.map((s) => ({ label: CONCEPTS[s.key].short, value: fmtMoney2(s.amount), color: s.color }));
+    const prestamoBd: KpiBreakdownItem[] = prestamoSlices.map((s) => ({ label: CONCEPTS[s.key].short, value: fmtMoney2(s.amount), color: s.color }));
 
     return (
         <div className="p-4 md:p-8 max-w-[1200px] mx-auto space-y-6 md:space-y-8">
@@ -69,12 +70,12 @@ export default function UserGroupResumenPage() {
                 </div>
             </div>
 
-            {/* KPIs — cada uno desglosado en sus conceptos */}
+            {/* KPIs — cada uno desglosado en sus conceptos (aportes y préstamo separados) */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-                <KpiTile label="Ahorro total" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald" breakdown={ahorroBd} />
-                <KpiTile label="Deuda pendiente" value={fmtMoney2(kpis.deudaPendiente)} icon={Coins} tone="amber"
-                    breakdown={deudaBd} hint="Sin deudas pendientes" hintTone="good" />
-                <KpiTile label="Saldo préstamo" value={fmtMoney2(kpis.saldoPrestamo)} icon={Banknote} tone="blue"
+                <KpiTile label="Mi ahorro" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald" breakdown={ahorroBd} />
+                <KpiTile label="Aportes por pagar" value={fmtMoney2(aportesTotal)} icon={Coins} tone="amber"
+                    breakdown={aportesBd} hint="Sin aportes pendientes" hintTone="good" />
+                <KpiTile label="Préstamo por pagar" value={fmtMoney2(prestamoTotal)} icon={Banknote} tone="blue"
                     breakdown={prestamoBd} hint="Sin préstamos activos" />
                 <KpiTile label="Cumplimiento" value={`${kpis.cumplimiento}%`} icon={Percent} tone="slate"
                     hint={kpis.enMora > 0 ? `${kpis.enMora} ${kpis.enMora === 1 ? 'cargo' : 'cargos'} en mora` : 'Cargos vencidos pagados'} hintTone={kpis.enMora > 0 ? 'danger' : 'good'} />
