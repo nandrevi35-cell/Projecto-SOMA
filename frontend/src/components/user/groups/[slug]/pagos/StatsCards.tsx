@@ -1,15 +1,14 @@
 import { motion } from 'framer-motion';
 import { PiggyBank, Wallet, Calendar, CheckCircle2, Info, Clock } from 'lucide-react';
-import { UserCharge } from '@/app/(user)/groups/[slug]/pagos/useUserPaymentLogic';
+import { EnrichedCharge } from '@/lib/memberFinance';
 
 interface StatsCardsProps {
     totalAhorrado: number;
     pendientePago: number;
-    nextDue?: UserCharge;
-    getStatus: (c: UserCharge) => string;
+    nextDue?: EnrichedCharge;
 }
 
-export default function StatsCards({ totalAhorrado, pendientePago, nextDue, getStatus }: StatsCardsProps) {
+export default function StatsCards({ totalAhorrado, pendientePago, nextDue }: StatsCardsProps) {
     return (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
             <motion.div
@@ -63,7 +62,7 @@ export default function StatsCards({ totalAhorrado, pendientePago, nextDue, getS
                     </h3>
                     <p className="text-xs text-slate-400 mt-2 font-bold flex items-center gap-1">
                         <Clock className="w-3 h-3 text-slate-400" />
-                        {nextDue ? (getStatus(nextDue) === 'overdue' ? '¡Fecha vencida!' : 'Próximo pago') : 'Sin pagos pendientes'}
+                        {nextDue ? (nextDue.liveStatus === 'overdue' ? '¡Fecha vencida!' : 'Próximo pago') : 'Sin pagos pendientes'}
                     </p>
                 </div>
             </motion.div>

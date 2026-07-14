@@ -24,45 +24,6 @@ export default function UserDashboard() {
     const [user, setUser] = useState<any>(null);
 
     useEffect(() => {
-        fetchUserAndGroups();
-    }, []);
-
-    const fetchUserAndGroups = async () => {
-        try {
-            // 1. Get Session/User (We need ID)
-            // Ideally we have an endpoint /api/auth/me or similar that returns the user from cookie
-            // For now, let's verify if we can get user info. 
-            // NOTE: Since the prompt didn't specify a rigorous /me endpoint, I'll simulate or try to grab from localStorage if we stored it, or ask backend.
-            // Let's assume we stored user in localStorage during login for this MVP phase.
-            const storedUser = localStorage.getItem('soma_user');
-            if (storedUser) {
-                const userData = JSON.parse(storedUser);
-                setUser(userData);
-
-                // 2. Fetch Groups
-                const res = await fetch(`/api/admin/groups/user/${userData.id}`); // Using the proxied or direct endpoint
-                // Wait, frontend can call backend direct? Or via proxy?
-                // We should prefer proxy to keep URL separation clean or backend directly if allowed.
-                // Admin proxy is existing: /api/admin/...
-                // I should probably make a /api/user/groups endpoint or just use the backend URL if we have CORS enabled.
-                // Let's rely on the proxy convention: /api/groups/user/[id]
-
-                // Let's try direct fetch to backend url first via client env var if available, OR generic api route.
-                // Actually, I'll create a simple API route in frontend to proxy this:
-            }
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // REVISING FETCH LOGIC:
-    // I need to fetch groups. I'll create a frontend API route `app/api/user/groups/route.ts` that gets the user ID from the session cookie or passed param?
-    // User ID IS in the session cookie if we used strict auth. But we might not decode it easily in client.
-    // Simpler approach: `localStorage` user ID.
-
-    useEffect(() => {
         const load = async () => {
             const stored = localStorage.getItem('soma_user');
             if (!stored) {
@@ -118,26 +79,13 @@ export default function UserDashboard() {
                         <p className="text-2xl font-bold text-slate-900">{groups.length}</p>
                     </div>
                 </div>
-                <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4 relative overflow-hidden group">
-                    {/* Decoration */}
-                    <div className="absolute right-0 top-0 w-24 h-24 bg-blue-50 rounded-full -mr-8 -mt-8 transition-transform group-hover:scale-110" />
-                    <div className="w-12 h-12 bg-blue-100 rounded-2xl flex items-center justify-center text-blue-600 relative z-10">
+                <div className="md:col-span-2 bg-gradient-to-r from-emerald-50 to-teal-50 p-6 rounded-3xl border border-emerald-100 flex items-center gap-4 relative overflow-hidden">
+                    <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-emerald-600 shadow-sm shrink-0">
                         <PiggyBank className="w-6 h-6" />
                     </div>
-                    <div className="relative z-10">
-                        <p className="text-sm text-slate-500 font-medium">Ahorro Total</p>
-                        <p className="text-2xl font-bold text-slate-900">$0.00</p>
-                    </div>
-                </div>
-                <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4 relative overflow-hidden group">
-                    {/* Decoration */}
-                    <div className="absolute right-0 top-0 w-24 h-24 bg-amber-50 rounded-full -mr-8 -mt-8 transition-transform group-hover:scale-110" />
-                    <div className="w-12 h-12 bg-amber-100 rounded-2xl flex items-center justify-center text-amber-600 relative z-10">
-                        <Award className="w-6 h-6" />
-                    </div>
-                    <div className="relative z-10">
-                        <p className="text-sm text-slate-500 font-medium">Estado</p>
-                        <p className="text-2xl font-bold text-slate-900">Activo</p>
+                    <div className="min-w-0">
+                        <p className="text-sm text-emerald-800 font-bold">Entra a un grupo para ver tu detalle</p>
+                        <p className="text-xs text-emerald-700/70 font-medium mt-0.5">Tu ahorro, deudas, préstamos y el estado de cada aporte están dentro de cada grupo.</p>
                     </div>
                 </div>
             </div>

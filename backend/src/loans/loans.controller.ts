@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Put, Delete, Patch } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Put, Delete, Patch, ForbiddenException } from '@nestjs/common';
 import { LoansService } from './loans.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -19,6 +19,19 @@ export class LoansController {
     @Get('group/:groupId')
     async getLoansByGroup(@Param('groupId') groupId: string) {
         return this.loansService.getLoansByGroup(groupId);
+    }
+
+    @Roles('admin', 'user')
+    @Get('user/:userId/group/:groupId')
+    async getLoansByUserInGroup(
+        @Param('userId') userId: string,
+        @Param('groupId') groupId: string,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        if (currentUser.role !== 'admin' && currentUser.sub !== userId) {
+            throw new ForbiddenException('No puedes acceder a los datos de otro usuario');
+        }
+        return this.loansService.getLoansByUserInGroup(userId, groupId);
     }
 
     @Roles('admin')

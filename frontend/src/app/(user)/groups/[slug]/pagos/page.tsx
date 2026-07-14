@@ -24,10 +24,8 @@ export default function UserAportesPage() {
         scrollContainerRef,
         fineExplanation,
         setFineExplanation,
-        getStatus,
-        calculateFine,
+        openFineExplanation,
         groupConfig,
-        currentTime
     } = useUserPaymentLogic();
 
     if (loading) return (
@@ -50,7 +48,6 @@ export default function UserAportesPage() {
                 totalAhorrado={totalAhorrado}
                 pendientePago={pendientePago}
                 nextDue={nextDue}
-                getStatus={getStatus}
             />
 
             <MonthSelector
@@ -65,18 +62,7 @@ export default function UserAportesPage() {
             <ChargesList
                 selectedPeriod={selectedPeriod}
                 charges={activeCharges}
-                currentTime={currentTime}
-                getStatus={getStatus}
-                calculateFine={calculateFine}
-                onViewFine={(charge, fine, days) => setFineExplanation({
-                    chargeType: charge.type === 'fee' ? 'Cuota Mensual' : 'Aporte Agasajo',
-                    amount: charge.amount,
-                    dueDate: charge.due_date,
-                    daysOverdue: days,
-                    fineAmount: fine,
-                    fineType: groupConfig.fees?.fineType
-                })}
-                groupConfig={groupConfig}
+                onViewFine={openFineExplanation}
             />
 
             <FineExplanationModal
