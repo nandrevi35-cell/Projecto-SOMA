@@ -8,11 +8,10 @@ import {
     Coins, Percent, CheckCircle2, ArrowRight, Calendar,
 } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
-import { fmtMoney2, CONCEPTS, LOAN_CONCEPT_KEYS } from '@/lib/memberFinance';
-import KpiTile, { KpiBreakdownItem } from '@/components/user/resumen/KpiTile';
+import { fmtMoney2, LOAN_CONCEPT_KEYS } from '@/lib/memberFinance';
+import KpiTile from '@/components/user/resumen/KpiTile';
 import SavingsChart from '@/components/user/resumen/SavingsChart';
 import CompositionBar from '@/components/user/resumen/CompositionBar';
-import ConceptBreakdown from '@/components/user/resumen/ConceptBreakdown';
 import AnnualMatrix from '@/components/user/resumen/AnnualMatrix';
 import UpcomingTable from '@/components/user/resumen/UpcomingTable';
 import LoanCard from '@/components/user/resumen/LoanCard';
@@ -21,7 +20,7 @@ const ICON_MAP: any = { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2
 
 export default function UserGroupResumenPage() {
     const {
-        slug, loading, error, group, kpis, savingsStacked, composition, breakdown,
+        slug, loading, error, group, kpis, savingsStacked, composition,
         years, year, setYear, matrix, loanViews, charges,
     } = useMemberFinance();
 
@@ -39,20 +38,16 @@ export default function UserGroupResumenPage() {
     const Icon = ICON_MAP[group?.icon || 'PiggyBank'] || PiggyBank;
     const activeLoan = loanViews.find((l) => l.remaining > 0) || loanViews[0];
 
-    // Desgloses de cada KPI (nada mezclado, cada línea nombra su concepto).
-    const ahorroBd: KpiBreakdownItem[] = [
-        { label: 'Cuotas', value: fmtMoney2(kpis.ahorroCuotas), color: CONCEPTS.fee.color },
-        ...(kpis.ahorroAgasajo > 0 ? [{ label: 'Agasajo', value: fmtMoney2(kpis.ahorroAgasajo), color: CONCEPTS.agasajo.color }] : []),
-    ];
-
-    // La deuda se separa en dos buckets disjuntos (aportes vs préstamo), tomando la
-    // misma composición por concepto que "Lo que debo" -- así cada tarjeta dice DE QUÉ.
+    // La deuda se separa en dos buckets disjuntos (aportes vs préstamo). El desglose
+    // fino por concepto vive UNA sola vez, abajo en "Lo que debo" -- las tarjetas solo
+    // dan el total + una pista, para no repetir los mismos números tres veces.
     const aportesSlices = composition.filter((s) => !LOAN_CONCEPT_KEYS.has(s.key));
     const prestamoSlices = composition.filter((s) => LOAN_CONCEPT_KEYS.has(s.key));
     const aportesTotal = aportesSlices.reduce((a, s) => a + s.amount, 0);
     const prestamoTotal = prestamoSlices.reduce((a, s) => a + s.amount, 0);
-    const aportesBd: KpiBreakdownItem[] = aportesSlices.map((s) => ({ label: CONCEPTS[s.key].short, value: fmtMoney2(s.amount), color: s.color }));
-    const prestamoBd: KpiBreakdownItem[] = prestamoSlices.map((s) => ({ label: CONCEPTS[s.key].short, value: fmtMoney2(s.amount), color: s.color }));
+    const aportesCount = aportesSlices.reduce((a, s) => a + s.count, 0);
+    const prestamoCount = prestamoSlices.reduce((a, s) => a + s.count, 0);
+    const plural = (n: number) => (n === 1 ? 'cargo' : 'cargos');
 
     return (
         <div className="p-4 md:p-8 max-w-[1200px] mx-auto space-y-6 md:space-y-8">
@@ -70,15 +65,16 @@ export default function UserGroupResumenPage() {
                 </div>
             </div>
 
-            {/* KPIs — cada uno desglosado en sus conceptos (aportes y préstamo separados) */}
+            {/* KPIs — número principal + pista breve (el detalle vive abajo, sin repetir) */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-                <KpiTile label="Mi ahorro" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald" breakdown={ahorroBd} />
+                <KpiTile label="Mi ahorro" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald"
+                    hint="Cuotas y agasajo pagados" hintTone="good" />
                 <KpiTile label="Aportes por pagar" value={fmtMoney2(aportesTotal)} icon={Coins} tone="amber"
-                    breakdown={aportesBd} hint="Sin aportes pendientes" hintTone="good" />
+                    hint={aportesTotal > 0 ? `${aportesCount} ${plural(aportesCount)} pendientes` : 'Sin aportes pendientes'} hintTone={aportesTotal > 0 ? 'default' : 'good'} />
                 <KpiTile label="Préstamo por pagar" value={fmtMoney2(prestamoTotal)} icon={Banknote} tone="blue"
-                    breakdown={prestamoBd} hint="Sin préstamos activos" />
+                    hint={prestamoTotal > 0 ? `${prestamoCount} ${plural(prestamoCount)} por pagar` : 'Sin préstamos activos'} />
                 <KpiTile label="Cumplimiento" value={`${kpis.cumplimiento}%`} icon={Percent} tone="slate"
-                    hint={kpis.enMora > 0 ? `${kpis.enMora} ${kpis.enMora === 1 ? 'cargo' : 'cargos'} en mora` : 'Cargos vencidos pagados'} hintTone={kpis.enMora > 0 ? 'danger' : 'good'} />
+                    hint={kpis.enMora > 0 ? `${kpis.enMora} ${plural(kpis.enMora)} en mora` : 'Cargos vencidos pagados'} hintTone={kpis.enMora > 0 ? 'danger' : 'good'} />
             </div>
 
             {/* Próximo vencimiento destacado */}
@@ -101,14 +97,11 @@ export default function UserGroupResumenPage() {
                 </div>
             )}
 
-            {/* Ahorro + Composición */}
+            {/* Ahorro (pagado, diferenciado) + Deuda (pendiente, diferenciada) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <SavingsChart points={savingsStacked} />
                 <CompositionBar slices={composition} />
             </div>
-
-            {/* Desglose por concepto (máxima especificidad) */}
-            <ConceptBreakdown stats={breakdown} />
 
             {/* Préstamo destacado */}
             {activeLoan && (

@@ -41,10 +41,10 @@ export default function SavingsChart({ points }: { points: StackedSavingsPoint[]
                 <Plot points={points} hover={hover} setHover={setHover} hasAgasajo={hasAgasajo} />
             )}
 
-            {/* Leyenda diferenciada */}
-            <div className="flex items-center gap-5 mt-4 pt-4 border-t border-slate-100">
-                <Legend color={CUOTA} label="Cuota mensual" />
-                {hasAgasajo && <Legend color={AGASAJO} label="Agasajo" />}
+            {/* Leyenda diferenciada con el monto acumulado de cada serie */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-4 pt-4 border-t border-slate-100">
+                <Legend color={CUOTA} label="Cuota mensual" value={points.length ? fmtMoney2(points[points.length - 1].cumCuota) : undefined} />
+                {hasAgasajo && <Legend color={AGASAJO} label="Agasajo" value={fmtMoney2(points[points.length - 1].cumAgasajo)} />}
             </div>
         </div>
     );
@@ -116,10 +116,11 @@ function Plot({ points, hover, setHover, hasAgasajo }: {
     );
 }
 
-function Legend({ color, label }: { color: string; label: string }) {
+function Legend({ color, label, value }: { color: string; label: string; value?: string }) {
     return (
         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
             <span className="w-3 h-3 rounded-sm" style={{ background: color }} /> {label}
+            {value && <span className="text-slate-900 font-black tabular-nums">{value}</span>}
         </span>
     );
 }
