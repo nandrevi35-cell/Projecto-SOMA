@@ -241,7 +241,7 @@ export default function AnnualMatrix({
                             {MONTHS.map((mo) => (
                                 <th key={mo} className="py-3 px-2 text-center text-[10px] font-black text-slate-400 uppercase tracking-wider min-w-[62px]">{mo}</th>
                             ))}
-                            <th className="py-3 px-3 text-center text-[10px] font-black text-slate-400 uppercase tracking-wider min-w-[80px]">Total</th>
+                            <th className="sticky right-0 z-10 bg-slate-50 py-3 px-3 text-center text-[10px] font-black text-slate-400 uppercase tracking-wider min-w-[84px] shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.1)]">Total</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-50">
@@ -300,7 +300,7 @@ export default function AnnualMatrix({
                                             </td>
                                         );
                                     })}
-                                    <td className="py-2 px-3 text-center bg-slate-50/50">
+                                    <td className="sticky right-0 z-10 bg-white py-2 px-3 text-center shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.1)]">
                                         <div className="flex flex-col items-center leading-tight">
                                             <span className="text-xs font-black text-emerald-700 tabular-nums">${fmt(r.totalPaid)}</span>
                                             {r.totalFine > 0.009 && (
@@ -324,7 +324,7 @@ export default function AnnualMatrix({
                                         {t.paid > 0 ? `$${fmt(t.paid)}` : <span className="text-slate-300">·</span>}
                                     </td>
                                 ))}
-                                <td className="py-2 px-3 text-center text-xs font-black text-emerald-700 tabular-nums bg-slate-100">${fmt(grandPaid)}</td>
+                                <td className="sticky right-0 z-10 py-2 px-3 text-center text-xs font-black text-emerald-700 tabular-nums bg-slate-100 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.1)]">${fmt(grandPaid)}</td>
                             </tr>
                         </tfoot>
                     )}

@@ -23,7 +23,7 @@ export default function ConceptModalShell({ isOpen, onClose, title, subtitle, ic
             onClick={onClose}
         >
             <div
-                className="bg-white rounded-3xl shadow-2xl w-full max-w-6xl my-auto border border-slate-200"
+                className="bg-white rounded-3xl shadow-2xl w-full max-w-7xl my-auto border border-slate-200"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
