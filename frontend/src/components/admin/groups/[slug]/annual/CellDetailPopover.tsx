@@ -75,10 +75,13 @@ export default function CellDetailPopover({
                     return { fee: f, amount, paidBase: 0, pendingBase: 0, finePaid: paid, fineLive: owed, status: (owed <= 0.009 ? 'paid' : 'overdue') as 'paid' | 'overdue', loanId: undefined as string | undefined };
                 }
                 const finePaid = Number(f.fine_amount || 0);
-                const paidBase = Math.max(0, Number(f.paid_amount || 0) - finePaid);
-                const pendingBase = Math.max(0, amount - paidBase);
+                // Respetar status='paid': la base está cubierta aunque el reparto
+                // capital/interés de la cuota haya quedado desbalanceado (ver AnnualMatrix).
+                const isPaid = f.status === 'paid';
+                const paidBase = isPaid ? amount : Math.max(0, Number(f.paid_amount || 0) - finePaid);
+                const pendingBase = isPaid ? 0 : Math.max(0, amount - paidBase);
                 let fineLive = 0;
-                if (checkOverdue(f, currentTime)) {
+                if (!isPaid && checkOverdue(f, currentTime)) {
                     let base = amount;
                     if (f.type === 'loan_payment' || f.type === 'loan_interest') {
                         const lid = loanIdOf(f);
@@ -88,7 +91,7 @@ export default function CellDetailPopover({
                     fineLive = calculateFine(base, new Date(f.due_date), f.type, groupConfig, currentTime);
                 }
                 const status: 'paid' | 'partial' | 'pending' | 'overdue' =
-                    pendingBase <= 0.009 ? 'paid' : fineLive > 0 ? 'overdue' : paidBase > 0.009 ? 'partial' : 'pending';
+                    isPaid ? 'paid' : fineLive > 0 ? 'overdue' : paidBase > 0.009 ? 'partial' : 'pending';
                 return { fee: f, amount, paidBase, pendingBase, finePaid, fineLive, status, loanId: loanIdOf(f) };
             })
             .sort((a, b) => a.fee.type.localeCompare(b.fee.type));

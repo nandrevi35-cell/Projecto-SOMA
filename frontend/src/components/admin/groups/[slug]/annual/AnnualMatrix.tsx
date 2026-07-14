@@ -124,8 +124,13 @@ export default function AnnualMatrix({
             // paid_amount puede incluir la multa cobrada (fine_amount) y/o multa preservada
             // de un reclamo de ahorro -> restarla para que "pagado" sea solo base.
             const finePaid = Number(fee.fine_amount || 0);
-            const paidBase = Number(fee.paid_amount || 0) - finePaid;
-            const pendingBase = Math.max(0, amount - paidBase);
+            // Si el sistema ya marcó el cargo como 'paid', su base está cubierta: una cuota
+            // de préstamo puede quedar mal repartida entre capital/interés (capital
+            // sobrepagado y el interés corto), pero a nivel cuota el dinero está completo.
+            // Respetar el status evita mostrar un "Falta $X" fantasma en un pago completo.
+            const isPaid = fee.status === 'paid';
+            const paidBase = isPaid ? amount : Math.max(0, Number(fee.paid_amount || 0) - finePaid);
+            const pendingBase = isPaid ? 0 : Math.max(0, amount - paidBase);
 
             // Multa viva: solo pendientes vencidos (checkOverdue excluye pagados/adminFee/etc).
             let fineLive = 0;
