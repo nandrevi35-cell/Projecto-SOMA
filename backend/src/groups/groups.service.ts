@@ -1,12 +1,16 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
+import { ChargesService } from '../charges/charges.service';
 
 @Injectable()
 export class GroupsService {
+    private readonly logger = new Logger(GroupsService.name);
+
     constructor(
         private db: DatabaseService,
-        private timeService: TimeService
+        private timeService: TimeService,
+        private chargesService: ChargesService,
     ) { }
 
     private slugify(text: string): string {
@@ -406,6 +410,18 @@ export class GroupsService {
                  WHERE group_id = $3 AND user_id = $4`,
                 [suspended ? 'suspended' : 'active', reason || null, groupId, userId, suspended]
             );
+
+            // El resumen de cierre (cuotas condonadas, interés perdonado, lo pagado con
+            // el ahorro, lo que sigue pendiente) solo tiene sentido cuando ya se corrieron
+            // las acciones de cierre del panel -- el flujo esperado es: primero delete
+            // pending fees / waive interest / settle savings, y suspender al final. Fire-
+            // and-forget: un fallo en el envío de WhatsApp nunca debe tumbar la suspensión.
+            if (suspended) {
+                this.chargesService.sendClosureReport(groupId, userId).catch((err) => {
+                    this.logger.error(`No se pudo enviar el resumen de cierre a ${userId} en grupo ${groupId}`, err as Error);
+                });
+            }
+
             return { success: true };
         } catch (error) {
             console.error('Error setting member suspension:', error);
