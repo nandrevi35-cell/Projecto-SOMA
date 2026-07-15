@@ -178,6 +178,15 @@ export class ChargesController {
         return this.chargesService.getMemberActionLog(groupId, userId);
     }
 
+    // Se dispara automáticamente al suspender (GroupsService.setMemberSuspension),
+    // pero también expuesto aparte para reenviar a mano -- ej. miembros suspendidos
+    // antes de que existiera este envío automático.
+    @Roles('admin')
+    @Post('group/:groupId/member/:userId/send-closure-report')
+    sendClosureReport(@Param('groupId') groupId: string, @Param('userId') userId: string) {
+        return this.chargesService.sendClosureReport(groupId, userId);
+    }
+
     @Roles('admin')
     @Post('group/:groupId/member/:userId/actions/:actionId/undo')
     undoMemberAction(

@@ -81,6 +81,7 @@ export default function GroupDetailPage() {
         handleConsolidateLoanCapital,
         handleSettleMemberSavings,
         handleUndoMemberAction,
+        handleSendClosureReport,
 
         showChargeDeleteConfirm,
         setShowChargeDeleteConfirm,
@@ -219,6 +220,7 @@ export default function GroupDetailPage() {
                             handleConsolidateLoanCapital={handleConsolidateLoanCapital}
                             handleSettleMemberSavings={handleSettleMemberSavings}
                             handleUndoMemberAction={handleUndoMemberAction}
+                            handleSendClosureReport={handleSendClosureReport}
                         />
                     ) : null}
                 </div>

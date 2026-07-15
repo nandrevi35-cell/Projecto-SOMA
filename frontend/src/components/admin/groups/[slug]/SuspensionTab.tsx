@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     UserMinus, UserCheck, Search, ChevronRight, Wallet, Gift, Briefcase,
-    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, ArrowLeftRight, History, Undo2, CheckCircle2, X
+    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, ArrowLeftRight, History, Undo2, CheckCircle2, X, MessageCircle
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { calculateFine, checkOverdue } from '@/utils/financialUtils';
@@ -27,6 +27,7 @@ interface SuspensionTabProps {
     handleConsolidateLoanCapital: (loanId: string, asOfDate?: string) => Promise<{ success: boolean }>;
     handleSettleMemberSavings: (memberId: string, chargeIds?: string[], linkedUserIds?: string[], asOfDate?: string) => Promise<{ success: boolean; applied?: number }>;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
+    handleSendClosureReport: (memberId: string) => Promise<{ success: boolean }>;
 }
 
 interface MemberAction {
@@ -825,7 +826,7 @@ function PaySavingsModal({
 }
 
 export default function SuspensionTab({
-    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction
+    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction, handleSendClosureReport
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -840,6 +841,7 @@ export default function SuspensionTab({
     const [loadingActions, setLoadingActions] = useState(false);
     const [confirmUndoActionId, setConfirmUndoActionId] = useState<string | null>(null);
     const [undoingActionId, setUndoingActionId] = useState<string | null>(null);
+    const [sendingReport, setSendingReport] = useState(false);
     // Vínculo libre (Nivel 2): linkMode ya no está atado a la familia -- arranca
     // sugiriendo la familia del socio (si tiene) pero extraLinkedIds permite agregar
     // cualquier otro socio del grupo vía el picker.
@@ -993,6 +995,13 @@ export default function SuspensionTab({
         setUndoingActionId(null);
         setConfirmUndoActionId(null);
         if (res.success) fetchActions(historyScopeIds);
+    };
+
+    const handleSendReportClick = async () => {
+        if (!selectedMember) return;
+        setSendingReport(true);
+        await handleSendClosureReport(selectedMember.id);
+        setSendingReport(false);
     };
 
     const Card = ({ icon: Icon, label, value, count, tone, onClick }: { icon: any; label: string; value: number; count?: number; tone: 'debt' | 'favor' | 'fine'; onClick?: () => void }) => {
@@ -1329,10 +1338,21 @@ export default function SuspensionTab({
                         </div>
 
                         <div>
-                            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-1.5">
-                                <History className="w-3.5 h-3.5" />
-                                Historial Reciente {activeLinkMode ? '(familia)' : ''}
-                            </h3>
+                            <div className="flex items-center justify-between gap-3 mb-3">
+                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
+                                    <History className="w-3.5 h-3.5" />
+                                    Historial Reciente {activeLinkMode ? '(familia)' : ''}
+                                </h3>
+                                <button
+                                    onClick={handleSendReportClick}
+                                    disabled={sendingReport}
+                                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-all disabled:opacity-50"
+                                    title="Envía por WhatsApp el resumen de lo condonado, lo pagado con ahorro y lo pendiente"
+                                >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    {sendingReport ? 'Enviando...' : 'Enviar resumen por WhatsApp'}
+                                </button>
+                            </div>
                             {loadingActions ? (
                                 <p className="text-sm text-slate-400">Cargando...</p>
                             ) : actions.length === 0 ? (
