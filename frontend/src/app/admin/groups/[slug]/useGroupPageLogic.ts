@@ -952,6 +952,29 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    const handleSendClosureReport = async (memberId: string) => {
+        try {
+            const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/send-closure-report`, {
+                method: 'POST'
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.message || 'Error enviando el resumen');
+            }
+            const data = await res.json();
+            if (!data.success) {
+                toast.error(data.reason === 'no_phone' ? 'El miembro no tiene teléfono registrado.' : 'No se pudo enviar el resumen.');
+                return { success: false };
+            }
+            toast.success('Resumen de cierre enviado por WhatsApp.');
+            return { success: true };
+        } catch (e: any) {
+            console.error(e);
+            toast.error(e.message || 'Error enviando el resumen');
+            return { success: false };
+        }
+    };
+
     // --- LOANS LOGIC ---
     const fetchLoans = async () => {
         if (!params.slug) return;
@@ -1544,6 +1567,7 @@ export const useGroupPageLogic = () => {
         handleConsolidateLoanCapital,
         handleSettleMemberSavings,
         handleUndoMemberAction,
+        handleSendClosureReport,
         selectedVoucherMemberId,
         setSelectedVoucherMemberId,
 
