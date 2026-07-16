@@ -5,6 +5,7 @@ import { FileText, ChevronDown, ChevronRight, Calendar, DollarSign, User, Extern
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
+import { CONCEPTS, conceptKeyForCharge } from '@/lib/memberFinance';
 
 interface VoucherAllocation {
     id: string;
@@ -67,14 +68,10 @@ export default function VoucherHistory({ groupId, refreshTrigger, onVoucherDelet
         fetchVouchers();
     }, [groupId, refreshTrigger]);
 
-    const getTypeLabel = (type: string) => {
-        switch (type?.toLowerCase()) {
-            case 'adminfee': return 'Gestión';
-            case 'fee': return 'Aporte';
-            case 'agasajo': return 'Agasajo';
-            default: return type;
-        }
-    };
+    // Misma paleta categórica validada que ya usa el panel de usuario (lib/memberFinance
+    // CONCEPTS) -- evita otra copia de la etiqueta/color por concepto, y de paso cubre
+    // loan_capital/loan_interest/fine, que el mapeo anterior dejaba sin traducir.
+    const getTypeLabel = (type: string) => CONCEPTS[conceptKeyForCharge(type)].label;
 
     const filteredVouchers = React.useMemo(() => {
         if (!searchQuery.trim()) return vouchers;
@@ -210,6 +207,19 @@ export default function VoucherHistory({ groupId, refreshTrigger, onVoucherDelet
                                                 {voucher.charge_count} item{Number(voucher.charge_count) !== 1 ? 's' : ''}
                                             </span>
                                         </div>
+                                        {voucher.allocations?.length > 0 && (
+                                            <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                                                {Array.from(new Set(voucher.allocations.map(a => conceptKeyForCharge(a.charge_type)))).map(key => (
+                                                    <span
+                                                        key={key}
+                                                        style={{ backgroundColor: `${CONCEPTS[key].color}1a`, color: CONCEPTS[key].color }}
+                                                        className="text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+                                                    >
+                                                        {CONCEPTS[key].short}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
                                         <div className="flex items-center gap-3 text-sm text-slate-500 mt-1">
                                             <div className="flex items-center gap-1">
                                                 <Calendar className="w-3.5 h-3.5" />
