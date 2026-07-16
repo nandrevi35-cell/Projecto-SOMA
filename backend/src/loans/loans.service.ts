@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { DatabaseService } from '../database.service';
 import { roundCents } from '../charges/charges.service';
 import { computeLoanSplit } from '../charges/loan-math';
+import { ecuadorEndOfDayUTC } from '../notifications/fine-utils';
 
 @Injectable()
 export class LoansService {
@@ -43,9 +44,8 @@ export class LoansService {
                 const month = String(paymentDate.getMonth() + 1).padStart(2, '0');
                 const period = `${year}-${month}`;
 
-                // Set due date to 15th of that month, end of day to avoid timezone shift issues
-                const dueDate = new Date(year, paymentDate.getMonth(), 15);
-                dueDate.setHours(23, 59, 59, 999);
+                // Fin de día 15 en hora de Ecuador (no la del proceso Node) -- ver ecuadorEndOfDayUTC.
+                const dueDate = ecuadorEndOfDayUTC(year, paymentDate.getMonth(), 15);
 
                 // Mismo formato de notes que antes ("Préstamo <id>") -- varias queries y
                 // el frontend identifican a qué préstamo pertenece un cargo parseando este
@@ -319,8 +319,8 @@ export class LoansService {
                 const month = String(paymentDate.getMonth() + 1).padStart(2, '0');
                 const period = `${year}-${month}`;
 
-                const dueDate = new Date(year, paymentDate.getMonth(), 15);
-                dueDate.setHours(23, 59, 59, 999);
+                // Fin de día 15 en hora de Ecuador (no la del proceso Node) -- ver ecuadorEndOfDayUTC.
+                const dueDate = ecuadorEndOfDayUTC(year, paymentDate.getMonth(), 15);
 
                 // Capital e interés como cargos independientes -- ver createLoan.
                 const chargeQuery = `

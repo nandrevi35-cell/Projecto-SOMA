@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '@/lib/backendFetch';
 
+// Instante UTC de las 23:59:59.999 en Ecuador (UTC-5) del día dado. `new Date(y,m,d)`
+// + `.setHours(23,59,59,999)` usa la zona horaria del proceso Node (UTC en el
+// contenedor), así que el "fin de día" quedaba 5 horas antes de la medianoche real de
+// Ecuador -- un pago hecho a las 9pm Ecuador del día de vencimiento ya se marcaba como
+// atrasado y generaba multa. Mismo criterio que ecuadorEndOfDayUTC en el backend
+// (backend/src/notifications/fine-utils.ts) -- no se puede compartir el módulo entre
+// los dos codebases, así que se duplica intencionalmente aquí.
+function ecuadorEndOfDayUTC(year: number, month0: number, day: number): Date {
+    return new Date(Date.UTC(year, month0, day + 1, 5, 0, 0, 0) - 1);
+}
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
 
@@ -36,8 +47,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
                 // 1. Regular Fee (Aporte)
                 if (activeConfig.fees?.enabled) {
                     const paymentDay = parseInt(activeConfig.fees.paymentDayOfMonth) || 15;
-                    const dueDate = new Date(year, monthNum - 1, paymentDay);
-                    dueDate.setHours(23, 59, 59, 999); // Set to End of Day to ensure the whole day is valid
+                    const dueDate = ecuadorEndOfDayUTC(year, monthNum - 1, paymentDay);
 
                     fees.push({
                         group_id: groupId,
@@ -63,8 +73,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
                         // "Si doy dos plazos, vence al segundo mes el día 15"
                         // e.g. plazoMeses=2 -> due Feb 15. plazoMeses=3 -> due Mar 15.
                         const paymentDay = parseInt(activeConfig.fees?.paymentDayOfMonth) || 15;
-                        const dueDate = new Date(year, plazoMeses - 1, paymentDay);
-                        dueDate.setHours(23, 59, 59, 999);
+                        const dueDate = ecuadorEndOfDayUTC(year, plazoMeses - 1, paymentDay);
 
                         fees.push({
                             group_id: groupId,
@@ -82,8 +91,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
                 if (activeConfig.adminFee?.enabled) {
                     const amount = parseFloat(activeConfig.adminFee.amount) || 0;
                     const paymentDay = parseInt(activeConfig.adminFee.paymentDayOfMonth) || 15;
-                    const dueDate = new Date(year, monthNum - 1, paymentDay);
-                    dueDate.setHours(23, 59, 59, 999); // Set to End of Day to ensure the whole day is valid
+                    const dueDate = ecuadorEndOfDayUTC(year, monthNum - 1, paymentDay);
                     fees.push({
                         group_id: groupId,
                         user_id: memberId,

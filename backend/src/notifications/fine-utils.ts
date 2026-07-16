@@ -61,30 +61,50 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
     return groupConfig?.fees || {};
 };
 
+// Instante UTC que corresponde a las 23:59:59.999 en Ecuador (UTC-5, sin horario de
+// verano) del día dado. `new Date(y, m, d).setHours(23,59,59,999)` NO sirve para esto:
+// usa la zona horaria del proceso Node (típicamente UTC en el contenedor), así que el
+// "fin de día" quedaba 5 horas antes de la medianoche real de Ecuador -- un pago hecho
+// a las 9pm Ecuador del día de vencimiento ya se marcaba como atrasado y generaba multa.
+// Mismo patrón que ecuadorParts()/dayStart en notification-automation.service.ts.
+export const ecuadorEndOfDayUTC = (year: number, month0: number, day: number): Date =>
+    new Date(Date.UTC(year, month0, day + 1, 5, 0, 0, 0) - 1);
+
+// Año/mes/día calendario en Ecuador (UTC-5) para un instante dado, sin importar en qué
+// zona horaria corra el proceso. checkOverdue/calculateDaysOverdue usaban antes
+// dueDate.getFullYear()/getMonth()/getDate(), que leen la hora LOCAL DEL PROCESO -- en
+// el contenedor de producción eso es UTC, no Ecuador. Un pago llegado a las 9pm Ecuador
+// del día de vencimiento ya caía en el día calendario UTC siguiente y se marcaba
+// atrasado 3 horas antes de la medianoche real de Ecuador. Mismo patrón que
+// ecuadorParts() en notification-automation.service.ts.
+const ecuadorYMD = (d: Date): { y: number; m: number; day: number } => {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+    const parts = fmt.formatToParts(d);
+    const get = (t: string) => Number(parts.find(p => p.type === t)?.value);
+    return { y: get('year'), m: get('month') - 1, day: get('day') };
+};
+
 export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
     if (charge.status !== 'pending' && charge.status !== 'partial') return false;
     if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine' || charge.type === 'loan_capital') return false;
 
-    const dueDate = new Date(charge.due_date);
-    const dueYear = dueDate.getFullYear();
-    const dueMonth = dueDate.getMonth();
-    const dueDay = dueDate.getDate();
+    const due = ecuadorYMD(new Date(charge.due_date));
+    const cur = ecuadorYMD(currentTime);
 
-    const currentYear = currentTime.getFullYear();
-    const currentMonth = currentTime.getMonth();
-    const currentDay = currentTime.getDate();
-
-    return currentYear > dueYear ||
-        (currentYear === dueYear && currentMonth > dueMonth) ||
-        (currentYear === dueYear && currentMonth === dueMonth && currentDay > dueDay);
+    return cur.y > due.y ||
+        (cur.y === due.y && cur.m > due.m) ||
+        (cur.y === due.y && cur.m === due.m && cur.day > due.day);
 };
 
 export const calculateDaysOverdue = (dueDate: Date, currentTime: Date): number => {
-    const dueNorm = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
-    const nowNorm = new Date(currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate());
-    if (nowNorm.getTime() <= dueNorm.getTime()) return 0;
-    const diffTime = nowNorm.getTime() - dueNorm.getTime();
-    return Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    const due = ecuadorYMD(dueDate);
+    const cur = ecuadorYMD(currentTime);
+    const dueNorm = Date.UTC(due.y, due.m, due.day);
+    const curNorm = Date.UTC(cur.y, cur.m, cur.day);
+    if (curNorm <= dueNorm) return 0;
+    return Math.floor((curNorm - dueNorm) / (1000 * 60 * 60 * 24));
 };
 
 export const calculateFineFromDays = (baseAmount: number, daysOverdue: number, config: FineConfig): number => {
