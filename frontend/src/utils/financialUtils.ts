@@ -56,6 +56,22 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
     return groupConfig.fees || {};
 };
 
+// Año/mes/día calendario en Ecuador (UTC-5) para un instante dado, sin importar en qué
+// zona horaria corra el proceso que evalúa esto (server-side de Next.js en el
+// contenedor -- UTC -- o el navegador del admin). dueDate.getFullYear()/getMonth()/
+// getDate() usan la hora LOCAL DEL PROCESO: en el server eso es UTC, no Ecuador, así
+// que un pago llegado a las 9pm Ecuador del día de vencimiento ya caía en el día
+// calendario UTC siguiente y se marcaba atrasado horas antes de la medianoche real de
+// Ecuador. Debe coincidir con ecuadorYMD en el backend (notifications/fine-utils.ts).
+const ecuadorYMD = (d: Date): { y: number; m: number; day: number } => {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+    const parts = fmt.formatToParts(d);
+    const get = (t: string) => Number(parts.find(p => p.type === t)?.value);
+    return { y: get('year'), m: get('month') - 1, day: get('day') };
+};
+
 /**
  * Check if a fee is overdue relative to a specific time (usually global System Clock).
  * Returns true only if status is pending/partial AND current date > due date.
@@ -64,32 +80,27 @@ export const checkOverdue = (fee: Fee, currentTime: Date): boolean => {
     if (fee.status !== 'pending' && fee.status !== 'partial') return false;
     if (fee.type === 'adminFee' || fee.type === 'Gestión' || fee.type === 'fine' || fee.type === 'loan_capital') return false; // Admin fees / multas congeladas no generan multa propia
 
-    const dueDate = new Date(fee.due_date);
-    const dueYear = dueDate.getFullYear();
-    const dueMonth = dueDate.getMonth();
-    const dueDay = dueDate.getDate();
+    const due = ecuadorYMD(new Date(fee.due_date));
+    const cur = ecuadorYMD(currentTime);
 
-    const currentYear = currentTime.getFullYear();
-    const currentMonth = currentTime.getMonth();
-    const currentDay = currentTime.getDate();
-
-    return currentYear > dueYear ||
-        (currentYear === dueYear && currentMonth > dueMonth) ||
-        (currentYear === dueYear && currentMonth === dueMonth && currentDay > dueDay);
+    return cur.y > due.y ||
+        (cur.y === due.y && cur.m > due.m) ||
+        (cur.y === due.y && cur.m === due.m && cur.day > due.day);
 };
 
 /**
  * Calculate the number of days a charge is overdue.
  */
 export const calculateDaysOverdue = (dueDate: Date, currentTime: Date): number => {
-    const dueNorm = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
-    const nowNorm = new Date(currentTime.getFullYear(), currentTime.getMonth(), currentTime.getDate());
+    const due = ecuadorYMD(dueDate);
+    const cur = ecuadorYMD(currentTime);
+    const dueNorm = Date.UTC(due.y, due.m, due.day);
+    const curNorm = Date.UTC(cur.y, cur.m, cur.day);
 
     // If debt is not overdue (now <= due), return 0
-    if (nowNorm.getTime() <= dueNorm.getTime()) return 0;
+    if (curNorm <= dueNorm) return 0;
 
-    const diffTime = nowNorm.getTime() - dueNorm.getTime();
-    return Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    return Math.floor((curNorm - dueNorm) / (1000 * 60 * 60 * 24));
 };
 
 /**
