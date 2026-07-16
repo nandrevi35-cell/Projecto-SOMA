@@ -93,6 +93,25 @@ export class PhoneResolutionService {
                 dependents.push({ userId: row.user_id, firstName: row.first_name });
             }
 
+            // Caso inverso: quien escribe es EL DEPENDIENTE (ej. paga a nombre de su
+            // jefe de familia, que tiene su propio teléfono/cuenta aparte -- si
+            // compartieran teléfono ya estaría en `rows` y no llegaría acá). Antes solo
+            // se buscaba hacia abajo (jefe -> dependientes); un mensaje como "pago para
+            // Henrry" nunca se llegaba ni a leer, porque `dependents` quedaba vacío y
+            // shadow-mode.service.ts salta directo la detección de menciones cuando
+            // dependents.length === 0. Se agrega al jefe como candidato más (reusa el
+            // mismo mecanismo de detección por nombre en dependent-mention.ts).
+            if (primaryRow.family_head_id && !rowIds.has(primaryRow.family_head_id)
+                && !dependents.some((d) => d.userId === primaryRow.family_head_id)) {
+                const headRes = await this.db.query(
+                    `SELECT first_name FROM users WHERE id = $1`,
+                    [primaryRow.family_head_id],
+                );
+                if (headRes.rows.length > 0) {
+                    dependents.push({ userId: primaryRow.family_head_id, firstName: headRes.rows[0].first_name });
+                }
+            }
+
             matches.push({
                 userId: primaryRow.user_id,
                 groupId: primaryRow.group_id,
