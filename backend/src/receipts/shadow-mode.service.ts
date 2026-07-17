@@ -3,7 +3,8 @@ import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
 import { OcrService } from '../charges/ocr.service';
 import { classifyReceipt, parseReceiptText } from '../charges/receipt-parser';
-import { PhoneResolutionService } from './phone-resolution.service';
+import { PhoneResolutionService, PhoneMatch } from './phone-resolution.service';
+import { normalize } from './dependent-mention';
 import { getContextText } from './context-text';
 import { resolveMultiUserAllocation } from './multi-user-allocation';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
@@ -16,6 +17,24 @@ import { GroupsService } from '../groups/groups.service';
 // en shadow_voucher_decisions -- nunca escribe en charges/vouchers ni dispara un mensaje
 // de WhatsApp. Es la manera de medir qué tan bien funcionaría el registro automático
 // antes de dejarlo mover dinero real.
+// El OCR extrae "De"/"A" puramente por posición en el texto del comprobante, sin
+// entender de qué lado está el dinero -- ver receipt-parser.ts. Cuando el REMITENTE de
+// WhatsApp (ya identificado por teléfono) es en realidad el DESTINATARIO de la
+// transferencia, es porque el admin le envió dinero a ese socio (ej. desembolso de un
+// préstamo) y reenvió el comprobante por el mismo canal -- no un pago del socio hacia
+// el grupo. Caso real: comprobante de $399.59 con "A Ponce Mendoza Johanna Elizabeth /
+// De Andrade Velez Nixon Josue" enviado desde el teléfono de Johanna, tratado como si
+// ella hubiera pagado. Requerir que AMBOS nombre y apellido aparezcan (no uno solo)
+// evita falsos positivos por coincidencia de un nombre común.
+function looksLikeOwnDestination(destinationName: string | undefined, member: PhoneMatch): boolean {
+    if (!destinationName) return false;
+    const normalized = normalize(destinationName);
+    const first = normalize(member.firstName || '');
+    const last = normalize(member.lastName || '');
+    if (!first || !last) return false;
+    return normalized.includes(first) && normalized.includes(last);
+}
+
 @Injectable()
 export class ShadowModeService {
     private readonly logger = new Logger(ShadowModeService.name);
@@ -54,11 +73,20 @@ export class ShadowModeService {
         let autoApplyOutcome: { applied: boolean; reason?: string } | null = null;
         let shadowDecisionSaved = false;
 
+        // Comprobante con el destinatario y el remitente al revés (ver
+        // looksLikeOwnDestination) -- no es un pago entrante de este socio, así que ni
+        // siquiera entra a la búsqueda de asignación/autonomía. Se loguea aparte para
+        // distinguirlo de un intake que simplemente no matcheó nada.
+        const reversedDirection = matches.length === 1 && looksLikeOwnDestination(parsed.destinationName, matches[0]);
+        if (reversedDirection) {
+            this.logger.log(`Modo sombra: intake ${intake.id} -> comprobante con dirección invertida (destinatario = remitente de WhatsApp), no se trata como pago entrante`);
+        }
+
         // Solo se propone una asignación si el teléfono resuelve a EXACTAMENTE un
-        // miembro (no ambiguo) y se pudo extraer un monto del comprobante -- en
-        // cualquier otro caso queda registrado como "no se pudo proponer nada" en vez
-        // de adivinar.
-        if (matches.length === 1 && parsed.amount !== undefined) {
+        // miembro (no ambiguo), se pudo extraer un monto del comprobante, y la
+        // dirección del dinero no está invertida -- en cualquier otro caso queda
+        // registrado como "no se pudo proponer nada" en vez de adivinar.
+        if (matches.length === 1 && parsed.amount !== undefined && !reversedDirection) {
             matchedUserId = matches[0].userId;
             matchedGroupId = matches[0].groupId;
             const dependents = matches[0].dependents || [];
