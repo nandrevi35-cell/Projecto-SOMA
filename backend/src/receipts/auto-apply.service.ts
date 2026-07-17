@@ -47,6 +47,24 @@ export type AutoApplyOutcome =
 // criterio "lógico, no exacto" que ya usa el aviso no bloqueante de la Fase 10.
 const DATE_PROXIMITY_MONTHS = 1;
 
+// AllocationService.buildAllocation busca combinación exacta solo entre cargos del
+// período actual o anteriores (a propósito, ver periodKeyOf/exactMatchCandidates ahí --
+// evita que la búsqueda combinatoria explote con meses generados por adelantado). Un
+// socio que paga varios meses de una sola vez (ej. adelanta 4 meses completos) nunca
+// entra a esa búsqueda, así que cae siempre a sequential_fill -- pero si ese reparto
+// terminó cubriendo cargos completos sin dejar ninguno en partial NI sobrante, es
+// matemáticamente tan inequívoco como un exact_match (cada centavo fue a un cargo real,
+// nada se dejó "a discreción"). Caso real: comprobante de Johanna Ponce ($399.59, 18
+// cargos completos entre julio y varios meses futuros, leftover $0.00) rechazado como
+// "no hay combinación exacta" cuando en realidad no había ninguna ambigüedad.
+function isUnambiguousMatch(result: AllocationResult): boolean {
+    if (result.strategy === 'exact_match') return true;
+    return result.strategy === 'sequential_fill'
+        && result.allocations.length > 0
+        && result.partiallyCoveredChargeId === null
+        && Math.abs(result.leftoverAmount) < 0.005;
+}
+
 // Autonomía real (Fase 8B): si un comprobante cumple TODOS los criterios concretos de
 // abajo, se aplica el pago sin esperar al admin. No se basa en un score de confianza
 // (con apenas 3 decisiones históricas en shadow_voucher_decisions no hay base
@@ -66,7 +84,7 @@ export class AutoApplyService {
     ) { }
 
     async tryApply(input: AutoApplyInput): Promise<AutoApplyOutcome> {
-        if (input.allocationResult.strategy !== 'exact_match') {
+        if (!isUnambiguousMatch(input.allocationResult)) {
             return this.reject(input, 'strategy_not_exact_match');
         }
         if (!input.transactionId) {
@@ -128,7 +146,7 @@ export class AutoApplyService {
                     input.userId, input.groupId, input.amount, new Date(), client,
                 );
 
-            if (freshAllocation.strategy !== 'exact_match') {
+            if (!isUnambiguousMatch(freshAllocation)) {
                 await client.query('ROLLBACK');
                 return this.reject(input, 'strategy_changed_on_recheck');
             }
