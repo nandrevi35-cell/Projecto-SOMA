@@ -22,6 +22,15 @@ export class CreateLoanDto {
     @IsOptional()
     @IsString()
     notes?: string;
+
+    // LoanRequestModal.tsx siempre lo manda (currentTime.toISOString(), para que el
+    // cronograma de cuotas respete el Reloj Global simulado) -- faltaba declararlo acá,
+    // así que el ValidationPipe global (whitelist+forbidNonWhitelisted) rechazaba TODA
+    // solicitud de préstamo con "property simulatedDate should not exist" antes de que
+    // LoansService.createLoan (que sí lo soporta) llegara siquiera a ejecutarse.
+    @IsOptional()
+    @IsISO8601()
+    simulatedDate?: string;
 }
 
 export class UpdateLoanStatusDto {
