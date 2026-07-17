@@ -221,9 +221,19 @@ describe('AutoApplyService.tryApply', () => {
         expect(clientPassed).not.toBe(db); // nunca el pool compartido, siempre el client de la transacción con el lock
     });
 
-    it('si la relectura dentro del lock ya no da exact_match (otro comprobante se aplicó mientras tanto), no aplica', async () => {
+    it('si la relectura dentro del lock ya no da una combinación inequívoca (otro comprobante se aplicó mientras tanto), no aplica', async () => {
         const db = makeDb();
         const allocation = makeAllocation('sequential_fill'); // lo que devuelve la relectura DENTRO del lock
+        // Sequential_fill CON sobrante/cargo parcial -- a diferencia del "limpio" (leftover
+        // 0, nada en partial) que ahora sí se acepta, este sigue siendo genuinamente
+        // ambiguo: otro comprobante ya se aplicó mientras tanto y corrió los cargos.
+        allocation.buildAllocation.mockResolvedValue({
+            allocations: [{ chargeId: 'charge-1', amount: 15, fine: 0 }],
+            leftoverAmount: 5,
+            fullyCoveredChargeIds: [],
+            partiallyCoveredChargeId: 'charge-1',
+            strategy: 'sequential_fill',
+        });
         const charges = makeCharges();
         const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
@@ -231,6 +241,18 @@ describe('AutoApplyService.tryApply', () => {
 
         expect(result).toEqual({ applied: false, reason: 'strategy_changed_on_recheck' });
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    });
+
+    it('si la relectura dentro del lock da un sequential_fill LIMPIO (leftover 0, sin cargo parcial), aplica igual que un exact_match', async () => {
+        const db = makeDb();
+        const allocation = makeAllocation('sequential_fill'); // makeAllocation ya deja leftover 0 y partiallyCoveredChargeId null por default
+        const charges = makeCharges();
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+        const result = await service.tryApply(baseInput());
+
+        expect(result).toEqual({ applied: true, voucherId: 'voucher-1' });
+        expect(charges.applyVoucherWithClient).toHaveBeenCalled();
     });
 
     describe('comprobante que cubre a un dependiente además del remitente', () => {
