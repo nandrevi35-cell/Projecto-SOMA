@@ -55,8 +55,8 @@ function makeGroups(adminPhones: string[] = []) {
     return { getGroupAdminPhones: jest.fn().mockResolvedValue(adminPhones) } as any;
 }
 
-function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult: any; multiAllocationResult: any }> = {}) {
-    const ocr = { extractText: jest.fn().mockResolvedValue(SAMPLE_RECEIPT_TEXT) };
+function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult: any; multiAllocationResult: any; receiptText: string }> = {}) {
+    const ocr = { extractText: jest.fn().mockResolvedValue(overrides.receiptText ?? SAMPLE_RECEIPT_TEXT) };
     const phoneResolution = { findByPhone: jest.fn().mockResolvedValue(overrides.matches ?? []) };
     const allocation = {
         buildAllocation: jest.fn().mockResolvedValue(
@@ -125,6 +125,38 @@ describe('ShadowModeService.processIntake', () => {
         const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes'));
         expect(updateCall).toBeDefined();
         expect(updateCall[1]).toEqual(['intake-1']);
+    });
+
+    it('no trata como pago entrante un comprobante con la dirección invertida (el remitente de WhatsApp es el DESTINATARIO de la plata, ej. desembolso de préstamo reenviado)', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }]);
+        const reversedText = `
+BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 399.59
+A Ponce Mendoza Johanna Elizabeth
+El 17 de julio de 2026
+De Andrade Velez Nixon Josue
+N. de comprobante
+9098249
+`;
+        const { ocr, phoneResolution, allocation } = makeCollaborators({
+            matches: [{ userId: 'johanna-1', groupId: 'group-1', firstName: 'Johanna', lastName: 'Ponce', familyHeadId: null, dependentUserIds: [] }],
+            receiptText: reversedText,
+        });
+        const autoApply = makeAutoApply();
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+        await service.processIntake('intake-1');
+
+        expect(allocation.buildAllocation).not.toHaveBeenCalled();
+        expect(autoApply.tryApply).not.toHaveBeenCalled();
+
+        const insertCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions'));
+        expect(insertCall).toBeDefined();
+        const params = insertCall[1];
+        expect(params[2]).toBeNull(); // matched_user_id -- no se propone nada, aunque el teléfono sí resolvió a Johanna
+        expect(params[3]).toBeNull(); // matched_group_id
+        expect(params[10]).toBeNull(); // allocation_strategy
     });
 
     it('no propone ninguna asignación si el teléfono no resuelve a ningún miembro', async () => {
