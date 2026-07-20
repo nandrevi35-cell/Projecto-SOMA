@@ -175,7 +175,7 @@ describe('ChargesService.notifyReceiptStatus', () => {
             if (sql.includes('GROUP BY c.user_id')) {
                 return Promise.resolve({ rows: perUserRows });
             }
-            if (sql.includes('SUM(amount - COALESCE(paid_amount, 0))')) {
+            if (sql.includes('AS pending')) {
                 return Promise.resolve({ rows: [{ pending: overrides.pending ?? 0 }] });
             }
             if (sql.includes('SELECT telefono, first_name FROM users WHERE id')) {

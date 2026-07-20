@@ -67,8 +67,11 @@ describe('resolveMultiUserAllocation', () => {
 
         const outcome = await resolveMultiUserAllocation(allocation, 'carolina', 'group-1', 80, [ismael], 'el préstamo es de Ismael');
 
+        // 'prestamo' se expande a los 3 tipos de cargo de préstamo (legado combinado +
+        // capital/interés del modelo nuevo) -- ver CHARGE_TYPE_EXPANSION en payment-text-hints.ts.
         expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(
-            ['carolina', 'ismael'], 'group-1', 80, expect.any(Date), undefined, { ismael: ['loan_payment'] },
+            ['carolina', 'ismael'], 'group-1', 80, expect.any(Date), undefined,
+            { ismael: ['loan_payment', 'loan_capital', 'loan_interest'] },
         );
         expect(outcome.allocationResult.strategy).toBe('exact_match');
         expect(outcome.candidateUserIds).toEqual(['carolina', 'ismael']);

@@ -516,14 +516,20 @@ export class ChargesService {
             if (newPaid >= totalAmount) newStatus = 'paid';
             else if (newPaid > 0) newStatus = 'partial';
 
+            // $2 no se puede reusar en `SET status = $2` (tipado varchar por la columna) y
+            // en `CASE WHEN $2 = 'paid'` (comparación contra literal text) -- Postgres
+            // deduce dos tipos distintos para el mismo parámetro y tira "inconsistent
+            // types deduced for parameter $2 (text versus character varying)" al ejecutar,
+            // abortando la transacción de reversa. El flag va en su propio parámetro (misma
+            // corrección ya aplicada en los UPDATE de notification_logs).
             await client.query(
                 `UPDATE charges SET
                     paid_amount = $1,
                     status = $2,
-                    paid_at = CASE WHEN $2 = 'paid' THEN paid_at ELSE NULL END,
+                    paid_at = CASE WHEN $4 THEN paid_at ELSE NULL END,
                     updated_at = NOW()
                  WHERE id = $3`,
-                [newPaid, newStatus, chargeId]
+                [newPaid, newStatus, chargeId, newStatus === 'paid']
             );
 
             const nextAlloc = await client.query(
