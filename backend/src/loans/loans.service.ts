@@ -198,6 +198,55 @@ export class LoansService {
         }
     }
 
+    // Envío manual puntual: notifica el plan de pago de TODOS los préstamos otorgados
+    // en el mes en curso (hora de Ecuador) que aún no fueron avisados (notified_at IS
+    // NULL). Pensado para los préstamos que se dieron ANTES de existir el aviso
+    // automático -- lo automático solo cubre préstamos nuevos, no re-dispara para los ya
+    // creados. Idempotente: notifyLoanPlan marca notified_at, así que volver a llamar no
+    // reenvía. Devuelve a quién se le encoló el aviso para poder revisarlo.
+    async notifyLoanPlansThisMonth(groupId?: string): Promise<{ notified: Array<{ loanId: string; userId: string; name: string; phone: string }>; skippedNoPhone: Array<{ loanId: string; name: string }> }> {
+        // Límites del mes actual en hora de Ecuador (UTC-5, sin horario de verano):
+        // inicio = día 1 00:00 Ecuador = 05:00 UTC; fin = mismo del mes siguiente.
+        const ecNow = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).formatToParts(new Date());
+        const y = Number(ecNow.find(p => p.type === 'year')!.value);
+        const m0 = Number(ecNow.find(p => p.type === 'month')!.value) - 1;
+        const monthStart = new Date(Date.UTC(y, m0, 1, 5, 0, 0));
+        const monthEnd = new Date(Date.UTC(y, m0 + 1, 1, 5, 0, 0));
+
+        const params: any[] = [monthStart, monthEnd];
+        let groupFilter = '';
+        if (groupId) { params.push(groupId); groupFilter = 'AND l.group_id = $3'; }
+
+        const res = await this.db.query(
+            `SELECT l.id, l.user_id, u.first_name, u.telefono
+             FROM loans l
+             JOIN users u ON u.id = l.user_id
+             WHERE l.created_at >= $1 AND l.created_at < $2
+               AND l.notified_at IS NULL
+               ${groupFilter}
+             ORDER BY l.created_at ASC`,
+            params,
+        );
+
+        const notified: Array<{ loanId: string; userId: string; name: string; phone: string }> = [];
+        const skippedNoPhone: Array<{ loanId: string; name: string }> = [];
+        for (const row of res.rows) {
+            const phone = (row.telefono || '').trim();
+            if (!phone) {
+                skippedNoPhone.push({ loanId: row.id, name: row.first_name || '' });
+                continue;
+            }
+            // notifyLoanPlan encola de forma independiente y marca notified_at; se espera
+            // secuencialmente solo para no abrir muchas conexiones a la vez -- el envío
+            // real igual lo serializa la cola con sus pausas anti-baneo.
+            await this.notifyLoanPlan(row.id);
+            notified.push({ loanId: row.id, userId: row.user_id, name: row.first_name || '', phone });
+        }
+        return { notified, skippedNoPhone };
+    }
+
     async getLoansByGroup(groupId: string) {
         const query = `
             SELECT 

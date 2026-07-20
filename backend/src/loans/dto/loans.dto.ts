@@ -56,3 +56,11 @@ export class ConsolidateLoanCapitalDto {
     @IsISO8601()
     asOfDate?: string;
 }
+
+export class NotifyLoanPlansThisMonthDto {
+    // Opcional: acota el envío a un solo grupo. Omitido, notifica los préstamos de este
+    // mes de todos los grupos.
+    @IsOptional()
+    @IsUUID()
+    groupId?: string;
+}
