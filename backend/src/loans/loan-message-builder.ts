@@ -67,6 +67,29 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     const interestPerMonth = round2(first ? Number(first.interest) : 0);
     const cuotaMensual = round2(capitalPerMonth + interestPerMonth);
 
+    const greeting = pick(GREETINGS, seed).replace('{name}', name);
+    const closing = pick(CLOSINGS, seed);
+
+    // Préstamo de UNA sola cuota (pago único): el "resumen de pago" (cuota mensual =
+    // total), el calendario y el "desde/hasta" repetirían el mismo número tres veces y
+    // confunden. Se colapsa en un detalle + un único pago con su fecha límite. Para 2+
+    // cuotas se mantiene el formato completo con calendario (ver abajo).
+    if (rows.length === 1) {
+        const [yy, mm] = (first.period || '').split('-');
+        const detalleUnico = [
+            '📋 *Detalle del préstamo*',
+            `• Monto otorgado: ${money(data.amount)}`,
+            `• Interés: ${Number(data.interestRate)}% mensual (${money(interestPerMonth)})`,
+            '• Plazo: 1 mes (pago único)',
+        ].join('\n');
+        const pagoUnico = [
+            '💵 *Tu pago*',
+            `• A pagar: ${money(cuotaMensual)} (capital ${money(capitalPerMonth)} + interés ${money(interestPerMonth)})`,
+            `• Fecha límite: 15/${mm}/${yy} (${periodLabel(first.period)})`,
+        ].join('\n');
+        return [greeting, detalleUnico, pagoUnico, closing].join('\n\n').trim();
+    }
+
     // ¿Todas las cuotas son iguales? (un préstamo recién creado sí; uno reestructurado
     // podría variar). Si varían, la línea "Cuota mensual" apunta al calendario.
     const uniform = rows.every(r => round2(Number(r.capital) + Number(r.interest)) === cuotaMensual);
@@ -97,9 +120,6 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
         ? `\nPagas desde ${periodLabel(rows[0].period)} hasta ${periodLabel(rows[rows.length - 1].period)}. Cada cuota vence el día 15.`
         : '';
     const calendario = ['🗓️ *Calendario de cuotas*', ...calendarLines].join('\n') + rango;
-
-    const greeting = pick(GREETINGS, seed).replace('{name}', name);
-    const closing = pick(CLOSINGS, seed);
 
     return [greeting, detalle, resumen, calendario, closing].join('\n\n').trim();
 }
