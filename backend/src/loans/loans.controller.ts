@@ -3,7 +3,7 @@ import { LoansService } from './loans.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateLoanDto, UpdateLoanStatusDto, RestructureLoanDto, WaiveInterestDto, ConsolidateLoanCapitalDto } from './dto/loans.dto';
+import { CreateLoanDto, UpdateLoanStatusDto, RestructureLoanDto, WaiveInterestDto, ConsolidateLoanCapitalDto, NotifyLoanPlansThisMonthDto } from './dto/loans.dto';
 
 @Controller('loans')
 export class LoansController {
@@ -56,6 +56,15 @@ export class LoansController {
     @Patch(':id/restructure')
     async restructureLoan(@Param('id') id: string, @Body() body: RestructureLoanDto) {
         return this.loansService.restructureLoan(id, body.newTermMonths);
+    }
+
+    // Envío manual puntual del plan de pago para los préstamos ya otorgados este mes
+    // (los que se dieron antes de existir el aviso automático). Idempotente vía
+    // notified_at -- volver a llamarlo no reenvía a quien ya recibió.
+    @Roles('admin')
+    @Post('notify-plan/this-month')
+    async notifyLoanPlansThisMonth(@Body() body: NotifyLoanPlansThisMonthDto) {
+        return this.loansService.notifyLoanPlansThisMonth(body?.groupId);
     }
 
     @Roles('admin')
