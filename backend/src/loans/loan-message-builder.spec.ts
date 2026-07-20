@@ -52,13 +52,21 @@ describe('buildLoanPlanMessage', () => {
         expect(msg).toContain('Total a pagar: $410.00');
     });
 
-    it('usa "mes" en singular para plazo de 1 mes', () => {
+    it('para 1 sola cuota usa formato de pago único: sin calendario ni "Cuota mensual" redundantes', () => {
         const msg = buildLoanPlanMessage({
             ...base,
-            installments: [{ period: '2026-08', capital: 600, interest: 30 }],
+            installments: [{ period: '2026-08', capital: 300, interest: 15 }],
             termMonths: 1,
+            amount: 300,
         });
-        expect(msg).toContain('Plazo: 1 mes');
+        expect(msg).toContain('Plazo: 1 mes (pago único)');
+        expect(msg).toContain('A pagar: $315.00 (capital $300.00 + interés $15.00)');
+        expect(msg).toContain('Fecha límite: 15/08/2026 (Ago 2026)');
+        // No debe repetir el mismo número en calendario / resumen mensual.
+        expect(msg).not.toContain('Calendario de cuotas');
+        expect(msg).not.toContain('Cuota mensual');
+        expect(msg).not.toContain('Total a pagar');
+        expect(msg).not.toContain('Pagas desde');
     });
 
     it('el seed varía saludo/cierre pero mantiene el detalle financiero', () => {
