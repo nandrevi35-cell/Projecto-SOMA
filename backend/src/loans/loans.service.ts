@@ -1,12 +1,19 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { roundCents } from '../charges/charges.service';
 import { computeLoanSplit } from '../charges/loan-math';
 import { ecuadorEndOfDayUTC } from '../notifications/fine-utils';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builder';
 
 @Injectable()
 export class LoansService {
-    constructor(private db: DatabaseService) { }
+    private readonly logger = new Logger(LoansService.name);
+
+    constructor(
+        private db: DatabaseService,
+        private notificationQueue: NotificationQueueService,
+    ) { }
 
     async createLoan(dto: { groupId: string, userId: string, amount: number, interestRate: number, termMonths: number, notes?: string, simulatedDate?: string }) {
         const client = await this.db.getPool().connect();
@@ -71,12 +78,123 @@ export class LoansService {
             }
 
             await client.query('COMMIT');
+
+            // Aviso automático del plan de pago al prestatario (monto, interés, cuota,
+            // total, calendario). Fire-and-forget tras el COMMIT -- igual que
+            // notifyReceiptStatus: nunca debe tumbar ni demorar la creación del préstamo
+            // si el envío/registro falla. La cola (NotificationQueueService) se encarga
+            // del ritmo anti-baneo y de registrar sent/failed en notification_logs.
+            this.notifyLoanPlan(loanId).catch((err) => {
+                this.logger.error(`Fallo al notificar plan de pago del préstamo ${loanId}`, err as Error);
+            });
+
             return { success: true, loanId };
         } catch (e) {
             await client.query('ROLLBACK');
             throw e;
         } finally {
             client.release();
+        }
+    }
+
+    // Envía por WhatsApp el plan de pago de un préstamo al teléfono propio del
+    // prestatario. Idempotente vía loans.notified_at: si ya se notificó, no reenvía
+    // (evita duplicar el aviso si el flujo de creación se reintenta). El calendario se
+    // lee de las cuotas reales en `charges` (no se recalcula), así refleja también
+    // reestructuras y préstamos con formato legado (loan_payment combinado).
+    async notifyLoanPlan(loanId: string): Promise<void> {
+        try {
+            const loanRes = await this.db.query(
+                `SELECT l.id, l.group_id, l.user_id, l.original_amount, l.amount,
+                        l.interest_rate, l.term_months, l.notified_at,
+                        u.first_name, u.telefono
+                 FROM loans l
+                 JOIN users u ON u.id = l.user_id
+                 WHERE l.id = $1`,
+                [loanId],
+            );
+            if (loanRes.rows.length === 0) return;
+            const loan = loanRes.rows[0];
+
+            if (loan.notified_at) return; // ya se avisó -- no reenviar
+            const phone = (loan.telefono || '').trim();
+            if (!phone) {
+                this.logger.warn(`Préstamo ${loanId}: el prestatario no tiene teléfono registrado -- no se envía el plan de pago.`);
+                return;
+            }
+
+            // Cuotas del préstamo agrupadas por período. loan_payment = formato legado
+            // (capital+interés combinados en un solo cargo); lo separamos con la fórmula
+            // única para poder mostrar el desglose igual que en los préstamos nuevos.
+            const split = computeLoanSplit(loan);
+            const chargesRes = await this.db.query(
+                `SELECT period,
+                        SUM(CASE WHEN type = 'loan_capital'  THEN amount ELSE 0 END)::float AS capital,
+                        SUM(CASE WHEN type = 'loan_interest' THEN amount ELSE 0 END)::float AS interest,
+                        SUM(CASE WHEN type = 'loan_payment'  THEN amount ELSE 0 END)::float AS combined
+                 FROM charges
+                 WHERE loan_id = $1 AND type IN ('loan_capital', 'loan_interest', 'loan_payment')
+                 GROUP BY period
+                 ORDER BY period ASC`,
+                [loanId],
+            );
+
+            const installments: LoanPlanInstallment[] = chargesRes.rows.map((r: any) => {
+                const combined = Number(r.combined) || 0;
+                if (combined > 0 && Number(r.capital) === 0 && Number(r.interest) === 0) {
+                    // Cuota legada: repartir el combinado en capital/interés con la fórmula única.
+                    const interest = Math.min(split.interestPerMonth, combined);
+                    return { period: r.period, capital: combined - interest, interest };
+                }
+                return { period: r.period, capital: Number(r.capital) || 0, interest: Number(r.interest) || 0 };
+            });
+
+            if (installments.length === 0) {
+                this.logger.warn(`Préstamo ${loanId}: sin cuotas registradas -- no se envía el plan de pago.`);
+                return;
+            }
+
+            const seed = String(loanId).split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+            const text = buildLoanPlanMessage({
+                firstName: loan.first_name,
+                amount: Number(loan.original_amount ?? loan.amount),
+                interestRate: Number(loan.interest_rate),
+                termMonths: Number(loan.term_months),
+                installments,
+                seed,
+            });
+
+            const period = installments[0].period;
+            const logRes = await this.db.query(
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
+                 VALUES ($1, $2, $3, $4, 'loan_disbursed', $5, 'queued', 'loan_plan', $6) RETURNING id`,
+                [loan.group_id, loan.user_id, loan.first_name || null, phone, text, period],
+            );
+            const logId = logRes.rows[0].id;
+
+            // Marcamos notified_at antes de encolar: el envío real puede tardar (cola con
+            // pausas anti-baneo) y no queremos que un segundo disparo mientras tanto
+            // encole un duplicado. Si el envío luego falla, queda en notification_logs
+            // como 'failed' con su error, visible en el panel.
+            await this.db.query('UPDATE loans SET notified_at = NOW() WHERE id = $1', [loanId]);
+
+            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+                try {
+                    // $1 no se puede reusar en SET status = $1 y en CASE WHEN ... -- Postgres
+                    // deduce dos tipos distintos para el mismo parámetro. El booleano
+                    // `success` va aparte (ver misma nota en notification-queue.service.ts).
+                    await this.db.query(
+                        `UPDATE notification_logs
+                         SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
+                         WHERE id = $3`,
+                        [success ? 'sent' : 'failed', error || null, logId, success],
+                    );
+                } catch (err) {
+                    this.logger.error(`No se pudo actualizar notification_logs ${logId} (plan de préstamo)`, err as Error);
+                }
+            }, { priority: 'high' });
+        } catch (error) {
+            this.logger.error(`notifyLoanPlan falló para préstamo ${loanId}`, error as Error);
         }
     }
 
