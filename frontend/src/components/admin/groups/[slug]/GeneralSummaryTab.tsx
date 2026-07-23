@@ -153,13 +153,19 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const gestion = { proj: getProjected(CHARGE_TYPE_ALIASES.adminFee), coll: getCollected(CHARGE_TYPE_ALIASES.adminFee).paid };
     const multasCongeladas = { proj: getProjected(CHARGE_TYPE_ALIASES.fine), coll: getCollected(CHARGE_TYPE_ALIASES.fine).paid };
 
-    const totalFines = (metrics?.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
+    // "Multas" combina dos cosas, igual que en el resumen anual (ver yMultas más abajo):
+    // el recargo embebido en el pago de otro cargo (total_fines) MÁS lo cobrado en
+    // cuotas propias de tipo 'fine' (multas congeladas del panel de Suspensión que se
+    // liquidaron este mes) -- sin sumar esto último, la tarjeta mensual mostraba menos
+    // de lo que realmente se cobró por mora en el mes.
+    const totalFinesRecargo = (metrics?.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0);
+    const totalFines = totalFinesRecargo + multasCongeladas.coll;
     const monthlyDisbursed = metrics?.global.monthlyDisbursed || 0;
     const remainingBalance = metrics?.global.remainingBalance || 0;
     const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
 
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj + multasCongeladas.proj;
-    const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + multasCongeladas.coll + totalFines;
+    const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + totalFines;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCollectedMonth / totalProjectedMonth) * 100, 100) : 0;
     const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed + monthlyLiquidityNet;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
