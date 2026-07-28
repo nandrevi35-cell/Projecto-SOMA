@@ -6,7 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
-    "build": "nest build && tsc -p tsconfig.migrations.json",
+    "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
@@ -21,7 +21,7 @@
     "migrate:create": "node-pg-migrate create -j ts",
     "migrate:up": "node-pg-migrate up",
     "migrate:down": "node-pg-migrate down",
-    "migrate:up:prod": "node-pg-migrate up -m dist/migrations"
+    "migrate:up:prod": "sh scripts/migrate-up-prod.sh"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
