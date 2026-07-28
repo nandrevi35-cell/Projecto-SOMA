@@ -13,6 +13,13 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableCors();
 
+  // Confía en 1 hop de proxy (Traefik) para que req.ip sea la IP REAL del cliente y no
+  // la interna del proxy. Sin esto, el rate-limit de /auth (ThrottlerGuard) contaría a
+  // todos los usuarios bajo la misma IP del proxy -> un límite global compartido. Con
+  // `1` (cuenta desde el socket) el valor lo pone Traefik y no es falsificable por el
+  // cliente. Solo afecta al throttling de auth; ningún otro flujo depende de req.ip.
+  (app.getHttpAdapter().getInstance() as any).set('trust proxy', 1);
+
   // Sin esto, un SIGTERM (deploy, restart) mata el proceso en seco sin avisarle a
   // nadie -- NotificationQueueService usa este hook (OnApplicationShutdown) para
   // esperar a que termine el envío de WhatsApp en curso antes de dejar morir el

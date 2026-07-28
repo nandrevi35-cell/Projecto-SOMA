@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -22,6 +23,11 @@ import { RolesGuard } from './common/guards/roles.guard';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
+    // Provee el ThrottlerGuard usado SOLO en las rutas públicas de auth (login,
+    // registro, recuperación) contra fuerza bruta -- ver AuthController. No se registra
+    // como APP_GUARD global a propósito: throttlear los endpoints de datos rompería el
+    // polling normal del panel admin. El límite por ruta lo fija cada @Throttle.
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
     JwtModule.register({
       global: true,
       secret: process.env.JWT_SECRET,

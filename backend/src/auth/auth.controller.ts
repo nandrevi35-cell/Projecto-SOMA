@@ -1,4 +1,5 @@
-import { Controller, Post, Body, Get, Param } from '@nestjs/common';
+import { Controller, Post, Body, Get, Param, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -13,6 +14,8 @@ export class AuthController {
     constructor(private readonly authService: AuthService) { }
 
     @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 5, ttl: 60000 } }) // anti-spam de registros
     @Post('register')
     async register(@Body() body: RegisterDto) {
         return await this.authService.register(body);
@@ -25,6 +28,8 @@ export class AuthController {
     }
 
     @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60000 } }) // 10 intentos/min por IP contra fuerza bruta
     @Post('login')
     async login(@Body() body: LoginDto) {
         return await this.authService.login(body);
@@ -73,12 +78,16 @@ export class AuthController {
     }
 
     @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 5, ttl: 60000 } }) // envía WhatsApp: anti-spam + anti-abuso
     @Post('recover-request')
     async recoverRequest(@Body() body: RecoverRequestDto) {
         return await this.authService.recoverRequest(body.cedula);
     }
 
     @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60000 } }) // anti-adivinanza del código de recuperación
     @Post('recover-verify')
     async recoverVerify(@Body() body: RecoverVerifyDto) {
         return await this.authService.recoverVerify(body);
