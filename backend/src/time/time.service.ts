@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 
 @Injectable()
@@ -7,10 +7,12 @@ export class TimeService implements OnModuleInit {
     private offset: number = 0;
     private isSimulated: boolean = false;
 
-    constructor(
-        @Inject(forwardRef(() => DatabaseService))
-        private readonly db: DatabaseService
-    ) { }
+    // Sin forwardRef: DatabaseService NO depende de TimeService (no hay ciclo), y el
+    // forwardRef rompía el orden de arranque -- Nest llamaba TimeService.onModuleInit
+    // (que hace db.query) ANTES de que DatabaseService.onModuleInit creara el pool, y
+    // this.pool salía undefined ("Cannot read properties of undefined (reading 'query')").
+    // Como dependencia normal, DatabaseService se inicializa primero.
+    constructor(private readonly db: DatabaseService) { }
 
     // Load config from database on startup
     async onModuleInit() {
