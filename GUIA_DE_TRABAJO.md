@@ -57,10 +57,16 @@ Las migraciones de esquema viven en `backend/migrations/` (usando `node-pg-migra
 
 ```bash
 cd backend
-npm run migrate:up      # aplicar migraciones pendientes
+npm run migrate:create -- nombre-de-la-migracion   # crear una migración nueva
+npm run migrate:up      # aplicar pendientes en LOCAL (necesita ts-node)
 npm run migrate:down    # revertir la última
-npm run migrate:create -- nombre-de-la-migracion
 ```
+
+**Aplicar migraciones en PRODUCCIÓN:** las migraciones NO se corren solas en el deploy. Tras desplegar el código nuevo, entra al contenedor del backend (panel Dokploy → soma-backend → Terminal, o `docker exec`) y corre:
+```bash
+npm run migrate:up:prod
+```
+Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Ya **no** hace falta el viejo workaround de aplicar el SQL a mano por `psql` + `INSERT` manual en `pgmigrations` (la tabla quedó reconciliada: las 28 migraciones están registradas).
 
 Para conectarte directamente a `SOMAdb` en producción, usa la terminal del contenedor desde el panel de Dokploy (sección de la base de datos → Terminal), o por SSH:
 
@@ -97,4 +103,4 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-07-28 — Node 20 pineado en ambos apps (fix de sharp), CI en GitHub Actions, backups diarios + monitor de notificaciones automatizados, rate-limiting de login, webhook viejo de GitHub eliminado.
+**Última actualización:** 2026-07-28 — Node 20 pineado en ambos apps (fix de sharp), CI en GitHub Actions, backups diarios + monitor de notificaciones + limpieza de Docker automatizados (el disco se había llenado al 100% y bloqueaba los deploys), rate-limiting de login, webhook viejo de GitHub eliminado, y migraciones aplicables en prod con `npm run migrate:up:prod` (sin el workaround manual de psql).
