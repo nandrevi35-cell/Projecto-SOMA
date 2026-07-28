@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ChargesModule } from '../charges/charges.module';
-import { DatabaseService } from '../database.service';
 import { PhoneResolutionService } from './phone-resolution.service';
 import { ReceiptReviewController } from './receipt-review.controller';
 import { ReceiptReviewService } from './receipt-review.service';
@@ -17,7 +16,7 @@ import { GroupsModule } from '../groups/groups.module';
 @Module({
     imports: [ChargesModule, NotificationsModule, HumanizationModule, GroupsModule],
     controllers: [ReceiptsWebhookController, ReceiptsTextWebhookController, ReceiptReviewController],
-    providers: [ReceiptsWebhookService, ReceiptsTextWebhookService, PhoneResolutionService, ShadowModeService, AutoApplyService, ReceiptReviewService, DatabaseService],
+    providers: [ReceiptsWebhookService, ReceiptsTextWebhookService, PhoneResolutionService, ShadowModeService, AutoApplyService, ReceiptReviewService],
     exports: [PhoneResolutionService, ShadowModeService],
 })
 export class ReceiptsModule { }

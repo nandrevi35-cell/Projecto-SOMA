@@ -6,6 +6,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { DatabaseModule } from './database.module';
 import { AuthModule } from './auth/auth.module';
 import { TimeModule } from './time/time.module';
 import { GroupsModule } from './groups/groups.module';
@@ -33,6 +34,7 @@ import { RolesGuard } from './common/guards/roles.guard';
       secret: process.env.JWT_SECRET,
       signOptions: { expiresIn: '12h' },
     }),
+    DatabaseModule,
     TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule, ReceiptsModule, EventsModule,
   ],
   controllers: [AppController],
