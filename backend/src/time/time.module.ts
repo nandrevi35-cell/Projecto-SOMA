@@ -1,11 +1,10 @@
 import { Module } from '@nestjs/common';
 import { TimeController } from './time.controller';
 import { TimeService } from './time.service';
-import { DatabaseService } from '../database.service';
 
 @Module({
     controllers: [TimeController],
-    providers: [TimeService, DatabaseService],
+    providers: [TimeService],
     exports: [TimeService]
 })
 export class TimeModule { }
