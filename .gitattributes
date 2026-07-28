@@ -1,0 +1,13 @@
+# Normaliza fines de línea: en el repo siempre LF, para que un checkout en Windows
+# (CRLF) no rompa `npm run lint` con miles de errores de prettier y no ensucie diffs.
+* text=auto eol=lf
+
+# Binarios: nunca tocar.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
