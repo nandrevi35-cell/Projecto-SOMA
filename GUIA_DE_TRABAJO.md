@@ -45,6 +45,10 @@ git push origin dev
 
 Eso es todo. Para ver el progreso del build o los logs en vivo, usar el panel de Dokploy (sección del servicio → Deployments / Logs).
 
+**Versión de Node:** ambos servicios corren en **Node 20**, fijado por `nixpacks.toml` en cada carpeta (`backend/nixpacks.toml` y `frontend/nixpacks.toml`, ambos con `nixPkgs = ["nodejs_20"]`). Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en un contenedor Node-20 linux real **antes** de desplegar (los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma).
+
+**CI:** `.github/workflows/ci.yml` corre build+test de backend y de frontend en cada push/PR a `dev`/`main`. Como Dokploy despliega directo de `dev` sin otro control, mantener el check en verde es el único gate real antes de producción.
+
 ---
 
 ## 🗄️ 3. Base de Datos
@@ -64,10 +68,14 @@ Para conectarte directamente a `SOMAdb` en producción, usa la terminal del cont
 docker exec -it <nombre-contenedor-soma-postgres> psql -U nixjosue -d SOMAdb
 ```
 
-### Respaldo de base de datos
+### Respaldo de base de datos (automatizado)
+Hay un **backup diario automático** en el VPS: cron `0 3 * * *` → `/root/backups/soma_backup.sh`, que hace `pg_dump` de `SOMAdb` comprimido a `/root/backups/SOMAdb_<fecha>.sql.gz` y conserva los últimos **14 días** (log en `/root/backups/backup.log`). Para un respaldo manual puntual:
 ```bash
 docker exec <contenedor-soma-postgres> pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
 ```
+
+### Monitor de notificaciones
+Cron `*/30 * * * *` → `/root/backups/soma_monitor.sh`: detecta notificaciones atascadas (`notification_logs` en `queued` >1h, o `failed` en 24h — el modo de falla de la cola en memoria tras un redeploy) y las registra en `/root/backups/monitor.log`. Es solo-log; se puede ampliar a alerta por WhatsApp si se quiere.
 
 ---
 
@@ -89,4 +97,4 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-06-25 — Migración completa a VPS nuevo (Dokploy) + hardening de seguridad del backend.
+**Última actualización:** 2026-07-28 — Node 20 pineado en ambos apps (fix de sharp), CI en GitHub Actions, backups diarios + monitor de notificaciones automatizados, rate-limiting de login, webhook viejo de GitHub eliminado.
