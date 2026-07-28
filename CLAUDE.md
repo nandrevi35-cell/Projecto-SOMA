@@ -28,7 +28,8 @@ npx jest path/to/file.spec.ts        # single test file
 npx jest -t "test name"              # single test by name
 npm run test:e2e         # jest -c test/jest-e2e.json
 npm run migrate:create -- some-name  # new migration in backend/migrations (-j ts)
-npm run migrate:up        # apply pending migrations
+npm run migrate:up        # apply pending migrations (local dev; needs ts-node)
+npm run migrate:up:prod   # apply pending migrations IN the prod container (compiles to JS, no ts-node) — see Deployment
 npm run migrate:down      # revert last migration
 ```
 
@@ -50,9 +51,9 @@ git push origin dev
 ```
 
 **Node version is pinned per app via `nixpacks.toml` (`[phases.setup] nixPkgs = ["nodejs_20"]`), and both apps NEED Node 20.** Nixpacks otherwise defaults the backend to Node 18. This bit hard once: `sharp` (backend, receipt OCR) `>=0.35` requires Node `>=20.9`, and on Node 18 npm silently skips the `@img/sharp-linux-x64` binary (engine mismatch) so the backend crash-loops at boot with *"Could not load the sharp module using the linux-x64 runtime"*. The frontend already had `frontend/nixpacks.toml`; the backend didn't until this was hit, so it ran Node 18. When bumping a dependency that raises its Node floor, confirm `backend/nixpacks.toml` covers it. **Verify native deps (`sharp`, `bcrypt`, `pg`) in a real Node-20 linux container before deploying** — local tests pass on the dev machine's own binaries and won't catch a runtime/platform mismatch (they didn't).
-Migrations are **not** run automatically on deploy — after adding a migration, apply it manually (`npm run migrate:up` against the production DB, or equivalent raw SQL) once the new code is live. Several existing migrations in `backend/migrations/` were applied by hand via `psql` rather than through `node-pg-migrate`, so the `pgmigrations` tracking table is not a complete record of schema history — check the actual table/column state in the DB when in doubt, not just the migrations folder.
+Migrations are **not** run automatically on deploy — after adding a migration and deploying the new code, apply it manually once the code is live. **The way to do this now: exec into the backend container and run `npm run migrate:up:prod`** (`scripts/migrate-up-prod.sh`). It compiles the `.ts` migrations to JS on the fly (`tsc -p tsconfig.migrations.json` → `dist/migrations`) and runs `node-pg-migrate up -m dist/migrations`, so it works despite the container having **no `ts-node`** (which is why a plain `npm run migrate:up` fails with `ERR_UNKNOWN_FILE_EXTENSION` on `.ts`). It builds `DATABASE_URL` from the `DB_*` env vars the app already uses (the app itself doesn't set `DATABASE_URL`; assumes `DB_PASSWORD` is URL-safe), and node-pg-migrate records applied migrations in `pgmigrations` itself — no more hand-`psql` + manual `INSERT`.
 
-**In practice, the production backend container cannot run `npm run migrate:up` directly** — it has no `ts-node` registered for loading `.ts` migration files (`node-pg-migrate` fails with `ERR_UNKNOWN_FILE_EXTENSION` on `.ts`). The working pattern used for every migration so far: apply the migration's SQL by hand via `psql` inside the `postgres-copy-online-program-arl6f2` container (wrapped in a transaction), then manually `INSERT INTO pgmigrations (name, run_on) VALUES ('<migration-filename-without-extension>', NOW())` so the tracking table stays consistent with what node-pg-migrate would have recorded.
+`pgmigrations` is currently **consistent** — all 28 migration files are recorded, and the full set applies cleanly from scratch against an empty Postgres 15 (verified), so `migrate:up:prod` is a safe no-op when nothing is pending. Keep it that way: apply new migrations through `migrate:up:prod` rather than hand-`psql`, so the tracking table stays accurate. `node-pg-migrate` is a runtime dependency (not devDep) so it's present in the image; `tsc` (typescript) also happens to be present in the container. (Historically several migrations were applied by hand and the table drifted — that has since been reconciled.)
 
 ## Backend architecture
 
