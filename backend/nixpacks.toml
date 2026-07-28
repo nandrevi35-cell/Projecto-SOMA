@@ -1,0 +1,7 @@
+# Fija Node 20 para el build/runtime del backend en Dokploy (Nixpacks). Sin esto,
+# Nixpacks usaba su Node por defecto (18), y sharp >=0.35 requiere Node >=20.9 -- en
+# Node 18 npm omite el binario @img/sharp-linux-x64 (no cumple el engine) y el backend
+# no arranca ("Could not load the sharp module using the linux-x64 runtime"). Mismo
+# patrón que frontend/nixpacks.toml.
+[phases.setup]
+nixPkgs = ["nodejs_20"]
