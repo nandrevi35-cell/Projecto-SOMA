@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenException } from '@nestjs/common';
 import { ChargesService } from './charges.service';
+import { ChargesReportsService } from './charges-reports.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -8,7 +9,10 @@ import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucher
 
 @Controller('charges')
 export class ChargesController {
-    constructor(private readonly chargesService: ChargesService) { }
+    constructor(
+        private readonly chargesService: ChargesService,
+        private readonly reportsService: ChargesReportsService,
+    ) { }
 
     @Public()
     @Get('ping')
@@ -54,31 +58,31 @@ export class ChargesController {
     @Roles('admin')
     @Get('group/:groupId/collections/:month')
     getMonthlyCollections(@Param('groupId') groupId: string, @Param('month') month: string) {
-        return this.chargesService.getMonthlyCollections(groupId, month);
+        return this.reportsService.getMonthlyCollections(groupId, month);
     }
 
     @Roles('admin')
     @Get('group/:groupId/metrics/:month')
     getMonthlyMetrics(@Param('groupId') groupId: string, @Param('month') month: string) {
-        return this.chargesService.getMonthlyMetrics(groupId, month);
+        return this.reportsService.getMonthlyMetrics(groupId, month);
     }
 
     @Roles('admin')
     @Get('group/:groupId/distribution/:year')
     getInterestDistribution(@Param('groupId') groupId: string, @Param('year') year: string) {
-        return this.chargesService.getInterestDistribution(groupId, Number(year));
+        return this.reportsService.getInterestDistribution(groupId, Number(year));
     }
 
     @Roles('admin')
     @Get('group/:groupId/global-collections')
     getGlobalCollections(@Param('groupId') groupId: string) {
-        return this.chargesService.getGlobalCollections(groupId);
+        return this.reportsService.getGlobalCollections(groupId);
     }
 
     @Roles('admin')
     @Get('group/:groupId/vouchers')
     getVouchersByGroup(@Param('groupId') groupId: string, @Query('period') period?: string) {
-        return this.chargesService.getVouchersByGroup(groupId, period);
+        return this.reportsService.getVouchersByGroup(groupId, period);
     }
 
     @Roles('admin', 'user')
