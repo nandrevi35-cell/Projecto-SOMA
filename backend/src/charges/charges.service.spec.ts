@@ -591,3 +591,45 @@ describe('ChargesService.updateChargeStatus', () => {
     });
 });
 
+describe('ChargesService.deletePendingFeesForMember', () => {
+    function makeClientForDelFees(overrides: Partial<{ candidates: any[]; allocByCharge: Record<string, boolean>; config: any }> = {}) {
+        const candidates = overrides.candidates ?? [];
+        const allocByCharge = overrides.allocByCharge ?? {};
+        const config = overrides.config ?? { fees: { fineType: 'fixed', fineAmount: 5 } };
+        const query = jest.fn((sql: string, params?: any[]) => {
+            if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT * FROM charges') && sql.includes("type IN ('fee'")) return Promise.resolve({ rows: candidates });
+            if (sql.includes('SELECT 1 FROM voucher_allocations')) return Promise.resolve({ rows: allocByCharge[params![0]] ? [{ ok: 1 }] : [] });
+            if (sql.includes('SELECT modules_config')) return Promise.resolve({ rows: [{ modules_config: config }] });
+            if (sql.includes('INSERT INTO charges') && sql.includes("'fine'")) return Promise.resolve({ rows: [{ id: 'fine-x' }] });
+            if (sql.includes('DELETE FROM charges')) return Promise.resolve({ rows: [] });
+            if (sql.includes('INSERT INTO member_action_log')) return Promise.resolve({ rows: [] });
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+        return { query, release: jest.fn() };
+    }
+    const makeDbDF = (client: any) => ({ getClient: jest.fn().mockResolvedValue(client), query: jest.fn().mockResolvedValue({ rows: [] }) } as any);
+
+    it('omite cargos con comprobante, borra el resto y congela multa de los vencidos', async () => {
+        const candidates = [
+            { id: 'A', type: 'fee', amount: '20', paid_amount: '0', fine_amount: '0', status: 'pending', due_date: '2026-06-15T20:00:00Z', period: '2026-06', interest_waived: false },
+            { id: 'B', type: 'fee', amount: '20', paid_amount: '0', fine_amount: '0', status: 'pending', due_date: '2026-09-15T20:00:00Z', period: '2026-09', interest_waived: false },
+            { id: 'C', type: 'fee', amount: '20', paid_amount: '0', fine_amount: '0', status: 'pending', due_date: '2026-06-15T20:00:00Z', period: '2026-07', interest_waived: false },
+        ];
+        const client = makeClientForDelFees({ candidates, allocByCharge: { A: true } });
+        const service = new ChargesService(makeDbDF(client), makeNotificationQueue(), makeHumanization());
+        const res = await service.deletePendingFeesForMember('g1', 'u1', ['A', 'B', 'C'], 'admin', '2026-07-20');
+        expect(res.skipped).toEqual([{ id: 'A', period: '2026-06' }]);
+        expect(res.deleted).toBe(2);       // B y C (A tiene comprobante)
+        expect(res.frozenFines).toBe(1);   // solo C está vencida (B vence en septiembre)
+    });
+
+    it('no borra nada si todos tienen comprobante', async () => {
+        const candidates = [{ id: 'A', type: 'fee', amount: '20', paid_amount: '0', status: 'pending', due_date: '2026-06-15T20:00:00Z', period: '2026-06', interest_waived: false }];
+        const client = makeClientForDelFees({ candidates, allocByCharge: { A: true } });
+        const service = new ChargesService(makeDbDF(client), makeNotificationQueue(), makeHumanization());
+        const res = await service.deletePendingFeesForMember('g1', 'u1', ['A']);
+        expect(res).toEqual({ deleted: 0, skipped: [{ id: 'A', period: '2026-06' }], frozenFines: 0 });
+    });
+});
+
