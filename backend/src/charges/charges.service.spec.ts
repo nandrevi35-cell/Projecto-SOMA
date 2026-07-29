@@ -1,4 +1,5 @@
 import { ChargesService } from './charges.service';
+import { ChargesSuspensionService } from './charges-suspension.service';
 
 function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; duplicateVoucherRows: any[] }> = {}) {
     const intakeRows = overrides.intakeRows ?? [];
@@ -591,7 +592,7 @@ describe('ChargesService.updateChargeStatus', () => {
     });
 });
 
-describe('ChargesService.deletePendingFeesForMember', () => {
+describe('ChargesSuspensionService.deletePendingFeesForMember', () => {
     function makeClientForDelFees(overrides: Partial<{ candidates: any[]; allocByCharge: Record<string, boolean>; config: any }> = {}) {
         const candidates = overrides.candidates ?? [];
         const allocByCharge = overrides.allocByCharge ?? {};
@@ -617,7 +618,7 @@ describe('ChargesService.deletePendingFeesForMember', () => {
             { id: 'C', type: 'fee', amount: '20', paid_amount: '0', fine_amount: '0', status: 'pending', due_date: '2026-06-15T20:00:00Z', period: '2026-07', interest_waived: false },
         ];
         const client = makeClientForDelFees({ candidates, allocByCharge: { A: true } });
-        const service = new ChargesService(makeDbDF(client), makeNotificationQueue(), makeHumanization());
+        const service = new ChargesSuspensionService(makeDbDF(client));
         const res = await service.deletePendingFeesForMember('g1', 'u1', ['A', 'B', 'C'], 'admin', '2026-07-20');
         expect(res.skipped).toEqual([{ id: 'A', period: '2026-06' }]);
         expect(res.deleted).toBe(2);       // B y C (A tiene comprobante)
@@ -627,13 +628,13 @@ describe('ChargesService.deletePendingFeesForMember', () => {
     it('no borra nada si todos tienen comprobante', async () => {
         const candidates = [{ id: 'A', type: 'fee', amount: '20', paid_amount: '0', status: 'pending', due_date: '2026-06-15T20:00:00Z', period: '2026-06', interest_waived: false }];
         const client = makeClientForDelFees({ candidates, allocByCharge: { A: true } });
-        const service = new ChargesService(makeDbDF(client), makeNotificationQueue(), makeHumanization());
+        const service = new ChargesSuspensionService(makeDbDF(client));
         const res = await service.deletePendingFeesForMember('g1', 'u1', ['A']);
         expect(res).toEqual({ deleted: 0, skipped: [{ id: 'A', period: '2026-06' }], frozenFines: 0 });
     });
 });
 
-describe('ChargesService.undoMemberAction', () => {
+describe('ChargesSuspensionService.undoMemberAction', () => {
     function makeClientForUndo(overrides: Partial<{ log: any; conflict: boolean }> = {}) {
         const log = overrides.log ?? null;
         const conflict = overrides.conflict ?? false;
@@ -647,7 +648,7 @@ describe('ChargesService.undoMemberAction', () => {
         return { query, release: jest.fn() };
     }
     const makeDbUndo = (client: any) => ({ getClient: jest.fn().mockResolvedValue(client), query: jest.fn().mockResolvedValue({ rows: [] }) } as any);
-    const svc = (client: any) => new ChargesService(makeDbUndo(client), makeNotificationQueue(), makeHumanization());
+    const svc = (client: any) => new ChargesSuspensionService(makeDbUndo(client));
 
     it('registro inexistente -> NotFound', async () => {
         await expect(svc(makeClientForUndo({ log: null })).undoMemberAction('x')).rejects.toThrow('Registro de acción no encontrado');

@@ -3,6 +3,7 @@ import { ChargesController } from './charges.controller';
 import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
 import { ChargesMigrationsService } from './charges-migrations.service';
+import { ChargesSuspensionService } from './charges-suspension.service';
 import { AllocationService } from './allocation.service';
 import { OcrService } from './ocr.service';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -11,7 +12,7 @@ import { HumanizationModule } from '../humanization/humanization.module';
 @Module({
     imports: [NotificationsModule, HumanizationModule],
     controllers: [ChargesController],
-    providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, AllocationService, OcrService],
-    exports: [ChargesService, ChargesReportsService, ChargesMigrationsService, AllocationService, OcrService],
+    providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService],
+    exports: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService],
 })
 export class ChargesModule { }
