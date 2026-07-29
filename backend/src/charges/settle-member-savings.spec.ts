@@ -1,4 +1,4 @@
-import { ChargesService } from './charges.service';
+import { ChargesSuspensionService } from './charges-suspension.service';
 
 // Panel de Suspensión, nivel 2: settleMemberSavings ya no debe tocar voucher_allocations
 // ni el cargo-fuente (la cuota de ahorro ya pagada) -- todo el movimiento de dinero
@@ -78,10 +78,10 @@ function makeDb(client: ReturnType<typeof makeClient>) {
 }
 
 function makeService(client: ReturnType<typeof makeClient>) {
-    return new ChargesService(makeDb(client), { enqueue: jest.fn() } as any, {} as any);
+    return new ChargesSuspensionService(makeDb(client));
 }
 
-describe('ChargesService.settleMemberSavings (ledger, nivel 2)', () => {
+describe('ChargesSuspensionService.settleMemberSavings (ledger, nivel 2)', () => {
     it('nunca toca voucher_allocations ni el cargo-fuente: solo inserta en internal_transfers y actualiza el destino', async () => {
         const sourceCharge = {
             id: 'charge-source', user_id: 'user-1', type: 'fee', status: 'paid',

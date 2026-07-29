@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenExce
 import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
 import { ChargesMigrationsService } from './charges-migrations.service';
+import { ChargesSuspensionService } from './charges-suspension.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -14,6 +15,7 @@ export class ChargesController {
         private readonly chargesService: ChargesService,
         private readonly reportsService: ChargesReportsService,
         private readonly migrationsService: ChargesMigrationsService,
+        private readonly suspensionService: ChargesSuspensionService,
     ) { }
 
     @Public()
@@ -161,7 +163,7 @@ export class ChargesController {
         @Body() body: DeletePendingFeesDto,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.deletePendingFeesForMember(groupId, userId, body.chargeIds, currentUser.sub, body.asOfDate);
+        return this.suspensionService.deletePendingFeesForMember(groupId, userId, body.chargeIds, currentUser.sub, body.asOfDate);
     }
 
     // Único endpoint de liquidación (Nivel 2): linkedUserIds opcional generaliza el caso
@@ -175,13 +177,13 @@ export class ChargesController {
         @Body() body: SettleMemberSavingsDto,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds, body.linkedUserIds);
+        return this.suspensionService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds, body.linkedUserIds);
     }
 
     @Roles('admin')
     @Get('group/:groupId/member/:userId/actions')
     getMemberActionLog(@Param('groupId') groupId: string, @Param('userId') userId: string) {
-        return this.chargesService.getMemberActionLog(groupId, userId);
+        return this.suspensionService.getMemberActionLog(groupId, userId);
     }
 
     // Se dispara automáticamente al suspender (GroupsService.setMemberSuspension),
@@ -199,7 +201,7 @@ export class ChargesController {
         @Param('actionId') actionId: string,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        return this.chargesService.undoMemberAction(actionId, currentUser.sub);
+        return this.suspensionService.undoMemberAction(actionId, currentUser.sub);
     }
 
     @Roles('admin')
