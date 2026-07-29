@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenException } from '@nestjs/common';
 import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
+import { ChargesMigrationsService } from './charges-migrations.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -12,6 +13,7 @@ export class ChargesController {
     constructor(
         private readonly chargesService: ChargesService,
         private readonly reportsService: ChargesReportsService,
+        private readonly migrationsService: ChargesMigrationsService,
     ) { }
 
     @Public()
@@ -35,7 +37,7 @@ export class ChargesController {
     @Roles('admin')
     @Post('migrate-voucher-url')
     async migrateVoucherUrl() {
-        return this.chargesService.migrateToMultiVouchers();
+        return this.migrationsService.migrateToMultiVouchers();
     }
 
     // Fase 4 del plan "Valores Independientes" -- migración retroactiva de un-shot,
@@ -46,7 +48,7 @@ export class ChargesController {
         @Param('groupId') groupId: string,
         @Query('dryRun') dryRun?: string,
     ) {
-        return this.chargesService.migrateLoanPaymentSplit(groupId, dryRun !== 'false');
+        return this.migrationsService.migrateLoanPaymentSplit(groupId, dryRun !== 'false');
     }
 
     @Roles('admin')
