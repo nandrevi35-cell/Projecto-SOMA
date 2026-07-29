@@ -486,3 +486,56 @@ describe('ChargesService.deleteCharge', () => {
         expect(result).toEqual({ success: true });
     });
 });
+
+describe('ChargesService.deleteVoucherAllocation', () => {
+    function makeClientForAlloc(overrides: Partial<{ alloc: any; charge: any; allocFound: boolean }> = {}) {
+        const alloc = overrides.alloc ?? { charge_id: 'c1', amount: '40' };
+        const charge = overrides.charge ?? { amount: '100', paid_amount: '100' };
+        const allocFound = overrides.allocFound ?? true;
+        const query = jest.fn((sql: string) => {
+            if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT * FROM voucher_allocations WHERE id')) return Promise.resolve({ rows: allocFound ? [alloc] : [] });
+            if (sql.includes('DELETE FROM voucher_allocations')) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT amount, paid_amount FROM charges')) return Promise.resolve({ rows: [charge] });
+            if (sql.includes('paid_amount = $1')) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT v.url FROM vouchers')) return Promise.resolve({ rows: [] });
+            if (sql.includes('voucher_url = $1')) return Promise.resolve({ rows: [] });
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+        return { query, release: jest.fn() };
+    }
+    const makeDbAlloc = (client: any) => ({ getClient: jest.fn().mockResolvedValue(client), query: jest.fn().mockResolvedValue({ rows: [] }) } as any);
+
+    it('recalcula paid_amount/status al quitar una asignación (queda partial)', async () => {
+        const client = makeClientForAlloc({ alloc: { charge_id: 'c1', amount: '40' }, charge: { amount: '100', paid_amount: '100' } });
+        const service = new ChargesService(makeDbAlloc(client), makeNotificationQueue(), makeHumanization());
+        const res = await service.deleteVoucherAllocation('alloc-1');
+        expect(res).toEqual({ success: true, newPaid: 60, newStatus: 'partial' });
+    });
+
+    it('usa el flag booleano aparte en el UPDATE (fix del bug de $2 reusado)', async () => {
+        const client = makeClientForAlloc({ charge: { amount: '100', paid_amount: '100' } });
+        const service = new ChargesService(makeDbAlloc(client), makeNotificationQueue(), makeHumanization());
+        await service.deleteVoucherAllocation('alloc-1');
+        const updateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('paid_amount = $1') && sql.includes('status = $2'));
+        expect(updateCall[0]).toContain('CASE WHEN $4');
+        expect(updateCall[0]).not.toContain("$2 = 'paid'");
+        expect(updateCall[1]).toHaveLength(4);
+        expect(updateCall[1][3]).toBe(false); // newStatus 'partial' -> flag false
+    });
+
+    it('newPaid llega a 0 -> pending', async () => {
+        const client = makeClientForAlloc({ alloc: { charge_id: 'c1', amount: '100' }, charge: { amount: '100', paid_amount: '100' } });
+        const service = new ChargesService(makeDbAlloc(client), makeNotificationQueue(), makeHumanization());
+        const res = await service.deleteVoucherAllocation('alloc-1');
+        expect(res).toEqual({ success: true, newPaid: 0, newStatus: 'pending' });
+    });
+
+    it('allocation inexistente -> error sin tocar cargos', async () => {
+        const client = makeClientForAlloc({ allocFound: false });
+        const service = new ChargesService(makeDbAlloc(client), makeNotificationQueue(), makeHumanization());
+        const res = await service.deleteVoucherAllocation('missing');
+        expect(res).toEqual({ error: 'Allocation not found' });
+    });
+});
+
