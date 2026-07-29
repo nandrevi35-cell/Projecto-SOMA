@@ -633,3 +633,39 @@ describe('ChargesService.deletePendingFeesForMember', () => {
     });
 });
 
+describe('ChargesService.undoMemberAction', () => {
+    function makeClientForUndo(overrides: Partial<{ log: any; conflict: boolean }> = {}) {
+        const log = overrides.log ?? null;
+        const conflict = overrides.conflict ?? false;
+        const query = jest.fn((sql: string) => {
+            if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT * FROM member_action_log WHERE id')) return Promise.resolve({ rows: log ? [log] : [] });
+            if (sql.includes('SELECT 1 FROM charges WHERE group_id')) return Promise.resolve({ rows: conflict ? [{ ok: 1 }] : [] });
+            if (sql.includes('UPDATE member_action_log SET undone_at')) return Promise.resolve({ rows: [] });
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+        return { query, release: jest.fn() };
+    }
+    const makeDbUndo = (client: any) => ({ getClient: jest.fn().mockResolvedValue(client), query: jest.fn().mockResolvedValue({ rows: [] }) } as any);
+    const svc = (client: any) => new ChargesService(makeDbUndo(client), makeNotificationQueue(), makeHumanization());
+
+    it('registro inexistente -> NotFound', async () => {
+        await expect(svc(makeClientForUndo({ log: null })).undoMemberAction('x')).rejects.toThrow('Registro de acción no encontrado');
+    });
+
+    it('acción ya deshecha -> conflicto', async () => {
+        const log = { undone_at: '2026-01-01', action_type: 'delete_pending_fees', snapshot: {} };
+        await expect(svc(makeClientForUndo({ log })).undoMemberAction('x')).rejects.toThrow('ya fue deshecha');
+    });
+
+    it('tipo de acción desconocido -> conflicto', async () => {
+        const log = { undone_at: null, action_type: 'bogus', snapshot: {} };
+        await expect(svc(makeClientForUndo({ log })).undoMemberAction('x')).rejects.toThrow('Tipo de acción desconocido');
+    });
+
+    it('todo-o-nada: si se generó un cargo nuevo del mismo periodo/tipo, rechaza', async () => {
+        const log = { undone_at: null, action_type: 'delete_pending_fees', snapshot: { charges: [{ group_id: 'g', user_id: 'u', period: '2026-06', type: 'fee', id: 'c1' }], frozenFines: [] } };
+        await expect(svc(makeClientForUndo({ log, conflict: true })).undoMemberAction('x')).rejects.toThrow('ya existe otro cargo');
+    });
+});
+
