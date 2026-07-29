@@ -4,6 +4,7 @@ import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
+import { buildClosureReportMessage } from './closure-report';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -1359,19 +1360,6 @@ export class ChargesService {
         }
     }
 
-    private static readonly MONTH_SHORT_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-
-    private formatShortDate(d: Date): string {
-        return `${d.getDate()}/${ChargesService.MONTH_SHORT_ES[d.getMonth()]}`;
-    }
-
-    // Etiqueta de cuota a partir de notes tipo "Capital 2/4 - Préstamo <uuid>" ->
-    // "Capital 2/4". Si no calza el patrón (cargo legacy, notes vacío), cae al period.
-    private installmentLabel(notes: string | null, period: string | null, fallback: string): string {
-        const match = notes ? notes.match(/^(.*?)\s*-\s*Préstamo/) : null;
-        return match ? match[1] : (period || fallback);
-    }
-
     // Panel de Suspensión: arma el texto humanizado de cierre de cuenta leyendo el
     // estado real de la BD (member_action_log para lo condonado -- las cuotas
     // eliminadas ya no existen en `charges`, solo quedan en el snapshot -- e
@@ -1379,6 +1367,10 @@ export class ChargesService {
     // sigue pendiente). No depende de encadenar resultados entre las acciones
     // individuales del panel: siempre refleja el estado final sin importar cuántas
     // veces se deshizo/rehizo cada acción.
+    // Panel de Suspensión: arma el texto humanizado de cierre de cuenta leyendo el
+    // estado real de la BD (member_action_log para lo condonado, internal_transfers +
+    // charges para lo pagado con ahorro y lo pendiente) y delega el armado del texto a
+    // buildClosureReportMessage (puro, ver closure-report.ts).
     private async buildClosureReportText(groupId: string, userId: string): Promise<{ text: string; phone: string; firstName: string } | null> {
         const userRes = await this.db.query(
             `SELECT u.first_name AS "firstName", u.telefono AS phone, g.name AS "groupName"
@@ -1389,8 +1381,8 @@ export class ChargesService {
         if (userRes.rows.length === 0 || !userRes.rows[0].phone) return null;
         const { firstName, phone, groupName } = userRes.rows[0];
 
-        // Lo condonado: solo existe en el snapshot de member_action_log, las cuotas
-        // eliminadas por delete_pending_fees ya no están en `charges`.
+        // Lo condonado: solo existe en el snapshot de member_action_log (las cuotas
+        // eliminadas por delete_pending_fees ya no están en `charges`).
         const actionsRes = await this.db.query(
             `SELECT action_type, snapshot FROM member_action_log
              WHERE group_id = $1 AND user_id = $2 AND undone_at IS NULL
@@ -1413,9 +1405,7 @@ export class ChargesService {
             }
         }
 
-        // Lo que su ahorro pagó realmente: cargos que recibieron plata vía
-        // internal_transfers (liquidación de ahorro), con el detalle capital/interés/
-        // mora leído directo de la cuota (amount = base, fine_amount = mora).
+        // Lo que su ahorro pagó realmente (internal_transfers hacia cada cuota).
         const paidRes = await this.db.query(
             `SELECT c.type, c.notes, c.period, c.due_date AS "dueDate", c.amount, c.fine_amount AS "fineAmount", c.status,
                     COALESCE(SUM(it.amount), 0) AS "savingsApplied"
@@ -1427,44 +1417,13 @@ export class ChargesService {
             [userId, groupId]
         );
 
-        const loanLines: string[] = [];
-        const otherLines: string[] = [];
-        let totalCubiertoConAhorro = 0;
-        for (const r of paidRes.rows) {
-            const applied = roundCents(parseFloat(r.savingsApplied));
-            totalCubiertoConAhorro = roundCents(totalCubiertoConAhorro + applied);
-            const paidLabel = r.status === 'paid' ? '✔️ pagada completa' : 'pagado (parcial)';
-            if (r.type === 'loan_capital' || r.type === 'loan_payment') {
-                const label = this.installmentLabel(r.notes, r.period, 'Capital');
-                loanLines.push(`- ${label}: $${applied.toFixed(2)} ${paidLabel}`);
-            } else if (r.type === 'loan_interest') {
-                const base = roundCents(parseFloat(r.amount));
-                const fine = roundCents(parseFloat(r.fineAmount || 0));
-                const label = this.installmentLabel(r.notes, r.period, 'Interés');
-                if (fine > 0) {
-                    const interestPortion = Math.min(base, applied);
-                    const moraPortion = roundCents(applied - interestPortion);
-                    loanLines.push(`- ${label}: $${interestPortion.toFixed(2)} + mora $${moraPortion.toFixed(2)} (por el atraso) = $${applied.toFixed(2)} ${paidLabel}`);
-                } else {
-                    loanLines.push(`- ${label}: $${applied.toFixed(2)} ${paidLabel}`);
-                }
-            } else if (r.type === 'fine') {
-                otherLines.push(`- Multa por aporte vencido: $${applied.toFixed(2)}`);
-            } else if (r.type === 'adminFee') {
-                otherLines.push(`- Cuota de gestión: $${applied.toFixed(2)}`);
-            }
-        }
-
-        // Ahorro propio total (independiente de a quién se le aplicó -- puede haber
-        // cubierto deuda de un familiar vinculado), para distinguir el excedente.
+        // Ahorro propio total (puede haber cubierto deuda de un familiar vinculado).
         const ownSavingsRes = await this.db.query(
             `SELECT COALESCE(SUM(amount), 0) AS total FROM internal_transfers WHERE from_user_id = $1`,
             [userId]
         );
-        const ahorroPropio = roundCents(parseFloat(ownSavingsRes.rows[0].total));
-        const excedenteFamiliar = roundCents(Math.max(0, ahorroPropio - totalCubiertoConAhorro));
 
-        // Lo que sigue pendiente: únicamente capital de préstamo (nunca genera multa).
+        // Lo que sigue pendiente: solo capital de préstamo.
         const pendingRes = await this.db.query(
             `SELECT id, notes, period, amount, paid_amount AS "paidAmount", due_date AS "dueDate"
              FROM charges
@@ -1472,55 +1431,14 @@ export class ChargesService {
              ORDER BY due_date`,
             [userId, groupId]
         );
-        const pendingLines: string[] = [];
-        let totalPendiente = 0;
-        for (const r of pendingRes.rows) {
-            const remaining = roundCents(parseFloat(r.amount) - parseFloat(r.paidAmount || 0));
-            totalPendiente = roundCents(totalPendiente + remaining);
-            const label = this.installmentLabel(r.notes, r.period, 'Capital');
-            const due = this.formatShortDate(new Date(r.dueDate));
-            pendingLines.push(`- ${label}: $${remaining.toFixed(2)} — vence ${due}`);
-        }
 
-        const totalCondonado = roundCents(deletedFeesTotal + waivedInterestTotal);
-        const now = new Date();
-        const fecha = `${now.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][now.getMonth()]} de ${now.getFullYear()}`;
-
-        let text = `*Informe de Cierre de Cuenta*\n${groupName}\n${fecha}\n\n`;
-        text += `Hola ${firstName || 'Usuario'} 👋 Aquí el resumen de tu cierre:\n\n`;
-        text += `💰 Ahorro que tenías: $${ahorroPropio.toFixed(2)}\n`;
-        text += `✅ Total condonado: $${totalCondonado.toFixed(2)}\n`;
-        text += `✅ Cubierto con tu ahorro: $${totalCubiertoConAhorro.toFixed(2)}\n`;
-        text += `📌 Saldo final pendiente: *$${totalPendiente.toFixed(2)}*\n\n`;
-
-        text += `*¿Qué significa "condonado"?*\nEs que el grupo decidió *perdonar* esa parte de tu deuda. Ya no la debes, no aparece pendiente en ningún lado y nadie te la va a cobrar.\n\n`;
-
-        if (deletedFeesCount > 0 || waivedInterestTotal > 0) {
-            text += `*Se te perdonó:*\n`;
-            if (deletedFeesCount > 0) text += `- ${deletedFeesCount} cuota(s) de aporte: $${deletedFeesTotal.toFixed(2)}\n`;
-            if (waivedInterestTotal > 0) text += `- Interés futuro del préstamo: $${waivedInterestTotal.toFixed(2)} → quedó en $0, nunca lo vas a pagar\n`;
-            if (consolidated) text += `- Tu capital pendiente se consolidó en una sola cuota final\n`;
-            text += `\n`;
-        }
-
-        if (loanLines.length > 0) {
-            text += `*Tu préstamo, pagado con tu ahorro:*\n${loanLines.join('\n')}\n\n`;
-        }
-        if (otherLines.length > 0) {
-            text += `*También se cubrió con tu ahorro:*\n${otherLines.join('\n')}\n\n`;
-        }
-        if (excedenteFamiliar > 0) {
-            text += `El excedente de tu ahorro ($${excedenteFamiliar.toFixed(2)}) se usó para ayudar a cubrir la deuda de tu familiar en el grupo.\n\n`;
-        }
-
-        if (pendingLines.length > 0) {
-            text += `*Lo que SÍ te queda por pagar* (solo capital, sin interés ni mora):\n${pendingLines.join('\n')}\n\n`;
-            text += `📌 *Total pendiente: $${totalPendiente.toFixed(2)}*\nEste saldo es solo capital, por lo que *no genera multa por mora*.\n\n`;
-        } else {
-            text += `✅ No tienes ningún saldo pendiente ni cuotas por pagar. Tu cuenta queda cerrada sin deuda.\n\n`;
-        }
-
-        text += `Cualquier duda, aquí estamos 🙂`;
+        const text = buildClosureReportMessage({
+            firstName, groupName,
+            ahorroPropio: ownSavingsRes.rows[0].total,
+            deletedFeesCount, deletedFeesTotal, waivedInterestTotal, consolidated,
+            paid: paidRes.rows,
+            pending: pendingRes.rows,
+        });
 
         return { text, phone, firstName: firstName || 'Usuario' };
     }

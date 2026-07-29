@@ -1,0 +1,81 @@
+import { buildClosureReportMessage, installmentLabel, formatShortDate } from './closure-report';
+
+describe('installmentLabel', () => {
+    it('extrae la etiqueta de un notes de préstamo', () => {
+        expect(installmentLabel('Capital 2/4 - Préstamo abc-123', '2026-06', 'Capital')).toBe('Capital 2/4');
+        expect(installmentLabel('Interés 1/3 - Préstamo x', null, 'Interés')).toBe('Interés 1/3');
+    });
+    it('cae al period o fallback si el notes no calza', () => {
+        expect(installmentLabel(null, '2026-06', 'Capital')).toBe('2026-06');
+        expect(installmentLabel('otra cosa', null, 'Capital')).toBe('Capital');
+    });
+});
+
+describe('formatShortDate', () => {
+    it('formatea dia/mes en español corto', () => {
+        expect(formatShortDate(new Date(2026, 5, 15))).toBe('15/jun');
+        expect(formatShortDate(new Date(2026, 7, 1))).toBe('1/ago');
+    });
+});
+
+describe('buildClosureReportMessage', () => {
+    const base = {
+        firstName: 'Ana',
+        groupName: 'Grupo X',
+        now: new Date(2026, 6, 15), // 15 de julio de 2026
+        ahorroPropio: 80,
+        deletedFeesCount: 2,
+        deletedFeesTotal: 20,
+        waivedInterestTotal: 15,
+        consolidated: true,
+        paid: [
+            { type: 'loan_capital', notes: 'Capital 1/3 - Préstamo abc', period: '2026-06', amount: 50, fineAmount: 0, status: 'paid', savingsApplied: 50 },
+            { type: 'loan_interest', notes: 'Interés 1/3 - Préstamo abc', period: '2026-06', amount: 10, fineAmount: 2, status: 'paid', savingsApplied: 12 },
+            { type: 'adminFee', notes: null, period: '2026-06', amount: 5, fineAmount: 0, status: 'paid', savingsApplied: 5 },
+        ],
+        pending: [
+            { notes: 'Capital 3/3 - Préstamo abc', period: '2026-08', amount: 50, paidAmount: 0, dueDate: new Date(2026, 7, 15) },
+        ],
+    };
+
+    it('encabezado, totales y desglose', () => {
+        const t = buildClosureReportMessage(base);
+        expect(t).toContain('*Informe de Cierre de Cuenta*\nGrupo X\n15 de julio de 2026');
+        expect(t).toContain('Hola Ana 👋');
+        expect(t).toContain('Ahorro que tenías: $80.00');
+        expect(t).toContain('Total condonado: $35.00');           // 20 + 15
+        expect(t).toContain('Cubierto con tu ahorro: $67.00');    // 50 + 12 + 5
+        expect(t).toContain('Saldo final pendiente: *$50.00*');
+    });
+
+    it('sección condonado', () => {
+        const t = buildClosureReportMessage(base);
+        expect(t).toContain('2 cuota(s) de aporte: $20.00');
+        expect(t).toContain('Interés futuro del préstamo: $15.00');
+        expect(t).toContain('se consolidó en una sola cuota final');
+    });
+
+    it('líneas de préstamo (capital, interés con mora) y gestión', () => {
+        const t = buildClosureReportMessage(base);
+        expect(t).toContain('- Capital 1/3: $50.00 ✔️ pagada completa');
+        expect(t).toContain('- Interés 1/3: $10.00 + mora $2.00 (por el atraso) = $12.00 ✔️ pagada completa');
+        expect(t).toContain('- Cuota de gestión: $5.00');
+    });
+
+    it('excedente familiar y saldo pendiente', () => {
+        const t = buildClosureReportMessage(base);
+        expect(t).toContain('excedente de tu ahorro ($13.00)'); // 80 - 67
+        expect(t).toContain('- Capital 3/3: $50.00 — vence 15/ago');
+        expect(t).toContain('*Total pendiente: $50.00*');
+    });
+
+    it('sin pendiente ni condonado -> cierre sin deuda', () => {
+        const t = buildClosureReportMessage({
+            firstName: 'Beto', groupName: 'G', now: new Date(2026, 0, 5),
+            ahorroPropio: 0, deletedFeesCount: 0, deletedFeesTotal: 0, waivedInterestTotal: 0, consolidated: false,
+            paid: [], pending: [],
+        });
+        expect(t).toContain('No tienes ningún saldo pendiente ni cuotas por pagar');
+        expect(t).not.toContain('Se te perdonó:');
+    });
+});
