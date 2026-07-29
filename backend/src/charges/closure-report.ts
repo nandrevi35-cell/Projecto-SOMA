@@ -1,0 +1,143 @@
+// Construcción PURA del texto del "Informe de Cierre de Cuenta" (Panel de Suspensión).
+// Antes vivía dentro de ChargesService.buildClosureReportText mezclada con 4 queries;
+// se extrajo acá para poder testearla aislada y adelgazar charges.service.ts. El
+// servicio solo hace las queries y le pasa los datos ya leídos -- ver
+// buildClosureReportText. La salida debe ser byte-idéntica a la anterior.
+
+// Redondeo a centavos local (evita un import circular con charges.service, que a su vez
+// importa este módulo). Misma fórmula que ChargesService.roundCents.
+const roundCents = (n: number): number => Math.round(n * 100) / 100;
+
+const MONTH_SHORT_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MONTHS_LONG_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+export function formatShortDate(d: Date): string {
+    return `${d.getDate()}/${MONTH_SHORT_ES[d.getMonth()]}`;
+}
+
+// Etiqueta de cuota a partir de notes tipo "Capital 2/4 - Préstamo <uuid>" ->
+// "Capital 2/4". Si no calza el patrón (cargo legacy, notes vacío), cae al period.
+export function installmentLabel(notes: string | null, period: string | null, fallback: string): string {
+    const match = notes ? notes.match(/^(.*?)\s*-\s*Préstamo/) : null;
+    return match ? match[1] : (period || fallback);
+}
+
+export interface ClosurePaidRow {
+    type: string;
+    notes: string | null;
+    period: string | null;
+    amount: number | string;
+    fineAmount: number | string | null;
+    status: string;
+    savingsApplied: number | string;
+}
+
+export interface ClosurePendingRow {
+    notes: string | null;
+    period: string | null;
+    amount: number | string;
+    paidAmount: number | string | null;
+    dueDate: string | Date;
+}
+
+export interface ClosureReportInput {
+    firstName: string;
+    groupName: string;
+    ahorroPropio: number | string;
+    deletedFeesCount: number;
+    deletedFeesTotal: number;
+    waivedInterestTotal: number;
+    consolidated: boolean;
+    paid: ClosurePaidRow[];
+    pending: ClosurePendingRow[];
+    now?: Date; // inyectable para tests; por defecto la fecha real
+}
+
+export function buildClosureReportMessage(input: ClosureReportInput): string {
+    const now = input.now ?? new Date();
+    const firstName = input.firstName || 'Usuario';
+
+    // Lo que su ahorro pagó realmente, con el detalle capital/interés/mora por cuota.
+    const loanLines: string[] = [];
+    const otherLines: string[] = [];
+    let totalCubiertoConAhorro = 0;
+    for (const r of input.paid) {
+        const applied = roundCents(Number(r.savingsApplied));
+        totalCubiertoConAhorro = roundCents(totalCubiertoConAhorro + applied);
+        const paidLabel = r.status === 'paid' ? '✔️ pagada completa' : 'pagado (parcial)';
+        if (r.type === 'loan_capital' || r.type === 'loan_payment') {
+            const label = installmentLabel(r.notes, r.period, 'Capital');
+            loanLines.push(`- ${label}: $${applied.toFixed(2)} ${paidLabel}`);
+        } else if (r.type === 'loan_interest') {
+            const base = roundCents(Number(r.amount));
+            const fine = roundCents(Number(r.fineAmount || 0));
+            const label = installmentLabel(r.notes, r.period, 'Interés');
+            if (fine > 0) {
+                const interestPortion = Math.min(base, applied);
+                const moraPortion = roundCents(applied - interestPortion);
+                loanLines.push(`- ${label}: $${interestPortion.toFixed(2)} + mora $${moraPortion.toFixed(2)} (por el atraso) = $${applied.toFixed(2)} ${paidLabel}`);
+            } else {
+                loanLines.push(`- ${label}: $${applied.toFixed(2)} ${paidLabel}`);
+            }
+        } else if (r.type === 'fine') {
+            otherLines.push(`- Multa por aporte vencido: $${applied.toFixed(2)}`);
+        } else if (r.type === 'adminFee') {
+            otherLines.push(`- Cuota de gestión: $${applied.toFixed(2)}`);
+        }
+    }
+
+    const ahorroPropio = roundCents(Number(input.ahorroPropio));
+    const excedenteFamiliar = roundCents(Math.max(0, ahorroPropio - totalCubiertoConAhorro));
+
+    // Lo que sigue pendiente: únicamente capital de préstamo (nunca genera multa).
+    const pendingLines: string[] = [];
+    let totalPendiente = 0;
+    for (const r of input.pending) {
+        const remaining = roundCents(Number(r.amount) - Number(r.paidAmount || 0));
+        totalPendiente = roundCents(totalPendiente + remaining);
+        const label = installmentLabel(r.notes, r.period, 'Capital');
+        const due = formatShortDate(new Date(r.dueDate));
+        pendingLines.push(`- ${label}: $${remaining.toFixed(2)} — vence ${due}`);
+    }
+
+    const totalCondonado = roundCents(input.deletedFeesTotal + input.waivedInterestTotal);
+    const fecha = `${now.getDate()} de ${MONTHS_LONG_ES[now.getMonth()]} de ${now.getFullYear()}`;
+
+    let text = `*Informe de Cierre de Cuenta*\n${input.groupName}\n${fecha}\n\n`;
+    text += `Hola ${firstName} 👋 Aquí el resumen de tu cierre:\n\n`;
+    text += `💰 Ahorro que tenías: $${ahorroPropio.toFixed(2)}\n`;
+    text += `✅ Total condonado: $${totalCondonado.toFixed(2)}\n`;
+    text += `✅ Cubierto con tu ahorro: $${totalCubiertoConAhorro.toFixed(2)}\n`;
+    text += `📌 Saldo final pendiente: *$${totalPendiente.toFixed(2)}*\n\n`;
+
+    text += `*¿Qué significa "condonado"?*\nEs que el grupo decidió *perdonar* esa parte de tu deuda. Ya no la debes, no aparece pendiente en ningún lado y nadie te la va a cobrar.\n\n`;
+
+    if (input.deletedFeesCount > 0 || input.waivedInterestTotal > 0) {
+        text += `*Se te perdonó:*\n`;
+        if (input.deletedFeesCount > 0) text += `- ${input.deletedFeesCount} cuota(s) de aporte: $${input.deletedFeesTotal.toFixed(2)}\n`;
+        if (input.waivedInterestTotal > 0) text += `- Interés futuro del préstamo: $${input.waivedInterestTotal.toFixed(2)} → quedó en $0, nunca lo vas a pagar\n`;
+        if (input.consolidated) text += `- Tu capital pendiente se consolidó en una sola cuota final\n`;
+        text += `\n`;
+    }
+
+    if (loanLines.length > 0) {
+        text += `*Tu préstamo, pagado con tu ahorro:*\n${loanLines.join('\n')}\n\n`;
+    }
+    if (otherLines.length > 0) {
+        text += `*También se cubrió con tu ahorro:*\n${otherLines.join('\n')}\n\n`;
+    }
+    if (excedenteFamiliar > 0) {
+        text += `El excedente de tu ahorro ($${excedenteFamiliar.toFixed(2)}) se usó para ayudar a cubrir la deuda de tu familiar en el grupo.\n\n`;
+    }
+
+    if (pendingLines.length > 0) {
+        text += `*Lo que SÍ te queda por pagar* (solo capital, sin interés ni mora):\n${pendingLines.join('\n')}\n\n`;
+        text += `📌 *Total pendiente: $${totalPendiente.toFixed(2)}*\nEste saldo es solo capital, por lo que *no genera multa por mora*.\n\n`;
+    } else {
+        text += `✅ No tienes ningún saldo pendiente ni cuotas por pagar. Tu cuenta queda cerrada sin deuda.\n\n`;
+    }
+
+    text += `Cualquier duda, aquí estamos 🙂`;
+
+    return text;
+}
