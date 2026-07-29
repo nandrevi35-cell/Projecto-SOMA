@@ -54,7 +54,7 @@ export class ChargesController {
     @Roles('admin')
     @Get('group/:groupId')
     getChargesByGroup(@Param('groupId') groupId: string) {
-        return this.chargesService.getChargesByGroup(groupId);
+        return this.reportsService.getChargesByGroup(groupId);
     }
 
     @Roles('admin')
@@ -91,14 +91,14 @@ export class ChargesController {
     @Get('user/:userId')
     getChargesByUser(@Param('userId') userId: string, @CurrentUser() currentUser: AuthUser) {
         this.assertSelfOrAdmin(userId, currentUser);
-        return this.chargesService.getChargesByUser(userId);
+        return this.reportsService.getChargesByUser(userId);
     }
 
     @Roles('admin', 'user')
     @Get('user/:userId/group/:groupId')
     getChargesByUserInGroup(@Param('userId') userId: string, @Param('groupId') groupId: string, @CurrentUser() currentUser: AuthUser) {
         this.assertSelfOrAdmin(userId, currentUser);
-        return this.chargesService.getChargesByUserInGroup(userId, groupId);
+        return this.reportsService.getChargesByUserInGroup(userId, groupId);
     }
 
     @Roles('admin')
