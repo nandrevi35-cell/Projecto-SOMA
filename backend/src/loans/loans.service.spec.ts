@@ -67,3 +67,97 @@ describe('LoansService.createLoan', () => {
         expect(client.chargeInserts.filter((p) => p[2] === 'loan_interest')[0][3]).toBe('30.00'); // 300 * 10%
     });
 });
+
+// Cliente transaccional configurable: devuelve filas según el SELECT y registra
+// UPDATE/INSERT/DELETE por categoría para poder afirmar sobre ellos.
+function makeTxClient(cfg: { loan?: any; countPaid?: number; charges?: any[] }) {
+    const calls = { updates: [] as any[][], inserts: [] as any[][], deletes: [] as any[][], insertCharges: [] as any[][], actionLog: [] as any[][] };
+    let insertChargeId = 0;
+    const query = jest.fn((sql: string, params?: any[]) => {
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return Promise.resolve({ rows: [] });
+        if (sql.includes('FROM loans WHERE id')) return Promise.resolve({ rows: cfg.loan ? [cfg.loan] : [] });
+        if (sql.includes('COUNT(*) as count')) return Promise.resolve({ rows: [{ count: String(cfg.countPaid ?? 0) }] });
+        if (/^\s*SELECT .* FROM charges/.test(sql)) return Promise.resolve({ rows: cfg.charges ?? [] });
+        if (/^\s*UPDATE loans/.test(sql)) { calls.updates.push(params!); return Promise.resolve({ rows: [] }); }
+        if (/^\s*UPDATE charges/.test(sql)) { calls.updates.push(params!); return Promise.resolve({ rows: [] }); }
+        if (/^\s*DELETE FROM charges/.test(sql)) { calls.deletes.push(params!); return Promise.resolve({ rows: [] }); }
+        if (sql.includes('INSERT INTO charges')) { calls.insertCharges.push(params!); return Promise.resolve({ rows: [{ id: `new-charge-${++insertChargeId}` }] }); }
+        if (sql.includes('INSERT INTO member_action_log')) { calls.actionLog.push(params!); return Promise.resolve({ rows: [] }); }
+        throw new Error(`Unexpected query: ${sql}`);
+    });
+    return { query, release: jest.fn(), calls };
+}
+const dbOf = (client: any) => ({ getPool: () => ({ connect: async () => client }) } as any);
+const activeLoan = { id: 'loan-1', group_id: 'g1', user_id: 'u1', status: 'active', amount: 600, original_amount: 600, interest_rate: 5, term_months: 4, created_at: new Date('2026-01-15') };
+
+describe('LoansService.waiveLoanInterest', () => {
+    it('condona un cargo loan_interest a $0 y lo marca interest_waived', async () => {
+        const client = makeTxClient({ loan: activeLoan, charges: [{ id: 'c1', type: 'loan_interest', amount: '30.00', paid_amount: '0' }] });
+        const svc = new LoansService(dbOf(client), makeQueue());
+        const r = await svc.waiveLoanInterest('loan-1');
+        expect(r).toMatchObject({ success: true, waivedCharges: 1 });
+        expect(client.calls.updates[0][0]).toBe('0.00'); // amount -> 0
+        expect(client.calls.actionLog).toHaveLength(1); // snapshot para undo
+    });
+
+    it('cuota legacy loan_payment se reescribe a solo-capital', async () => {
+        const client = makeTxClient({ loan: activeLoan, charges: [{ id: 'c1', type: 'loan_payment', amount: '180.00', paid_amount: '0' }] });
+        const svc = new LoansService(dbOf(client), makeQueue());
+        await svc.waiveLoanInterest('loan-1'); // capitalPerMonth = 600/4 = 150
+        expect(client.calls.updates[0][0]).toBe('150.00');
+    });
+
+    it('rechaza préstamos que no están activos/aprobados', async () => {
+        const client = makeTxClient({ loan: { ...activeLoan, status: 'paid' } });
+        const svc = new LoansService(dbOf(client), makeQueue());
+        await expect(svc.waiveLoanInterest('loan-1')).rejects.toThrow();
+    });
+});
+
+describe('LoansService.consolidateLoanCapital', () => {
+    it('suma el capital pendiente en una sola cuota, con el período más antiguo', async () => {
+        const client = makeTxClient({
+            loan: activeLoan,
+            charges: [
+                { id: 'c3', type: 'loan_capital', amount: '150.00', paid_amount: '0', period: '2026-05', due_date: 'd5' },
+                { id: 'c1', type: 'loan_capital', amount: '150.00', paid_amount: '0', period: '2026-03', due_date: 'd3' },
+                { id: 'c2', type: 'loan_capital', amount: '150.00', paid_amount: '0', period: '2026-04', due_date: 'd4' },
+            ],
+        });
+        const svc = new LoansService(dbOf(client), makeQueue());
+        const r = await svc.consolidateLoanCapital('loan-1');
+        expect(r).toMatchObject({ success: true, consolidatedCharges: 3, remainingCapital: 450 });
+        expect(client.calls.insertCharges[0][2]).toBe('450.00'); // amount
+        expect(client.calls.insertCharges[0][4]).toBe('2026-03'); // period más antiguo
+        expect(client.calls.actionLog).toHaveLength(1);
+    });
+
+    it('sin capital pendiente no inserta nada', async () => {
+        const client = makeTxClient({ loan: activeLoan, charges: [] });
+        const svc = new LoansService(dbOf(client), makeQueue());
+        const r = await svc.consolidateLoanCapital('loan-1');
+        expect(r).toMatchObject({ consolidatedCharges: 0, chargeId: null });
+        expect(client.calls.insertCharges).toHaveLength(0);
+    });
+});
+
+describe('LoansService.restructureLoan', () => {
+    it('re-amortiza el capital restante sobre las cuotas nuevas', async () => {
+        // 600 a 4 meses, 2 pagados -> restante 300 principal; a 6 meses -> 4 cuotas de 75
+        const client = makeTxClient({ loan: activeLoan, countPaid: 2 });
+        const svc = new LoansService(dbOf(client), makeQueue());
+        const r = await svc.restructureLoan('loan-1', 6);
+        expect(r).toMatchObject({ success: true });
+        const capitals = client.calls.insertCharges.filter((p) => p[2] === 'loan_capital');
+        const interests = client.calls.insertCharges.filter((p) => p[2] === 'loan_interest');
+        expect(capitals).toHaveLength(4);
+        expect(capitals[0][3]).toBe('75.00');  // 300 / 4
+        expect(interests[0][3]).toBe('30.00'); // interés plano sobre el original: 600 * 5%
+    });
+
+    it('rechaza un plazo nuevo <= meses ya pagados', async () => {
+        const client = makeTxClient({ loan: activeLoan, countPaid: 3 });
+        const svc = new LoansService(dbOf(client), makeQueue());
+        await expect(svc.restructureLoan('loan-1', 3)).rejects.toThrow();
+    });
+});
