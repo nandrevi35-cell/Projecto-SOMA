@@ -4,6 +4,13 @@ node_modules/
 # Next.js build output (auto-generated with npm run build)
 .next/
 
+# NestJS build output (auto-generated with npm run build / nest build)
+backend/dist/
+dist/
+
+# Claude Code local workspace (settings, agents, scratch)
+.claude/
+
 # Prisma generated client
 generated/
 
