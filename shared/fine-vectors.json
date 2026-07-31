@@ -1,0 +1,181 @@
+{
+  "_comment": "Vectores dorados compartidos entre backend (backend/src/notifications/fine-utils.ts + charges/loan-math.ts) y frontend (frontend/src/utils/financialUtils.ts). Ambas suites de test (jest y vitest) verifican que SUS copias de las formulas produzcan EXACTAMENTE estos numeros. Si alguien cambia una formula de un lado y no del otro, la suite correspondiente se pone roja en CI -- esa es la garantia anti-divergencia. Al cambiar una formula a proposito, actualiza estos vectores (una vez) y ambos lados vuelven a estar obligados a coincidir. Ver specs fine-parity.spec.ts / fine-parity.test.ts.",
+  "fineFromDays": [
+    {
+      "name": "none no genera multa",
+      "base": 100,
+      "days": 5,
+      "config": {
+        "fineType": "none"
+      },
+      "expected": 0
+    },
+    {
+      "name": "cero dias de atraso no genera multa",
+      "base": 100,
+      "days": 0,
+      "config": {
+        "fineType": "fixed",
+        "fineAmount": 5
+      },
+      "expected": 0
+    },
+    {
+      "name": "fixed es un monto plano independiente de base y dias",
+      "base": 100,
+      "days": 3,
+      "config": {
+        "fineType": "fixed",
+        "fineAmount": 5
+      },
+      "expected": 5
+    },
+    {
+      "name": "percentage_fixed es un % de la base, sin importar los dias",
+      "base": 200,
+      "days": 3,
+      "config": {
+        "fineType": "percentage_fixed",
+        "finePercentage": 10
+      },
+      "expected": 20
+    },
+    {
+      "name": "daily_simple es %/dia * base * dias",
+      "base": 100,
+      "days": 5,
+      "config": {
+        "fineType": "daily_simple",
+        "fineDailyPercentage": 1
+      },
+      "expected": 5
+    },
+    {
+      "name": "step_cumulative: inicial + (dias-1) * paso diario",
+      "base": 100,
+      "days": 4,
+      "config": {
+        "fineType": "step_cumulative",
+        "fineInitialPercentage": 2,
+        "fineDailyPercentageStep": 1
+      },
+      "expected": 5
+    },
+    {
+      "name": "step_cumulative en el dia 1 es solo el inicial",
+      "base": 100,
+      "days": 1,
+      "config": {
+        "fineType": "step_cumulative",
+        "fineInitialPercentage": 2,
+        "fineDailyPercentageStep": 1
+      },
+      "expected": 2
+    }
+  ],
+  "daysOverdue": [
+    {
+      "name": "5 dias despues del vencimiento",
+      "due": "2026-07-15T17:00:00.000Z",
+      "cur": "2026-07-20T17:00:00.000Z",
+      "expected": 5
+    },
+    {
+      "name": "mismo dia no esta atrasado",
+      "due": "2026-07-15T17:00:00.000Z",
+      "cur": "2026-07-15T17:00:00.000Z",
+      "expected": 0
+    },
+    {
+      "name": "antes del vencimiento no esta atrasado",
+      "due": "2026-07-15T17:00:00.000Z",
+      "cur": "2026-07-10T17:00:00.000Z",
+      "expected": 0
+    },
+    {
+      "name": "cruce de mes: 15 jul a 15 ago = 31 dias",
+      "due": "2026-07-15T17:00:00.000Z",
+      "cur": "2026-08-15T17:00:00.000Z",
+      "expected": 31
+    }
+  ],
+  "overdue": [
+    {
+      "name": "9pm Ecuador del dia de vencimiento NO esta atrasado (bug de zona horaria)",
+      "type": "fee",
+      "status": "pending",
+      "due_date": "2026-07-16T04:59:59.999Z",
+      "currentTime": "2026-07-16T02:00:00.000Z",
+      "expected": false
+    },
+    {
+      "name": "mediodia Ecuador del dia siguiente SI esta atrasado",
+      "type": "fee",
+      "status": "pending",
+      "due_date": "2026-07-16T04:59:59.999Z",
+      "currentTime": "2026-07-16T17:00:00.000Z",
+      "expected": true
+    },
+    {
+      "name": "una cuota pagada nunca esta atrasada",
+      "type": "fee",
+      "status": "paid",
+      "due_date": "2026-07-16T04:59:59.999Z",
+      "currentTime": "2026-08-16T17:00:00.000Z",
+      "expected": false
+    },
+    {
+      "name": "loan_capital no genera multa aunque este vencido",
+      "type": "loan_capital",
+      "status": "pending",
+      "due_date": "2026-07-16T04:59:59.999Z",
+      "currentTime": "2026-08-16T17:00:00.000Z",
+      "expected": false
+    },
+    {
+      "name": "adminFee no genera multa aunque este vencido",
+      "type": "adminFee",
+      "status": "pending",
+      "due_date": "2026-07-16T04:59:59.999Z",
+      "currentTime": "2026-08-16T17:00:00.000Z",
+      "expected": false
+    },
+    {
+      "name": "una multa congelada (fine) no se multa a si misma",
+      "type": "fine",
+      "status": "pending",
+      "due_date": "2026-07-16T04:59:59.999Z",
+      "currentTime": "2026-08-16T17:00:00.000Z",
+      "expected": false
+    }
+  ],
+  "loanSplit": [
+    {
+      "name": "600 al 5% en 4 meses",
+      "amount": 600,
+      "interest_rate": 5,
+      "term_months": 4,
+      "capitalPerMonth": 150,
+      "interestPerMonth": 30,
+      "totalPerMonth": 180
+    },
+    {
+      "name": "300 al 10% en 1 mes (pago unico)",
+      "amount": 300,
+      "interest_rate": 10,
+      "term_months": 1,
+      "capitalPerMonth": 300,
+      "interestPerMonth": 30,
+      "totalPerMonth": 330
+    },
+    {
+      "name": "1000 al 2.5% en 10 meses",
+      "amount": 1000,
+      "interest_rate": 2.5,
+      "term_months": 10,
+      "capitalPerMonth": 100,
+      "interestPerMonth": 25,
+      "totalPerMonth": 125
+    }
+  ]
+}
