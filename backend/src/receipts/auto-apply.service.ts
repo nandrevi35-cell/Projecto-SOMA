@@ -181,9 +181,14 @@ export class AutoApplyService {
         } catch (error) {
             await client.query('ROLLBACK');
             if (error instanceof ConflictException) {
-                // Comprobante duplicado -- caso dudoso, no un bug: se trata como gate
-                // fallido y se escala a un administrador real.
+                // Un N° de transacción repetido es SIEMPRE la misma transferencia ya
+                // registrada (el banco no emite dos comprobantes con el mismo documento)
+                // -- el pago ya se aplicó en su primer envío. Se auto-descarta este intake
+                // para que NO quede listado como "disponible" en Deudas Pendientes:
+                // aplicarlo a mano duplicaría el cobro. Además se escala al admin como
+                // caso dudoso, pero UNA sola vez por reenvío (ver escalateToAdmin).
                 this.logger.warn(`Auto-apply rechazado por comprobante duplicado (intake ${input.intakeId}): ${error.message}`);
+                await this.dismissDuplicateIntake(input.intakeId);
                 return this.reject(input, 'duplicate_receipt');
             }
             // Error interno real (no un criterio del gate) -- se loggea pero no se
@@ -248,28 +253,102 @@ export class AutoApplyService {
         const now = new Date();
         const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
+        // Un comprobante duplicado (mismo N° de transacción) se reenvía a menudo varias
+        // veces casi seguidas -- cada reenvío entra como un intake distinto y, sin freno,
+        // dispararía una alerta idéntica cada vez (caso real: 4 alertas al admin por el
+        // mismo comprobante). Se deduplica a una sola por admin.
+        const dedup = reason === 'duplicate_receipt';
+
         for (const phone of adminPhones) {
-            const logRes = await this.db.query(
+            const logId = await this.insertAdminAlert(input, phone, message, currentPeriodKey, memberName, dedup);
+            if (!logId) continue; // ya se había alertado este mismo reenvío -- no se repite
+            this.notificationQueue.enqueue(phone, message, this.alertResultCallback(logId), { priority: 'high' });
+        }
+    }
+
+    // Inserta la fila de la alerta y devuelve su id, o null si se dedujo que ya existía
+    // una alerta idéntica (mismo grupo/teléfono/mensaje) reciente. Para el caso deduplicado
+    // el chequeo + inserción van dentro de una transacción con un advisory lock por
+    // (grupo, teléfono, mensaje) -- el mismo primitivo que tryApply usa para serializar por
+    // usuario -- para que N reenvíos casi simultáneos del mismo comprobante generen UNA sola
+    // alerta, sin la carrera de un SELECT-then-INSERT suelto sobre el pool.
+    private async insertAdminAlert(
+        input: AutoApplyInput, phone: string, message: string, periodKey: string, memberName: string, dedup: boolean,
+    ): Promise<string | null> {
+        if (!dedup) {
+            const res = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
                  VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'admin_alert', $6) RETURNING id`,
-                [input.groupId, input.userId, memberName, phone, message, currentPeriodKey],
+                [input.groupId, input.userId, memberName, phone, message, periodKey],
             );
-            const logId = logRes.rows[0].id;
-            this.notificationQueue.enqueue(phone, message, async (success, error) => {
-                try {
-                    // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent' --
-                    // Postgres deduce dos tipos distintos para el mismo parámetro (varchar
-                    // de la columna vs. text del literal). El booleano `success` va aparte.
-                    await this.db.query(
-                        `UPDATE notification_logs
-                         SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
-                         WHERE id = $3`,
-                        [success ? 'sent' : 'failed', error || null, logId, success],
-                    );
-                } catch (err) {
-                    this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
-                }
-            }, { priority: 'high' });
+            return res.rows[0].id;
+        }
+
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`dupalert:${input.groupId}:${phone}:${message}`]);
+            const existing = await client.query(
+                `SELECT 1 FROM notification_logs
+                 WHERE group_id = $1 AND phone = $2 AND subtype = 'admin_alert' AND message = $3
+                   AND created_at >= NOW() - INTERVAL '1 day'
+                 LIMIT 1`,
+                [input.groupId, phone, message],
+            );
+            if (existing.rows.length > 0) {
+                await client.query('COMMIT');
+                return null;
+            }
+            const res = await client.query(
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'admin_alert', $6) RETURNING id`,
+                [input.groupId, input.userId, memberName, phone, message, periodKey],
+            );
+            await client.query('COMMIT');
+            return res.rows[0].id;
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    // Callback que corre la cola al terminar de enviar (o fallar) -- marca la fila de
+    // notification_logs como sent/failed. $1 no se puede reusar en SET status = $1 y en
+    // CASE WHEN $1 = 'sent': Postgres deduce dos tipos distintos para el mismo parámetro
+    // (varchar de la columna vs. text del literal). El booleano `success` va aparte ($4).
+    private alertResultCallback(logId: string) {
+        return async (success: boolean, error?: string) => {
+            try {
+                await this.db.query(
+                    `UPDATE notification_logs
+                     SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
+                     WHERE id = $3`,
+                    [success ? 'sent' : 'failed', error || null, logId, success],
+                );
+            } catch (err) {
+                this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
+            }
+        };
+    }
+
+    // Un comprobante con N° de transacción ya registrado se auto-descarta para que no
+    // reaparezca como "disponible" en Deudas Pendientes (listPendingForGroup /
+    // getPendingForMember filtran dismissed_at IS NULL). dismissed_by es TEXT (no FK a
+    // users), así que se marca con 'auto' -- queda el rastro para auditoría. Nunca lanza:
+    // un fallo acá no debe romper el flujo de rechazo del gate.
+    private async dismissDuplicateIntake(intakeId: string): Promise<void> {
+        try {
+            await this.db.query(
+                `UPDATE whatsapp_receipt_intakes
+                 SET dismissed_at = NOW(), dismissed_by = 'auto',
+                     dismissed_reason = 'Comprobante duplicado: el N° de transacción ya estaba registrado'
+                 WHERE id = $1 AND dismissed_at IS NULL AND voucher_id IS NULL`,
+                [intakeId],
+            );
+        } catch (err) {
+            this.logger.error(`No se pudo auto-descartar el intake duplicado ${intakeId}`, err as Error);
         }
     }
 }

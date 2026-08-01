@@ -58,6 +58,16 @@ export class ReceiptReviewService {
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.phone_match_count = 1
                AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
+               -- Defensa: nunca listar como "disponible" un comprobante cuyo N° de
+               -- transacción ya está registrado como voucher (mismo criterio de duplicado
+               -- que applyVoucherWithClient: transaction_id + bank_name). Cubre los intakes
+               -- duplicados que ya existían antes del auto-descarte, y cualquiera que se
+               -- cuele -- aplicarlo a mano duplicaría el cobro.
+               AND NOT (d.parsed_transaction_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM vouchers v
+                   WHERE v.transaction_id = d.parsed_transaction_id
+                     AND COALESCE(v.bank_name, '') = COALESCE(d.parsed_bank_name, '')
+               ))
              ORDER BY i.received_at DESC`,
             [groupId],
         );
@@ -83,6 +93,13 @@ export class ReceiptReviewService {
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.matched_user_id = $2
                AND d.phone_match_count = 1 AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
+               -- Ver listPendingForGroup: excluye un comprobante ya registrado (mismo
+               -- N° de transacción + banco) para no ofrecerlo a re-aplicar y duplicar el cobro.
+               AND NOT (d.parsed_transaction_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM vouchers v
+                   WHERE v.transaction_id = d.parsed_transaction_id
+                     AND COALESCE(v.bank_name, '') = COALESCE(d.parsed_bank_name, '')
+               ))
              ORDER BY i.received_at ASC`,
             [groupId, userId],
         );
