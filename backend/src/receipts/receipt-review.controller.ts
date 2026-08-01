@@ -22,6 +22,12 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @Get('health')
+    async health() {
+        return this.receiptReviewService.getHealthMetrics();
+    }
+
+    @Roles('admin')
     @Get('pending-for-group/:groupId')
     async pendingForGroup(@Param('groupId') groupId: string) {
         return this.receiptReviewService.listPendingForGroup(groupId);

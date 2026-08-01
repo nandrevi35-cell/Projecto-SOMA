@@ -15,6 +15,11 @@ interface ReceiptReviewRow {
     caption: string | null;
     mimetype: string;
     received_at: string;
+    processed_at: string | null;
+    voucher_id: string | null;
+    dismissed_at: string | null;
+    dismissed_by: string | null;
+    voucher_source: string | null;
     phone_match_count: number | null;
     matched_group_id: string | null;
     receipt_type: string | null;
@@ -31,12 +36,54 @@ interface ReceiptReviewRow {
     matched_group_name: string | null;
 }
 
-// Vista puramente informativa: nada de lo que se ve acá tiene un botón de "aplicar".
-// El modo sombra (backend) nunca crea vouchers reales -- esto es para comparar contra
-// lo que el admin termina registrando a mano en Pagos, y así calibrar el umbral de
-// confianza antes de activar la autonomía real.
+interface WindowMetrics {
+    ingested: number;
+    autoApplied: number;
+    manual: number;
+    pending: number;
+    unidentified: number;
+    duplicates: number;
+    unreadable: number;
+}
+interface HealthMetrics {
+    last24h: WindowMetrics;
+    last7d: WindowMetrics;
+}
+
+type Outcome = { label: string; tone: 'green' | 'blue' | 'amber' | 'rose' | 'slate' };
+
+// Desenlace real de cada comprobante (ya no es solo "modo sombra": la autonomía aplica
+// pagos de verdad). Se deriva de las columnas del intake + el voucher asociado.
+function outcomeOf(row: ReceiptReviewRow): Outcome {
+    if (row.voucher_source === 'auto_applied') return { label: 'Auto-aplicado', tone: 'green' };
+    if (row.voucher_id) return { label: 'Registrado a mano', tone: 'blue' };
+    if (row.dismissed_by === 'auto') return { label: 'Duplicado', tone: 'slate' };
+    if (row.dismissed_at) return { label: 'Descartado', tone: 'slate' };
+    if (row.phone_match_count === 1) return { label: 'Pendiente', tone: 'amber' };
+    return { label: 'Sin identificar', tone: 'rose' };
+}
+
+const TONE_CLASSES: Record<Outcome['tone'], string> = {
+    green: 'bg-emerald-50 text-emerald-700',
+    blue: 'bg-blue-50 text-blue-700',
+    amber: 'bg-amber-50 text-amber-700',
+    rose: 'bg-rose-50 text-rose-700',
+    slate: 'bg-slate-100 text-slate-600',
+};
+
+const METRIC_TILES: { key: keyof WindowMetrics; label: string; accent: string }[] = [
+    { key: 'ingested', label: 'Recibidos', accent: 'text-slate-800' },
+    { key: 'autoApplied', label: 'Auto-aplicados', accent: 'text-emerald-600' },
+    { key: 'manual', label: 'A mano', accent: 'text-blue-600' },
+    { key: 'pending', label: 'Pendientes', accent: 'text-amber-600' },
+    { key: 'unidentified', label: 'Sin identificar', accent: 'text-rose-600' },
+    { key: 'duplicates', label: 'Duplicados', accent: 'text-slate-500' },
+    { key: 'unreadable', label: 'Ilegibles', accent: 'text-slate-500' },
+];
+
 export default function ReceiptReviewPage() {
     const [rows, setRows] = useState<ReceiptReviewRow[]>([]);
+    const [health, setHealth] = useState<HealthMetrics | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -45,10 +92,14 @@ export default function ReceiptReviewPage() {
         setLoading(true);
         setError(null);
         try {
-            const res = await fetch('/api/admin/receipt-review', { cache: 'no-store' });
-            if (!res.ok) throw new Error('request failed');
-            const data = await res.json();
+            const [listRes, healthRes] = await Promise.all([
+                fetch('/api/admin/receipt-review', { cache: 'no-store' }),
+                fetch('/api/admin/receipt-review/health', { cache: 'no-store' }),
+            ]);
+            if (!listRes.ok) throw new Error('request failed');
+            const data = await listRes.json();
             setRows(Array.isArray(data) ? data : []);
+            if (healthRes.ok) setHealth(await healthRes.json());
         } catch {
             setError('No se pudieron cargar los comprobantes.');
         } finally {
@@ -74,10 +125,11 @@ export default function ReceiptReviewPage() {
         <div className="p-6 max-w-7xl mx-auto">
             <div className="flex items-center justify-between mb-6">
                 <div>
-                    <h1 className="text-2xl font-bold text-slate-800">Revisión de comprobantes (modo sombra)</h1>
+                    <h1 className="text-2xl font-bold text-slate-800">Comprobantes de WhatsApp</h1>
                     <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-                        Lo que el registro automático habría decidido para cada comprobante recibido por WhatsApp.
-                        Nada se aplica solo todavía — es para comparar contra lo que registrás a mano en Pagos.
+                        Salud del registro automático y qué pasó con cada comprobante recibido. Los que quedan
+                        <span className="text-rose-600 font-medium"> sin identificar</span> o
+                        <span className="text-amber-600 font-medium"> pendientes</span> son los que necesitan tu atención.
                     </p>
                 </div>
                 <button
@@ -87,6 +139,21 @@ export default function ReceiptReviewPage() {
                     <RefreshCw className="w-4 h-4" /> Actualizar
                 </button>
             </div>
+
+            {health && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
+                    {METRIC_TILES.map((tile) => (
+                        <div key={tile.key} className="bg-white rounded-2xl shadow-sm border border-slate-100 px-4 py-3">
+                            <div className="text-xs text-slate-500">{tile.label}</div>
+                            <div className={`text-2xl font-bold ${tile.accent}`}>{health.last7d[tile.key]}</div>
+                            <div className="text-[11px] text-slate-400">24h: {health.last24h[tile.key]}</div>
+                        </div>
+                    ))}
+                </div>
+            )}
+            {health && (
+                <p className="text-xs text-slate-400 mb-6 -mt-3">Número grande: últimos 7 días · pequeño: últimas 24h.</p>
+            )}
 
             {error && <div className="mb-4 p-4 rounded-xl bg-red-50 text-red-700 text-sm">{error}</div>}
 
@@ -100,79 +167,87 @@ export default function ReceiptReviewPage() {
                         <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
                             <tr>
                                 <th className="px-4 py-3 text-left">Recibido</th>
+                                <th className="px-4 py-3 text-left">Desenlace</th>
                                 <th className="px-4 py-3 text-left">Teléfono</th>
                                 <th className="px-4 py-3 text-left">Miembro</th>
                                 <th className="px-4 py-3 text-left">Grupo</th>
                                 <th className="px-4 py-3 text-right">Monto</th>
                                 <th className="px-4 py-3 text-left">Banco</th>
-                                <th className="px-4 py-3 text-left">Tipo</th>
                                 <th className="px-4 py-3 text-right">Confianza</th>
-                                <th className="px-4 py-3 text-left">Estrategia</th>
                                 <th className="px-4 py-3" />
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {rows.map((row) => (
-                                <React.Fragment key={row.intake_id}>
-                                    <tr className="hover:bg-slate-50">
-                                        <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                                            {new Date(row.received_at).toLocaleString('es-EC')}
-                                        </td>
-                                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{row.phone}</td>
-                                        <td className="px-4 py-3 font-medium text-slate-800 capitalize">{matchLabel(row)}</td>
-                                        <td className="px-4 py-3 text-slate-600">{row.matched_group_name || '—'}</td>
-                                        <td className="px-4 py-3 text-right text-slate-800 whitespace-nowrap">
-                                            {row.parsed_amount !== null && row.parsed_amount !== undefined ? `$${Number(row.parsed_amount).toFixed(2)}` : '—'}
-                                        </td>
-                                        <td className="px-4 py-3 text-slate-600">{row.parsed_bank_name || '—'}</td>
-                                        <td className="px-4 py-3 text-slate-600">{row.receipt_type || '—'}</td>
-                                        <td className="px-4 py-3 text-right text-slate-800">{confidencePct(row)}</td>
-                                        <td className="px-4 py-3 text-slate-600">{row.allocation_strategy || 'ninguna'}</td>
-                                        <td className="px-4 py-3 text-right">
-                                            <button
-                                                onClick={() => setExpandedId(expandedId === row.intake_id ? null : row.intake_id)}
-                                                className="text-indigo-600 hover:underline text-xs font-medium"
-                                            >
-                                                {expandedId === row.intake_id ? 'Ocultar' : 'Ver'}
-                                            </button>
-                                        </td>
-                                    </tr>
-                                    {expandedId === row.intake_id && (
-                                        <tr>
-                                            <td colSpan={10} className="px-4 py-4 bg-slate-50">
-                                                <div className="flex flex-col sm:flex-row gap-6">
-                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                    <img
-                                                        src={`/api/admin/receipt-review/${row.intake_id}/image`}
-                                                        alt="Comprobante"
-                                                        className="max-w-xs w-full sm:w-64 rounded-lg border border-slate-200 object-contain"
-                                                    />
-                                                    <div className="text-xs text-slate-600 space-y-1">
-                                                        <p><span className="font-semibold">N° comprobante:</span> {row.parsed_transaction_id || '—'}</p>
-                                                        <p><span className="font-semibold">Fecha parseada:</span> {row.parsed_date || '—'}</p>
-                                                        <p><span className="font-semibold">Caption del mensaje:</span> {row.caption || '—'}</p>
-                                                        <p><span className="font-semibold">Sobrante:</span> {row.leftover_amount !== null && row.leftover_amount !== undefined ? `$${Number(row.leftover_amount).toFixed(2)}` : '—'}</p>
-                                                        <div>
-                                                            <span className="font-semibold">Asignación propuesta:</span>
-                                                            {row.proposed_allocations && row.proposed_allocations.length > 0 ? (
-                                                                <ul className="list-disc list-inside mt-1">
-                                                                    {row.proposed_allocations.map((a) => (
-                                                                        <li key={a.chargeId}>
-                                                                            Cargo {a.chargeId.slice(0, 8)}… — ${a.amount.toFixed(2)} (multa ${a.fine.toFixed(2)})
-                                                                        </li>
-                                                                    ))}
-                                                                </ul>
-                                                            ) : (
-                                                                <span> ninguna</span>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </div>
+                            {rows.map((row) => {
+                                const outcome = outcomeOf(row);
+                                const rowTint = outcome.tone === 'rose' ? 'bg-rose-50/40' : outcome.tone === 'amber' ? 'bg-amber-50/40' : '';
+                                return (
+                                    <React.Fragment key={row.intake_id}>
+                                        <tr className={`hover:bg-slate-50 ${rowTint}`}>
+                                            <td className="px-4 py-3 whitespace-nowrap text-slate-600">
+                                                {new Date(row.received_at).toLocaleString('es-EC')}
+                                            </td>
+                                            <td className="px-4 py-3 whitespace-nowrap">
+                                                <span className={`inline-block px-2 py-1 rounded-lg text-xs font-medium ${TONE_CLASSES[outcome.tone]}`}>
+                                                    {outcome.label}
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{row.phone}</td>
+                                            <td className="px-4 py-3 font-medium text-slate-800 capitalize">{matchLabel(row)}</td>
+                                            <td className="px-4 py-3 text-slate-600">{row.matched_group_name || '—'}</td>
+                                            <td className="px-4 py-3 text-right text-slate-800 whitespace-nowrap">
+                                                {row.parsed_amount !== null && row.parsed_amount !== undefined ? `$${Number(row.parsed_amount).toFixed(2)}` : '—'}
+                                            </td>
+                                            <td className="px-4 py-3 text-slate-600">{row.parsed_bank_name || '—'}</td>
+                                            <td className="px-4 py-3 text-right text-slate-800">{confidencePct(row)}</td>
+                                            <td className="px-4 py-3 text-right">
+                                                <button
+                                                    onClick={() => setExpandedId(expandedId === row.intake_id ? null : row.intake_id)}
+                                                    className="text-indigo-600 hover:underline text-xs font-medium"
+                                                >
+                                                    {expandedId === row.intake_id ? 'Ocultar' : 'Ver'}
+                                                </button>
                                             </td>
                                         </tr>
-                                    )}
-                                </React.Fragment>
-                            ))}
+                                        {expandedId === row.intake_id && (
+                                            <tr>
+                                                <td colSpan={9} className="px-4 py-4 bg-slate-50">
+                                                    <div className="flex flex-col sm:flex-row gap-6">
+                                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                        <img
+                                                            src={`/api/admin/receipt-review/${row.intake_id}/image`}
+                                                            alt="Comprobante"
+                                                            className="max-w-xs w-full sm:w-64 rounded-lg border border-slate-200 object-contain"
+                                                        />
+                                                        <div className="text-xs text-slate-600 space-y-1">
+                                                            <p><span className="font-semibold">N° comprobante:</span> {row.parsed_transaction_id || '—'}</p>
+                                                            <p><span className="font-semibold">Fecha parseada:</span> {row.parsed_date || '—'}</p>
+                                                            <p><span className="font-semibold">Tipo:</span> {row.receipt_type || '—'}</p>
+                                                            <p><span className="font-semibold">Estrategia:</span> {row.allocation_strategy || 'ninguna'}</p>
+                                                            <p><span className="font-semibold">Caption del mensaje:</span> {row.caption || '—'}</p>
+                                                            <p><span className="font-semibold">Sobrante:</span> {row.leftover_amount !== null && row.leftover_amount !== undefined ? `$${Number(row.leftover_amount).toFixed(2)}` : '—'}</p>
+                                                            <div>
+                                                                <span className="font-semibold">Asignación propuesta:</span>
+                                                                {row.proposed_allocations && row.proposed_allocations.length > 0 ? (
+                                                                    <ul className="list-disc list-inside mt-1">
+                                                                        {row.proposed_allocations.map((a) => (
+                                                                            <li key={a.chargeId}>
+                                                                                Cargo {a.chargeId.slice(0, 8)}… — ${a.amount.toFixed(2)} (multa ${a.fine.toFixed(2)})
+                                                                            </li>
+                                                                        ))}
+                                                                    </ul>
+                                                                ) : (
+                                                                    <span> ninguna</span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </React.Fragment>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>
