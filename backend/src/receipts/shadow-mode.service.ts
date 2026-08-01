@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
 import { OcrService } from '../charges/ocr.service';
@@ -36,8 +37,9 @@ function looksLikeOwnDestination(destinationName: string | undefined, member: Ph
 }
 
 @Injectable()
-export class ShadowModeService {
+export class ShadowModeService implements OnApplicationBootstrap {
     private readonly logger = new Logger(ShadowModeService.name);
+    private reconciling = false;
 
     constructor(
         private readonly db: DatabaseService,
@@ -49,6 +51,57 @@ export class ShadowModeService {
         private readonly autoApply: AutoApplyService,
         private readonly groups: GroupsService,
     ) { }
+
+    // El webhook dispara processIntake fire-and-forget (no bloquea la respuesta a n8n) y
+    // NO hay reintento: si processIntake se cae a mitad -- el OCR revienta, un timeout, o
+    // el proceso muere en un redeploy -- el intake queda con processed_at IS NULL para
+    // siempre y el comprobante del socio se pierde en silencio. Al arrancar (y cada 15
+    // min) se reprocesan los pendientes. Mismo patrón que reconcileStuckMessages de la
+    // cola de notificaciones.
+    async onApplicationBootstrap(): Promise<void> {
+        this.reconcileUnprocessedIntakes().catch((err) => {
+            this.logger.error('Fallo al reconciliar intakes sin procesar al arrancar', err);
+        });
+    }
+
+    // Cada 15 min cubre el caso raro en que processIntake se cae mientras el proceso sigue
+    // vivo (no un redeploy, que ya lo cubre el bootstrap). Usa hora real (no TimeService):
+    // es un efecto de mundo real, ver la nota del reloj simulado en CLAUDE.md.
+    @Cron('*/15 * * * *')
+    async reconcileCron(): Promise<void> {
+        await this.reconcileUnprocessedIntakes();
+    }
+
+    // Reprocesa intakes atascados, acotado a la ventana [2 días, 2 min]: el borde inferior
+    // evita reintentar para siempre un intake permanentemente roto (imagen corrupta que el
+    // OCR nunca podrá leer); el superior evita pisar uno que justo se está procesando.
+    // processIntake es idempotente (relee WHERE processed_at IS NULL), así que un doble
+    // disparo -- bootstrap + cron -- no duplica nada. Se procesan de a uno para no saturar
+    // el OCR. `reconciling` evita que dos corridas se solapen.
+    private async reconcileUnprocessedIntakes(): Promise<void> {
+        if (this.reconciling) return;
+        this.reconciling = true;
+        try {
+            const stuck = await this.db.query(
+                `SELECT id FROM whatsapp_receipt_intakes
+                 WHERE processed_at IS NULL AND dismissed_at IS NULL
+                   AND received_at < NOW() - INTERVAL '2 minutes'
+                   AND received_at > NOW() - INTERVAL '2 days'
+                 ORDER BY received_at ASC`,
+            );
+            if (stuck.rows.length === 0) return;
+            this.logger.warn(`${stuck.rows.length} comprobante(s) quedaron sin procesar (probable caída a mitad) -- reprocesando.`);
+            for (const row of stuck.rows) {
+                try {
+                    await this.processIntake(row.id);
+                } catch (err) {
+                    this.logger.error(`No se pudo reprocesar el intake ${row.id}`, err as Error);
+                }
+            }
+        } finally {
+            this.reconciling = false;
+        }
+    }
 
     async processIntake(intakeId: string): Promise<void> {
         const intakeRes = await this.db.query(
