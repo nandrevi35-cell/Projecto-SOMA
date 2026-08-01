@@ -253,37 +253,27 @@ export class AutoApplyService {
         const now = new Date();
         const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-        // Un comprobante duplicado (mismo N° de transacción) se reenvía a menudo varias
-        // veces casi seguidas -- cada reenvío entra como un intake distinto y, sin freno,
-        // dispararía una alerta idéntica cada vez (caso real: 4 alertas al admin por el
-        // mismo comprobante). Se deduplica a una sola por admin.
-        const dedup = reason === 'duplicate_receipt';
-
+        // Cualquier motivo de escalación sufre la misma clase de spam: un socio que
+        // reenvía el mismo comprobante problemático N veces (duplicado, ilegible, fecha
+        // fuera de rango...) genera N intakes y, sin freno, N alertas idénticas (caso
+        // real: 4 alertas por un duplicado reenviado). Se deduplica SIEMPRE a una por
+        // admin por mensaje idéntico dentro de las últimas 24h -- no solo para duplicados.
         for (const phone of adminPhones) {
-            const logId = await this.insertAdminAlert(input, phone, message, currentPeriodKey, memberName, dedup);
-            if (!logId) continue; // ya se había alertado este mismo reenvío -- no se repite
+            const logId = await this.insertAdminAlert(input, phone, message, currentPeriodKey, memberName);
+            if (!logId) continue; // ya se había alertado este mismo mensaje hoy -- no se repite
             this.notificationQueue.enqueue(phone, message, this.alertResultCallback(logId), { priority: 'high' });
         }
     }
 
-    // Inserta la fila de la alerta y devuelve su id, o null si se dedujo que ya existía
-    // una alerta idéntica (mismo grupo/teléfono/mensaje) reciente. Para el caso deduplicado
-    // el chequeo + inserción van dentro de una transacción con un advisory lock por
-    // (grupo, teléfono, mensaje) -- el mismo primitivo que tryApply usa para serializar por
-    // usuario -- para que N reenvíos casi simultáneos del mismo comprobante generen UNA sola
-    // alerta, sin la carrera de un SELECT-then-INSERT suelto sobre el pool.
+    // Inserta la fila de la alerta y devuelve su id, o null si ya existía una alerta
+    // idéntica (mismo grupo/teléfono/mensaje) en las últimas 24h. El chequeo + inserción
+    // van dentro de una transacción con un advisory lock por (grupo, teléfono, mensaje) --
+    // el mismo primitivo que tryApply usa para serializar por usuario -- para que N
+    // reenvíos casi simultáneos del mismo comprobante generen UNA sola alerta, sin la
+    // carrera de un SELECT-then-INSERT suelto sobre el pool.
     private async insertAdminAlert(
-        input: AutoApplyInput, phone: string, message: string, periodKey: string, memberName: string, dedup: boolean,
+        input: AutoApplyInput, phone: string, message: string, periodKey: string, memberName: string,
     ): Promise<string | null> {
-        if (!dedup) {
-            const res = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
-                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'admin_alert', $6) RETURNING id`,
-                [input.groupId, input.userId, memberName, phone, message, periodKey],
-            );
-            return res.rows[0].id;
-        }
-
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');

@@ -251,6 +251,22 @@ describe('AutoApplyService.tryApply', () => {
         expect(queue2.enqueue).not.toHaveBeenCalled();
     });
 
+    it('el dedup de alertas aplica a CUALQUIER motivo, no solo a duplicados (ej. comprobante sin N° reenviado)', async () => {
+        // missing_transaction_id rechaza antes de abrir la transacción, pero la escalación
+        // usa el mismo insertAdminAlert con dedup -- un reenvío del mismo comprobante ilegible
+        // no debe volver a alertar.
+        const client = makeClient({ duplicateAlreadyAlerted: true });
+        const db = makeDb({ client });
+        const queue = makeNotificationQueue();
+        const service = new AutoApplyService(db, makeAllocation(), makeCharges(), makeGroups(['0991234567']), queue);
+
+        const result = await service.tryApply(baseInput({ transactionId: undefined }));
+        await flushMicrotasks();
+
+        expect(result).toEqual({ applied: false, reason: 'missing_transaction_id' });
+        expect(queue.enqueue).not.toHaveBeenCalled(); // ya se había alertado este mismo mensaje hoy
+    });
+
     it('vuelve a calcular la asignación DENTRO de la transacción (con el client, no con el pool) antes de aplicar', async () => {
         const db = makeDb();
         const allocation = makeAllocation();

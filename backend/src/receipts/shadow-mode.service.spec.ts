@@ -409,3 +409,54 @@ N. de comprobante
         });
     });
 });
+
+describe('ShadowModeService.reconcileUnprocessedIntakes (recuperación de intakes atascados)', () => {
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    function makeService(intakeRows: any[]) {
+        const db = makeDb(intakeRows);
+        const { ocr, phoneResolution, allocation } = makeCollaborators();
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply(), makeGroups());
+        return service;
+    }
+
+    it('reprocesa cada intake que quedó sin procesar', async () => {
+        const service = makeService([{ id: 'intake-a' }, { id: 'intake-b' }]);
+        const spy = jest.spyOn(service, 'processIntake').mockResolvedValue();
+
+        await service.reconcileCron();
+
+        expect(spy).toHaveBeenCalledWith('intake-a');
+        expect(spy).toHaveBeenCalledWith('intake-b');
+        expect(spy).toHaveBeenCalledTimes(2);
+    });
+
+    it('no reprocesa nada si no hay intakes atascados', async () => {
+        const service = makeService([]);
+        const spy = jest.spyOn(service, 'processIntake').mockResolvedValue();
+
+        await service.reconcileCron();
+
+        expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('el reconcile se dispara al arrancar (onApplicationBootstrap)', async () => {
+        const service = makeService([{ id: 'intake-a' }]);
+        const spy = jest.spyOn(service, 'processIntake').mockResolvedValue();
+
+        await service.onApplicationBootstrap();
+        await flush(); // el bootstrap dispara el reconcile con .catch, sin await
+
+        expect(spy).toHaveBeenCalledWith('intake-a');
+    });
+
+    it('un fallo reprocesando un intake no corta el resto', async () => {
+        const service = makeService([{ id: 'intake-a' }, { id: 'intake-b' }]);
+        const spy = jest.spyOn(service, 'processIntake')
+            .mockRejectedValueOnce(new Error('OCR reventó'))
+            .mockResolvedValueOnce();
+
+        await expect(service.reconcileCron()).resolves.toBeUndefined();
+        expect(spy).toHaveBeenCalledWith('intake-b'); // siguió con el siguiente
+    });
+});
