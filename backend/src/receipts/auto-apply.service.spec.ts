@@ -1,11 +1,14 @@
 import { ConflictException } from '@nestjs/common';
 import { AutoApplyService } from './auto-apply.service';
 
-function makeClient(overrides: Partial<{ dailyCount: number }> = {}) {
+function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
         if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
         if (sql.includes('count(*)::int AS n FROM vouchers')) return Promise.resolve({ rows: [{ n: overrides.dailyCount ?? 0 }] });
+        // Dedup de la alerta de duplicado (insertAdminAlert corre dentro de una transacción con lock).
+        if (sql.includes('SELECT 1') && sql.includes('notification_logs')) return Promise.resolve({ rows: overrides.duplicateAlreadyAlerted ? [{ x: 1 }] : [] });
+        if (sql.includes('INSERT INTO notification_logs')) return Promise.resolve({ rows: [{ id: 'log-dup' }] });
         throw new Error(`Unexpected client query: ${sql}`);
     });
     return { query, release: jest.fn() };
@@ -23,6 +26,10 @@ function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeo
             }
             if (sql.includes('FROM users WHERE id')) {
                 return Promise.resolve({ rows: [{ first_name: overrides.userFirstName ?? 'Nixon', second_name: overrides.userLastName ?? 'Andrade' }] });
+            }
+            if (sql.includes('UPDATE whatsapp_receipt_intakes')) {
+                // Auto-descarte del intake duplicado.
+                return Promise.resolve({ rows: [], rowCount: 1 });
             }
             if (sql.includes('INSERT INTO notification_logs')) {
                 return Promise.resolve({ rows: [{ id: 'log-1' }] });
@@ -206,6 +213,42 @@ describe('AutoApplyService.tryApply', () => {
         const result = await service.tryApply(baseInput());
 
         expect(result).toEqual({ applied: false, reason: 'duplicate_receipt' });
+    });
+
+    it('un comprobante duplicado se auto-descarta para que NO reaparezca como disponible en Deudas Pendientes', async () => {
+        const db = makeDb();
+        const allocation = makeAllocation();
+        const charges = makeCharges({ applyError: new ConflictException('Este comprobante ya fue registrado') });
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+        await service.tryApply(baseInput());
+        await flushMicrotasks();
+
+        const dismissCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes') && sql.includes('dismissed_at'));
+        expect(dismissCall).toBeDefined();
+        expect(dismissCall[1]).toEqual(['intake-1']); // marca ESTE intake como descartado
+    });
+
+    it('un comprobante duplicado reenviado alerta al admin UNA sola vez (deduplica reenvíos casi simultáneos)', async () => {
+        // 1er reenvío: no hay alerta previa -> se encola una.
+        const client1 = makeClient({ duplicateAlreadyAlerted: false });
+        const db1 = makeDb({ client: client1 });
+        const charges1 = makeCharges({ applyError: new ConflictException('duplicado') });
+        const queue1 = makeNotificationQueue();
+        const svc1 = new AutoApplyService(db1, makeAllocation(), charges1, makeGroups(['0991234567']), queue1);
+        await svc1.tryApply(baseInput());
+        await flushMicrotasks();
+        expect(queue1.enqueue).toHaveBeenCalledTimes(1);
+
+        // 2do reenvío: ya existe una alerta idéntica hoy -> no se encola nada.
+        const client2 = makeClient({ duplicateAlreadyAlerted: true });
+        const db2 = makeDb({ client: client2 });
+        const charges2 = makeCharges({ applyError: new ConflictException('duplicado') });
+        const queue2 = makeNotificationQueue();
+        const svc2 = new AutoApplyService(db2, makeAllocation(), charges2, makeGroups(['0991234567']), queue2);
+        await svc2.tryApply(baseInput());
+        await flushMicrotasks();
+        expect(queue2.enqueue).not.toHaveBeenCalled();
     });
 
     it('vuelve a calcular la asignación DENTRO de la transacción (con el client, no con el pool) antes de aplicar', async () => {
