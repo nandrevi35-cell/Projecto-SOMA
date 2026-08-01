@@ -45,6 +45,20 @@ describe('ReceiptReviewService', () => {
         expect(db.query).toHaveBeenCalledWith(expect.stringContaining('LIMIT $1'), [10]);
     });
 
+    it('getHealthMetrics agrega los conteos por desenlace y los mapea a número, en dos ventanas', async () => {
+        const db = makeDb([{ ingested: '10', auto_applied: '6', manual: '2', pending: '1', unidentified: '1', duplicates: '3', unreadable: '0' }]);
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
+
+        const health = await service.getHealthMetrics();
+
+        expect(health.last7d).toEqual({ ingested: 10, autoApplied: 6, manual: 2, pending: 1, unidentified: 1, duplicates: 3, unreadable: 0 });
+        expect(health.last24h.ingested).toBe(10);
+        expect(typeof health.last7d.autoApplied).toBe('number');
+        // Dos consultas: una por ventana (24h y 7d), cada una con su intervalo bindeado.
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('$1::interval'), ['1 day']);
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('$1::interval'), ['7 days']);
+    });
+
     it('devuelve la ruta y el mimetype de la imagen de un intake existente', async () => {
         const db = makeDb([{ image_path: '/app/storage/receipts/2026-07-06/x.jpg', mimetype: 'image/jpeg' }]);
         const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());

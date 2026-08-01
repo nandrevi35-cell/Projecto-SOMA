@@ -142,21 +142,61 @@ export class ReceiptReviewService {
         const res = await this.db.query(
             `SELECT
                 i.id AS intake_id, i.phone, i.caption, i.mimetype, i.received_at,
+                i.processed_at, i.voucher_id, i.dismissed_at, i.dismissed_by,
                 d.id AS decision_id, d.phone_match_count, d.matched_user_id, d.matched_group_id,
                 d.receipt_type, d.confidence_score, d.parsed_amount, d.parsed_date,
                 d.parsed_bank_name, d.parsed_transaction_id, d.allocation_strategy,
                 d.proposed_allocations, d.leftover_amount, d.decided_at,
                 u.first_name AS matched_first_name, u.second_name AS matched_last_name,
-                g.name AS matched_group_name
+                g.name AS matched_group_name,
+                v.source AS voucher_source
              FROM whatsapp_receipt_intakes i
              LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
              LEFT JOIN users u ON u.id = d.matched_user_id
              LEFT JOIN savings_groups g ON g.id = d.matched_group_id
+             LEFT JOIN vouchers v ON v.id = i.voucher_id
              ORDER BY i.received_at DESC
              LIMIT $1`,
             [limit],
         );
         return res.rows;
+    }
+
+    // Salud del pipeline de recibos (global, todos los grupos) en dos ventanas: últimas
+    // 24h y últimos 7 días. Cuenta por desenlace real -- auto-aplicados, resueltos a mano,
+    // pendientes de revisión, sin identificar (teléfono que no matchea a un único miembro),
+    // duplicados auto-descartados, e ilegibles (procesados sin monto legible). Sirve para
+    // que el admin vea de un vistazo si la autonomía está trabajando bien y detectar rachas
+    // raras (ej. muchos "sin identificar" = un número de socio quedó sin registrar).
+    async getHealthMetrics() {
+        const windowCounts = async (interval: string) => {
+            const res = await this.db.query(
+                `SELECT
+                    count(*) AS ingested,
+                    count(*) FILTER (WHERE v.source = 'auto_applied') AS auto_applied,
+                    count(*) FILTER (WHERE i.voucher_id IS NOT NULL AND v.source IS DISTINCT FROM 'auto_applied') AS manual,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1) AS pending,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND (d.phone_match_count IS NULL OR d.phone_match_count <> 1)) AS unidentified,
+                    count(*) FILTER (WHERE i.dismissed_by = 'auto') AS duplicates,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1 AND d.parsed_amount IS NULL) AS unreadable
+                 FROM whatsapp_receipt_intakes i
+                 LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
+                 LEFT JOIN vouchers v ON v.id = i.voucher_id
+                 WHERE i.received_at >= NOW() - $1::interval`,
+                [interval],
+            );
+            const r = res.rows[0];
+            return {
+                ingested: Number(r.ingested),
+                autoApplied: Number(r.auto_applied),
+                manual: Number(r.manual),
+                pending: Number(r.pending),
+                unidentified: Number(r.unidentified),
+                duplicates: Number(r.duplicates),
+                unreadable: Number(r.unreadable),
+            };
+        };
+        return { last24h: await windowCounts('1 day'), last7d: await windowCounts('7 days') };
     }
 
     // Descarte auditable (comprobante duplicado, ilegible, o de otro grupo) -- nunca se
