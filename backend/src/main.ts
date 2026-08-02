@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 // @nestjs/schedule asume `crypto.randomUUID()` como global (disponible en Node 19+).
@@ -11,7 +12,22 @@ if (typeof (globalThis as any).crypto === 'undefined') {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.enableCors();
+
+  // Headers de seguridad estándar (HSTS, X-Content-Type-Options, anti-clickjacking,
+  // etc.). Se desactiva CSP (esta API sirve JSON, no HTML a un navegador -- una CSP acá
+  // no protege nada y puede sorprender) y CORP (las imágenes de comprobantes las sirve el
+  // proxy de Next server-side, no el navegador contra este backend directo).
+  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
+
+  // CORS restringible por env: en producción, CORS_ORIGIN='https://tu-frontend' (o una
+  // lista separada por comas) limita el acceso cross-origin del navegador a ese/esos
+  // dominios. Sin la var seteada mantiene el comportamiento previo (permisivo) para no
+  // romper nada -- el frontend real llama al backend server-side vía sus rutas /api, así
+  // que el navegador no hace CORS directo, pero dejar la puerta abierta es innecesario.
+  const corsOrigin = process.env.CORS_ORIGIN
+    ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
+    : true;
+  app.enableCors({ origin: corsOrigin, credentials: true });
 
   // Confía en 1 hop de proxy (Traefik) para que req.ip sea la IP REAL del cliente y no
   // la interna del proxy. Sin esto, el rate-limit de /auth (ThrottlerGuard) contaría a
