@@ -5,6 +5,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller';
+import { HealthController } from './health/health.controller';
 import { AppService } from './app.service';
 import { DatabaseModule } from './database.module';
 import { AuthModule } from './auth/auth.module';
@@ -37,7 +38,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     DatabaseModule,
     TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule, ReceiptsModule, EventsModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [
     AppService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
