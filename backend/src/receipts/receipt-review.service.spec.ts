@@ -59,6 +59,34 @@ describe('ReceiptReviewService', () => {
         expect(db.query).toHaveBeenCalledWith(expect.stringContaining('$1::interval'), ['7 days']);
     });
 
+    it('getCalibration calcula coverage y la exactitud de la propuesta vs la decisión humana', async () => {
+        const db = {
+            query: jest.fn().mockImplementation((sql: string) => {
+                if (sql.includes('actual_allocations')) {
+                    return Promise.resolve({
+                        rows: [
+                            // eligible + acierta: exact_match, propuesta = asignación real
+                            { allocation_strategy: 'exact_match', leftover_amount: '0', proposed_allocations: [{ chargeId: 'c1', amount: 20, fine: 0 }], actual_allocations: [{ chargeId: 'c1', amount: 20 }] },
+                            // eligible + NO acierta: el humano lo asignó a otro cargo
+                            { allocation_strategy: 'exact_match', leftover_amount: '0', proposed_allocations: [{ chargeId: 'c2', amount: 10, fine: 0 }], actual_allocations: [{ chargeId: 'c3', amount: 10 }] },
+                            // no elegible: sequential_fill con sobrante (ambiguo)
+                            { allocation_strategy: 'sequential_fill', leftover_amount: '5', proposed_allocations: [{ chargeId: 'c4', amount: 15, fine: 0 }], actual_allocations: [{ chargeId: 'c4', amount: 15 }] },
+                        ],
+                    });
+                }
+                // funnel
+                return Promise.resolve({ rows: [{ auto_applied: '8', manual: '4' }] });
+            }),
+        } as any;
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
+
+        const cal = await service.getCalibration(90);
+
+        expect(cal.resolved).toBe(12);
+        expect(cal.coverage).toBeCloseTo(8 / 12, 6);
+        expect(cal.proposalAccuracy).toEqual({ eligible: 2, matched: 1, rate: 0.5 });
+    });
+
     it('devuelve la ruta y el mimetype de la imagen de un intake existente', async () => {
         const db = makeDb([{ image_path: '/app/storage/receipts/2026-07-06/x.jpg', mimetype: 'image/jpeg' }]);
         const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
