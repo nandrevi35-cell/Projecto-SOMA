@@ -5,6 +5,7 @@ import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, 
 import { toast } from 'sonner';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig, computeLoanSplit } from '@/utils/financialUtils';
+import { r2, chargePendingMax, capAndOverflow } from '@/lib/paymentAllocation';
 import ReceiptOCRModal from './ReceiptOCRModal';
 import ImageLightbox from '@/components/common/ImageLightbox';
 import DismissReceiptModal from './DismissReceiptModal';
@@ -169,26 +170,13 @@ export default function MemberPaymentPanel({
         // asigna a un cargo más que su pendiente REAL (base + multa): se topa cada cargo
         // a ese máximo y el excedente rebalsa al siguiente cargo de la propuesta que
         // tenga espacio. Así el capital nunca puede pasarse de su monto.
-        const r2 = (n: number) => Math.round(n * 100) / 100;
-        const proposals = item.allocation.allocations.map(a => {
-            const fee = fees.find(f => f.id === a.chargeId);
-            // pending base -- restar fine_amount evita subestimar un cargo tocado por una
-            // liquidación de ahorro (mismo criterio que addChargeToGroup).
-            const pendingBase = fee ? Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0)) : a.amount;
-            const max = Math.max(0, pendingBase) + Math.max(0, a.fine || 0);
-            return { chargeId: a.chargeId, amount: a.amount, max };
-        });
-        let overflow = 0;
-        for (const p of proposals) {
-            const capped = Math.min(p.amount, p.max);
-            overflow += p.amount - capped;
-            p.amount = capped;
-        }
-        for (const p of proposals) {
-            if (overflow <= 0.001) break;
-            const room = p.max - p.amount;
-            if (room > 0.001) { const add = Math.min(room, overflow); p.amount = r2(p.amount + add); overflow = r2(overflow - add); }
-        }
+        // Blindaje anti-doble-cobro extraído a lib/paymentAllocation (testeado): topa cada
+        // cargo a su pendiente real (base + multa) y rebalsa el excedente al siguiente con espacio.
+        const proposals = capAndOverflow(item.allocation.allocations.map(a => ({
+            chargeId: a.chargeId,
+            amount: a.amount,
+            max: chargePendingMax(fees.find(f => f.id === a.chargeId), a.amount, a.fine || 0),
+        })));
 
         const preAllocations: Record<string, PaymentAllocation> = {};
         proposals.forEach(p => {
