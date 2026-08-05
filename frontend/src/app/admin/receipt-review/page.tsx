@@ -50,6 +50,15 @@ interface HealthMetrics {
     last7d: WindowMetrics;
 }
 
+interface Calibration {
+    windowDays: number;
+    resolved: number;
+    autoApplied: number;
+    manual: number;
+    coverage: number | null;
+    proposalAccuracy: { eligible: number; matched: number; rate: number | null };
+}
+
 type Outcome = { label: string; tone: 'green' | 'blue' | 'amber' | 'rose' | 'slate' };
 
 // Desenlace real de cada comprobante (ya no es solo "modo sombra": la autonomía aplica
@@ -84,6 +93,7 @@ const METRIC_TILES: { key: keyof WindowMetrics; label: string; accent: string }[
 export default function ReceiptReviewPage() {
     const [rows, setRows] = useState<ReceiptReviewRow[]>([]);
     const [health, setHealth] = useState<HealthMetrics | null>(null);
+    const [calibration, setCalibration] = useState<Calibration | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -92,14 +102,16 @@ export default function ReceiptReviewPage() {
         setLoading(true);
         setError(null);
         try {
-            const [listRes, healthRes] = await Promise.all([
+            const [listRes, healthRes, calRes] = await Promise.all([
                 fetch('/api/admin/receipt-review', { cache: 'no-store' }),
                 fetch('/api/admin/receipt-review/health', { cache: 'no-store' }),
+                fetch('/api/admin/receipt-review/calibration?days=90', { cache: 'no-store' }),
             ]);
             if (!listRes.ok) throw new Error('request failed');
             const data = await listRes.json();
             setRows(Array.isArray(data) ? data : []);
             if (healthRes.ok) setHealth(await healthRes.json());
+            if (calRes.ok) setCalibration(await calRes.json());
         } catch {
             setError('No se pudieron cargar los comprobantes.');
         } finally {
@@ -153,6 +165,43 @@ export default function ReceiptReviewPage() {
             )}
             {health && (
                 <p className="text-xs text-slate-400 mb-6 -mt-3">Número grande: últimos 7 días · pequeño: últimas 24h.</p>
+            )}
+
+            {calibration && calibration.resolved > 0 && (
+                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 mb-6">
+                    <h2 className="text-sm font-semibold text-slate-700 mb-1">Calibración de la autonomía · últimos {calibration.windowDays} días</h2>
+                    <p className="text-xs text-slate-500 mb-4 max-w-3xl">
+                        Cuánto trabajo ahorra el registro automático y qué tan confiable es. La <span className="font-medium">exactitud</span> compara,
+                        en los pagos que resolviste a mano, la propuesta que la máquina tenía contra lo que vos terminaste asignando.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="rounded-xl bg-slate-50 px-4 py-3">
+                            <div className="text-xs text-slate-500">Cobertura</div>
+                            <div className="text-3xl font-bold text-emerald-600">
+                                {calibration.coverage !== null ? `${Math.round(calibration.coverage * 100)}%` : '—'}
+                            </div>
+                            <div className="text-xs text-slate-400 mt-1">
+                                {calibration.autoApplied} de {calibration.resolved} pagos resueltos los aplicó la máquina sola.
+                            </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 px-4 py-3">
+                            <div className="text-xs text-slate-500">Exactitud de la propuesta</div>
+                            <div className="text-3xl font-bold text-blue-600">
+                                {calibration.proposalAccuracy.rate !== null ? `${Math.round(calibration.proposalAccuracy.rate * 100)}%` : '—'}
+                            </div>
+                            <div className="text-xs text-slate-400 mt-1">
+                                {calibration.proposalAccuracy.rate !== null
+                                    ? `En ${calibration.proposalAccuracy.matched} de ${calibration.proposalAccuracy.eligible} pagos manuales con propuesta limpia, la máquina había acertado exacto.`
+                                    : 'Aún no hay pagos manuales con una propuesta limpia para comparar.'}
+                            </div>
+                        </div>
+                    </div>
+                    {calibration.proposalAccuracy.rate !== null && calibration.proposalAccuracy.rate >= 0.9 && calibration.proposalAccuracy.eligible >= 10 && (
+                        <p className="text-xs text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2 mt-3">
+                            La máquina viene acertando muy seguido — hay margen para ampliar la autonomía con confianza.
+                        </p>
+                    )}
+                </div>
             )}
 
             {error && <div className="mb-4 p-4 rounded-xl bg-red-50 text-red-700 text-sm">{error}</div>}

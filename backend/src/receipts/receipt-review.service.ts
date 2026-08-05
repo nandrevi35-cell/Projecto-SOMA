@@ -199,6 +199,85 @@ export class ReceiptReviewService {
         return { last24h: await windowCounts('1 day'), last7d: await windowCounts('7 days') };
     }
 
+    // Calibración de la autonomía (ventana configurable, default 90 días). Responde dos
+    // preguntas que hoy no se ven: ¿cuánto trabajo está ahorrando la autonomía, y qué tan
+    // confiable es?
+    //  - coverage: de los comprobantes que se RESOLVIERON, qué fracción aplicó la máquina
+    //    sola (auto_applied / (auto_applied + manual)).
+    //  - proposalAccuracy: de los comprobantes que un HUMANO resolvió a mano pero para los
+    //    que la máquina TENÍA una propuesta inequívoca (exact_match, o sequential_fill sin
+    //    sobrante), ¿cuántas veces la asignación final del humano coincidió EXACTO con lo
+    //    que la máquina proponía? Es la métrica de confianza directa: si es alta, la
+    //    máquina "acertaba" y se puede ampliar la autonomía; los que coinciden son además
+    //    el "trabajo que la máquina podría haber hecho sola" (untapped). Nota: es una
+    //    aproximación -- shadow_voucher_decisions no guarda partiallyCoveredChargeId, así
+    //    que "inequívoco" acá es exact_match | sequential_fill con leftover≈0.
+    async getCalibration(days = 90) {
+        const interval = `${Math.max(1, Math.min(365, Math.floor(days)))} days`;
+
+        const funnelRes = await this.db.query(
+            `SELECT
+                count(*) FILTER (WHERE v.source = 'auto_applied') AS auto_applied,
+                count(*) FILTER (WHERE i.voucher_id IS NOT NULL AND v.source IS DISTINCT FROM 'auto_applied') AS manual
+             FROM whatsapp_receipt_intakes i
+             LEFT JOIN vouchers v ON v.id = i.voucher_id
+             WHERE i.received_at >= NOW() - $1::interval`,
+            [interval],
+        );
+        const autoApplied = Number(funnelRes.rows[0].auto_applied);
+        const manual = Number(funnelRes.rows[0].manual);
+        const resolved = autoApplied + manual;
+
+        // Resueltos a mano con propuesta de la máquina + la asignación real del voucher,
+        // para comparar propuesta vs decisión humana.
+        const rows = await this.db.query(
+            `SELECT d.allocation_strategy, d.leftover_amount, d.proposed_allocations,
+                    (SELECT json_agg(json_build_object('chargeId', va.charge_id, 'amount', va.amount))
+                     FROM voucher_allocations va WHERE va.voucher_id = i.voucher_id) AS actual_allocations
+             FROM shadow_voucher_decisions d
+             JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
+             LEFT JOIN vouchers v ON v.id = i.voucher_id
+             WHERE i.voucher_id IS NOT NULL
+               AND v.source IS DISTINCT FROM 'auto_applied'
+               AND d.phone_match_count = 1
+               AND d.parsed_transaction_id IS NOT NULL
+               AND i.received_at >= NOW() - $1::interval`,
+            [interval],
+        );
+
+        const norm = (arr: any[]): string =>
+            (arr || [])
+                .map((a) => `${a.chargeId}:${Number(a.amount).toFixed(2)}`)
+                .sort()
+                .join('|');
+
+        let eligible = 0;
+        let matched = 0;
+        for (const row of rows.rows) {
+            const strategy = row.allocation_strategy;
+            const leftover = Math.abs(Number(row.leftover_amount ?? 0));
+            const unambiguous = strategy === 'exact_match' || (strategy === 'sequential_fill' && leftover < 0.005);
+            if (!unambiguous) continue;
+            const proposed = typeof row.proposed_allocations === 'string' ? JSON.parse(row.proposed_allocations) : row.proposed_allocations;
+            if (!proposed || proposed.length === 0) continue;
+            eligible++;
+            if (norm(proposed) === norm(row.actual_allocations)) matched++;
+        }
+
+        return {
+            windowDays: Math.floor(days),
+            resolved,
+            autoApplied,
+            manual,
+            coverage: resolved > 0 ? autoApplied / resolved : null,
+            proposalAccuracy: {
+                eligible,
+                matched,
+                rate: eligible > 0 ? matched / eligible : null,
+            },
+        };
+    }
+
     // Descarte auditable (comprobante duplicado, ilegible, o de otro grupo) -- nunca se
     // borra la fila, solo se marca para que deje de aparecer como "pendiente" en
     // cualquier vista. Si el intake ya estaba resuelto (voucher_id) o ya descartado, no

@@ -28,6 +28,12 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @Get('calibration')
+    async calibration(@Query('days') days?: string) {
+        return this.receiptReviewService.getCalibration(Number(days) || 90);
+    }
+
+    @Roles('admin')
     @Get('pending-for-group/:groupId')
     async pendingForGroup(@Param('groupId') groupId: string) {
         return this.receiptReviewService.listPendingForGroup(groupId);
