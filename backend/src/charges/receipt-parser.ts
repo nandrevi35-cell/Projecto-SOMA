@@ -272,15 +272,23 @@ export function parseReceiptText(text: string): ParsedReceipt {
     if (!txMatch) {
         // Último recurso: a veces tesseract corrompe tanto la palabra que ni el
         // prefijo "compr" sobrevive (caso real: "N cocamprobarte 74527382"). En los
-        // comprobantes de Pichincha esa línea siempre es la anterior a "Verificar la
+        // comprobantes de Pichincha esa línea suele ser la anterior a "Verificar la
         // transacción con este QR", que tesseract sí lee de forma consistente -- se
         // usa esa frase como ancla posicional en vez de seguir adivinando variantes
-        // de la misma palabra corrompida.
+        // de la misma palabra corrompida. No siempre es la línea INMEDIATA anterior:
+        // algunos comprobantes traen una línea "Motivo: Transferencia" de por medio
+        // (leída como "Mativa Transferencia" u otra corrupción sin dígitos) -- caso
+        // real donde `lines[verifyIdx - 1]` apuntaba a esa línea intermedia y no al
+        // número, dejando el comprobante sin transactionId aunque el dígito estuviera
+        // ahí mismo. Se buscan las últimas 3 líneas antes del ancla, de más cercana a
+        // más lejana, y se toma la primera con 5+ dígitos.
         const lines = text.split('\n');
         const verifyIdx = lines.findIndex((line) => /verificar la transacci[oó]n/i.test(line));
         if (verifyIdx > 0) {
-            const prevLineMatch = lines[verifyIdx - 1].match(/(\d{5,})/);
-            if (prevLineMatch) txMatch = prevLineMatch;
+            for (let i = verifyIdx - 1; i >= Math.max(0, verifyIdx - 3); i--) {
+                const lineMatch = lines[i].match(/(\d{5,})/);
+                if (lineMatch) { txMatch = lineMatch; break; }
+            }
         }
     }
     const transactionId = txMatch ? txMatch[1] : '';

@@ -191,6 +191,31 @@ Verificar la transacción con este OR.
         expect(parsed.transactionId).toBe('74527382');
     });
 
+    it('extrae el N° de comprobante por posición aunque haya una línea "Motivo: Transferencia" de por medio (caso real, ago-2026)', () => {
+        // Texto real capturado en producción (intake 283872a7): entre el N° de
+        // comprobante corrompido y "Verificar la transacción..." apareció una línea
+        // extra ("Mativa Transferencia", OCR corrompido de "Motivo: Transferencia")
+        // que no estaba en el caso anterior -- lines[verifyIdx - 1] apuntaba a esa
+        // línea intermedia (sin dígitos) y el comprobante quedaba sin transactionId,
+        // aunque el número estuviera dos líneas arriba del ancla.
+        const OCR_WITH_MOTIVO_LINE = `
+' BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 80.50
+A Andrade Velez Nixon Josue
+El 14 de agosto de 2026
+De Nixon Andrade
+Cuerracestira 2 0824
+Barco cestira Banco Pichincha
+CuErro anger 15315
+N cocamprobarte 65478594
+Mativa Transferencia
+Verificar la transacción con este OR.
+`;
+        const parsed = parseReceiptText(OCR_WITH_MOTIVO_LINE);
+        expect(parsed.transactionId).toBe('65478594');
+    });
+
     it('no inventa un N° de comprobante cuando el texto no menciona nada parecido a "comprobante"', () => {
         const NO_TX_ID_TEXT = `
 BANCO PICHINCHA
