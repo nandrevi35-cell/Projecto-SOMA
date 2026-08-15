@@ -57,3 +57,18 @@ export class NotificationsController {
         return this.automationService.previewGroup(groupId, body.userIds, body.ignoreDedup);
     }
 }
+
+// Recordatorio semanal de capital pendiente a socios suspendidos: por naturaleza cruza
+// grupos (no es una automatización por-grupo como la de arriba), así que vive en su
+// propio controller sin el prefijo groups/:groupId. Corre solo por @Cron los lunes
+// 8am Ecuador; este endpoint es únicamente para poder probarlo sin esperar al lunes.
+@Controller('notifications/suspended-reminder')
+export class SuspendedReminderController {
+    constructor(private readonly automationService: NotificationAutomationService) { }
+
+    @Roles('admin')
+    @Post('run')
+    run(@Query('groupId') groupId?: string) {
+        return this.automationService.runSuspendedDebtReminder(groupId);
+    }
+}
