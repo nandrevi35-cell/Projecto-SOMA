@@ -4,7 +4,11 @@ import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike } from './fine-utils';
-import { buildFamilyMessage, DebtLine, DayContext } from './message-builder';
+import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage, SuspendedDebtInstallment } from './message-builder';
+
+// Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
+// no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
+const roundCents = (n: number): number => Math.round(n * 100) / 100;
 
 const getTypeLabel = (type: string): string => {
     switch (type) {
@@ -98,6 +102,129 @@ export class NotificationAutomationService {
                 this.logger.error(`Automation failed for group ${config.group_id}:`, err);
             }
         }
+    }
+
+    // Lunes-a-lunes en hora de Ecuador, como instante UTC -- mismo patrón que dayStart/
+    // dayEnd (Date.UTC(..., 5, 0, 0), UTC-5 fijo) pero recorrido hacia atrás hasta el
+    // lunes de la semana que contiene "hoy" (getUTCDay(): 0=domingo..6=sábado, así que
+    // (dow+6)%7 = días transcurridos desde el lunes).
+    private ecuadorWeekWindow(now: Date): { weekStart: Date; weekEnd: Date } {
+        const ec = this.ecuadorParts(now);
+        const todayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
+        const daysSinceMonday = (todayStart.getUTCDay() + 6) % 7;
+        const weekStart = new Date(todayStart.getTime() - daysSinceMonday * 24 * 60 * 60 * 1000);
+        const weekEnd = new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000);
+        return { weekStart, weekEnd };
+    }
+
+    // Etiqueta de cuota a partir de notes tipo "Capital 2/4 - Préstamo <uuid>" ->
+    // "Capital 2/4" (mismo patrón que ChargesService.installmentLabel). Cae al period si
+    // notes no calza.
+    private installmentLabel(notes: string | null, period: string | null): string {
+        const match = notes ? notes.match(/^(.*?)\s*-\s*Préstamo/) : null;
+        return match ? match[1] : (period || 'Capital');
+    }
+
+    private formatDueForReminder(dueDate: string | Date | null): string {
+        if (!dueDate) return '';
+        const d = new Date(dueDate);
+        if (isNaN(d.getTime())) return '';
+        const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+        return ` -- vence ${d.getDate()}/${MESES_CORTOS[d.getMonth()]}`;
+    }
+
+    // Socios SUSPENDIDOS (group_members.status='suspended', cualquier grupo) que todavía
+    // tienen capital de préstamo pendiente -- ver Suspension panel: al liquidar el ahorro
+    // contra la deuda suele quedar un resto de capital puro sin cubrir, que nunca genera
+    // multa (checkOverdue excluye loan_capital) y no tiene automatización de recordatorio
+    // propia porque la automatización diaria excluye a los suspendidos a propósito.
+    private async getSuspendedDebtCandidates(): Promise<Array<{
+        groupId: string; userId: string; firstName: string; phone: string;
+        installments: Array<{ label: string; amount: number; dueDate: string }>;
+    }>> {
+        const res = await this.db.query(
+            `SELECT gm.group_id, gm.user_id, u.first_name, u.telefono,
+                    c.id AS charge_id, c.notes, c.period, c.amount, c.paid_amount, c.due_date
+             FROM group_members gm
+             JOIN users u ON u.id = gm.user_id
+             JOIN charges c ON c.user_id = gm.user_id AND c.group_id = gm.group_id
+             WHERE gm.status = 'suspended'
+               AND c.type = 'loan_capital'
+               AND c.status IN ('pending', 'partial')
+             ORDER BY gm.user_id, c.due_date ASC`,
+        );
+
+        type CandidateInstallment = { label: string; amount: number; dueDate: string };
+        type Candidate = { groupId: string; userId: string; firstName: string; phone: string; installments: CandidateInstallment[] };
+        const byUser = new Map<string, Candidate>();
+        for (const row of res.rows) {
+            const pending = roundCents(Number(row.amount) - Number(row.paid_amount || 0));
+            if (pending <= 0) continue;
+            if (!row.telefono) continue; // sin teléfono no hay a quién avisarle
+            const entry: Candidate = byUser.get(row.user_id) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: row.telefono, installments: [] };
+            entry.installments.push({ label: this.installmentLabel(row.notes, row.period), amount: pending, dueDate: row.due_date });
+            byUser.set(row.user_id, entry);
+        }
+        return Array.from(byUser.values());
+    }
+
+    // Recordatorio semanal (lunes 8am Ecuador) mientras el socio suspendido siga
+    // debiendo capital -- se apaga solo en cuanto el capital llega a $0 (deja de aparecer
+    // como candidato el lunes siguiente, sin acción manual). `groupIdFilter` es solo para
+    // el botón de prueba manual (probar un grupo puntual); el cron real no lo pasa.
+    @Cron('0 8 * * 1', { name: 'suspended-debt-weekly-reminder', timeZone: 'America/Guayaquil' })
+    async handleWeeklySuspendedDebtReminder() {
+        this.logger.log('Running weekly suspended-debt reminder...');
+        try {
+            const result = await this.runSuspendedDebtReminder();
+            this.logger.log(`Suspended-debt reminder: ${result.evaluated} candidatos, ${result.sent} enviados.`);
+        } catch (err) {
+            this.logger.error('Suspended-debt reminder failed:', err as Error);
+        }
+    }
+
+    async runSuspendedDebtReminder(groupIdFilter?: string): Promise<{ evaluated: number; sent: number }> {
+        const now = new Date();
+        const { weekStart, weekEnd } = this.ecuadorWeekWindow(now);
+        const candidates = (await this.getSuspendedDebtCandidates())
+            .filter(c => !groupIdFilter || c.groupId === groupIdFilter);
+
+        let sent = 0;
+        for (const c of candidates) {
+            const alreadySent = await this.db.query(
+                `SELECT 1 FROM notification_logs
+                 WHERE user_id = $1 AND category = 'payment_reminder' AND subtype = 'suspended_capital_weekly'
+                   AND created_at >= $2 AND created_at < $3
+                 LIMIT 1`,
+                [c.userId, weekStart, weekEnd],
+            );
+            if (alreadySent.rows.length > 0) continue; // ya se le mandó esta semana
+
+            const seed = c.userId.split('').reduce((s, ch) => s + ch.charCodeAt(0), 0) + weekStart.getUTCDate();
+            const installments: SuspendedDebtInstallment[] = c.installments.map(i => ({
+                label: i.label,
+                amount: i.amount,
+                dueShort: this.formatDueForReminder(i.dueDate),
+            }));
+            const message = buildSuspendedDebtReminderMessage({ firstName: c.firstName, installments, seed });
+
+            const logRes = await this.db.query(
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status)
+                 VALUES ($1, $2, $3, $4, 'payment_reminder', 'suspended_capital_weekly', $5, 'queued') RETURNING id`,
+                [c.groupId, c.userId, c.firstName, c.phone, message],
+            );
+            const logId = logRes.rows[0].id;
+
+            this.queue.enqueue(c.phone, message, async (success, error) => {
+                await this.db.query(
+                    `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
+                    [success ? 'sent' : 'failed', error || null, logId],
+                );
+            });
+            sent++;
+        }
+
+        return { evaluated: candidates.length, sent };
     }
 
     async getConfig(groupId: string): Promise<AutomationConfig> {
