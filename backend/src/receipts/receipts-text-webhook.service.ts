@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { WhatsappTextWebhookDto } from './dto/whatsapp-text-webhook.dto';
 import { ReceiptReviewService } from './receipt-review.service';
+import { AdminCommandsService } from '../notifications/admin-commands.service';
 
 // Ventana de correlación entre un mensaje de texto suelto y un comprobante del mismo
 // teléfono -- cubre tanto "mando la foto y después aclaro" como "aclaro antes y mando
@@ -23,6 +24,7 @@ export class ReceiptsTextWebhookService {
     constructor(
         private readonly db: DatabaseService,
         private readonly receiptReview: ReceiptReviewService,
+        private readonly adminCommands: AdminCommandsService,
     ) { }
 
     async ingest(dto: WhatsappTextWebhookDto): Promise<TextIngestResult> {
@@ -33,6 +35,24 @@ export class ReceiptsTextWebhookService {
         if (existing.rows.length > 0) {
             this.logger.log(`Mensaje de texto ${dto.messageId} ya ingerido, se ignora (dedupe)`);
             return { textMessageId: existing.rows[0].id, deduped: true, linkedIntakeId: existing.rows[0].linked_intake_id };
+        }
+
+        // Comando de admin (ej. "Pendientes" desde el teléfono de Nixon, ver
+        // AdminCommandsService) -- se chequea ANTES de la correlación con comprobantes
+        // porque no tiene nada que ver con un pago de un socio; si lo maneja, se registra
+        // el mensaje igual (para que un reenvío de WhatsApp no dispare el reporte dos
+        // veces) y se corta acá, sin entrar a la lógica de abajo.
+        if (await this.adminCommands.tryHandle(dto.phone, dto.text)) {
+            const inserted = await this.db.query(
+                `INSERT INTO whatsapp_text_messages (message_id, phone, text, linked_intake_id)
+                 VALUES ($1, $2, $3, NULL)
+                 ON CONFLICT (message_id) DO NOTHING
+                 RETURNING id`,
+                [dto.messageId, dto.phone, dto.text],
+            );
+            const textMessageId = inserted.rows[0]?.id
+                ?? (await this.db.query('SELECT id FROM whatsapp_text_messages WHERE message_id = $1', [dto.messageId])).rows[0].id;
+            return { textMessageId, deduped: false, linkedIntakeId: null };
         }
 
         // Comprobante del mismo teléfono, sin resolver todavía (ni aplicado ni

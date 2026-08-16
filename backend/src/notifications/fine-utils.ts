@@ -77,7 +77,7 @@ export const ecuadorEndOfDayUTC = (year: number, month0: number, day: number): D
 // del día de vencimiento ya caía en el día calendario UTC siguiente y se marcaba
 // atrasado 3 horas antes de la medianoche real de Ecuador. Mismo patrón que
 // ecuadorParts() en notification-automation.service.ts.
-const ecuadorYMD = (d: Date): { y: number; m: number; day: number } => {
+export const ecuadorYMD = (d: Date): { y: number; m: number; day: number } => {
     const fmt = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
     });
