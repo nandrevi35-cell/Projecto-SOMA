@@ -63,6 +63,7 @@ const formatDueShort = (dueDate: string | Date | null): string => {
 
 interface ResolvedContributorInfo { debtorUserId: string; debtorFirstName: string; label: string; noticeKind: string; }
 interface ResolvedMessage { recipientUserId: string; recipientName: string; phone: string; message: string; contributors: ResolvedContributorInfo[]; }
+interface FineSummaryEntry { firstName: string; totalFine: number; }
 
 export interface AutomationConfig {
     group_id: string;
@@ -319,7 +320,7 @@ export class NotificationAutomationService {
     }
 
     private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[]) {
-        const { evaluated, currentMonthKey, messages } = await this.resolveMessages(groupId, config, force, userIds);
+        const { evaluated, currentMonthKey, messages, fineSummary, groupName } = await this.resolveMessages(groupId, config, force, userIds);
 
         let sent = 0;
         for (const m of messages) {
@@ -344,8 +345,49 @@ export class NotificationAutomationService {
             sent += m.contributors.length;
         }
 
+        await this.sendFineSummaryToAdmin(groupId, groupName, fineSummary);
+
         this.logger.log(`Automation evaluated group ${groupId}: ${evaluated} members with debt, ${sent} notifications queued.`);
         return { evaluated, sent };
+    }
+
+    // Un único WhatsApp al admin (ADMIN_WHATSAPP_PHONE) el día que se generan multas
+    // nuevas -- nunca uno por socio. Dedup por día+grupo (mismo patrón que el resto del
+    // archivo) para que "Ejecutar ahora" no duplique el aviso si ya salió por el cron.
+    private async sendFineSummaryToAdmin(groupId: string, groupName: string, fineSummary: FineSummaryEntry[]): Promise<void> {
+        if (fineSummary.length === 0) return;
+        const adminPhone = process.env.ADMIN_WHATSAPP_PHONE;
+        if (!adminPhone) return;
+
+        const now = new Date();
+        const ec = this.ecuadorParts(now);
+        const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
+        const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+        const dupRes = await this.db.query(
+            `SELECT 1 FROM notification_logs WHERE group_id = $1 AND category = 'custom' AND subtype = 'fine_admin_summary'
+               AND created_at >= $2 AND created_at < $3 LIMIT 1`,
+            [groupId, dayStart, dayEnd],
+        );
+        if (dupRes.rows.length > 0) return; // ya se le avisó hoy por este grupo
+
+        const total = roundCents(fineSummary.reduce((s, e) => s + e.totalFine, 0));
+        const lines = fineSummary.map(e => `• ${e.firstName} — $${e.totalFine.toFixed(2)}`).join('\n');
+        const header = groupName ? `🚨 Multas generadas hoy en ${groupName}:` : '🚨 Multas generadas hoy:';
+        const message = `${header}\n\n${lines}\n\n💰 *Total: $${total.toFixed(2)} (${fineSummary.length} persona${fineSummary.length === 1 ? '' : 's'})*`;
+
+        const logRes = await this.db.query(
+            `INSERT INTO notification_logs (group_id, phone, category, subtype, message, status)
+             VALUES ($1, $2, 'custom', 'fine_admin_summary', $3, 'queued') RETURNING id`,
+            [groupId, adminPhone, message],
+        );
+        const logId = logRes.rows[0].id;
+
+        this.queue.enqueue(adminPhone, message, async (success, error) => {
+            await this.db.query(
+                `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
+                [success ? 'sent' : 'failed', error || null, logId],
+            );
+        }, { priority: 'high' });
     }
 
     /**
@@ -370,9 +412,10 @@ export class NotificationAutomationService {
         // El bloque de recordatorio de pago sale en cualquiera de los días fijos elegidos.
         const includePaymentBlock = force || anchors.includes(dayOfMonth);
 
-        const groupRes = await this.db.query(`SELECT modules_config FROM savings_groups WHERE id = $1`, [groupId]);
-        if (groupRes.rows.length === 0) return { evaluated: 0, currentMonthKey, messages: [] as ResolvedMessage[] };
+        const groupRes = await this.db.query(`SELECT name, modules_config FROM savings_groups WHERE id = $1`, [groupId]);
+        if (groupRes.rows.length === 0) return { evaluated: 0, currentMonthKey, messages: [] as ResolvedMessage[], fineSummary: [] as FineSummaryEntry[], groupName: '' };
         const groupConfig = groupRes.rows[0].modules_config || {};
+        const groupName: string = groupRes.rows[0].name || '';
 
         const chargesRes = await this.db.query(
             `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
@@ -520,6 +563,15 @@ export class NotificationAutomationService {
             });
         }
 
+        // Resumen para el admin (ver evaluateGroup): un único mensaje con TODAS las multas
+        // recién generadas hoy, no una por socio -- se arma acá porque acá es donde ya se
+        // sabe, por candidato, si trae multa fresca hoy (noticeKind incluye 'fine') y cuánto
+        // suma (fineFresh + fineCarried, únicos ítems con .fine > 0 dentro de `items`).
+        const fineSummary: FineSummaryEntry[] = candidates
+            .filter(c => c.noticeKind.includes('fine'))
+            .map(c => ({ firstName: c.firstName, totalFine: roundCents(c.items.reduce((s, i) => s + (i.fine || 0), 0)) }))
+            .filter(e => e.totalFine > 0);
+
         // Resolver destinatario final de cada candidato según su modo de notificación. Esto NO
         // es automático por tener family_head_id asignado (ese vínculo puede existir solo para
         // Préstamos, con dependientes adultos que quieren seguir recibiendo lo suyo) -- solo se
@@ -599,6 +651,6 @@ export class NotificationAutomationService {
         const evaluated = userIdFilter
             ? [...byUser.keys()].filter(id => userIdFilter.has(id)).length
             : byUser.size;
-        return { evaluated, currentMonthKey, messages };
+        return { evaluated, currentMonthKey, messages, fineSummary, groupName };
     }
 }
