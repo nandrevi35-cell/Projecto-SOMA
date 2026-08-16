@@ -10,6 +10,34 @@ import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMes
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
 const roundCents = (n: number): number => Math.round(n * 100) / 100;
 
+/**
+ * Días del mes en que salen los avisos de multa. La grilla se ancla en cada uno de los
+ * días fijos elegidos (`anchors`, ej. los días de vencimiento [1,15]): desde el día
+ * SIGUIENTE a cada ancla se avanza +intervalo hasta la próxima ancla (o el fin de mes).
+ *
+ * El día del ancla en sí NUNCA puede tener una multa viva (checkOverdue exige
+ * currentDay > dueDay, y el ancla ES el dueDay) -- incluirlo en la grilla era un
+ * no-op. El bug real estaba en arrancar el paso DESDE el ancla en vez de desde el día
+ * siguiente: con anchors=[1,15] e interval=4, la grilla vieja daba {1,5,9,13,15,19,...}
+ * -- el día 16, el PRIMER día en que una cuota vencida el 15 realmente genera multa,
+ * quedaba afuera por completo, y el próximo aviso no salía hasta el 19. Caso real: un
+ * socio sin pagar la cuota del 15 no recibió ningún aviso el día 16 -- el cron sí corrió
+ * y sí lo detectó ("3 members with debt"), pero encoló 0 notificaciones porque el 16 no
+ * era, según la grilla vieja, un "día de multa".
+ */
+export function computeFineDays(year: number, month0: number, interval: number, anchors: number[]): Set<number> {
+    const lastDay = new Date(year, month0 + 1, 0).getDate();
+    const step = Math.max(1, interval);
+    const sorted = [...new Set(anchors)].filter(d => d >= 1 && d <= lastDay).sort((a, b) => a - b);
+    const days = new Set<number>();
+    for (let i = 0; i < sorted.length; i++) {
+        const start = sorted[i] + 1; // el día del ancla mismo nunca tiene multa viva
+        const end = i + 1 < sorted.length ? sorted[i + 1] : lastDay + 1; // límite superior exclusivo
+        for (let d = start; d < end && d <= lastDay; d += step) days.add(d);
+    }
+    return days;
+}
+
 const getTypeLabel = (type: string): string => {
     switch (type) {
         case 'fee': case 'Cuota': return 'Aporte';
@@ -70,25 +98,6 @@ export class NotificationAutomationService {
         const parts = fmt.formatToParts(d);
         const get = (t: string) => Number(parts.find(p => p.type === t)?.value);
         return { year: get('year'), month0: get('month') - 1, day: get('day') };
-    }
-
-    /**
-     * Días del mes en que salen los avisos de multa. La grilla se ancla en cada uno de
-     * los días fijos elegidos (`anchors`): desde cada ancla se avanza +intervalo hasta el
-     * siguiente ancla (o el fin de mes). Así cada día fijo cae siempre exacto y el intervalo
-     * rellena los huecos, sin importar si el mes tiene 28/29/30/31 días.
-     */
-    private computeFineDays(year: number, month0: number, interval: number, anchors: number[]): Set<number> {
-        const lastDay = new Date(year, month0 + 1, 0).getDate();
-        const step = Math.max(1, interval);
-        const sorted = [...new Set(anchors)].filter(d => d >= 1 && d <= lastDay).sort((a, b) => a - b);
-        const days = new Set<number>();
-        for (let i = 0; i < sorted.length; i++) {
-            const start = sorted[i];
-            const end = i + 1 < sorted.length ? sorted[i + 1] : lastDay + 1; // límite superior exclusivo
-            for (let d = start; d < end && d <= lastDay; d += step) days.add(d);
-        }
-        return days;
     }
 
     @Cron('0 9 * * *', { name: 'notifications-daily-automation', timeZone: 'America/Guayaquil' })
@@ -356,7 +365,7 @@ export class NotificationAutomationService {
         const anchors = Array.isArray(config.payment_days) && config.payment_days.length > 0
             ? config.payment_days
             : [1, 15];
-        const fineDays = this.computeFineDays(ec.year, ec.month0, interval, anchors);
+        const fineDays = computeFineDays(ec.year, ec.month0, interval, anchors);
         const isFineDay = config.fine_notice_enabled && (force || fineDays.has(dayOfMonth));
         // El bloque de recordatorio de pago sale en cualquiera de los días fijos elegidos.
         const includePaymentBlock = force || anchors.includes(dayOfMonth);
