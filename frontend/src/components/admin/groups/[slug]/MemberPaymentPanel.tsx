@@ -1048,29 +1048,8 @@ export default function MemberPaymentPanel({
                                             }
 
                                             const originalFee = fees.find(f => f.id === alloc.feeId);
-                                            // Calculate fine portion if strictly needed or just send amount
-                                            // For now we send full payment amount, backend splits it? 
-                                            // Backend: finalPaidAmount = previouslyPaid + paymentAmount
-                                            // Backend takes 'fine' from payload item if present.
-                                            // Let's calculate fine for this allocation if relevant.
-                                            // Actually, the allocation amount includes fine if we designed it that way?
-                                            // The UI shows: pending + fine.
-                                            // If user allocates X, it goes to fine first then capital? 
-                                            // Current backend logic: "item.fine || 0" is used to update fine_amount column (absolute value).
-                                            // But we are sending PAYMENT amount. 
-                                            // The backend updates paid_amount by += paymentAmount.
-
-                                            // Important: We need to send fine if it's being paid?
-                                            // The backend logic says: if fineAmount is passed, it UPDATES fine_amount column.
-                                            // It doesn't seem to have logic "pay off fine first". 
-                                            // It just creates allocation.
-
-                                            // Let's send the fine amount calculated in UI so backend updates the record correctly used for next display?
-                                            // Re-reading backend logic: 
-                                            // params.push(item.fine || 0) -> updates fine_amount column.
-
                                             // loan_capital nunca genera multa (mismo criterio que financialUtils.ts checkOverdue).
-                                            const fine = (originalFee?.type !== 'adminFee' && originalFee?.type !== 'loan_capital')
+                                            const liveFine = (originalFee?.type !== 'adminFee' && originalFee?.type !== 'loan_capital')
                                                 ? calculateFine(
                                                     getFineBaseAmount(originalFee || { amount: 0, type: 'fee' } as any),
                                                     new Date(originalFee?.due_date || new Date()),
@@ -1088,11 +1067,20 @@ export default function MemberPaymentPanel({
                                             const pendingBase = originalFee
                                                 ? Number(originalFee.amount) - (Number(originalFee.paid_amount || 0) - Number(originalFee.fine_amount || 0))
                                                 : alloc.amount;
-                                            const maxPayable = Math.max(0, pendingBase) + Math.max(0, fine);
+                                            const maxPayable = Math.max(0, pendingBase) + Math.max(0, liveFine);
+                                            const finalAmount = Math.min(alloc.amount, maxPayable);
+
+                                            // La multa solo cuenta como cobrada si lo asignado supera la
+                                            // base pendiente -- antes se mandaba SIEMPRE la multa viva
+                                            // completa aunque el admin solo hubiera cubierto la base, y el
+                                            // backend la grababa en fine_amount como si se hubiera pagado
+                                            // (el socio quedaba "al día" en los reportes y el WhatsApp de
+                                            // confirmación decía "tu multa quedó saldada" sin ser cierto).
+                                            const fine = Math.max(0, Math.min(liveFine, finalAmount - Math.max(0, pendingBase)));
 
                                             return [{
                                                 id: alloc.feeId,
-                                                amount: Math.min(alloc.amount, maxPayable),
+                                                amount: finalAmount,
                                                 fine: fine
                                             }];
                                         }),
