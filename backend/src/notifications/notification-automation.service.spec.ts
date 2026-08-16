@@ -1,4 +1,4 @@
-import { NotificationAutomationService } from './notification-automation.service';
+import { NotificationAutomationService, computeFineDays } from './notification-automation.service';
 
 // Filas tal como las devuelve getSuspendedDebtCandidates: una fila por cuota de
 // loan_capital pendiente/parcial de un socio suspendido (join group_members+users+charges).
@@ -114,5 +114,33 @@ describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
 
         expect(result).toEqual({ evaluated: 1, sent: 1 });
         expect(queue.enqueue).toHaveBeenCalledWith('0991782113', expect.any(String), expect.any(Function));
+    });
+});
+
+describe('computeFineDays', () => {
+    // anchors=[1,15] (vencimientos del grupo), interval=4 -- caso real de producción.
+    // Caso real: un socio con la cuota vencida el 15 de agosto no recibió NINGÚN aviso
+    // el 16 -- el cron sí lo detectó ("3 members with debt") pero encoló 0
+    // notificaciones porque el 16 no estaba en la grilla vieja.
+    it('el día siguiente a cada ancla SIEMPRE está en la grilla -- nunca se salta el primer día de mora', () => {
+        const days = computeFineDays(2026, 7 /* agosto, 0-index */, 4, [1, 15]);
+        expect(days.has(16)).toBe(true); // el bug real: faltaba
+        expect(days.has(2)).toBe(true);  // mismo caso para el ancla del 1
+    });
+
+    it('el día del ancla en sí NUNCA está en la grilla (todavía no puede haber multa viva ese día)', () => {
+        const days = computeFineDays(2026, 7, 4, [1, 15]);
+        expect(days.has(1)).toBe(false);
+        expect(days.has(15)).toBe(false);
+    });
+
+    it('mantiene el intervalo cada N días después del primer día de mora, hasta la próxima ancla', () => {
+        const days = computeFineDays(2026, 7 /* agosto, 31 días */, 4, [1, 15]);
+        expect([...days].sort((a, b) => a - b)).toEqual([2, 6, 10, 14, 16, 20, 24, 28]);
+    });
+
+    it('respeta meses cortos (no genera un día que no existe)', () => {
+        const days = computeFineDays(2026, 1 /* febrero, 28 días en 2026 */, 4, [1, 15]);
+        expect([...days].every(d => d <= 28)).toBe(true);
     });
 });
