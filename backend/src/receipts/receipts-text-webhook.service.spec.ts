@@ -24,6 +24,10 @@ function makeDb(overrides: Partial<{ existingRows: any[]; linkedRows: any[]; ins
     return { query } as any;
 }
 
+function makeAdminCommands(handled = false) {
+    return { tryHandle: jest.fn().mockResolvedValue(handled) } as any;
+}
+
 function makeReceiptReview(outcome: 'resolve' | 'reject-not-found' | 'reject-other' = 'resolve') {
     let tryApply: jest.Mock;
     if (outcome === 'resolve') {
@@ -46,7 +50,7 @@ describe('ReceiptsTextWebhookService', () => {
     it('guarda el mensaje sin vincular nada si no hay ningún comprobante sin resolver cerca en el tiempo', async () => {
         const db = makeDb({ linkedRows: [] });
         const receiptReview = makeReceiptReview();
-        const service = new ReceiptsTextWebhookService(db, receiptReview);
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
 
         const result = await service.ingest(baseDto());
 
@@ -57,7 +61,7 @@ describe('ReceiptsTextWebhookService', () => {
     it('vincula al comprobante sin resolver más reciente del mismo teléfono y dispara el reintento', async () => {
         const db = makeDb({ linkedRows: [{ id: 'intake-1' }] });
         const receiptReview = makeReceiptReview();
-        const service = new ReceiptsTextWebhookService(db, receiptReview);
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
 
         const result = await service.ingest(baseDto());
         await flushMicrotasks();
@@ -69,7 +73,7 @@ describe('ReceiptsTextWebhookService', () => {
     it('no rompe nada si al momento de reintentar el intake ya se había resuelto (NotFoundException se ignora)', async () => {
         const db = makeDb({ linkedRows: [{ id: 'intake-1' }] });
         const receiptReview = makeReceiptReview('reject-not-found');
-        const service = new ReceiptsTextWebhookService(db, receiptReview);
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
 
         const result = await service.ingest(baseDto());
         await flushMicrotasks();
@@ -81,11 +85,24 @@ describe('ReceiptsTextWebhookService', () => {
     it('no vuelve a insertar ni a vincular si el message_id ya fue ingerido (dedupe)', async () => {
         const db = makeDb({ existingRows: [{ id: 'text-existing', linked_intake_id: 'intake-viejo' }] });
         const receiptReview = makeReceiptReview();
-        const service = new ReceiptsTextWebhookService(db, receiptReview);
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
 
         const result = await service.ingest(baseDto());
 
         expect(result).toEqual({ textMessageId: 'text-existing', deduped: true, linkedIntakeId: 'intake-viejo' });
         expect(receiptReview.retryAutoApply).not.toHaveBeenCalled();
+    });
+
+    it('si es un comando de admin (ej. "Pendientes"), lo registra pero NUNCA intenta correlacionarlo con un comprobante', async () => {
+        const db = makeDb({ linkedRows: [{ id: 'intake-1' }] }); // hay un comprobante cerca -- no debe importar
+        const receiptReview = makeReceiptReview();
+        const adminCommands = makeAdminCommands(true);
+        const service = new ReceiptsTextWebhookService(db, receiptReview, adminCommands);
+
+        const result = await service.ingest({ messageId: 'txt-admin', phone: '593961352512', text: 'Pendientes' });
+
+        expect(adminCommands.tryHandle).toHaveBeenCalledWith('593961352512', 'Pendientes');
+        expect(result).toEqual({ textMessageId: 'text-1', deduped: false, linkedIntakeId: null });
+        expect(receiptReview.retryAutoApply).not.toHaveBeenCalled(); // nunca se metió a buscar comprobante
     });
 });
