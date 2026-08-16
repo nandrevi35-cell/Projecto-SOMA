@@ -144,3 +144,152 @@ describe('computeFineDays', () => {
         expect([...days].every(d => d <= 28)).toBe(true);
     });
 });
+
+// Cargo tipo 'fee', pending y vencido hace rato (mismo shape que devuelve el JOIN
+// charges+users+loans de resolveMessages) -- listo para generar multa fresh si el
+// groupConfig trae fineType.
+function overdueFeeChargeRow(overrides: Partial<{
+    user_id: string; first_name: string; telefono: string | null;
+    amount: string; paid_amount: string | null; fine_amount: string | null;
+    due_date: string; period: string; type: string; status: string; interest_waived: boolean;
+}> = {}) {
+    return {
+        id: 'charge-1',
+        user_id: 'user-1',
+        type: 'fee',
+        amount: '50.00',
+        paid_amount: '0',
+        fine_amount: '0',
+        due_date: '2020-01-01T23:59:59.999Z',
+        period: '2019-12',
+        status: 'pending',
+        notes: null,
+        loan_id: null,
+        interest_waived: false,
+        first_name: 'María',
+        telefono: '0999999999',
+        loan_amount: null,
+        loan_interest_rate: null,
+        ...overrides,
+    };
+}
+
+function memberRow(overrides: Partial<{ user_id: string; first_name: string; telefono: string | null; family_head_id: string | null; notification_mode: string; status: string; }> = {}) {
+    return {
+        user_id: 'user-1',
+        first_name: 'María',
+        telefono: '0999999999',
+        family_head_id: null,
+        notification_mode: 'own',
+        status: 'active',
+        ...overrides,
+    };
+}
+
+function makeFullDb(overrides: Partial<{
+    chargeRows: any[]; memberRows: any[]; groupName: string; modulesConfig: any;
+    memberDedupUserIds: string[]; adminAlreadySentToday: boolean;
+}> = {}) {
+    const memberDedup = new Set(overrides.memberDedupUserIds ?? []);
+    const adminAlreadySentToday = overrides.adminAlreadySentToday ?? false;
+    const query = jest.fn().mockImplementation((sql: string, params?: any[]) => {
+        if (sql.includes('FROM notification_automation_config')) {
+            return Promise.resolve({
+                rows: [{
+                    group_id: 'group-1', enabled: true, day1_reminder_enabled: true, day15_reminder_enabled: true,
+                    payment_days: [1, 15], fine_notice_enabled: true, fine_notice_interval_days: 1, dry_run: false,
+                }],
+            });
+        }
+        if (sql.includes('FROM savings_groups')) {
+            return Promise.resolve({ rows: [{ name: overrides.groupName ?? 'Grupo Test', modules_config: overrides.modulesConfig ?? { fees: { fineType: 'fixed', fineAmount: 5 } } }] });
+        }
+        if (sql.includes('FROM charges c') && sql.includes('JOIN loans l')) {
+            return Promise.resolve({ rows: overrides.chargeRows ?? [overdueFeeChargeRow()] });
+        }
+        if (sql.includes('FROM group_members gm') && sql.includes('JOIN users u')) {
+            return Promise.resolve({ rows: overrides.memberRows ?? [memberRow()] });
+        }
+        // Dedup por dueño de deuda (mensaje al socio) -- distingue de la de abajo por NO tener 'fine_admin_summary'.
+        if (sql.includes('SELECT 1 FROM notification_logs') && sql.includes("category = 'consolidated'")) {
+            const userId = params?.[1];
+            return Promise.resolve({ rows: memberDedup.has(userId) ? [{ x: 1 }] : [] });
+        }
+        if (sql.includes('SELECT 1 FROM notification_logs') && sql.includes('fine_admin_summary')) {
+            return Promise.resolve({ rows: adminAlreadySentToday ? [{ x: 1 }] : [] });
+        }
+        if (sql.includes('SELECT count(*)::int AS n FROM notification_logs')) {
+            return Promise.resolve({ rows: [{ n: 0 }] });
+        }
+        if (sql.includes('INSERT INTO notification_logs')) {
+            return Promise.resolve({ rows: [{ id: `log-${Math.random()}` }] });
+        }
+        if (sql.includes('UPDATE notification_logs')) {
+            return Promise.resolve({ rows: [] });
+        }
+        throw new Error(`Unexpected query: ${sql}`);
+    });
+    return { query } as any;
+}
+
+describe('NotificationAutomationService admin fine summary', () => {
+    const OLD_ENV = process.env;
+    beforeEach(() => {
+        process.env = { ...OLD_ENV, ADMIN_WHATSAPP_PHONE: '0968880017' };
+    });
+    afterAll(() => {
+        process.env = OLD_ENV;
+    });
+
+    it('manda UN único mensaje al admin con la multa fresca del socio, además del mensaje normal al socio', async () => {
+        const db = makeFullDb();
+        const queue = makeQueue();
+        const service = new NotificationAutomationService(db, {} as any, queue);
+
+        await service.runNow('group-1');
+
+        // Un envío al socio (0999999999) y uno solo al admin (0968880017).
+        expect(queue.enqueue).toHaveBeenCalledTimes(2);
+        const adminCall = queue.enqueue.mock.calls.find((c: any[]) => c[0] === '0968880017');
+        expect(adminCall).toBeDefined();
+        const [, adminMessage, , options] = adminCall!;
+        expect(adminMessage).toContain('María');
+        expect(adminMessage).toContain('$5.00'); // fineType fixed, fineAmount 5
+        expect(adminMessage).toContain('Total: $5.00 (1 persona)');
+        expect(options).toEqual({ priority: 'high' });
+    });
+
+    it('no manda resumen al admin si nadie tiene multa fresca hoy (solo recordatorio de pago)', async () => {
+        const db = makeFullDb({
+            chargeRows: [overdueFeeChargeRow({ due_date: '2099-01-01T23:59:59.999Z', period: '2099-01' })], // aún no vencido
+        });
+        const queue = makeQueue();
+        const service = new NotificationAutomationService(db, {} as any, queue);
+
+        await service.runNow('group-1');
+
+        expect(queue.enqueue).not.toHaveBeenCalledWith('0968880017', expect.any(String), expect.any(Function), expect.anything());
+    });
+
+    it('no manda resumen al admin si ADMIN_WHATSAPP_PHONE no está configurado', async () => {
+        delete process.env.ADMIN_WHATSAPP_PHONE;
+        const db = makeFullDb();
+        const queue = makeQueue();
+        const service = new NotificationAutomationService(db, {} as any, queue);
+
+        await service.runNow('group-1');
+
+        expect(queue.enqueue).toHaveBeenCalledTimes(1); // solo el mensaje al socio
+        expect(queue.enqueue).not.toHaveBeenCalledWith('0968880017', expect.anything(), expect.anything(), expect.anything());
+    });
+
+    it('no duplica el aviso al admin si ya se le mandó hoy por este grupo (dedup)', async () => {
+        const db = makeFullDb({ adminAlreadySentToday: true, memberDedupUserIds: ['user-1'] });
+        const queue = makeQueue();
+        const service = new NotificationAutomationService(db, {} as any, queue);
+
+        await service.runNow('group-1');
+
+        expect(queue.enqueue).not.toHaveBeenCalledWith('0968880017', expect.anything(), expect.anything(), expect.anything());
+    });
+});
