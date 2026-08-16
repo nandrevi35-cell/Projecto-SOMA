@@ -84,7 +84,12 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.fullyCoveredChargeIds).toEqual(['charge-1']);
     });
 
-    it('calcula la multa en vivo cuando el pago exacto deja el cargo saldado, usando modules_config del grupo', async () => {
+    it('nunca reporta la multa como cobrada cuando el pago exacto solo cubrió la base del cargo (aunque esté vencido y tenga multa viva)', async () => {
+        // outstandingCents (el objetivo de la búsqueda exacta) es SIEMPRE solo la base --
+        // la multa nunca fue parte de los $20 que mandó el socio, así que reportarla
+        // como cobrada es falso aunque el cargo quede 'paid'. Caso real: María Figueroa
+        // pagó exactamente capital+interés y el sistema le avisó "tu multa quedó
+        // saldada" sin haberla cobrado -- ver allocation.service.ts toFullyCoveredAllocation.
         const db = makeDb(
             [charge({ amount: 20, due_date: '2026-06-01', type: 'fees' })], // vencido respecto a NOW (2026-07-06)
             { fees: { fineType: 'fixed', fineAmount: '5' } },
@@ -93,7 +98,7 @@ describe('AllocationService.buildAllocation', () => {
 
         const result = await service.buildAllocation('user-1', 'group-1', 20, NOW);
 
-        expect(result.allocations).toEqual([{ chargeId: 'charge-1', amount: 20, fine: 5 }]);
+        expect(result.allocations).toEqual([{ chargeId: 'charge-1', amount: 20, fine: 0 }]);
         expect(result.strategy).toBe('exact_match');
     });
 

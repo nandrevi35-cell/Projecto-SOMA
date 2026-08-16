@@ -2,17 +2,15 @@ import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { roundCents } from './charges.service';
-import {
-    calculateDaysOverdue,
-    calculateFineFromDays,
-    checkOverdue,
-    getFineConfig,
-} from '../notifications/fine-utils';
+import { checkOverdue } from '../notifications/fine-utils';
 
 export interface ChargeAllocation {
     chargeId: string;
     amount: number; // hacia el principal (charges.amount), lo que espera processBatchPayment
-    fine: number;   // multa calculada en vivo -- ver nota sobre cuándo se registra, abajo
+    // Siempre 0 desde acá -- esta asignación automática nunca cubre más que la base
+    // pendiente de un cargo, así que nunca cobra de verdad la multa. Ver nota en
+    // toFullyCoveredAllocation.
+    fine: number;
 }
 
 export type AllocationStrategy = 'exact_match' | 'sequential_fill' | 'none';
@@ -85,8 +83,6 @@ export class AllocationService {
     // sin cambios: si no se pasa nada, se comporta exactamente igual que antes.
     async buildAllocation(userId: string, groupId: string, amount: number, now: Date = new Date(), client?: PoolClient): Promise<AllocationResult> {
         const runner = client ?? this.db;
-        const groupRes = await runner.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
-        const moduleConfig = groupRes.rows[0]?.modules_config || {};
 
         const chargesRes = await runner.query(
             `SELECT id, type, amount, paid_amount, fine_amount, due_date, status
@@ -136,9 +132,7 @@ export class AllocationService {
         if (exactMatchCandidates.length > 0 && exactMatchCandidates.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH) {
             const exactSubset = findBestExactSubset(exactMatchCandidates, targetCents);
             if (exactSubset) {
-                const allocations = exactSubset.map((charge) =>
-                    this.toFullyCoveredAllocation(charge, moduleConfig, now),
-                );
+                const allocations = exactSubset.map((charge) => this.toFullyCoveredAllocation(charge));
                 return {
                     allocations,
                     leftoverAmount: 0,
@@ -163,8 +157,10 @@ export class AllocationService {
             const appliedCents = Math.min(remainingCents, charge.outstandingCents);
             const willFullyCover = appliedCents >= charge.outstandingCents;
 
-            const fine = willFullyCover ? this.computeLiveFine(charge, moduleConfig, now) : 0;
-            allocations.push({ chargeId: charge.id, amount: roundCents(appliedCents / 100), fine });
+            // fine siempre 0 acá: outstandingCents es SOLO la base (nunca incluye la
+            // multa en el objetivo de búsqueda), así que appliedCents jamás alcanza a
+            // cubrir nada más allá de la base -- ver nota en toFullyCoveredAllocation.
+            allocations.push({ chargeId: charge.id, amount: roundCents(appliedCents / 100), fine: 0 });
 
             if (willFullyCover) {
                 fullyCoveredChargeIds.push(charge.id);
@@ -206,8 +202,6 @@ export class AllocationService {
         typeFilterByUser?: Record<string, string[]>,
     ): Promise<MultiUserAllocationResult> {
         const runner = client ?? this.db;
-        const groupRes = await runner.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
-        const moduleConfig = groupRes.rows[0]?.modules_config || {};
 
         const chargesRes = await runner.query(
             `SELECT id, user_id, type, amount, paid_amount, fine_amount, due_date, status
@@ -251,11 +245,14 @@ export class AllocationService {
         ) {
             const exactSubset = findBestExactSubset(exactMatchCandidates, targetCents);
             if (exactSubset) {
+                // fine: 0 -- mismo motivo que toFullyCoveredAllocation: el objetivo de
+                // la búsqueda exacta es siempre la base sola, la multa nunca fue parte
+                // del comprobante aunque el cargo quede 'paid'.
                 const allocations: MultiUserChargeAllocation[] = exactSubset.map((charge) => ({
                     chargeId: charge.id,
                     userId: charge.userId,
                     amount: roundCents(charge.outstandingCents / 100),
-                    fine: this.computeLiveFine(charge, moduleConfig, now),
+                    fine: 0,
                 }));
                 return {
                     allocations,
@@ -302,23 +299,27 @@ export class AllocationService {
         return { allocations, leftoverAmount: 0, fullyCoveredChargeIds, partiallyCoveredChargeId: null, strategy: 'exact_match' };
     }
 
-    private toFullyCoveredAllocation(charge: OutstandingCharge, moduleConfig: any, now: Date): ChargeAllocation {
+    // fine: 0 siempre -- ver nota abajo. outstandingCents (lo que este método cubre)
+    // es SOLO la base del cargo (amount - paid base), la búsqueda de combinación exacta
+    // (findBestExactSubset) nunca incluye la multa en el objetivo, así que por más que
+    // el cargo quede en 'paid' acá, ese dinero extra de la multa nunca entró en el
+    // comprobante. Antes esto llamaba a computeLiveFine() y escribía la multa VIVA en
+    // ese instante como si se hubiera cobrado -- charges.fine_amount / voucher_
+    // allocations.fine_amount quedaban con un monto que el socio nunca pagó, y
+    // notifyReceiptStatus (charges.service.ts) terminaba mandando "tu multa de $X
+    // quedó saldada" cuando en realidad la multa solo fue perdonada en silencio al
+    // cerrar la base. Caso real: María Figueroa pagó $108.33 (capital + interés, base
+    // exacta) y quedó registrado como si además hubiera pagado $12.50 de multa.
+    // Si el pago SÍ incluye la multa (ej. un socio transfiere base+multa a propósito),
+    // eso pasa por MemberPaymentPanel como allocation manual, no por acá -- ver el
+    // cálculo de `fine` en el submit del panel, que sí compara lo asignado contra la
+    // base pendiente antes de reportarla como cobrada.
+    private toFullyCoveredAllocation(charge: OutstandingCharge): ChargeAllocation {
         return {
             chargeId: charge.id,
             amount: roundCents(charge.outstandingCents / 100),
-            fine: this.computeLiveFine(charge, moduleConfig, now),
+            fine: 0,
         };
-    }
-
-    // La multa recién se calcula (y se registra) si el pago deja el cargo saldado --
-    // mismo criterio que ya usa el resto del sistema (CLAUDE.md: "fine_amount stored on
-    // a charge is only populated once a charge is actually paid"); solo se llama a esto
-    // para cargos que SÍ quedan completamente cubiertos.
-    private computeLiveFine(charge: OutstandingCharge, moduleConfig: any, now: Date): number {
-        if (!charge.overdue) return 0;
-        const config = getFineConfig(charge.type, moduleConfig);
-        const daysOverdue = calculateDaysOverdue(new Date(charge.due_date), now);
-        return roundCents(calculateFineFromDays(charge.totalToPay, daysOverdue, config));
     }
 }
 
