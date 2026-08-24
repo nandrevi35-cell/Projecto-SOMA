@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
-import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
@@ -468,6 +468,25 @@ export class ChargesService {
                 [deletedBy || null, reason || 'Comprobante eliminado por el administrador', id],
             );
 
+            // Antes de borrar las allocations (y con ello reabrir los cargos), eliminar
+            // los cargos type='fine' que se congelaron cuando esos cargos se pagaron.
+            // Si el voucher que se revierte fue el que cerró la base y congeló la multa,
+            // la deuda de la base vuelve a estar pendiente -- ya no tiene sentido cobrar
+            // la multa congelada en ese momento. source_charge_id enlaza cada fine con
+            // el cargo original del que provino.
+            const frozenFineIds = await client.query(
+                `SELECT fc.id FROM charges fc
+                 JOIN voucher_allocations va ON va.charge_id = fc.source_charge_id
+                 WHERE va.voucher_id = $1
+                   AND fc.type = 'fine'
+                   AND fc.status = 'pending'
+                   AND fc.source_charge_id IS NOT NULL`,
+                [id],
+            );
+            for (const row of frozenFineIds.rows) {
+                await client.query('DELETE FROM charges WHERE id = $1', [row.id]);
+            }
+
             await client.query('DELETE FROM voucher_allocations WHERE voucher_id = $1', [id]);
             await client.query('DELETE FROM vouchers WHERE id = $1', [id]);
 
@@ -833,7 +852,12 @@ export class ChargesService {
         for (const item of dto.charges) {
             // FOR UPDATE: bloquea la fila para que dos pagos en lote concurrentes
             // sobre el mismo charge no se pisen al sumar paid_amount.
-            const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [item.id]);
+            // Se traen todos los campos necesarios para el cálculo de multa.
+            const chargeRes = await client.query(
+                `SELECT amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
+                 FROM charges WHERE id = $1 FOR UPDATE`,
+                [item.id],
+            );
             if (chargeRes.rows.length === 0) continue;
 
             const charge = chargeRes.rows[0];
@@ -843,6 +867,8 @@ export class ChargesService {
 
             const finalPaidAmount = roundCents(previouslyPaid + paymentAmount);
 
+            // La base cubría solo la parte principal (amount), igual que antes.
+            const baseWasPaid = previouslyPaid < totalToPay;
             let newStatus = 'partial';
             if (finalPaidAmount >= totalToPay) {
                 newStatus = 'paid';
@@ -871,6 +897,22 @@ export class ChargesService {
             params.push(item.id);
 
             await client.query(updateQuery, params);
+
+            // Cuando este pago cierra la BASE del cargo por primera vez (pasa de partial/
+            // pending a paid) y la multa ya estaba corriendo, se congela el monto de multa
+            // acumulado hasta este instante como un cargo independiente (type='fine').
+            // Esto detiene la acumulación sin perdonar la deuda: la multa queda pendiente
+            // y se sigue notificando hasta que el socio la pague por separado.
+            if (newStatus === 'paid' && baseWasPaid && dto.groupId) {
+                const outstandingFine = await this.computeLiveFineForCharge(
+                    client, charge, dto.groupId, voucherDate,
+                );
+                if (outstandingFine > 0) {
+                    await this.freezeFineCharge(
+                        client, charge, dto.groupId, item.id, outstandingFine, voucherDate,
+                    );
+                }
+            }
         }
 
         if (dto.intakeId) {
@@ -999,5 +1041,83 @@ export class ChargesService {
             this.logger.error(`notifyReceiptStatus falló para intake ${intakeId}`, error as Error);
         }
     }
-}
 
+    // Calcula la multa viva de un cargo en un instante dado, usando la configuración real
+    // del grupo. Devuelve 0 si el cargo no está vencido, no tiene multa configurada, o ya
+    // se cobró toda la multa en este mismo pago (item.fine cubre todo).
+    // `asOf` es el instante del pago -- importante para congelar el valor exacto de ese
+    // momento, no el del servidor cuando se ejecuta la lógica.
+    private async computeLiveFineForCharge(
+        client: PoolClient, charge: any, groupId: string, asOf: Date,
+    ): Promise<number> {
+        const chargeLike = { type: charge.type, status: 'partial', due_date: charge.due_date };
+        if (!checkOverdue(chargeLike, asOf)) return 0;
+
+        const groupRes = await client.query(
+            'SELECT modules_config FROM savings_groups WHERE id = $1',
+            [groupId],
+        );
+        const groupConfig = groupRes.rows[0]?.modules_config || {};
+        const fineConfig = getFineConfig(charge.type, groupConfig);
+        if ((fineConfig.fineType || 'none') === 'none') return 0;
+
+        let loan: { amount: number | string; interest_rate: number | string } | null = null;
+        if (charge.type === 'loan_payment' && charge.loan_id) {
+            const loanRes = await client.query(
+                'SELECT amount, interest_rate FROM loans WHERE id = $1',
+                [charge.loan_id],
+            );
+            loan = loanRes.rows[0] || null;
+        }
+
+        const base = computeFineBase(
+            { type: charge.type, amount: charge.amount, paid_amount: charge.paid_amount, fine_amount: charge.fine_amount },
+            loan,
+        );
+        const days = calculateDaysOverdue(new Date(charge.due_date), asOf);
+        const liveFine = calculateFineFromDays(base, days, fineConfig);
+        const alreadyPaidFine = roundCents(Number(charge.fine_amount || 0));
+        return roundCents(Math.max(0, liveFine - alreadyPaidFine));
+    }
+
+    // Crea (o acumula) un cargo type='fine' que representa la multa congelada al momento
+    // en que se pagó la base. El cargo se referencia via source_charge_id para permitir su
+    // eliminación automática si el pago original se revierte. El período usado es el mes
+    // del pago (asOf), para que los reportes reflejen cuándo se cobró. El constraint
+    // UNIQUE(group_id, user_id, period, type) significa que si hay dos cargos pagados en
+    // el mismo lote con multas, sus montos se suman en un único cargo fine del período.
+    private async freezeFineCharge(
+        client: PoolClient, charge: any, groupId: string, sourceChargeId: string, amount: number, asOf: Date,
+    ): Promise<void> {
+        const { y, m: m0 } = ecuadorYMD(asOf);
+        const period = `${y}-${String(m0 + 1).padStart(2, '0')}`;
+        const dueDate = asOf; // vence en la fecha del pago (congelado)
+
+        this.logger.log(
+            `Congelando multa de $${amount.toFixed(2)} para usuario ${charge.user_id} ` +
+            `(cargo fuente: ${sourceChargeId}, período: ${period})`,
+        );
+
+        await client.query(
+            `INSERT INTO charges
+                (group_id, user_id, type, amount, due_date, period, status, notes, source_charge_id, created_at)
+             VALUES ($1, $2, 'fine', $3, $4, $5, 'pending', $6, $7, NOW())
+             ON CONFLICT (group_id, user_id, period, type)
+             DO UPDATE SET
+                 amount = charges.amount + EXCLUDED.amount,
+                 notes  = EXCLUDED.notes,
+                 source_charge_id = EXCLUDED.source_charge_id,
+                 updated_at = NOW()
+             WHERE charges.status = 'pending'`,
+            [
+                groupId,
+                charge.user_id,
+                amount,
+                dueDate,
+                period,
+                `Multa congelada al pagar cargo vencido (${charge.type}, ${charge.period || ''})`,
+                sourceChargeId,
+            ],
+        );
+    }
+}

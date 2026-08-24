@@ -3,7 +3,12 @@ import { ChargesSuspensionService } from './charges-suspension.service';
 
 function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; duplicateVoucherRows: any[] }> = {}) {
     const intakeRows = overrides.intakeRows ?? [];
-    const chargeRows = overrides.chargeRows ?? [{ amount: '20.00', paid_amount: '0' }];
+    // Campos completos que ahora necesita applyVoucherWithClient para el cálculo de multa.
+    const chargeRows = overrides.chargeRows ?? [{
+        amount: '20.00', paid_amount: '0', fine_amount: '0',
+        type: 'fee', loan_id: null, due_date: new Date().toISOString(),
+        period: '2026-07', user_id: 'user-1',
+    }];
     const duplicateVoucherRows = overrides.duplicateVoucherRows ?? [];
 
     const query = jest.fn((sql: string) => {
@@ -19,7 +24,8 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
         if (sql.includes('INSERT INTO vouchers')) {
             return Promise.resolve({ rows: [{ id: 'voucher-1' }] });
         }
-        if (sql.includes('SELECT amount, paid_amount FROM charges')) {
+        // Nuevo SELECT expandido (incluye type, loan_id, due_date, period, user_id, fine_amount).
+        if (sql.includes('FROM charges WHERE id = $1 FOR UPDATE')) {
             return Promise.resolve({ rows: chargeRows });
         }
         if (sql.includes('INSERT INTO voucher_allocations')) {
@@ -30,6 +36,11 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
         }
         if (sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id')) {
             return Promise.resolve({ rows: [] });
+        }
+        // computeLiveFineForCharge: la cuota por defecto no está vencida (due_date = hoy)
+        // así que nunca llega a pedir modules_config; si llegara, devuelve sin multa configurada.
+        if (sql.includes('modules_config FROM savings_groups')) {
+            return Promise.resolve({ rows: [{ modules_config: {} }] });
         }
         throw new Error(`Unexpected query: ${sql}`);
     });
@@ -70,15 +81,15 @@ describe('ChargesService.processBatchPayment', () => {
 
         await service.processBatchPayment(baseDto());
 
-        const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers'));
-        const params = insertCall[1];
+        const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers')) as any[] | undefined;
+        const params = insertCall?.[1] as any[] | undefined;
         // orden: url, amount, notes, date, transactionId, originName, originAccount,
         // destinationName, destinationAccount, bankName, rawText, groupId, imageUrl, source, status
-        expect(params[12]).toBeNull(); // image_url
-        expect(params[13]).toBe('admin_manual'); // source
-        expect(params[14]).toBe('manual'); // status
+        expect(params?.[12]).toBeNull(); // image_url
+        expect(params?.[13]).toBe('admin_manual'); // source
+        expect(params?.[14]).toBe('manual'); // status
 
-        const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id'));
+        const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id')) as any[] | undefined;
         expect(intakeUpdateCall).toBeUndefined();
     });
 
@@ -88,14 +99,14 @@ describe('ChargesService.processBatchPayment', () => {
 
         const result = await service.processBatchPayment(baseDto({ intakeId: 'intake-1' }));
 
-        const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers'));
-        const params = insertCall[1];
-        expect(params[12]).toBe('/app/storage/receipts/2026-07-06/x.jpg');
-        expect(params[13]).toBe('whatsapp_auto');
-        expect(params[14]).toBe('auto_matched');
+        const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers')) as any[] | undefined;
+        const params = insertCall?.[1] as any[] | undefined;
+        expect(params?.[12]).toBe('/app/storage/receipts/2026-07-06/x.jpg');
+        expect(params?.[13]).toBe('whatsapp_auto');
+        expect(params?.[14]).toBe('auto_matched');
 
-        const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id'));
-        expect(intakeUpdateCall[1]).toEqual([result.voucherId, 'intake-1']);
+        const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id')) as any[] | undefined;
+        expect(intakeUpdateCall?.[1]).toEqual([result.voucherId, 'intake-1']);
     });
 
     it('con intakeId que no existe, cae en los valores por defecto sin romper (no marca ningún intake)', async () => {
@@ -104,14 +115,14 @@ describe('ChargesService.processBatchPayment', () => {
 
         await service.processBatchPayment(baseDto({ intakeId: 'intake-inexistente' }));
 
-        const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers'));
-        const params = insertCall[1];
-        expect(params[13]).toBe('admin_manual');
-        expect(params[14]).toBe('manual');
+        const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers')) as any[] | undefined;
+        const params = insertCall?.[1] as any[] | undefined;
+        expect(params?.[13]).toBe('admin_manual');
+        expect(params?.[14]).toBe('manual');
 
         // Igual se intenta marcar el intake (dto.intakeId sigue seteado) -- confirma
         // que no rompe aunque la fila no exista (UPDATE sin match no falla).
-        const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id'));
+        const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id')) as any[] | undefined;
         expect(intakeUpdateCall).toBeDefined();
     });
 
@@ -158,9 +169,9 @@ describe('ChargesService.processBatchPayment', () => {
 
             await service.processBatchPayment(baseDto({ receiptDate: '2026-07-05' }));
 
-            const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers'));
-            const params = insertCall[1];
-            expect(params[15]).toBe('2026-07-05'); // receipt_date
+            const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers')) as any[] | undefined;
+            const params = insertCall?.[1] as any[] | undefined;
+            expect(params?.[15]).toBe('2026-07-05'); // receipt_date
         });
     });
 });
@@ -305,6 +316,14 @@ describe('ChargesService.deleteVoucherById', () => {
                 return Promise.resolve({ rows: [] });
             }
             if (sql.includes('DELETE FROM voucher_allocations') || sql.includes('DELETE FROM vouchers')) {
+                return Promise.resolve({ rows: [] });
+            }
+            // Búsqueda de cargos type='fine' congelados al revertir un voucher --
+            // por defecto no hay ninguno, así que los tests existentes no cambian.
+            if (sql.includes('fc.type = \'fine\'') && sql.includes('source_charge_id IS NOT NULL')) {
+                return Promise.resolve({ rows: [] });
+            }
+            if (sql.includes('DELETE FROM charges WHERE id')) {
                 return Promise.resolve({ rows: [] });
             }
             throw new Error(`Unexpected client query: ${sql}`);
@@ -518,11 +537,11 @@ describe('ChargesService.deleteVoucherAllocation', () => {
         const client = makeClientForAlloc({ charge: { amount: '100', paid_amount: '100' } });
         const service = new ChargesService(makeDbAlloc(client), makeNotificationQueue(), makeHumanization());
         await service.deleteVoucherAllocation('alloc-1');
-        const updateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('paid_amount = $1') && sql.includes('status = $2'));
-        expect(updateCall[0]).toContain('CASE WHEN $4');
-        expect(updateCall[0]).not.toContain("$2 = 'paid'");
-        expect(updateCall[1]).toHaveLength(4);
-        expect(updateCall[1][3]).toBe(false); // newStatus 'partial' -> flag false
+        const updateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('paid_amount = $1') && sql.includes('status = $2')) as any[] | undefined;
+        expect(updateCall?.[0]).toContain('CASE WHEN $4');
+        expect(updateCall?.[0]).not.toContain("$2 = 'paid'");
+        expect((updateCall?.[1] as any[] | undefined)).toHaveLength(4);
+        expect((updateCall?.[1] as any[] | undefined)?.[3]).toBe(false); // newStatus 'partial' -> flag false
     });
 
     it('newPaid llega a 0 -> pending', async () => {
