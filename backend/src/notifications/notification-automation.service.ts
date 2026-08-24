@@ -48,6 +48,10 @@ const getTypeLabel = (type: string): string => {
         // suma, así el mensaje de WhatsApp sigue mostrando una sola línea "Préstamo" como
         // antes, en vez de dos líneas separadas que confundirían al socio.
         case 'loan_payment': case 'loan_capital': case 'loan_interest': return 'Préstamo';
+        // Multa congelada al pagar la base de un cargo vencido (ver freezeFineCharge en
+        // charges.service.ts). Se muestra como "Multa" pendiente hasta que el socio la
+        // pague -- nunca acumula nueva multa sobre sí misma.
+        case 'fine': return 'Multa';
         default: return type;
     }
 };
@@ -441,7 +445,11 @@ export class NotificationAutomationService {
         }
 
         // Tipos que SÍ generan multa y disparan notificación por sí solos.
-        const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment' || t === 'loan_capital' || t === 'loan_interest';
+        // 'fine' = multa congelada al pagar la base de un cargo vencido (ver
+        // freezeFineCharge en charges.service.ts): ya no acumula más multa
+        // (checkOverdue devuelve false para type='fine') pero sigue siendo
+        // deuda real que debe aparecer en los recordatorios de pago.
+        const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment' || t === 'loan_capital' || t === 'loan_interest' || t === 'fine';
 
         const userIdFilter = userIds && userIds.length > 0 ? new Set(userIds) : null;
 
