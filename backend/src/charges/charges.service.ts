@@ -985,16 +985,41 @@ export class ChargesService {
                 }
 
                 const pendingRes = await this.db.query(
-                    // paid_amount puede ser solo multa preservada de un reclamo de ahorro
-                    // (ver fine_amount en settleMemberSavings) -- restar
-                    // fine_amount evita reportar "pago completo" cuando en realidad sigue
-                    // debiendo la base.
-                    `SELECT COALESCE(SUM(amount - (COALESCE(paid_amount, 0) - COALESCE(fine_amount, 0))), 0) AS pending
-                     FROM charges
-                     WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial') AND period <= $3`,
+                    // Suma el pendiente real de cada cargo:
+                    // - Para cargos normales (fee, loan_capital, etc.): amount - (paid_amount - fine_amount)
+                    //   porque paid_amount puede incluir fine_amount ya cobrado (settlement de ahorro).
+                    // - Para cargos type='fine' (multa congelada): su amount completo ES la deuda;
+                    //   fine_amount siempre es 0 en ellos, así que la fórmula da lo mismo,
+                    //   pero se deja CASE explícito para documentar la intención y evitar
+                    //   que un futuro cambio rompa este invariante silenciosamente.
+                    // Incluye todos los tipos pendientes, incluido 'fine' (multa congelada
+                    // al pagar base de cargo vencido -- ver freezeFineCharge).
+                    `SELECT COALESCE(SUM(
+                         CASE WHEN c.type = 'fine'
+                              THEN c.amount - COALESCE(c.paid_amount, 0)
+                              ELSE c.amount - (COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0))
+                         END
+                     ), 0) AS pending
+                     FROM charges c
+                     WHERE c.user_id = $1 AND c.group_id = $2
+                       AND c.status IN ('pending', 'partial')
+                       AND c.period <= $3`,
                     [userId, groupId, currentPeriodKey],
                 );
                 const pendingAmount = roundCents(Number(pendingRes.rows[0].pending));
+
+                // Además del pendiente total, ver si HAY específicamente una multa
+                // congelada pendiente (type='fine') para añadirla al mensaje de forma
+                // explícita cuando la notificación dice "parcial".
+                const pendingFineRes = await this.db.query(
+                    `SELECT COALESCE(SUM(amount - COALESCE(paid_amount, 0)), 0) AS pending_fine
+                     FROM charges
+                     WHERE user_id = $1 AND group_id = $2
+                       AND type = 'fine' AND status IN ('pending', 'partial')
+                       AND period <= $3`,
+                    [userId, groupId, currentPeriodKey],
+                );
+                const pendingFineAmount = roundCents(Number(pendingFineRes.rows[0].pending_fine));
 
                 const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
                 const { text: baseText, delaySeconds } = this.humanization.getResponse(subtype, {
@@ -1003,9 +1028,18 @@ export class ChargesService {
                     pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
                 });
 
-                let text = fineClosedAmount > 0
-                    ? `${baseText} Además, tu multa de $${fineClosedAmount.toFixed(2)} quedó saldada.`
-                    : baseText;
+                // Multa saldada en este pago (el admin pagó la multa junto con la base).
+                // Si NO se saldó pero sí hay multa congelada pendiente, se informa igual.
+                let text: string;
+                if (fineClosedAmount > 0) {
+                    text = `${baseText} Además, tu multa de $${fineClosedAmount.toFixed(2)} quedó saldada.`;
+                } else if (pendingFineAmount > 0) {
+                    // La multa acumulada fue congelada como cargo independiente --
+                    // el socio todavía la debe por separado.
+                    text = `${baseText} Recuerda que tienes una multa pendiente de $${pendingFineAmount.toFixed(2)} por pagar.`;
+                } else {
+                    text = baseText;
+                }
                 if (!isSender) {
                     text = `${text} (Pagado por ${senderFirstName || 'un familiar'}.)`;
                 }
