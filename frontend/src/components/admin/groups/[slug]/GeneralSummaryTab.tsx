@@ -91,7 +91,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
 
         const disbursed = data.global?.monthlyDisbursed || 0;
         const liquidityNet = data.global?.monthlyLiquidityNet || 0;
-        return totalCollectedLocal - adminCollected - disbursed + liquidityNet;
+        return totalCollectedLocal - disbursed + liquidityNet;
     };
 
     // Arrastre: suma neta desde Enero hasta el mes anterior (mismo año)
@@ -167,7 +167,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj + multasCongeladas.proj;
     const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + totalFines;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCollectedMonth / totalProjectedMonth) * 100, 100) : 0;
-    const netChangeThisMonth = totalCollectedMonth - gestion.coll - monthlyDisbursed + monthlyLiquidityNet;
+    const netChangeThisMonth = totalCollectedMonth - monthlyDisbursed + monthlyLiquidityNet;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
     const CompactMetric = ({ icon: Icon, label, proj, coll, color, paidOff, paidOffAmount }: {
