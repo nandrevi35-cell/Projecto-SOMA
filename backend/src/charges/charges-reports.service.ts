@@ -486,24 +486,30 @@ export class ChargesReportsService {
         `;
 
         // 3. Global Cash Flow up to end of this month
-        // Inflows: All voucher payments (excluding adminFee since that's an expense).
-        // Traspasos internos se suman con el mismo filtro: un traspaso HACIA adminFee no
-        // cuenta (excluido, igual que un pago real de gestión), uno DESDE una cuota de
-        // ahorro (fee/agasajo, nunca adminFee) sí resta -- así la liquidez baja
-        // correctamente cuando ahorro paga gestión, sin cambiar cuando ahorro paga otra
-        // deuda que sí cuenta en liquidez.
+        // Inflows: Todos los pagos de vouchers, incluyendo adminFee (Gestión).
+        // Antes se excluía adminFee porque se consideraba un gasto operativo que no
+        // incrementa el capital del grupo; ahora el criterio cambia: la gestión cobrada
+        // sí entra a caja y debe reflejarse en el Capital Disponible.
+        // Traspasos internos (internal_transfers) también se suman completos -- esto
+        // captura los adminFee saldados mediante la mecánica de liquidación de miembros
+        // suspendidos (settleMemberSavings), que nunca generan un voucher sino solo
+        // un traspaso de tipo adminFee.
         const globalCollectedQuery = `
             SELECT (
                 (SELECT COALESCE(SUM(va.amount), 0)
                  FROM voucher_allocations va
                  JOIN vouchers v ON va.voucher_id = v.id
                  JOIN charges c ON va.charge_id = c.id
-                 WHERE c.group_id = $1 AND c.type != 'adminFee'
+                 WHERE c.group_id = $1
                    AND v.date <= $2)
-                + (SELECT COALESCE(SUM(CASE WHEN to_type != 'adminFee' THEN amount ELSE 0 END), 0)
-                     - COALESCE(SUM(CASE WHEN from_type != 'adminFee' THEN amount ELSE 0 END), 0)
-                   FROM internal_transfers
-                   WHERE group_id = $1 AND date <= $2)
+                + (SELECT COALESCE(SUM(amount), 0)
+                     FROM internal_transfers
+                   WHERE group_id = $1 AND date <= $2 AND to_type IS NOT NULL
+                  )
+                - (SELECT COALESCE(SUM(amount), 0)
+                     FROM internal_transfers
+                   WHERE group_id = $1 AND date <= $2 AND from_type IS NOT NULL
+                  )
             ) as total_collected_all_time
         `;
 
