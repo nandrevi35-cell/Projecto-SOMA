@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateCategoryDto, CreateProfileDto, CreateTransactionDto, LinkGroupDto } from './dto/personal.dto';
+import { CreateCategoryDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, LinkGroupDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
 
 @Controller('personal-management')
@@ -13,6 +13,7 @@ export class PersonalManagementController {
     @Post(':userId/profile') createProfile(@Param('userId') userId: string, @Body() dto: CreateProfileDto) { return this.service.createProfile(userId, dto); }
     @Get(':userId') dashboard(@Param('userId') userId: string, @Query('month') month?: string) { return this.service.getDashboard(userId, month); }
     @Post(':userId/transactions') transaction(@Param('userId') userId: string, @Body() dto: CreateTransactionDto, @CurrentUser() actor: AuthUser) { return this.service.createTransaction(userId, dto, actor.sub); }
+    @Post(':userId/recurrences') recurrence(@Param('userId') userId: string, @Body() dto: CreateRecurrenceDto, @CurrentUser() actor: AuthUser) { return this.service.createRecurrence(userId, dto, actor.sub); }
     @Post(':userId/categories') category(@Param('userId') userId: string, @Body() dto: CreateCategoryDto) { return this.service.createCategory(userId, dto); }
     @Get(':userId/groups') groups(@Param('userId') userId: string) { return this.service.listGroups(userId); }
     @Post(':userId/groups') linkGroup(@Param('userId') userId: string, @Body() dto: LinkGroupDto) { return this.service.linkGroup(userId, dto); }
