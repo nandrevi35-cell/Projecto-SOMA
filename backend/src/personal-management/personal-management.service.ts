@@ -54,7 +54,7 @@ export class PersonalManagementService {
             this.db.query(`SELECT g.id, g.name, l.created_at FROM personal_group_links l JOIN savings_groups g ON g.id = l.group_id WHERE l.user_id = $1 ORDER BY g.name`, [userId]),
             this.db.query(`SELECT r.*, c.name AS category_name FROM personal_recurrences r LEFT JOIN personal_categories c ON c.id = r.category_id WHERE r.user_id = $1 AND r.is_active ORDER BY r.description, r.start_on`, [userId]),
             this.db.query(`SELECT o.*, c.name AS category_name, (o.due_on <= CURRENT_DATE AND (o.remind_after IS NULL OR o.remind_after <= NOW())) AS reminder_due FROM personal_obligations o LEFT JOIN personal_categories c ON c.id = o.category_id WHERE o.user_id = $1 AND o.is_active ORDER BY o.due_on, lower(o.description), o.description`, [userId]),
-            this.db.query(`SELECT l.*, COALESCE(json_agg(json_build_object('id', p.id, 'amount', p.amount, 'paid_on', p.paid_on, 'notes', p.notes) ORDER BY p.paid_on DESC) FILTER (WHERE p.id IS NOT NULL), '[]') AS payments FROM personal_loans l LEFT JOIN personal_loan_payments p ON p.loan_id = l.id WHERE l.user_id = $1 AND l.status = 'active' GROUP BY l.id ORDER BY l.reminder_on NULLS LAST, l.lent_on`, [userId]),
+            this.db.query(`SELECT l.*, (l.reminder_on IS NOT NULL AND l.reminder_on <= CURRENT_DATE) AS reminder_due, COALESCE(json_agg(json_build_object('id', p.id, 'amount', p.amount, 'paid_on', p.paid_on, 'notes', p.notes) ORDER BY p.paid_on DESC) FILTER (WHERE p.id IS NOT NULL), '[]') AS payments FROM personal_loans l LEFT JOIN personal_loan_payments p ON p.loan_id = l.id WHERE l.user_id = $1 AND l.status = 'active' GROUP BY l.id ORDER BY l.reminder_on NULLS LAST, l.lent_on`, [userId]),
             this.db.query(`SELECT description FROM (SELECT description FROM personal_transactions WHERE user_id = $1 UNION SELECT description FROM personal_recurrences WHERE user_id = $1 UNION SELECT description FROM personal_obligations WHERE user_id = $1) d ORDER BY lower(description), description`, [userId]),
         ]);
         const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL`, [userId]);
@@ -162,6 +162,12 @@ export class PersonalManagementService {
             await client.query(`UPDATE personal_loans SET outstanding_amount = $2, status = CASE WHEN $2 = 0 THEN 'paid' ELSE 'active' END, updated_at = NOW() WHERE id = $1`, [loanId, remaining]);
             await client.query('COMMIT'); return { success: true, outstanding_amount: remaining };
         } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    }
+
+    async postponePersonalLoan(userId: string, loanId: string, days: number) {
+        const result = await this.db.query(`UPDATE personal_loans SET reminder_on = CURRENT_DATE + $3::int, updated_at = NOW() WHERE id = $1 AND user_id = $2 AND status = 'active' RETURNING id, reminder_on`, [loanId, userId, days]);
+        if (!result.rowCount) throw new NotFoundException('Préstamo pendiente no encontrado');
+        return result.rows[0];
     }
 
     async listGroups(userId: string) {
