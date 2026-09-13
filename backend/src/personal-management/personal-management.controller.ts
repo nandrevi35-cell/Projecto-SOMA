@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateCategoryDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
+import { CreateCategoryDto, CreateProfileDto, CreateTransactionDto, LinkGroupDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
 
 @Controller('personal-management')
@@ -14,4 +14,8 @@ export class PersonalManagementController {
     @Get(':userId') dashboard(@Param('userId') userId: string, @Query('month') month?: string) { return this.service.getDashboard(userId, month); }
     @Post(':userId/transactions') transaction(@Param('userId') userId: string, @Body() dto: CreateTransactionDto, @CurrentUser() actor: AuthUser) { return this.service.createTransaction(userId, dto, actor.sub); }
     @Post(':userId/categories') category(@Param('userId') userId: string, @Body() dto: CreateCategoryDto) { return this.service.createCategory(userId, dto); }
+    @Get(':userId/groups') groups(@Param('userId') userId: string) { return this.service.listGroups(userId); }
+    @Post(':userId/groups') linkGroup(@Param('userId') userId: string, @Body() dto: LinkGroupDto) { return this.service.linkGroup(userId, dto); }
+    @Post(':userId/groups/:groupId/unlink') unlinkGroup(@Param('userId') userId: string, @Param('groupId') groupId: string) { return this.service.unlinkGroup(userId, groupId); }
+    @Post(':userId/remove') removeProfile(@Param('userId') userId: string) { return this.service.removeProfile(userId); }
 }
