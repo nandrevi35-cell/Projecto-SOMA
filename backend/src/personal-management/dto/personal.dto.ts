@@ -19,3 +19,7 @@ export class CreateCategoryDto {
     @IsString() @IsNotEmpty() @MaxLength(80) name!: string;
     @IsOptional() @IsString() @MaxLength(20) color?: string;
 }
+
+export class LinkGroupDto {
+    @IsString() @IsNotEmpty() groupId!: string;
+}

@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { CreateCategoryDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
+import { LinkGroupDto } from './dto/personal.dto';
+import { ChargesReportsService } from '../charges/charges-reports.service';
 
 const DEFAULT_CATEGORIES = [
     ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
@@ -10,7 +12,7 @@ const DEFAULT_CATEGORIES = [
 
 @Injectable()
 export class PersonalManagementService {
-    constructor(private readonly db: DatabaseService) {}
+    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService) {}
 
     async listProfiles() {
         const result = await this.db.query(`
@@ -45,13 +47,20 @@ export class PersonalManagementService {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.second_name AS last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const [summary, transactions, categories] = await Promise.all([
+        const [summary, transactions, categories, linked] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount ELSE 0 END), 0) AS expense FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND to_char(occurred_on, 'YYYY-MM') = $2`, [userId, period]),
             this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
             this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
+            this.db.query(`SELECT g.id, g.name, l.created_at FROM personal_group_links l JOIN savings_groups g ON g.id = l.group_id WHERE l.user_id = $1 ORDER BY g.name`, [userId]),
         ]);
         const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL`, [userId]);
-        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], balance: Number(profile.rows[0].opening_balance) + Number(total.rows[0].net) }, transactions: transactions.rows, categories: categories.rows };
+        const linkedGroups = await Promise.all(linked.rows.map(async (group) => {
+            const metrics = await this.reports.getMonthlyMetrics(group.id, period);
+            return { ...group, capital_available: metrics.global.availableLiquidity };
+        }));
+        const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
+        const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
+        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
@@ -68,5 +77,30 @@ export class PersonalManagementService {
     async createCategory(userId: string, dto: CreateCategoryDto) {
         const result = await this.db.query(`INSERT INTO personal_categories (user_id, kind, name, color) VALUES ($1,$2,$3,$4) RETURNING *`, [userId, dto.kind, dto.name.trim(), dto.color || '#64748b']);
         return result.rows[0];
+    }
+
+    async listGroups(userId: string) {
+        const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
+        if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+        const result = await this.db.query(`SELECT g.id, g.name, EXISTS(SELECT 1 FROM personal_group_links l WHERE l.user_id = $1 AND l.group_id = g.id) AS linked FROM savings_groups g ORDER BY g.name`, [userId]);
+        return result.rows;
+    }
+
+    async linkGroup(userId: string, dto: LinkGroupDto) {
+        const result = await this.db.query(`INSERT INTO personal_group_links (user_id, group_id) SELECT $1, g.id FROM savings_groups g JOIN personal_profiles p ON p.user_id = $1 WHERE g.id = $2 AND p.is_active ON CONFLICT (user_id, group_id) DO NOTHING RETURNING user_id, group_id`, [userId, dto.groupId]);
+        if (!result.rowCount) throw new BadRequestException('El grupo no existe o la gestión personal no está activa');
+        return { success: true };
+    }
+
+    async unlinkGroup(userId: string, groupId: string) {
+        const result = await this.db.query('DELETE FROM personal_group_links WHERE user_id = $1 AND group_id = $2 RETURNING group_id', [userId, groupId]);
+        if (!result.rowCount) throw new NotFoundException('Vinculación no encontrada');
+        return { success: true };
+    }
+
+    async removeProfile(userId: string) {
+        const result = await this.db.query('UPDATE personal_profiles SET is_active = false, updated_at = NOW() WHERE user_id = $1 AND is_active RETURNING user_id', [userId]);
+        if (!result.rowCount) throw new NotFoundException('Gestión personal no encontrada');
+        return { success: true };
     }
 }
