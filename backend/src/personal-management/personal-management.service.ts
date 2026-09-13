@@ -1,0 +1,70 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
+import { CreateCategoryDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
+
+const DEFAULT_CATEGORIES = [
+    ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
+    ['expense', 'Hogar', '#f59e0b'], ['expense', 'Alimentación', '#ef4444'],
+    ['expense', 'Transporte', '#8b5cf6'], ['expense', 'Servicios', '#0ea5e9'], ['expense', 'Otros', '#64748b'],
+];
+
+@Injectable()
+export class PersonalManagementService {
+    constructor(private readonly db: DatabaseService) {}
+
+    async listProfiles() {
+        const result = await this.db.query(`
+            SELECT u.id, u.first_name, u.last_name, u.telefono, p.opening_balance, p.opening_balance_date,
+              p.created_at, COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE -t.amount END), 0) + p.opening_balance AS balance
+            FROM personal_profiles p JOIN users u ON u.id = p.user_id
+            LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL
+            WHERE p.is_active = true GROUP BY u.id, p.user_id ORDER BY u.first_name, u.last_name`);
+        return result.rows;
+    }
+
+    async createProfile(userId: string, dto: CreateProfileDto) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const user = await client.query('SELECT id FROM users WHERE id = $1', [userId]);
+            if (!user.rowCount) throw new NotFoundException('Usuario no encontrado');
+            const profile = await client.query(`INSERT INTO personal_profiles (user_id, opening_balance, opening_balance_date)
+                VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET is_active = true, updated_at = NOW()
+                RETURNING *`, [userId, dto.openingBalance, dto.openingBalanceDate]);
+            for (const [kind, name, color] of DEFAULT_CATEGORIES) {
+                await client.query(`INSERT INTO personal_categories (user_id, kind, name, color) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, kind, name) DO NOTHING`, [userId, kind, name, color]);
+            }
+            await client.query('COMMIT');
+            return profile.rows[0];
+        } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    }
+
+    async getDashboard(userId: string, month?: string) {
+        const period = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
+        const profile = await this.db.query(`SELECT p.*, u.first_name, u.last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
+        if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+        const [summary, transactions, categories] = await Promise.all([
+            this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount ELSE 0 END), 0) AS expense FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND to_char(occurred_on, 'YYYY-MM') = $2`, [userId, period]),
+            this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
+            this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
+        ]);
+        const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL`, [userId]);
+        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], balance: Number(profile.rows[0].opening_balance) + Number(total.rows[0].net) }, transactions: transactions.rows, categories: categories.rows };
+    }
+
+    async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
+        const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
+        if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+        if (dto.categoryId) {
+            const category = await this.db.query('SELECT 1 FROM personal_categories WHERE id = $1 AND user_id = $2 AND kind = $3', [dto.categoryId, userId, dto.kind]);
+            if (!category.rowCount) throw new BadRequestException('La categoría no corresponde a este usuario o tipo de movimiento');
+        }
+        const result = await this.db.query(`INSERT INTO personal_transactions (user_id, category_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [userId, dto.categoryId || null, dto.kind, dto.amount, dto.occurredOn, dto.description.trim(), dto.notes?.trim() || null, actor]);
+        return result.rows[0];
+    }
+
+    async createCategory(userId: string, dto: CreateCategoryDto) {
+        const result = await this.db.query(`INSERT INTO personal_categories (user_id, kind, name, color) VALUES ($1,$2,$3,$4) RETURNING *`, [userId, dto.kind, dto.name.trim(), dto.color || '#64748b']);
+        return result.rows[0];
+    }
+}

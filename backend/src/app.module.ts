@@ -18,6 +18,7 @@ import { ExtraActivitiesModule } from './extra-activities/extra-activities.modul
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReceiptsModule } from './receipts/receipts.module';
 import { EventsModule } from './events/events.module';
+import { PersonalManagementModule } from './personal-management/personal-management.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 
@@ -36,7 +37,7 @@ import { RolesGuard } from './common/guards/roles.guard';
       signOptions: { expiresIn: '12h' },
     }),
     DatabaseModule,
-    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule, ReceiptsModule, EventsModule,
+    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule, ReceiptsModule, EventsModule, PersonalManagementModule,
   ],
   controllers: [AppController, HealthController],
   providers: [
