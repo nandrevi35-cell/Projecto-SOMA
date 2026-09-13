@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { CreateCategoryDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
-import { LinkGroupDto } from './dto/personal.dto';
+import { CreateRecurrenceDto, LinkGroupDto } from './dto/personal.dto';
 import { ChargesReportsService } from '../charges/charges-reports.service';
 
 const DEFAULT_CATEGORIES = [
@@ -47,11 +47,13 @@ export class PersonalManagementService {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.second_name AS last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const [summary, transactions, categories, linked] = await Promise.all([
+        const [summary, transactions, categories, linked, recurrences, descriptions] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount ELSE 0 END), 0) AS expense FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND to_char(occurred_on, 'YYYY-MM') = $2`, [userId, period]),
             this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
             this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
             this.db.query(`SELECT g.id, g.name, l.created_at FROM personal_group_links l JOIN savings_groups g ON g.id = l.group_id WHERE l.user_id = $1 ORDER BY g.name`, [userId]),
+            this.db.query(`SELECT r.*, c.name AS category_name FROM personal_recurrences r LEFT JOIN personal_categories c ON c.id = r.category_id WHERE r.user_id = $1 AND r.is_active ORDER BY r.description, r.start_on`, [userId]),
+            this.db.query(`SELECT description FROM (SELECT description FROM personal_transactions WHERE user_id = $1 UNION SELECT description FROM personal_recurrences WHERE user_id = $1) d ORDER BY lower(description), description`, [userId]),
         ]);
         const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL`, [userId]);
         const linkedGroups = await Promise.all(linked.rows.map(async (group) => {
@@ -64,7 +66,7 @@ export class PersonalManagementService {
         }));
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
-        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups };
+        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, descriptions: descriptions.rows.map(row => row.description) };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
@@ -80,6 +82,19 @@ export class PersonalManagementService {
 
     async createCategory(userId: string, dto: CreateCategoryDto) {
         const result = await this.db.query(`INSERT INTO personal_categories (user_id, kind, name, color) VALUES ($1,$2,$3,$4) RETURNING *`, [userId, dto.kind, dto.name.trim(), dto.color || '#64748b']);
+        return result.rows[0];
+    }
+
+    async createRecurrence(userId: string, dto: CreateRecurrenceDto, actor: string) {
+        const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
+        if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+        if (dto.frequency === 'weekly' && dto.dayOfWeek === undefined) throw new BadRequestException('Selecciona el día de la semana');
+        if (dto.frequency !== 'weekly' && dto.dayOfMonth === undefined) throw new BadRequestException('Selecciona el día del mes');
+        if (dto.categoryId) {
+            const category = await this.db.query('SELECT 1 FROM personal_categories WHERE id = $1 AND user_id = $2 AND kind = $3', [dto.categoryId, userId, dto.kind]);
+            if (!category.rowCount) throw new BadRequestException('La categoría no corresponde a este usuario o tipo de movimiento');
+        }
+        const result = await this.db.query(`INSERT INTO personal_recurrences (user_id, category_id, kind, frequency, amount, description, start_on, day_of_month, day_of_week, end_on, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [userId, dto.categoryId || null, dto.kind, dto.frequency, dto.amount, dto.description.trim(), dto.startOn, dto.frequency === 'weekly' ? null : dto.dayOfMonth, dto.frequency === 'weekly' ? dto.dayOfWeek : null, dto.endOn || null, actor]);
         return result.rows[0];
     }
 

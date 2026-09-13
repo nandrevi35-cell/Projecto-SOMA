@@ -23,3 +23,15 @@ export class CreateCategoryDto {
 export class LinkGroupDto {
     @IsString() @IsNotEmpty() groupId!: string;
 }
+
+export class CreateRecurrenceDto {
+    @IsIn(['income', 'expense']) kind!: 'income' | 'expense';
+    @IsIn(['weekly', 'monthly', 'yearly']) frequency!: 'weekly' | 'monthly' | 'yearly';
+    @IsNumber() @Min(0.01) amount!: number;
+    @IsDateString() startOn!: string;
+    @IsNumber() @Min(1) @IsOptional() dayOfMonth?: number;
+    @IsNumber() @Min(0) @IsOptional() dayOfWeek?: number;
+    @IsString() @IsNotEmpty() @MaxLength(255) description!: string;
+    @IsOptional() @IsString() categoryId?: string;
+    @IsOptional() @IsDateString() endOn?: string;
+}
