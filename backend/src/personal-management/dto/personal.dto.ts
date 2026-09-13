@@ -50,3 +50,17 @@ export class CreateObligationDto {
 export class PostponeObligationDto {
     @IsNumber() @Min(1) days!: number;
 }
+
+export class CreatePersonalLoanDto {
+    @IsString() @IsNotEmpty() @MaxLength(120) borrowerName!: string;
+    @IsNumber() @Min(0.01) amount!: number;
+    @IsDateString() lentOn!: string;
+    @IsOptional() @IsDateString() reminderOn?: string;
+    @IsOptional() @IsString() @MaxLength(255) description?: string;
+}
+
+export class CreatePersonalLoanPaymentDto {
+    @IsNumber() @Min(0.01) amount!: number;
+    @IsDateString() paidOn!: string;
+    @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}

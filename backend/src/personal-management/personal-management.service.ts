@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
-import { CreateCategoryDto, CreateObligationDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
+import { CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
 import { CreateRecurrenceDto, LinkGroupDto } from './dto/personal.dto';
 import { ChargesReportsService } from '../charges/charges-reports.service';
 
@@ -47,13 +47,14 @@ export class PersonalManagementService {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.second_name AS last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const [summary, transactions, categories, linked, recurrences, obligations, descriptions] = await Promise.all([
+        const [summary, transactions, categories, linked, recurrences, obligations, loans, descriptions] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount ELSE 0 END), 0) AS expense FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND to_char(occurred_on, 'YYYY-MM') = $2`, [userId, period]),
             this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
             this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
             this.db.query(`SELECT g.id, g.name, l.created_at FROM personal_group_links l JOIN savings_groups g ON g.id = l.group_id WHERE l.user_id = $1 ORDER BY g.name`, [userId]),
             this.db.query(`SELECT r.*, c.name AS category_name FROM personal_recurrences r LEFT JOIN personal_categories c ON c.id = r.category_id WHERE r.user_id = $1 AND r.is_active ORDER BY r.description, r.start_on`, [userId]),
             this.db.query(`SELECT o.*, c.name AS category_name, (o.due_on <= CURRENT_DATE AND (o.remind_after IS NULL OR o.remind_after <= NOW())) AS reminder_due FROM personal_obligations o LEFT JOIN personal_categories c ON c.id = o.category_id WHERE o.user_id = $1 AND o.is_active ORDER BY o.due_on, lower(o.description), o.description`, [userId]),
+            this.db.query(`SELECT l.*, COALESCE(json_agg(json_build_object('id', p.id, 'amount', p.amount, 'paid_on', p.paid_on, 'notes', p.notes) ORDER BY p.paid_on DESC) FILTER (WHERE p.id IS NOT NULL), '[]') AS payments FROM personal_loans l LEFT JOIN personal_loan_payments p ON p.loan_id = l.id WHERE l.user_id = $1 AND l.status = 'active' GROUP BY l.id ORDER BY l.reminder_on NULLS LAST, l.lent_on`, [userId]),
             this.db.query(`SELECT description FROM (SELECT description FROM personal_transactions WHERE user_id = $1 UNION SELECT description FROM personal_recurrences WHERE user_id = $1 UNION SELECT description FROM personal_obligations WHERE user_id = $1) d ORDER BY lower(description), description`, [userId]),
         ]);
         const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL`, [userId]);
@@ -67,7 +68,7 @@ export class PersonalManagementService {
         }));
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
-        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, obligations: obligations.rows, descriptions: descriptions.rows.map(row => row.description) };
+        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description) };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
@@ -132,6 +133,35 @@ export class PersonalManagementService {
         const result = await this.db.query(`UPDATE personal_obligations SET remind_after = NOW() + ($3::int * INTERVAL '1 day'), updated_at = NOW() WHERE id = $1 AND user_id = $2 AND is_active RETURNING id, remind_after`, [obligationId, userId, days]);
         if (!result.rowCount) throw new NotFoundException('Pendiente no encontrado');
         return result.rows[0];
+    }
+
+    async createPersonalLoan(userId: string, dto: CreatePersonalLoanDto, actor: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const profile = await client.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
+            if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+            const label = `Préstamo a ${dto.borrowerName.trim()}${dto.description?.trim() ? `: ${dto.description.trim()}` : ''}`;
+            const transaction = await client.query(`INSERT INTO personal_transactions (user_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,'expense',$2,$3,$4,'Capital prestado personalmente',$5) RETURNING id`, [userId, dto.amount, dto.lentOn, label, actor]);
+            const loan = await client.query(`INSERT INTO personal_loans (user_id, borrower_name, description, original_amount, outstanding_amount, lent_on, reminder_on, loan_transaction_id, created_by) VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8) RETURNING *`, [userId, dto.borrowerName.trim(), dto.description?.trim() || null, dto.amount, dto.lentOn, dto.reminderOn || null, transaction.rows[0].id, actor]);
+            await client.query('COMMIT'); return loan.rows[0];
+        } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    }
+
+    async createPersonalLoanPayment(userId: string, loanId: string, dto: CreatePersonalLoanPaymentDto, actor: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const found = await client.query('SELECT * FROM personal_loans WHERE id = $1 AND user_id = $2 AND status = \'active\' FOR UPDATE', [loanId, userId]);
+            if (!found.rowCount) throw new NotFoundException('Préstamo pendiente no encontrado');
+            const loan = found.rows[0];
+            if (Number(dto.amount) > Number(loan.outstanding_amount)) throw new BadRequestException('El abono supera el saldo pendiente');
+            const transaction = await client.query(`INSERT INTO personal_transactions (user_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,'income',$2,$3,$4,$5,$6) RETURNING id`, [userId, dto.amount, dto.paidOn, `Abono de ${loan.borrower_name}`, dto.notes?.trim() || null, actor]);
+            await client.query(`INSERT INTO personal_loan_payments (loan_id, transaction_id, amount, paid_on, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6)`, [loanId, transaction.rows[0].id, dto.amount, dto.paidOn, dto.notes?.trim() || null, actor]);
+            const remaining = Number(loan.outstanding_amount) - Number(dto.amount);
+            await client.query(`UPDATE personal_loans SET outstanding_amount = $2, status = CASE WHEN $2 = 0 THEN 'paid' ELSE 'active' END, updated_at = NOW() WHERE id = $1`, [loanId, remaining]);
+            await client.query('COMMIT'); return { success: true, outstanding_amount: remaining };
+        } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     }
 
     async listGroups(userId: string) {
