@@ -1,0 +1,7 @@
+import { MigrationBuilder } from 'node-pg-migrate';
+export async function up(pgm: MigrationBuilder): Promise<void> {
+  pgm.sql(`CREATE TABLE personal_loans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES personal_profiles(user_id) ON DELETE RESTRICT, borrower_name varchar(120) NOT NULL, description varchar(255), original_amount numeric(12,2) NOT NULL CHECK (original_amount > 0), outstanding_amount numeric(12,2) NOT NULL CHECK (outstanding_amount >= 0), lent_on date NOT NULL, reminder_on date, status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active','paid')), loan_transaction_id uuid NOT NULL REFERENCES personal_transactions(id) ON DELETE RESTRICT, created_by varchar(100) NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`);
+  pgm.sql(`CREATE TABLE personal_loan_payments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), loan_id uuid NOT NULL REFERENCES personal_loans(id) ON DELETE RESTRICT, transaction_id uuid NOT NULL REFERENCES personal_transactions(id) ON DELETE RESTRICT, amount numeric(12,2) NOT NULL CHECK (amount > 0), paid_on date NOT NULL, notes varchar(2000), created_by varchar(100) NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
+  pgm.sql(`CREATE INDEX idx_personal_loans_user_active ON personal_loans(user_id, status, reminder_on)`);
+}
+export async function down(pgm: MigrationBuilder): Promise<void> { pgm.sql('DROP TABLE personal_loan_payments'); pgm.sql('DROP TABLE personal_loans'); }
