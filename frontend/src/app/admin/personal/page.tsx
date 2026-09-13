@@ -20,6 +20,7 @@ export default function PersonalManagementPage() {
     const [openingDate, setOpeningDate] = useState(new Date().toISOString().slice(0, 10));
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
+    const [success, setSuccess] = useState('');
 
     const load = async () => {
         const [profilesRes, usersRes] = await Promise.all([fetch('/api/admin/personal'), fetch('/api/admin/users')]);
@@ -38,7 +39,7 @@ export default function PersonalManagementPage() {
         const res = await fetch(`/api/admin/personal/${selected}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ openingBalance: Number(openingBalance), openingBalanceDate: openingDate }) });
         setSaving(false);
         if (!res.ok) { const body = await res.json().catch(() => ({})); setError(body.message || 'No se pudo habilitar la gestión.'); return; }
-        setOpen(false); await load();
+        setOpen(false); setSuccess('Gestión personal habilitada correctamente.'); await load();
     };
 
     return <div className="min-h-screen bg-[#f8fafc] flex font-sans">
@@ -50,6 +51,7 @@ export default function PersonalManagementPage() {
                     <button onClick={() => setOpen(true)} className="flex gap-2 items-center bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl font-bold shadow-lg"><Plus className="w-5 h-5" />Habilitar gestión</button>
                 </div>
                 <div className="relative mb-6 max-w-md"><Search className="absolute left-3 top-3 w-4 h-4 text-slate-400" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar persona" className="w-full rounded-xl border border-slate-200 pl-10 pr-4 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500" /></div>
+                {success && <div className="mb-5 max-w-md rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{success}</div>}
                 {filtered.length ? <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">{filtered.map(p => <Link href={`/admin/personal/${p.id}`} key={p.id} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:shadow-md transition-shadow">
                     <div className="flex justify-between"><div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">{p.first_name[0]}{p.last_name?.[0]}</div><ArrowRight className="w-5 h-5 text-emerald-600" /></div>
                     <h2 className="mt-4 text-lg font-bold text-slate-800 capitalize">{p.first_name.toLowerCase()} {p.last_name.toLowerCase()}</h2><p className="text-sm text-slate-500">Saldo registrado</p><p className="text-2xl font-bold text-slate-900 mt-1">{money.format(Number(p.balance))}</p>
