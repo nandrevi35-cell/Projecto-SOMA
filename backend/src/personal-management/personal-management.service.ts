@@ -56,7 +56,11 @@ export class PersonalManagementService {
         const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL`, [userId]);
         const linkedGroups = await Promise.all(linked.rows.map(async (group) => {
             const metrics = await this.reports.getMonthlyMetrics(group.id, period);
-            return { ...group, capital_available: metrics.global.availableLiquidity };
+            // El panel de Reportes etiqueta como "Capital disponible" al efectivo físico
+            // (recaudado - prestado - actividades + movimientos). `availableLiquidity`
+            // también suma el saldo pendiente de préstamos y representa patrimonio,
+            // por lo que no debe incorporarse como dinero disponible del administrador.
+            return { ...group, capital_available: metrics.global.physicalCash };
         }));
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
