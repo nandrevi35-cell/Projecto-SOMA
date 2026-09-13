@@ -6,7 +6,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
       category_id uuid REFERENCES personal_categories(id) ON DELETE SET NULL, kind varchar(16) NOT NULL DEFAULT 'expense' CHECK (kind IN ('income','expense')),
       frequency varchar(16) NOT NULL CHECK (frequency IN ('one_time','weekly','monthly','yearly')), amount numeric(12,2) NOT NULL CHECK (amount > 0),
       description varchar(255) NOT NULL, due_on date NOT NULL, day_of_month smallint, day_of_week smallint,
-      remind_after timestamptz, is_active boolean NOT NULL DEFAULT true, created_by uuid, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+      remind_after timestamptz, is_active boolean NOT NULL DEFAULT true, created_by varchar(100), created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
       CHECK (day_of_month IS NULL OR day_of_month BETWEEN 1 AND 31), CHECK (day_of_week IS NULL OR day_of_week BETWEEN 0 AND 6)
     )`);
     pgm.sql(`CREATE TABLE IF NOT EXISTS personal_obligation_payments (
