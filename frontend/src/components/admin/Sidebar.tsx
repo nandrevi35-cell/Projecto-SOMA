@@ -16,7 +16,8 @@ import {
     GripVertical,
     CreditCard,
     Bell,
-    UserMinus
+    UserMinus,
+    NotebookTabs
 } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -241,6 +242,13 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                 active={pathname === '/admin/groups'}
                                 collapsed={collapsed}
                                 onClick={() => router.push('/admin/groups')}
+                            />
+                            <NavItem
+                                icon={NotebookTabs}
+                                label="Gestión personal"
+                                active={pathname.startsWith('/admin/personal')}
+                                collapsed={collapsed}
+                                onClick={() => router.push('/admin/personal')}
                             />
                         </>
                     )}
