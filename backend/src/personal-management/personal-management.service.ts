@@ -18,7 +18,9 @@ export class PersonalManagementService {
               p.created_at, COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE -t.amount END), 0) + p.opening_balance AS balance
             FROM personal_profiles p JOIN users u ON u.id = p.user_id
             LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL
-            WHERE p.is_active = true GROUP BY u.id, p.user_id ORDER BY u.first_name, u.last_name`);
+            WHERE p.is_active = true
+            GROUP BY u.id, u.first_name, u.second_name, u.telefono, p.user_id, p.opening_balance, p.opening_balance_date, p.created_at
+            ORDER BY u.first_name, u.second_name`);
         return result.rows;
     }
 
