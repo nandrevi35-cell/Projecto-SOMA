@@ -35,3 +35,18 @@ export class CreateRecurrenceDto {
     @IsOptional() @IsString() categoryId?: string;
     @IsOptional() @IsDateString() endOn?: string;
 }
+
+export class CreateObligationDto {
+    @IsIn(['income', 'expense']) kind!: 'income' | 'expense';
+    @IsIn(['one_time', 'weekly', 'monthly', 'yearly']) frequency!: 'one_time' | 'weekly' | 'monthly' | 'yearly';
+    @IsNumber() @Min(0.01) amount!: number;
+    @IsDateString() dueOn!: string;
+    @IsNumber() @Min(1) @IsOptional() dayOfMonth?: number;
+    @IsNumber() @Min(0) @IsOptional() dayOfWeek?: number;
+    @IsString() @IsNotEmpty() @MaxLength(255) description!: string;
+    @IsOptional() @IsString() categoryId?: string;
+}
+
+export class PostponeObligationDto {
+    @IsNumber() @Min(1) days!: number;
+}
