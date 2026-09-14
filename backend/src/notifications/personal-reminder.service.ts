@@ -12,6 +12,7 @@ type ReminderCandidate = {
   source_type: 'obligation' | 'loan';
   source_id: string;
   description: string;
+  borrower_name?: string;
   amount: number;
   due_on: string;
   outstanding_amount?: number;
@@ -36,7 +37,7 @@ export class PersonalReminderService {
   async sendDueReminders(): Promise<number> {
     const candidates = await this.db.query(`
       SELECT p.user_id, u.first_name, u.second_name, u.second_last_name, u.telefono AS phone,
-             'obligation' AS source_type, o.id AS source_id, o.description,
+             'obligation' AS source_type, o.id AS source_id, o.description, NULL::text AS borrower_name,
              o.amount, o.due_on::text AS due_on
       FROM personal_obligations o
       JOIN personal_profiles p ON p.user_id = o.user_id AND p.is_active
@@ -45,7 +46,7 @@ export class PersonalReminderService {
         AND (o.remind_after IS NULL OR o.remind_after <= NOW()) AND NULLIF(TRIM(u.telefono), '') IS NOT NULL
       UNION ALL
       SELECT p.user_id, u.first_name, u.second_name, u.second_last_name, u.telefono AS phone,
-             'loan' AS source_type, l.id AS source_id,
+             'loan' AS source_type, l.id AS source_id, l.borrower_name,
              COALESCE(NULLIF(TRIM(l.description), ''), 'Préstamo a ' || l.borrower_name) AS description,
              l.outstanding_amount AS amount, l.reminder_on::text AS due_on
       FROM personal_loans l
@@ -70,7 +71,7 @@ export class PersonalReminderService {
       const amount = Number(row.amount).toFixed(2);
       const date = new Date(row.due_on).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' });
       const message = row.source_type === 'loan'
-        ? `Hola ${ownerName}. Recordatorio de cobro: ${row.description} tiene $${amount} pendiente por cobrar. Fecha de recordatorio: ${date}. Revisa SOMA para registrar abonos.`
+        ? `Hola ${ownerName}. Recordatorio de cobro. Debes cobrarle a: ${row.borrower_name || 'la persona registrada'}. Concepto: ${row.description}. Saldo pendiente: $${amount}. Recordatorio: ${date}. Revisa SOMA para registrar abonos.`
         : `Hola ${ownerName}. Tienes un pago pendiente: ${row.description} por $${amount}. Vencimiento: ${date}. Confírmalo en SOMA cuando lo hayas realizado.`;
 
       const log = await this.db.query(`
