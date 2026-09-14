@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ArrowRight, Plus, Search, UserRound, Wallet } from 'lucide-react';
 import AdminSidebar from '@/components/admin/Sidebar';
 
-type User = { id: string; first_name: string; last_name: string; telefono?: string };
+type User = { id: string; first_name: string; last_name: string; second_last_name?: string; telefono?: string };
 type Profile = User & { opening_balance: string; opening_balance_date: string; balance: string };
 const money = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' });
 
@@ -30,7 +30,8 @@ export default function PersonalManagementPage() {
     useEffect(() => { load(); }, []);
     const enabled = new Set(profiles.map(p => p.id));
     const available = users.filter(u => !enabled.has(u.id));
-    const filtered = useMemo(() => profiles.filter(p => `${p.first_name} ${p.last_name}`.toLowerCase().includes(search.toLowerCase())), [profiles, search]);
+    const fullName = (person: User) => [person.first_name, person.last_name, person.second_last_name].filter(Boolean).join(' ');
+    const filtered = useMemo(() => profiles.filter(p => fullName(p).toLowerCase().includes(search.toLowerCase())), [profiles, search]);
 
     const enable = async (event: FormEvent) => {
         event.preventDefault(); setError('');
@@ -54,12 +55,12 @@ export default function PersonalManagementPage() {
                 {success && <div className="mb-5 max-w-md rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{success}</div>}
                 {filtered.length ? <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">{filtered.map(p => <Link href={`/admin/personal/${p.id}`} key={p.id} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:shadow-md transition-shadow">
                     <div className="flex justify-between"><div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">{p.first_name[0]}{p.last_name?.[0]}</div><ArrowRight className="w-5 h-5 text-emerald-600" /></div>
-                    <h2 className="mt-4 text-lg font-bold text-slate-800 capitalize">{p.first_name.toLowerCase()} {p.last_name.toLowerCase()}</h2><p className="text-sm text-slate-500">Saldo registrado</p><p className="text-2xl font-bold text-slate-900 mt-1">{money.format(Number(p.balance))}</p>
+                    <h2 className="mt-4 text-lg font-bold text-slate-800 capitalize">{fullName(p).toLowerCase()}</h2><p className="text-sm text-slate-500">Saldo registrado</p><p className="text-2xl font-bold text-slate-900 mt-1">{money.format(Number(p.balance))}</p>
                 </Link>)}</div> : <div className="bg-white border border-slate-200 rounded-2xl py-20 text-center"><Wallet className="w-10 h-10 text-slate-300 mx-auto mb-3" /><h2 className="font-bold text-slate-800">No hay gestiones personales activas</h2><p className="text-slate-500 text-sm mt-1">Habilita la primera desde los usuarios existentes de SOMA.</p></div>}
             </div>
         </main>
         {open && <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"><form onSubmit={enable} className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md"><h2 className="font-bold text-xl text-slate-800">Habilitar gestión personal</h2><p className="text-sm text-slate-500 mt-1">Se creará un perfil ligado al usuario existente.</p>
-            <label className="block text-sm font-medium text-slate-700 mt-5">Persona<select required value={selected} onChange={e => setSelected(e.target.value)} className="mt-1 w-full border rounded-xl p-2.5"><option value="">Seleccionar usuario</option>{available.map(u => <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>)}</select></label>
+            <label className="block text-sm font-medium text-slate-700 mt-5">Persona<select required value={selected} onChange={e => setSelected(e.target.value)} className="mt-1 w-full border rounded-xl p-2.5"><option value="">Seleccionar usuario</option>{available.map(u => <option key={u.id} value={u.id}>{fullName(u)}</option>)}</select></label>
             <div className="grid grid-cols-2 gap-3 mt-4"><label className="text-sm font-medium text-slate-700">Saldo inicial<input type="number" step="0.01" value={openingBalance} onChange={e => setOpeningBalance(e.target.value)} className="mt-1 w-full border rounded-xl p-2.5" /></label><label className="text-sm font-medium text-slate-700">Fecha inicial<input required type="date" value={openingDate} onChange={e => setOpeningDate(e.target.value)} className="mt-1 w-full border rounded-xl p-2.5" /></label></div>
             {error && <p className="text-sm text-red-600 mt-3">{error}</p>}<div className="flex justify-end gap-3 mt-6"><button type="button" onClick={() => setOpen(false)} className="px-4 py-2 font-medium text-slate-600">Cancelar</button><button disabled={saving} className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold">{saving ? 'Guardando...' : 'Habilitar'}</button></div>
         </form></div>}

@@ -16,12 +16,12 @@ export class PersonalManagementService {
 
     async listProfiles() {
         const result = await this.db.query(`
-            SELECT u.id, u.first_name, u.second_name AS last_name, u.telefono, p.opening_balance, p.opening_balance_date,
+            SELECT u.id, u.first_name, u.second_name AS last_name, u.second_last_name, u.telefono, p.opening_balance, p.opening_balance_date,
               p.created_at, COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE -t.amount END), 0) + p.opening_balance AS balance
             FROM personal_profiles p JOIN users u ON u.id = p.user_id
             LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL
             WHERE p.is_active = true
-            GROUP BY u.id, u.first_name, u.second_name, u.telefono, p.user_id, p.opening_balance, p.opening_balance_date, p.created_at
+            GROUP BY u.id, u.first_name, u.second_name, u.second_last_name, u.telefono, p.user_id, p.opening_balance, p.opening_balance_date, p.created_at
             ORDER BY u.first_name, u.second_name`);
         return result.rows;
     }
@@ -45,7 +45,7 @@ export class PersonalManagementService {
 
     async getDashboard(userId: string, month?: string) {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
-        const profile = await this.db.query(`SELECT p.*, u.first_name, u.second_name AS last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
+        const profile = await this.db.query(`SELECT p.*, u.first_name, u.second_name AS last_name, u.second_last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
         const [summary, transactions, categories, linked, recurrences, obligations, loans, descriptions] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount ELSE 0 END), 0) AS expense FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND to_char(occurred_on, 'YYYY-MM') = $2`, [userId, period]),
