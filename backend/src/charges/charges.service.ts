@@ -341,7 +341,7 @@ export class ChargesService {
         // cargo queda sin allocations y se puede borrar.
         const allocRes = await this.db.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [chargeId]);
         if (allocRes.rows.length > 0) {
-            throw new ConflictException('Este cargo ya tiene un pago registrado -- eliminá el comprobante correspondiente desde Historial antes de borrar el cargo.');
+            throw new ConflictException('Este cargo ya tiene un pago registrado. Elimina el comprobante correspondiente desde Historial antes de borrar el cargo.');
         }
         await this.db.query('DELETE FROM charges WHERE id = $1', [chargeId]);
         return { success: true };

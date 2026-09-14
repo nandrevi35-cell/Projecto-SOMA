@@ -11,6 +11,7 @@ import GestionAnnualModal from './GestionAnnualModal';
 import PrestamosAnnualModal from './PrestamosAnnualModal';
 import ActividadAnnualModal from './ActividadAnnualModal';
 import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -145,21 +146,21 @@ export default function PagosTab({
             const body = await res.json();
             if (!res.ok) {
                 // ej. 404 si alguien más ya lo resolvió o descartó mientras tanto.
-                window.alert(body.message || 'No se pudo reprocesar el comprobante (puede que ya se haya resuelto).');
+                toast.error(body.message || 'No se pudo reprocesar el comprobante; puede que ya se haya resuelto.');
                 setVoucherRefreshTrigger(prev => prev + 1);
                 return;
             }
             if (body.applied) {
-                window.alert('Comprobante aplicado correctamente.');
+                toast.success('Comprobante aplicado correctamente.');
                 if (fetchFees) fetchFees();
                 setVoucherRefreshTrigger(prev => prev + 1);
                 setCollectionsRefresh(prev => prev + 1);
             } else {
-                window.alert(`No se pudo aplicar automáticamente (motivo: ${body.reason}). Sigue disponible para registrar a mano.`);
+                toast.warning(`No se pudo aplicar automáticamente (motivo: ${body.reason}). Sigue disponible para registrar manualmente.`);
             }
         } catch (err) {
             console.error('Failed to reprocess receipt:', err);
-            window.alert('Error al reprocesar el comprobante.');
+            toast.error('Error al reprocesar el comprobante.');
         } finally {
             setReprocessingIntakeId(null);
         }

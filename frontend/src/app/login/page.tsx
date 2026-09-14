@@ -7,10 +7,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { RecoverPasswordModal } from '@/components/auth/RecoverPasswordModal';
 
 const SESSION_END_MESSAGES: Record<string, string> = {
-    timeout: 'Tu sesión se cerró por inactividad. Volvé a ingresar.',
-    expired: 'Tu sesión expiró. Volvé a ingresar para continuar.',
-    session: 'Tu sesión no es válida. Volvé a ingresar.',
-    invalid: 'Tu sesión no es válida. Volvé a ingresar.',
+    timeout: 'Tu sesión se cerró por inactividad. Vuelve a ingresar.',
+    expired: 'Tu sesión expiró. Vuelve a ingresar para continuar.',
+    session: 'Tu sesión no es válida. Vuelve a ingresar.',
+    invalid: 'Tu sesión no es válida. Vuelve a ingresar.',
 };
 
 export default function LoginPage() {
