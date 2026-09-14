@@ -53,7 +53,7 @@ export class PersonalReminderService {
       JOIN users u ON u.id = p.user_id
       WHERE l.status = 'active' AND l.reminder_on IS NOT NULL AND l.reminder_on <= CURRENT_DATE
         AND l.outstanding_amount > 0 AND NULLIF(TRIM(u.telefono), '') IS NOT NULL
-      ORDER BY due_on, lower(description)
+      ORDER BY due_on, description
     `) as { rows: ReminderCandidate[] };
 
     let enqueued = 0;
