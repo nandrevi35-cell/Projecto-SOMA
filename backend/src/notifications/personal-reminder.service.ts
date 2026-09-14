@@ -57,6 +57,7 @@ export class PersonalReminderService {
       ORDER BY due_on, description
     `) as { rows: ReminderCandidate[] };
 
+    const claimedRows: Array<{ row: ReminderCandidate; deliveryId: string }> = [];
     let enqueued = 0;
     for (const row of candidates.rows) {
       const claimed = await this.db.query(`
@@ -67,21 +68,33 @@ export class PersonalReminderService {
       `, [row.user_id, row.source_type, row.source_id]);
       if (!claimed.rows[0]) continue;
 
-      const ownerName = [row.first_name, row.second_name, row.second_last_name].filter(Boolean).join(' ');
-      const amount = Number(row.amount).toFixed(2);
-      const date = new Date(row.due_on).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' });
-      const message = row.source_type === 'loan'
-        ? `Hola ${ownerName}. Recordatorio de cobro. Debes cobrarle a: ${row.borrower_name || 'la persona registrada'}. Concepto: ${row.description}. Saldo pendiente: $${amount}. Recordatorio: ${date}. Revisa SOMA para registrar abonos.`
-        : `Hola ${ownerName}. Tienes un pago pendiente: ${row.description} por $${amount}. Vencimiento: ${date}. Confírmalo en SOMA cuando lo hayas realizado.`;
+      claimedRows.push({ row, deliveryId: claimed.rows[0].id });
+    }
+
+    const byOwner = new Map<string, Array<{ row: ReminderCandidate; deliveryId: string }>>();
+    for (const item of claimedRows) byOwner.set(item.row.user_id, [...(byOwner.get(item.row.user_id) || []), item]);
+    for (const items of byOwner.values()) {
+      const first = items[0].row;
+      const ownerName = [first.first_name, first.second_name, first.second_last_name].filter(Boolean).join(' ');
+      const loanItems = items.filter(item => item.row.source_type === 'loan');
+      const obligationItems = items.filter(item => item.row.source_type === 'obligation');
+      const lines = [
+        ...loanItems.map(({ row }) => `• Cobrar a: ${row.borrower_name || 'persona registrada'} | ${row.description} | Saldo: $${Number(row.amount).toFixed(2)}`),
+        ...obligationItems.map(({ row }) => `• Pagar: ${row.description} | $${Number(row.amount).toFixed(2)} | Vence: ${new Date(row.due_on).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' })}`),
+      ];
+      const total = loanItems.reduce((sum, item) => sum + Number(item.row.amount), 0);
+      const message = loanItems.length
+        ? `Hola ${ownerName}. Tienes ${loanItems.length} valor(es) pendiente(s) por cobrar:\n${lines.join('\n')}\nTotal por cobrar: $${total.toFixed(2)}. Revisa SOMA para registrar abonos.`
+        : `Hola ${ownerName}. Tienes pagos pendientes:\n${lines.join('\n')}\nRevisa SOMA para confirmarlos cuando los hayas realizado.`;
 
       const log = await this.db.query(`
         INSERT INTO notification_logs (user_id, member_name, phone, category, subtype, message, status)
         VALUES ($1, $2, $3, 'personal_reminder', $4, $5, 'queued') RETURNING id
-      `, [row.user_id, ownerName, row.phone, row.source_type, message]);
+      `, [first.user_id, ownerName, first.phone, 'summary', message]);
       const logId = log.rows[0]?.id;
-      await this.db.query('UPDATE personal_reminder_deliveries SET notification_log_id = $1 WHERE id = $2', [logId, claimed.rows[0].id]);
-      this.queue.enqueue(row.phone, message, async (success, error) => {
-        await this.db.query(`UPDATE personal_reminder_deliveries SET status = $1, sent_at = CASE WHEN $3 THEN NOW() ELSE sent_at END WHERE id = $2`, [success ? 'sent' : 'failed', claimed.rows[0].id, success]);
+      for (const item of items) await this.db.query('UPDATE personal_reminder_deliveries SET notification_log_id = $1 WHERE id = $2', [logId, item.deliveryId]);
+      this.queue.enqueue(first.phone, message, async (success, error) => {
+        for (const item of items) await this.db.query(`UPDATE personal_reminder_deliveries SET status = $1, sent_at = CASE WHEN $3 THEN NOW() ELSE sent_at END WHERE id = $2`, [success ? 'sent' : 'failed', item.deliveryId, success]);
         if (logId) await this.db.query(`UPDATE notification_logs SET status = $1, error = $2, sent_at = CASE WHEN $3 THEN NOW() ELSE sent_at END WHERE id = $4`, [success ? 'sent' : 'failed', error || null, success, logId]);
       });
       enqueued++;
