@@ -11,7 +11,7 @@ interface DismissReceiptModalProps {
 }
 
 // Mismo patrón que el motivo de borrado de voucher (VoucherHistory.tsx, Fase 8E) --
-// reemplaza el window.prompt() nativo (sin estilo, inconsistente con el resto del
+// Reemplaza el diálogo nativo del navegador, inconsistente con el resto del
 // panel) usado antes tanto en PagosTab como en MemberPaymentPanel para descartar un
 // comprobante detectado por error.
 const DISMISS_REASON_OPTIONS = ['Comprobante duplicado', 'Comprobante ilegible', 'No corresponde a este grupo', 'Otro motivo'];

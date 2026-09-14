@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { X, Plus, Trash2, ArrowUpCircle, ArrowDownCircle, Info, Calculator, LayoutList, Users } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
+import ConfirmationModal from '@/components/ui/ConfirmationModal';
 
 interface Movement {
     id: string;
@@ -104,6 +105,7 @@ export default function LiquidityDetailModal({
     const [payingId, setPayingId] = useState<string | null>(null);
     const [payValue, setPayValue] = useState('');
     const [viewMode, setViewMode] = useState<'grouped' | 'flat'>('grouped');
+    const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
     useEffect(() => {
         if (isOpen && groupId) {
@@ -163,15 +165,15 @@ export default function LiquidityDetailModal({
         }
     };
 
-    const handleDelete = async (id: string) => {
-        if (!confirm('¿Estás seguro de eliminar este movimiento?')) return;
-
+    const confirmDelete = async () => {
+        if (!deleteTargetId) return;
         try {
-            const res = await fetch(`/api/admin/groups/liquidity/movements/${id}`, {
+            const res = await fetch(`/api/admin/groups/liquidity/movements/${deleteTargetId}`, {
                 method: 'DELETE'
             });
             if (!res.ok) throw new Error('Failed');
             toast.success('Movimiento eliminado');
+            setDeleteTargetId(null);
             fetchMovements();
             onRefresh?.();
         } catch (err) {
@@ -272,7 +274,7 @@ export default function LiquidityDetailModal({
                             </button>
                         )}
                         <button
-                            onClick={() => handleDelete(m.id)}
+                            onClick={() => setDeleteTargetId(m.id)}
                             className="p-2.5 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all opacity-0 group-hover:opacity-100"
                         >
                             <Trash2 className="w-4 h-4" />
@@ -560,6 +562,7 @@ export default function LiquidityDetailModal({
                     </p>
                 </div>
             </motion.div>
+            <ConfirmationModal isOpen={Boolean(deleteTargetId)} onClose={() => setDeleteTargetId(null)} onConfirm={confirmDelete} type="danger" title="Eliminar movimiento" message="El movimiento se eliminará del cálculo de liquidez del grupo." confirmText="Eliminar movimiento" />
         </div>
     );
 }

@@ -1174,7 +1174,7 @@ export default function SuspensionTab({
                                         {canLink ? `Vinculado con ${linkedMembers.length - 1} más` : 'Sin vínculos'}
                                     </p>
                                     <p className="text-[11px] font-semibold text-slate-400 truncate">
-                                        {canLink ? linkedMembers.map(displayName).join(' · ') : 'Agregá cualquier socio del grupo para cruzar ahorro/deuda'}
+                                        {canLink ? linkedMembers.map(displayName).join(' · ') : 'Agrega cualquier socio del grupo para cruzar ahorro y deuda'}
                                     </p>
                                 </div>
                             </div>

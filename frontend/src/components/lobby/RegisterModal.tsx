@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Smartphone, ArrowRight, X } from 'lucide-react';
 import React from 'react';
+import { toast } from 'sonner';
 
 interface RegisterModalProps {
     show: boolean;
@@ -40,7 +41,7 @@ export const RegisterModal = ({ show, onClose }: RegisterModalProps) => (
                         <p className="text-slate-500 mt-2 text-sm">Ingresa tu número de celular para verificar si tu administrador te ha registrado.</p>
                     </div>
 
-                    <form onSubmit={(e) => { e.preventDefault(); alert("En una implementación real, esto verificaría el número en la base de datos."); }} className="space-y-4">
+                    <form onSubmit={(e) => { e.preventDefault(); toast.info('La verificación de este número todavía no está disponible.'); }} className="space-y-4">
                         <div>
                             <label className="block text-sm font-medium text-slate-700 mb-1">Número de Celular</label>
                             <div className="relative">

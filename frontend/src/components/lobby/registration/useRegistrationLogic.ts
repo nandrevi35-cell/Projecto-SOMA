@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { validarCedula, validarNombre, validarTelefono, validarEmail } from '@/utils/validation';
+import { toast } from 'sonner';
 
 export const useRegistrationLogic = () => {
     // Form State
@@ -140,11 +141,11 @@ export const useRegistrationLogic = () => {
                 if (result.success) {
                     setIsSuccess(true);
                 } else {
-                    alert(result.message || "Error al registrar");
+                    toast.error(result.message || 'Error al registrar');
                 }
             } catch (error) {
                 console.error("Registration error:", error);
-                alert("Error de conexión con el servidor");
+                toast.error('Error de conexión con el servidor');
             }
         }
     };

@@ -172,7 +172,7 @@ export default function ReceiptReviewPage() {
                     <h2 className="text-sm font-semibold text-slate-700 mb-1">Calibración de la autonomía · últimos {calibration.windowDays} días</h2>
                     <p className="text-xs text-slate-500 mb-4 max-w-3xl">
                         Cuánto trabajo ahorra el registro automático y qué tan confiable es. La <span className="font-medium">exactitud</span> compara,
-                        en los pagos que resolviste a mano, la propuesta que la máquina tenía contra lo que vos terminaste asignando.
+                        en los pagos que resolviste manualmente, la propuesta del sistema frente a lo que finalmente asignaste.
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="rounded-xl bg-slate-50 px-4 py-3">
