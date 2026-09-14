@@ -42,7 +42,10 @@ export class PersonalReminderService {
       FROM personal_obligations o
       JOIN personal_profiles p ON p.user_id = o.user_id AND p.is_active
       JOIN users u ON u.id = p.user_id
-      WHERE o.is_active AND o.kind = 'expense' AND o.due_on <= CURRENT_DATE
+      WHERE o.is_active AND o.kind = 'expense'
+        AND (o.due_on <= CURRENT_DATE OR (EXTRACT(DAY FROM CURRENT_DATE) = 1
+          AND o.due_on >= date_trunc('month', CURRENT_DATE)::date
+          AND o.due_on < (date_trunc('month', CURRENT_DATE) + INTERVAL '1 month')::date))
         AND (o.remind_after IS NULL OR o.remind_after <= NOW()) AND NULLIF(TRIM(u.telefono), '') IS NOT NULL
       UNION ALL
       SELECT p.user_id, u.first_name, u.second_name, u.second_last_name, u.telefono AS phone,
@@ -83,9 +86,12 @@ export class PersonalReminderService {
         ...obligationItems.map(({ row }) => `• Pagar: ${row.description} | $${Number(row.amount).toFixed(2)} | Vence: ${new Date(row.due_on).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' })}`),
       ];
       const total = loanItems.reduce((sum, item) => sum + Number(item.row.amount), 0);
-      const message = loanItems.length
-        ? `Hola ${ownerName}. Tienes ${loanItems.length} valor(es) pendiente(s) por cobrar:\n${lines.join('\n')}\nTotal por cobrar: $${total.toFixed(2)}. Revisa SOMA para registrar abonos.`
-        : `Hola ${ownerName}. Tienes pagos pendientes:\n${lines.join('\n')}\nRevisa SOMA para confirmarlos cuando los hayas realizado.`;
+      const payableTotal = obligationItems.reduce((sum, item) => sum + Number(item.row.amount), 0);
+      const message = loanItems.length && obligationItems.length
+        ? `Hola ${ownerName}. Resumen de gestión personal:\n\nValores por cobrar:\n${lines.slice(0, loanItems.length).join('\n')}\nTotal por cobrar: $${total.toFixed(2)}.\n\nPagos pendientes:\n${lines.slice(loanItems.length).join('\n')}\nTotal por pagar: $${payableTotal.toFixed(2)}.\n\nRevisa SOMA para registrar abonos y confirmar pagos.`
+        : loanItems.length
+          ? `Hola ${ownerName}. Tienes ${loanItems.length} valor(es) pendiente(s) por cobrar:\n${lines.join('\n')}\nTotal por cobrar: $${total.toFixed(2)}. Revisa SOMA para registrar abonos.`
+          : `Hola ${ownerName}. Tienes ${obligationItems.length} pago(s) pendiente(s):\n${lines.join('\n')}\nTotal por pagar: $${payableTotal.toFixed(2)}. Revisa SOMA para confirmarlos cuando los hayas realizado.`;
 
       const log = await this.db.query(`
         INSERT INTO notification_logs (user_id, member_name, phone, category, subtype, message, status)
