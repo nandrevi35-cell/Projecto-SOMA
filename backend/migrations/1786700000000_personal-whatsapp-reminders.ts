@@ -4,7 +4,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
   pgm.sql(`
     ALTER TABLE notification_logs DROP CONSTRAINT IF EXISTS notification_logs_category_check;
     ALTER TABLE notification_logs ADD CONSTRAINT notification_logs_category_check
-      CHECK (category IN ('payment_reminder', 'fine_notice', 'custom', 'personal_reminder'));
+      CHECK (category IN ('payment_reminder', 'fine_notice', 'custom', 'personal_reminder', 'consolidated', 'loan_disbursed', 'receipt_status'));
 
     CREATE TABLE IF NOT EXISTS personal_reminder_deliveries (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -29,6 +29,6 @@ export async function down(pgm: MigrationBuilder): Promise<void> {
     DROP TABLE IF EXISTS personal_reminder_deliveries;
     ALTER TABLE notification_logs DROP CONSTRAINT IF EXISTS notification_logs_category_check;
     ALTER TABLE notification_logs ADD CONSTRAINT notification_logs_category_check
-      CHECK (category IN ('payment_reminder', 'fine_notice', 'custom'));
+      CHECK (category IN ('payment_reminder', 'fine_notice', 'custom', 'consolidated', 'loan_disbursed', 'receipt_status'));
   `);
 }
