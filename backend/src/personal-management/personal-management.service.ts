@@ -155,12 +155,19 @@ export class PersonalManagementService {
             const found = await client.query('SELECT * FROM personal_loans WHERE id = $1 AND user_id = $2 AND status = \'active\' FOR UPDATE', [loanId, userId]);
             if (!found.rowCount) throw new NotFoundException('Préstamo pendiente no encontrado');
             const loan = found.rows[0];
-            if (Number(dto.amount) > Number(loan.outstanding_amount)) throw new BadRequestException('El abono supera el saldo pendiente');
-            const transaction = await client.query(`INSERT INTO personal_transactions (user_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,'income',$2,$3,$4,$5,$6) RETURNING id`, [userId, dto.amount, dto.paidOn, `Abono de ${loan.borrower_name}`, dto.notes?.trim() || null, actor]);
-            await client.query(`INSERT INTO personal_loan_payments (loan_id, transaction_id, amount, paid_on, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6)`, [loanId, transaction.rows[0].id, dto.amount, dto.paidOn, dto.notes?.trim() || null, actor]);
-            const remaining = Number(loan.outstanding_amount) - Number(dto.amount);
-            await client.query(`UPDATE personal_loans SET outstanding_amount = $2, status = CASE WHEN $2 = 0 THEN 'paid' ELSE 'active' END, updated_at = NOW() WHERE id = $1`, [loanId, remaining]);
-            await client.query('COMMIT'); return { success: true, outstanding_amount: remaining };
+            const amount = Math.round(Number(dto.amount) * 100) / 100;
+            const outstanding = Math.round(Number(loan.outstanding_amount) * 100) / 100;
+            if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Ingresa un abono válido');
+            if (amount > outstanding) throw new BadRequestException('El abono supera el saldo pendiente');
+            const transaction = await client.query(`INSERT INTO personal_transactions (user_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,'income',$2,$3,$4,$5,$6) RETURNING id`, [userId, amount, dto.paidOn, `Abono de ${loan.borrower_name}`, dto.notes?.trim() || null, actor]);
+            await client.query(`INSERT INTO personal_loan_payments (loan_id, transaction_id, amount, paid_on, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6)`, [loanId, transaction.rows[0].id, amount, dto.paidOn, dto.notes?.trim() || null, actor]);
+            const remaining = Math.round((outstanding - amount) * 100) / 100;
+            // El cast explícito evita que PostgreSQL intente inferir $2 a la vez como
+            // numeric (outstanding_amount) e integer (comparación con 0), que hacía
+            // fallar todos los abonos y revertía la transacción completa.
+            const updated = await client.query(`UPDATE personal_loans SET outstanding_amount = $2::numeric, status = CASE WHEN $2::numeric = 0::numeric THEN 'paid' ELSE 'active' END, updated_at = NOW() WHERE id = $1 RETURNING outstanding_amount, status`, [loanId, remaining]);
+            await client.query('COMMIT');
+            return { success: true, outstanding_amount: Number(updated.rows[0].outstanding_amount), status: updated.rows[0].status };
         } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     }
 
