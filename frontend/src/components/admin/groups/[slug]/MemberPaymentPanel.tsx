@@ -184,10 +184,26 @@ export default function MemberPaymentPanel({
 
         const preAllocations: Record<string, PaymentAllocation> = {};
         proposals.forEach(p => {
-            preAllocations[p.chargeId] = { feeId: p.chargeId, amount: r2(p.amount), maxAmount: r2(p.max) };
+            const fee = fees.find(f => f.id === p.chargeId);
+            const owner = fee ? members.find(m => m.id === fee.user_id) : undefined;
+            const isSuspendedCapital = fee?.type === 'loan_capital' && owner?.status === 'suspended';
+            const displayId = isSuspendedCapital && fee
+                ? `sum-suspended-capital|${fee.user_id}|${currentPeriod}`
+                : p.chargeId;
+            const displayMax = isSuspendedCapital && fee
+                ? r2(fees
+                    .filter(f => f.user_id === fee.user_id && f.type === 'loan_capital' && f.status !== 'paid')
+                    .reduce((sum, f) => sum + Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0)), 0))
+                : r2(p.max);
+            const previous = preAllocations[displayId];
+            preAllocations[displayId] = {
+                feeId: displayId,
+                amount: r2((previous?.amount || 0) + p.amount),
+                maxAmount: displayMax,
+            };
         });
         setAllocations(preAllocations);
-    }, [fees]);
+    }, [fees, members, currentPeriod]);
 
     // Trae (o refresca) la lista completa de comprobantes pendientes de este miembro.
     // Se reusa tanto al abrir el panel como después de confirmar un pago -- volver a
@@ -365,15 +381,21 @@ export default function MemberPaymentPanel({
             memberIds.includes(f.user_id) && f.status !== 'paid'
         );
 
-        // Separate agasajos (y el capital consolidado de Suspensión, que arrastra
-        // igual) de los cargos regulares.
+        // Separamos los valores que se presentan como un saldo móvil del mes actual.
+        // El capital de un socio suspendido no debe seguir apareciendo como una cuota
+        // de agosto/julio: su origen se conserva para auditoría, pero Caja lo cobra
+        // como "Regularización" en el mes que se está trabajando.
         const regularCharges: Fee[] = [];
         const agasajoCharges: Fee[] = [];
         const consolidatedCapitalCharges: Fee[] = [];
+        const suspendedCapitalCharges: Fee[] = [];
 
         pendingFees.forEach(fee => {
+            const owner = members.find(m => m.id === fee.user_id);
             if (fee.type === 'agasajo' || fee.type === 'Agasajo') {
                 agasajoCharges.push(fee);
+            } else if (fee.type === 'loan_capital' && owner?.status === 'suspended') {
+                suspendedCapitalCharges.push(fee);
             } else if (fee.type === 'loan_capital' && fee.notes?.includes('Capital consolidado')) {
                 consolidatedCapitalCharges.push(fee);
             } else {
@@ -457,6 +479,37 @@ export default function MemberPaymentPanel({
                     addChargeToGroup(virtualFee, period, totalFine);
                 }
             });
+        });
+
+        // Regularización de suspendidos: agrupamos TODO el capital pendiente de cada
+        // socio en una única fila del mes actual. No se crean cargos ni se cambia el
+        // período de los cargos originales; al confirmar, la asignación se reparte
+        // internamente contra esos cargos desde el más antiguo.
+        const suspendedCapitalByUser: Record<string, Fee[]> = {};
+        suspendedCapitalCharges.forEach(fee => {
+            if (!suspendedCapitalByUser[fee.user_id]) suspendedCapitalByUser[fee.user_id] = [];
+            suspendedCapitalByUser[fee.user_id].push(fee);
+        });
+        Object.entries(suspendedCapitalByUser).forEach(([userId, userFees]) => {
+            const totalPending = r2(userFees.reduce((sum, fee) =>
+                sum + Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0)), 0));
+            if (totalPending <= 0) return;
+
+            const monthsIncludingCurrent = Math.max(1, 12 - currentTime.getMonth());
+            const monthlyMinimum = r2(totalPending / monthsIncludingCurrent);
+            const virtualFee: Fee = {
+                ...userFees[0],
+                id: `sum-suspended-capital|${userId}|${currentPeriod}`,
+                amount: totalPending.toFixed(2),
+                paid_amount: '0',
+                fine_amount: '0',
+                period: currentPeriod,
+                status: 'pending',
+                notes: 'Regularización de capital suspendido',
+                // Metadato exclusivo de presentación; nunca se envía al backend como cargo.
+                regularizationMinimum: monthlyMinimum,
+            } as Fee;
+            addChargeToGroup(virtualFee, currentPeriod, 0);
         });
 
         // Capital consolidado (Panel de Suspensión, Fase 2): mismo arrastre que
@@ -918,6 +971,8 @@ export default function MemberPaymentPanel({
                                 const isCurrent = period === currentPeriod;
                                 const isPast = period < currentPeriod;
                                 const periodAllocated = charges.reduce((sum, c) => sum + (allocations[c.fee.id]?.amount || 0), 0);
+                                const regularizationMinimum = charges.reduce((sum, c) =>
+                                    sum + Number((c.fee as any).regularizationMinimum || 0), 0);
 
                                 return (
                                     <div key={period} className="border border-slate-200 rounded-xl overflow-hidden">
@@ -931,6 +986,11 @@ export default function MemberPaymentPanel({
                                                 <span className="text-base font-bold text-slate-700">{formatPeriodLabel(period)}</span>
                                                 {isCurrent && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-black">ACTUAL</span>}
                                                 {isPast && <span className="text-[10px] bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-black">VENCIDO</span>}
+                                                {regularizationMinimum > 0 && (
+                                                    <span className="text-[10px] bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-black">
+                                                        MÍNIMO ${regularizationMinimum.toFixed(2)}
+                                                    </span>
+                                                )}
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 {periodAllocated > 0 && (
@@ -947,6 +1007,7 @@ export default function MemberPaymentPanel({
                                                     const isEditing = editingFeeId === charge.fee.id;
                                                     const allocAmount = allocations[charge.fee.id]?.amount || 0;
                                                     const canSelect = isSelected || remaining > 0;
+                                                    const isSuspendedRegularization = charge.fee.id.startsWith('sum-suspended-capital|');
 
                                                     return (
                                                         <div
@@ -966,13 +1027,18 @@ export default function MemberPaymentPanel({
 
                                                             <div className="flex-1 min-w-0" onClick={() => { if (!canSelect) return; toggleAllocation(charge.fee.id, charge.totalWithFine); }}>
                                                                 <div className="flex items-center gap-2.5">
-                                                                    <span className="text-sm font-bold text-slate-700">{getTypeLabel(charge.fee.type)}</span>
+                                                                    <span className="text-sm font-bold text-slate-700">{isSuspendedRegularization ? 'Regularización de capital' : getTypeLabel(charge.fee.type)}</span>
                                                                     {selectedData.familyMembers.length > 1 && (
                                                                         <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded font-bold truncate">
                                                                             {getMemberShortName(charge.member)}
                                                                         </span>
                                                                     )}
                                                                 </div>
+                                                                {isSuspendedRegularization && (
+                                                                    <p className="text-xs font-bold text-violet-600 mt-0.5">
+                                                                        Depósito mínimo del mes: ${Number((charge.fee as any).regularizationMinimum || 0).toFixed(2)}
+                                                                    </p>
+                                                                )}
                                                                 {charge.fine > 0 && (
                                                                     <p className="text-xs font-bold text-rose-500 mt-0.5">+${charge.fine.toFixed(2)} multa</p>
                                                                 )}
@@ -1070,74 +1136,63 @@ export default function MemberPaymentPanel({
                                 }
                                 setIsSubmitting(true);
                                 try {
+                                    const regularizationChargeIds = new Set<string>();
+                                    const chargeItems = Object.values(allocations).flatMap(alloc => {
+                                        if (alloc.feeId.startsWith('sum-agasajo|') || alloc.feeId.startsWith('sum-loan_capital|') || alloc.feeId.startsWith('sum-suspended-capital|')) {
+                                            const [kind, userId, displayPeriod] = alloc.feeId.split('|');
+                                            const isAgasajo = kind === 'sum-agasajo';
+                                            const isSuspendedRegularization = kind === 'sum-suspended-capital';
+                                            const currentMonth = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+                                            const underlying = fees.filter(f => {
+                                                const matchesType = isAgasajo
+                                                    ? (f.type === 'agasajo' || f.type === 'Agasajo')
+                                                    : f.type === 'loan_capital';
+                                                const appearsInDisplayPeriod = isSuspendedRegularization
+                                                    ? true
+                                                    : (f.period === displayPeriod || (displayPeriod === currentPeriod && displayPeriod === currentMonth && f.period <= currentMonth));
+                                                return f.user_id === userId && matchesType && f.status !== 'paid' && appearsInDisplayPeriod;
+                                            }).sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
+
+                                            const distributed = distributeVirtualAllocation(
+                                                alloc.amount,
+                                                underlying.map(f => {
+                                                    const pendingBase = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
+                                                    const fine = isAgasajo
+                                                        ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, groupConfig, currentTime)
+                                                        : 0;
+                                                    return { id: f.id, pendingBase, fine };
+                                                }),
+                                            );
+                                            if (isSuspendedRegularization) distributed.forEach(item => regularizationChargeIds.add(item.id));
+                                            return distributed;
+                                        }
+
+                                        const originalFee = fees.find(f => f.id === alloc.feeId);
+                                        const liveFine = (originalFee?.type !== 'adminFee' && originalFee?.type !== 'loan_capital')
+                                            ? calculateFine(
+                                                getFineBaseAmount(originalFee || { amount: 0, type: 'fee' } as any),
+                                                new Date(originalFee?.due_date || new Date()),
+                                                originalFee?.type || 'fee',
+                                                groupConfig,
+                                                currentTime
+                                            )
+                                            : 0;
+                                        const pendingBase = originalFee
+                                            ? Number(originalFee.amount) - (Number(originalFee.paid_amount || 0) - Number(originalFee.fine_amount || 0))
+                                            : alloc.amount;
+                                        const maxPayable = Math.max(0, pendingBase) + Math.max(0, liveFine);
+                                        const finalAmount = Math.min(alloc.amount, maxPayable);
+                                        const fine = Math.max(0, Math.min(liveFine, finalAmount - Math.max(0, pendingBase)));
+                                        return [{ id: alloc.feeId, amount: finalAmount, fine }];
+                                    });
                                     const payload = {
-                                        charges: Object.values(allocations).flatMap(alloc => {
-                                            if (alloc.feeId.startsWith('sum-agasajo|') || alloc.feeId.startsWith('sum-loan_capital|')) {
-                                                const [kind, userId, displayPeriod] = alloc.feeId.split('|');
-                                                const isAgasajo = kind === 'sum-agasajo';
-                                                const currentMonth = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
-                                                const underlying = fees.filter(f => {
-                                                    const matchesType = isAgasajo
-                                                        ? (f.type === 'agasajo' || f.type === 'Agasajo')
-                                                        : f.type === 'loan_capital';
-                                                    const appearsInDisplayPeriod = f.period === displayPeriod
-                                                        || (displayPeriod === currentPeriod && displayPeriod === currentMonth && f.period <= currentMonth);
-                                                    return f.user_id === userId && matchesType && f.status !== 'paid' && appearsInDisplayPeriod;
-                                                });
-
-                                                return distributeVirtualAllocation(
-                                                    alloc.amount,
-                                                    underlying.map(f => {
-                                                        const pendingBase = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
-                                                        const fine = isAgasajo
-                                                            ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, groupConfig, currentTime)
-                                                            : 0;
-                                                        return { id: f.id, pendingBase, fine };
-                                                    }),
-                                                );
-                                            }
-
-                                            const originalFee = fees.find(f => f.id === alloc.feeId);
-                                            // loan_capital nunca genera multa (mismo criterio que financialUtils.ts checkOverdue).
-                                            const liveFine = (originalFee?.type !== 'adminFee' && originalFee?.type !== 'loan_capital')
-                                                ? calculateFine(
-                                                    getFineBaseAmount(originalFee || { amount: 0, type: 'fee' } as any),
-                                                    new Date(originalFee?.due_date || new Date()),
-                                                    originalFee?.type || 'fee',
-                                                    groupConfig,
-                                                    currentTime
-                                                )
-                                                : 0;
-
-                                            // Defensa final: nunca enviar más que el pendiente real del
-                                            // cargo (base + multa). Para datos válidos alloc.amount ya
-                                            // es <= ese máximo, así que este min es no-op; solo blinda
-                                            // contra cualquier ruta que hubiera sobre-asignado (ej. una
-                                            // propuesta de comprobante mal repartida).
-                                            const pendingBase = originalFee
-                                                ? Number(originalFee.amount) - (Number(originalFee.paid_amount || 0) - Number(originalFee.fine_amount || 0))
-                                                : alloc.amount;
-                                            const maxPayable = Math.max(0, pendingBase) + Math.max(0, liveFine);
-                                            const finalAmount = Math.min(alloc.amount, maxPayable);
-
-                                            // La multa solo cuenta como cobrada si lo asignado supera la
-                                            // base pendiente -- antes se mandaba SIEMPRE la multa viva
-                                            // completa aunque el admin solo hubiera cubierto la base, y el
-                                            // backend la grababa en fine_amount como si se hubiera pagado
-                                            // (el socio quedaba "al día" en los reportes y el WhatsApp de
-                                            // confirmación decía "tu multa quedó saldada" sin ser cierto).
-                                            const fine = Math.max(0, Math.min(liveFine, finalAmount - Math.max(0, pendingBase)));
-
-                                            return [{
-                                                id: alloc.feeId,
-                                                amount: finalAmount,
-                                                fine: fine
-                                            }];
-                                        }),
+                                        charges: chargeItems,
                                         voucherUrl: null, // Stop sending the base64 image
                                         notes: JSON.stringify({
                                             recordedAt: currentTime.toISOString(),
-                                            method: 'manual_allocation'
+                                            method: 'manual_allocation',
+                                            regularizationPeriod: regularizationChargeIds.size > 0 ? currentPeriod : undefined,
+                                            regularizationChargeIds: Array.from(regularizationChargeIds),
                                         }),
                                         paidAt: currentTime.toISOString(),
                                         // OCR Fields
