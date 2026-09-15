@@ -1,4 +1,4 @@
-import { IsArray, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsArray, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 
 export class CreateLoanDto {
     @IsUUID()
@@ -15,8 +15,9 @@ export class CreateLoanDto {
     @Min(0)
     interestRate: number;
 
-    @IsNumber()
+    @IsInt()
     @Min(1)
+    @Max(120)
     termMonths: number;
 
     @IsOptional()
@@ -39,8 +40,9 @@ export class UpdateLoanStatusDto {
 }
 
 export class RestructureLoanDto {
-    @IsNumber()
+    @IsInt()
     @Min(1)
+    @Max(120)
     newTermMonths: number;
 }
 

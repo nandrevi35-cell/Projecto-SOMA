@@ -8,9 +8,10 @@ function makeWhatsApp(overrides: Partial<{ delivered: boolean }> = {}) {
     } as any;
 }
 
-function makeDb(stuckRows: any[] = []) {
+function makeDb(stuckRows: any[] = [], sentCount = 0) {
     return {
         query: jest.fn().mockImplementation((sql: string) => {
+            if (sql.includes('COUNT(*)::int AS count')) return Promise.resolve({ rows: [{ count: sentCount }] });
             if (sql.includes("status = 'queued'")) return Promise.resolve({ rows: stuckRows });
             return Promise.resolve({ rows: [] });
         }),
@@ -86,6 +87,18 @@ describe('NotificationQueueService', () => {
             expect(whatsapp.sendText).not.toHaveBeenCalled();
             const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes("SET status = 'sent'"));
             expect(updateCall[1]).toEqual(['log-1']);
+            expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE personal_reminder_deliveries'), ['log-1']);
+        });
+
+        it('restaura desde la base el total enviado hoy al iniciar', async () => {
+            const whatsapp = makeWhatsApp();
+            const db = makeDb([], 37);
+            const service = new NotificationQueueService(whatsapp, db);
+
+            await service.onApplicationBootstrap();
+
+            expect(db.query).toHaveBeenCalledWith(expect.stringContaining("AT TIME ZONE 'America/Guayaquil'"), [expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)]);
+            expect((service as any).sentToday).toBe(37);
         });
 
         it('si Evolution API NO tiene registro del mensaje, lo reencola de verdad', async () => {

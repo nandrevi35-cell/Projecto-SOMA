@@ -137,6 +137,22 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.strategy).toBe('none');
     });
 
+    it('usa el mes de Ecuador al decidir qué cargos participan en una coincidencia exacta', async () => {
+        // 01-oct 02:00 UTC todavía es 30-sep en Ecuador. El cargo de octubre no debe
+        // desplazar una combinación exacta válida de septiembre.
+        const db = makeDb([
+            charge({ id: 'gestion-septiembre', type: 'adminFee', amount: 0.5, due_date: '2026-09-15' }),
+            charge({ id: 'aporte-septiembre', amount: 20, due_date: '2026-09-15' }),
+            charge({ id: 'aporte-octubre', amount: 20, due_date: '2026-10-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocation('user-1', 'group-1', 20, new Date('2026-10-01T02:00:00Z'));
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.fullyCoveredChargeIds).toEqual(['aporte-septiembre']);
+    });
+
     describe('escenario: un cargo viejo chico no debe "comerse" un pago exacto de otro cargo', () => {
         it('paga completo el aporte del período actual y deja intacto (sin tocar) un gestión viejo pendiente', async () => {
             // Exactamente el caso descrito: gestión de un mes anterior sin pagar ($0.50,

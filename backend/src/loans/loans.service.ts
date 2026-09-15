@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, Logger } from '@nes
 import { DatabaseService } from '../database.service';
 import { roundCents } from '../charges/charges.service';
 import { computeLoanSplit } from '../charges/loan-math';
-import { ecuadorEndOfDayUTC } from '../notifications/fine-utils';
+import { ecuadorEndOfDayUTC, ecuadorYMD } from '../notifications/fine-utils';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builder';
 
@@ -44,15 +44,15 @@ export class LoansService {
             });
 
             for (let i = 1; i <= dto.termMonths; i++) {
-                const paymentDate = new Date(baseDate);
-                paymentDate.setMonth(paymentDate.getMonth() + i); // Next month from simulated date
-
-                const year = paymentDate.getFullYear();
-                const month = String(paymentDate.getMonth() + 1).padStart(2, '0');
+                const base = ecuadorYMD(baseDate);
+                const targetMonth = base.m + i;
+                const year = base.y + Math.floor(targetMonth / 12);
+                const month0 = targetMonth % 12;
+                const month = String(month0 + 1).padStart(2, '0');
                 const period = `${year}-${month}`;
 
                 // Fin de día 15 en hora de Ecuador (no la del proceso Node) -- ver ecuadorEndOfDayUTC.
-                const dueDate = ecuadorEndOfDayUTC(year, paymentDate.getMonth(), 15);
+                const dueDate = ecuadorEndOfDayUTC(year, month0, 15);
 
                 // Mismo formato de notes que antes ("Préstamo <id>") -- varias queries y
                 // el frontend identifican a qué préstamo pertenece un cargo parseando este
@@ -479,15 +479,15 @@ export class LoansService {
 
             for (let i = 1; i <= remainingMonths; i++) {
                 const instalmentNumber = monthsPaid + i;
-                const paymentDate = new Date(loanDate);
-                paymentDate.setMonth(paymentDate.getMonth() + instalmentNumber);
-
-                const year = paymentDate.getFullYear();
-                const month = String(paymentDate.getMonth() + 1).padStart(2, '0');
+                const base = ecuadorYMD(loanDate);
+                const targetMonth = base.m + instalmentNumber;
+                const year = base.y + Math.floor(targetMonth / 12);
+                const month0 = targetMonth % 12;
+                const month = String(month0 + 1).padStart(2, '0');
                 const period = `${year}-${month}`;
 
                 // Fin de día 15 en hora de Ecuador (no la del proceso Node) -- ver ecuadorEndOfDayUTC.
-                const dueDate = ecuadorEndOfDayUTC(year, paymentDate.getMonth(), 15);
+                const dueDate = ecuadorEndOfDayUTC(year, month0, 15);
 
                 // Capital e interés como cargos independientes -- ver createLoan.
                 const chargeQuery = `

@@ -12,6 +12,7 @@ import { NotificationQueueService } from '../notifications/notification-queue.se
 import { HumanizationService } from '../humanization/humanization.service';
 import { AutoApplyService } from './auto-apply.service';
 import { GroupsService } from '../groups/groups.service';
+import { ecuadorPeriodKey } from '../notifications/fine-utils';
 
 // Modo sombra: corre el pipeline completo (OCR -> parseo -> resolución de teléfono ->
 // asignación propuesta) para un comprobante ya ingerido, pero SOLO registra la decisión
@@ -284,8 +285,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             const isEscalation = priorFailures >= 1;
             const subtype = isEscalation ? 'receipt_escalated' : 'receipt_processing_failed';
             const { text, delaySeconds } = this.humanization.getResponse(subtype, { firstName });
-            const now = new Date();
-            const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            const currentPeriodKey = ecuadorPeriodKey();
 
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status, subtype, period)
@@ -328,8 +328,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         }
 
         const message = `⚠️ ${memberName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revísalo en el panel de Pagos.`;
-        const now = new Date();
-        const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const currentPeriodKey = ecuadorPeriodKey();
         for (const phone of adminPhones) {
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status, subtype, period)

@@ -8,6 +8,7 @@ import AdminSidebar from '@/components/admin/Sidebar';
 type User = { id: string; first_name: string; last_name: string; second_last_name?: string; telefono?: string };
 type Profile = User & { opening_balance: string; opening_balance_date: string; balance: string };
 const money = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' });
+const ecuadorToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 export default function PersonalManagementPage() {
     const [collapsed, setCollapsed] = useState(false);
@@ -17,7 +18,7 @@ export default function PersonalManagementPage() {
     const [open, setOpen] = useState(false);
     const [selected, setSelected] = useState('');
     const [openingBalance, setOpeningBalance] = useState('0');
-    const [openingDate, setOpeningDate] = useState(new Date().toISOString().slice(0, 10));
+    const [openingDate, setOpeningDate] = useState(ecuadorToday());
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');

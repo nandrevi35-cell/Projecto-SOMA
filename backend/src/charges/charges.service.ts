@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
-import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorYMD } from '../notifications/fine-utils';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
@@ -521,8 +521,7 @@ export class ChargesService {
 
             const reasonText = reason || 'sin motivo especificado';
             const text = `Hola ${firstName || 'Usuario'}, tu comprobante de $${Number(amount).toFixed(2)} fue eliminado por el administrador. Motivo: ${reasonText}. Tus cargos vuelven a figurar pendientes.`;
-            const now = new Date();
-            const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            const currentPeriodKey = ecuadorPeriodKey();
 
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
@@ -1003,8 +1002,7 @@ export class ChargesService {
             );
             if (perUserRes.rows.length === 0) return;
 
-            const now = new Date();
-            const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            const currentPeriodKey = ecuadorPeriodKey();
 
             for (const row of perUserRes.rows) {
                 const userId = row.user_id as string;

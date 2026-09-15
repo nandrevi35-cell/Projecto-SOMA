@@ -1,11 +1,12 @@
-import { PersonalManagementService } from './personal-management.service';
+import { nextPersonalObligationDueDate, PersonalManagementService } from './personal-management.service';
 
-function makeClient(outstanding = '24.00') {
+function makeClient(outstanding = '24.00', existingRequest = false) {
     const query = jest.fn((sql: string) => {
         if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return Promise.resolve({ rows: [], rowCount: 0 });
         if (sql.includes('FROM personal_loans') && sql.includes('FOR UPDATE')) {
-            return Promise.resolve({ rows: [{ id: 'loan-1', borrower_name: 'María', outstanding_amount: outstanding }], rowCount: 1 });
+            return Promise.resolve({ rows: [{ id: 'loan-1', borrower_name: 'María', outstanding_amount: outstanding, status: 'active', lent_on: '2026-09-01' }], rowCount: 1 });
         }
+        if (sql.includes('FROM personal_loan_payments') && sql.includes('request_id')) return Promise.resolve({ rows: existingRequest ? [{ id: 'payment-1' }] : [], rowCount: existingRequest ? 1 : 0 });
         if (sql.includes('INSERT INTO personal_transactions')) return Promise.resolve({ rows: [{ id: 'tx-1' }], rowCount: 1 });
         if (sql.includes('INSERT INTO personal_loan_payments')) return Promise.resolve({ rows: [], rowCount: 1 });
         if (sql.includes('UPDATE personal_loans')) {
@@ -32,7 +33,7 @@ describe('PersonalManagementService.createPersonalLoanPayment', () => {
         });
 
         expect(client.query).toHaveBeenCalledWith(expect.stringContaining('FOR UPDATE'), ['loan-1', 'user-1']);
-        expect(client.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO personal_loan_payments'), ['loan-1', 'tx-1', 5, '2026-09-14', 'Primer abono', 'admin-1']);
+        expect(client.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO personal_loan_payments'), ['loan-1', 'tx-1', 5, '2026-09-14', 'Primer abono', 'admin-1', null]);
         expect(client.query).toHaveBeenCalledWith(expect.stringContaining('$2::numeric = 0::numeric'), ['loan-1', 19]);
         expect(client.query).toHaveBeenCalledWith('COMMIT');
     });
@@ -56,5 +57,29 @@ describe('PersonalManagementService.createPersonalLoanPayment', () => {
         expect(client.query).toHaveBeenCalledWith('ROLLBACK');
         expect(client.query.mock.calls.some(([sql]: [string]) => sql.includes('INSERT INTO personal_transactions'))).toBe(false);
         expect(client.release).toHaveBeenCalled();
+    });
+
+    it('ignora de forma idempotente el reintento del mismo abono', async () => {
+        const client = makeClient('19.00', true);
+        const service = new PersonalManagementService({ getClient: jest.fn().mockResolvedValue(client) } as any, {} as any);
+
+        await expect(service.createPersonalLoanPayment('user-1', 'loan-1', { ...payment, requestId: '36d7bf1a-1e1e-4ae8-a608-90b75bbaaaa1' }, 'admin-1')).resolves.toEqual({
+            success: true, outstanding_amount: 19, status: 'active', duplicate: true,
+        });
+
+        expect(client.query.mock.calls.some(([sql]: [string]) => sql.includes('INSERT INTO personal_transactions'))).toBe(false);
+        expect(client.query).toHaveBeenCalledWith('COMMIT');
+    });
+});
+
+describe('nextPersonalObligationDueDate', () => {
+    it('mantiene el día 31 al pasar por un mes corto', () => {
+        expect(nextPersonalObligationDueDate('2026-01-31', 'monthly', 31)).toBe('2026-02-28');
+        expect(nextPersonalObligationDueDate('2026-02-28', 'monthly', 31)).toBe('2026-03-31');
+    });
+
+    it('maneja frecuencia semanal y el 29 de febrero anual', () => {
+        expect(nextPersonalObligationDueDate('2026-09-28', 'weekly')).toBe('2026-10-05');
+        expect(nextPersonalObligationDueDate('2024-02-29', 'yearly', 29)).toBe('2025-02-28');
     });
 });

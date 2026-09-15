@@ -86,6 +86,11 @@ export const ecuadorYMD = (d: Date): { y: number; m: number; day: number } => {
     return { y: get('year'), m: get('month') - 1, day: get('day') };
 };
 
+export const ecuadorPeriodKey = (d: Date = new Date()): string => {
+    const { y, m } = ecuadorYMD(d);
+    return `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
 export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
     if (charge.status !== 'pending' && charge.status !== 'partial') return false;
     if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine' || charge.type === 'loan_capital') return false;

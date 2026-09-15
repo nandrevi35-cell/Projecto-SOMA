@@ -3,12 +3,36 @@ import { DatabaseService } from '../database.service';
 import { CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
 import { CreateRecurrenceDto, LinkGroupDto } from './dto/personal.dto';
 import { ChargesReportsService } from '../charges/charges-reports.service';
+import { ecuadorYMD } from '../notifications/fine-utils';
 
 const DEFAULT_CATEGORIES = [
     ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
     ['expense', 'Hogar', '#f59e0b'], ['expense', 'Alimentación', '#ef4444'],
     ['expense', 'Transporte', '#8b5cf6'], ['expense', 'Servicios', '#0ea5e9'], ['expense', 'Otros', '#64748b'],
 ];
+
+export function nextPersonalObligationDueDate(dueOn: string | Date, frequency: string, preferredDay?: number | null): string {
+    const raw = dueOn instanceof Date ? dueOn.toISOString().slice(0, 10) : String(dueOn).slice(0, 10);
+    const [year, month, day] = raw.split('-').map(Number);
+    if (frequency === 'weekly') {
+        const next = new Date(Date.UTC(year, month - 1, day + 7));
+        return next.toISOString().slice(0, 10);
+    }
+    const targetYear = frequency === 'yearly' ? year + 1 : month === 12 ? year + 1 : year;
+    const targetMonth = frequency === 'yearly' ? month : month === 12 ? 1 : month + 1;
+    const requestedDay = Math.max(1, Math.min(31, Number(preferredDay || day)));
+    const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+    return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(Math.min(requestedDay, lastDay)).padStart(2, '0')}`;
+}
+
+function ecuadorDateKey(now = new Date()): string {
+    const ec = ecuadorYMD(now);
+    return `${ec.y}-${String(ec.m + 1).padStart(2, '0')}-${String(ec.day).padStart(2, '0')}`;
+}
+
+function rejectFutureDate(value: string, label: string): void {
+    if (value.slice(0, 10) > ecuadorDateKey()) throw new BadRequestException(`${label} no puede estar en el futuro`);
+}
 
 @Injectable()
 export class PersonalManagementService {
@@ -20,6 +44,7 @@ export class PersonalManagementService {
               p.created_at, COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE -t.amount END), 0) + p.opening_balance AS balance
             FROM personal_profiles p JOIN users u ON u.id = p.user_id
             LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL
+              AND t.occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date
             WHERE p.is_active = true
             GROUP BY u.id, u.first_name, u.second_name, u.second_last_name, u.telefono, p.user_id, p.opening_balance, p.opening_balance_date, p.created_at
             ORDER BY u.first_name, u.second_name`);
@@ -27,13 +52,16 @@ export class PersonalManagementService {
     }
 
     async createProfile(userId: string, dto: CreateProfileDto) {
+        rejectFutureDate(dto.openingBalanceDate, 'La fecha inicial');
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
             const user = await client.query('SELECT id FROM users WHERE id = $1', [userId]);
             if (!user.rowCount) throw new NotFoundException('Usuario no encontrado');
             const profile = await client.query(`INSERT INTO personal_profiles (user_id, opening_balance, opening_balance_date)
-                VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET is_active = true, updated_at = NOW()
+                VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE
+                SET opening_balance = EXCLUDED.opening_balance, opening_balance_date = EXCLUDED.opening_balance_date,
+                    is_active = true, updated_at = NOW()
                 RETURNING *`, [userId, dto.openingBalance, dto.openingBalanceDate]);
             for (const [kind, name, color] of DEFAULT_CATEGORIES) {
                 await client.query(`INSERT INTO personal_categories (user_id, kind, name, color) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, kind, name) DO NOTHING`, [userId, kind, name, color]);
@@ -44,7 +72,9 @@ export class PersonalManagementService {
     }
 
     async getDashboard(userId: string, month?: string) {
-        const period = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
+        const ec = ecuadorYMD(new Date());
+        const currentPeriod = `${ec.y}-${String(ec.m + 1).padStart(2, '0')}`;
+        const period = month && /^\d{4}-\d{2}$/.test(month) ? month : currentPeriod;
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.second_name AS last_name, u.second_last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
         const [summary, transactions, categories, linked, recurrences, obligations, loans, descriptions] = await Promise.all([
@@ -57,7 +87,7 @@ export class PersonalManagementService {
             this.db.query(`SELECT l.*, ((EXTRACT(DAY FROM (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date) IN (10,20) OR (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date = (date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date) + INTERVAL '1 month - 1 day')::date) AND (l.reminder_on IS NULL OR l.reminder_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date)) AS reminder_due, COALESCE(json_agg(json_build_object('id', p.id, 'amount', p.amount, 'paid_on', p.paid_on, 'notes', p.notes) ORDER BY p.paid_on DESC) FILTER (WHERE p.id IS NOT NULL), '[]') AS payments FROM personal_loans l LEFT JOIN personal_loan_payments p ON p.loan_id = l.id WHERE l.user_id = $1 AND l.status = 'active' GROUP BY l.id ORDER BY l.reminder_on NULLS LAST, l.lent_on`, [userId]),
             this.db.query(`SELECT description FROM (SELECT description FROM personal_transactions WHERE user_id = $1 UNION SELECT description FROM personal_recurrences WHERE user_id = $1 UNION SELECT description FROM personal_obligations WHERE user_id = $1) d ORDER BY lower(description), description`, [userId]),
         ]);
-        const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL`, [userId]);
+        const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date`, [userId]);
         const linkedGroups = await Promise.all(linked.rows.map(async (group) => {
             const metrics = await this.reports.getMonthlyMetrics(group.id, period);
             // El panel de Reportes etiqueta como "Capital disponible" al efectivo físico
@@ -72,6 +102,7 @@ export class PersonalManagementService {
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
+        rejectFutureDate(dto.occurredOn, 'La fecha del movimiento');
         const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
         if (dto.categoryId) {
@@ -103,6 +134,7 @@ export class PersonalManagementService {
     async createObligation(userId: string, dto: CreateObligationDto, actor: string) {
         const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+        if (dto.kind !== 'expense') throw new BadRequestException('Un pendiente representa un valor por pagar');
         if (dto.frequency === 'weekly' && dto.dayOfWeek === undefined) throw new BadRequestException('Selecciona el día de la semana');
         if (['monthly', 'yearly'].includes(dto.frequency) && dto.dayOfMonth === undefined) throw new BadRequestException('Selecciona el día del mes');
         if (dto.categoryId) {
@@ -113,17 +145,21 @@ export class PersonalManagementService {
         return result.rows[0];
     }
 
-    async confirmObligation(userId: string, obligationId: string, actor: string) {
+    async confirmObligation(userId: string, obligationId: string, expectedDueOn: string, actor: string) {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
             const row = await client.query('SELECT * FROM personal_obligations WHERE id = $1 AND user_id = $2 AND is_active FOR UPDATE', [obligationId, userId]);
             if (!row.rowCount) throw new NotFoundException('Pendiente no encontrado');
             const o = row.rows[0];
-            const tx = await client.query(`INSERT INTO personal_transactions (user_id, category_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,$2,$3,$4,CURRENT_DATE,$5,$6,$7) RETURNING id`, [userId, o.category_id, o.kind, o.amount, o.description, `Pago confirmado (${o.due_on})`, actor]);
+            const currentDueOn = o.due_on instanceof Date ? o.due_on.toISOString().slice(0, 10) : String(o.due_on).slice(0, 10);
+            if (currentDueOn !== expectedDueOn.slice(0, 10)) {
+                throw new BadRequestException('Este vencimiento ya fue confirmado o cambió. Actualiza la página.');
+            }
+            const tx = await client.query(`INSERT INTO personal_transactions (user_id, category_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,$2,$3,$4,(CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date,$5,$6,$7) RETURNING id`, [userId, o.category_id, o.kind, o.amount, o.description, `Pago confirmado (${currentDueOn})`, actor]);
             await client.query(`INSERT INTO personal_obligation_payments (obligation_id, transaction_id, due_on, amount) VALUES ($1,$2,$3,$4)`, [o.id, tx.rows[0].id, o.due_on, o.amount]);
             if (o.frequency === 'one_time') await client.query('UPDATE personal_obligations SET is_active = false, updated_at = NOW() WHERE id = $1', [o.id]);
-            else await client.query(`UPDATE personal_obligations SET due_on = CASE WHEN frequency = 'weekly' THEN due_on + INTERVAL '7 days' WHEN frequency = 'monthly' THEN (due_on + INTERVAL '1 month')::date ELSE (due_on + INTERVAL '1 year')::date END, remind_after = NULL, updated_at = NOW() WHERE id = $1`, [o.id]);
+            else await client.query('UPDATE personal_obligations SET due_on = $2::date, remind_after = NULL, updated_at = NOW() WHERE id = $1', [o.id, nextPersonalObligationDueDate(o.due_on, o.frequency, o.day_of_month)]);
             await client.query('COMMIT');
             return { success: true };
         } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
@@ -136,6 +172,7 @@ export class PersonalManagementService {
     }
 
     async createPersonalLoan(userId: string, dto: CreatePersonalLoanDto, actor: string) {
+        rejectFutureDate(dto.lentOn, 'La fecha del préstamo');
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
@@ -152,15 +189,26 @@ export class PersonalManagementService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-            const found = await client.query('SELECT * FROM personal_loans WHERE id = $1 AND user_id = $2 AND status = \'active\' FOR UPDATE', [loanId, userId]);
+            const found = await client.query('SELECT * FROM personal_loans WHERE id = $1 AND user_id = $2 FOR UPDATE', [loanId, userId]);
             if (!found.rowCount) throw new NotFoundException('Préstamo pendiente no encontrado');
             const loan = found.rows[0];
+            if (dto.requestId) {
+                const existing = await client.query('SELECT id FROM personal_loan_payments WHERE loan_id = $1 AND request_id = $2', [loanId, dto.requestId]);
+                if (existing.rowCount) {
+                    await client.query('COMMIT');
+                    return { success: true, outstanding_amount: Number(loan.outstanding_amount), status: loan.status, duplicate: true };
+                }
+            }
+            if (loan.status !== 'active') throw new BadRequestException('Este préstamo ya fue pagado');
+            rejectFutureDate(dto.paidOn, 'La fecha del abono');
+            const lentOn = loan.lent_on instanceof Date ? loan.lent_on.toISOString().slice(0, 10) : String(loan.lent_on).slice(0, 10);
+            if (dto.paidOn.slice(0, 10) < lentOn) throw new BadRequestException('La fecha del abono no puede ser anterior al préstamo');
             const amount = Math.round(Number(dto.amount) * 100) / 100;
             const outstanding = Math.round(Number(loan.outstanding_amount) * 100) / 100;
             if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Ingresa un abono válido');
             if (amount > outstanding) throw new BadRequestException('El abono supera el saldo pendiente');
             const transaction = await client.query(`INSERT INTO personal_transactions (user_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,'income',$2,$3,$4,$5,$6) RETURNING id`, [userId, amount, dto.paidOn, `Abono de ${loan.borrower_name}`, dto.notes?.trim() || null, actor]);
-            await client.query(`INSERT INTO personal_loan_payments (loan_id, transaction_id, amount, paid_on, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6)`, [loanId, transaction.rows[0].id, amount, dto.paidOn, dto.notes?.trim() || null, actor]);
+            await client.query(`INSERT INTO personal_loan_payments (loan_id, transaction_id, amount, paid_on, notes, created_by, request_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [loanId, transaction.rows[0].id, amount, dto.paidOn, dto.notes?.trim() || null, actor, dto.requestId || null]);
             const remaining = Math.round((outstanding - amount) * 100) / 100;
             // El cast explícito evita que PostgreSQL intente inferir $2 a la vez como
             // numeric (outstanding_amount) e integer (comparación con 0), que hacía
@@ -180,13 +228,23 @@ export class PersonalManagementService {
     async listGroups(userId: string) {
         const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const result = await this.db.query(`SELECT g.id, g.name, EXISTS(SELECT 1 FROM personal_group_links l WHERE l.user_id = $1 AND l.group_id = g.id) AS linked FROM savings_groups g ORDER BY g.name`, [userId]);
+        const result = await this.db.query(`SELECT g.id, g.name, (l.user_id = $1) AS linked
+            FROM savings_groups g
+            JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1 AND gm.is_group_admin = true
+            LEFT JOIN personal_group_links l ON l.group_id = g.id
+            WHERE l.user_id IS NULL OR l.user_id = $1
+            ORDER BY g.name`, [userId]);
         return result.rows;
     }
 
     async linkGroup(userId: string, dto: LinkGroupDto) {
-        const result = await this.db.query(`INSERT INTO personal_group_links (user_id, group_id) SELECT $1, g.id FROM savings_groups g JOIN personal_profiles p ON p.user_id = $1 WHERE g.id = $2 AND p.is_active ON CONFLICT (user_id, group_id) DO NOTHING RETURNING user_id, group_id`, [userId, dto.groupId]);
-        if (!result.rowCount) throw new BadRequestException('El grupo no existe o la gestión personal no está activa');
+        const result = await this.db.query(`INSERT INTO personal_group_links (user_id, group_id)
+            SELECT $1, gm.group_id FROM group_members gm
+            JOIN personal_profiles p ON p.user_id = $1 AND p.is_active
+            WHERE gm.group_id = $2 AND gm.user_id = $1 AND gm.is_group_admin = true
+              AND NOT EXISTS (SELECT 1 FROM personal_group_links existing WHERE existing.group_id = $2)
+            ON CONFLICT DO NOTHING RETURNING user_id, group_id`, [userId, dto.groupId]);
+        if (!result.rowCount) throw new BadRequestException('Solo el administrador del grupo puede vincularlo y el capital no puede asignarse a dos personas');
         return { success: true };
     }
 

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
+import { ecuadorEndOfDayUTC, ecuadorYMD } from '../notifications/fine-utils';
 
 @Injectable()
 export class ExtraActivitiesService {
@@ -46,15 +47,18 @@ export class ExtraActivitiesService {
                 const totalDebt = assignment.quantity * assignment.pricePerUnit;
 
                 // Period = first eligible payment month (next month after creation)
-                const firstPayMonth = new Date(baseDate);
-                firstPayMonth.setMonth(firstPayMonth.getMonth() + 1);
-                const period = `${firstPayMonth.getFullYear()}-${String(firstPayMonth.getMonth() + 1).padStart(2, '0')}:ea_${activityId.substring(0, 8)}`;
+                const base = ecuadorYMD(baseDate);
+                const firstMonthIndex = base.m + 1;
+                const firstYear = base.y + Math.floor(firstMonthIndex / 12);
+                const firstMonth0 = firstMonthIndex % 12;
+                const period = `${firstYear}-${String(firstMonth0 + 1).padStart(2, '0')}:ea_${activityId.substring(0, 8)}`;
 
                 // Due date = deadline day of the LAST payment month (baseDate + termMonths)
                 const termMonths = dto.termMonths || 1;
-                const finalMonth = new Date(baseDate);
-                finalMonth.setMonth(finalMonth.getMonth() + termMonths);
-                const dueDate = new Date(finalMonth.getFullYear(), finalMonth.getMonth(), dto.paymentDeadlineDay, 23, 59, 59);
+                const finalMonthIndex = base.m + termMonths;
+                const finalYear = base.y + Math.floor(finalMonthIndex / 12);
+                const finalMonth0 = finalMonthIndex % 12;
+                const dueDate = ecuadorEndOfDayUTC(finalYear, finalMonth0, dto.paymentDeadlineDay);
 
                 // Single charge for the full amount — visible in each month of the window
                 await client.query(
@@ -147,15 +151,18 @@ export class ExtraActivitiesService {
                 const totalDebt = assignment.quantity * assignment.pricePerUnit;
 
                 // Period = first eligible payment month (next month after creation)
-                const firstPayMonth = new Date(baseDate);
-                firstPayMonth.setMonth(firstPayMonth.getMonth() + 1);
-                const period = `${firstPayMonth.getFullYear()}-${String(firstPayMonth.getMonth() + 1).padStart(2, '0')}:ea_${activityId.substring(0, 8)}`;
+                const base = ecuadorYMD(new Date(baseDate));
+                const firstMonthIndex = base.m + 1;
+                const firstYear = base.y + Math.floor(firstMonthIndex / 12);
+                const firstMonth0 = firstMonthIndex % 12;
+                const period = `${firstYear}-${String(firstMonth0 + 1).padStart(2, '0')}:ea_${activityId.substring(0, 8)}`;
 
                 // Due date = deadline day of the LAST payment month
                 const termMonths = dto.termMonths || 1;
-                const finalMonth = new Date(baseDate);
-                finalMonth.setMonth(finalMonth.getMonth() + termMonths);
-                const dueDate = new Date(finalMonth.getFullYear(), finalMonth.getMonth(), dto.paymentDeadlineDay, 23, 59, 59);
+                const finalMonthIndex = base.m + termMonths;
+                const finalYear = base.y + Math.floor(finalMonthIndex / 12);
+                const finalMonth0 = finalMonthIndex % 12;
+                const dueDate = ecuadorEndOfDayUTC(finalYear, finalMonth0, dto.paymentDeadlineDay);
 
                 await client.query(
                     `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
