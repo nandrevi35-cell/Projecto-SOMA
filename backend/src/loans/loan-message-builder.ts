@@ -86,7 +86,7 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
         const pagoUnico = [
             '💵 *Tu pago*',
             `• A pagar: ${money(cuotaMensual)} (capital ${money(capitalPerMonth)} + interés ${money(interestPerMonth)})`,
-            `• Fecha límite: 15/${mm}/${yy} (${periodLabel(first.period)})`,
+            `• Fecha límite: ${first.dueDate ? new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil' }).format(new Date(first.dueDate)) : `15/${mm}/${yy}`} (${periodLabel(first.period)})`,
         ].join('\n');
         return [greeting, detalleUnico, pagoUnico, closing].join('\n\n').trim();
     }
