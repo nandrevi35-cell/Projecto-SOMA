@@ -33,6 +33,11 @@ interface Voucher {
     charge_count: number;
 }
 
+interface VoucherMetadata {
+    regularizationPeriod?: string;
+    regularizationChargeIds?: string[];
+}
+
 interface VoucherHistoryProps {
     groupId: string;
     refreshTrigger: number;
@@ -72,6 +77,25 @@ export default function VoucherHistory({ groupId, refreshTrigger, onVoucherDelet
     // CONCEPTS) -- evita otra copia de la etiqueta/color por concepto, y de paso cubre
     // loan_capital/loan_interest/fine, que el mapeo anterior dejaba sin traducir.
     const getTypeLabel = (type: string) => CONCEPTS[conceptKeyForCharge(type)].label;
+
+    const regularizationMetadata = (voucher: Voucher): VoucherMetadata => {
+        try {
+            const parsed = JSON.parse(voucher.notes || '{}');
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch {
+            return {};
+        }
+    };
+
+    const isRegularizationAllocation = (voucher: Voucher, allocation: VoucherAllocation): boolean =>
+        regularizationMetadata(voucher).regularizationChargeIds?.includes(allocation.charge_id) ?? false;
+
+    const periodLabel = (period?: string): string => {
+        if (!period) return '';
+        const [year, month] = period.split('-');
+        const names = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+        return `${names[Number(month) - 1] || period} ${year || ''}`.trim();
+    };
 
     const filteredVouchers = React.useMemo(() => {
         if (!searchQuery.trim()) return vouchers;
@@ -274,9 +298,13 @@ export default function VoucherHistory({ groupId, refreshTrigger, onVoucherDelet
                                                     <div>
                                                         <p className="text-sm font-bold text-slate-700">{alloc.member_name}</p>
                                                         <p className="text-xs text-slate-500 flex items-center gap-1">
-                                                            <span className="font-semibold text-indigo-600">{getTypeLabel(alloc.charge_type)}</span>
+                                                            <span className="font-semibold text-indigo-600">{isRegularizationAllocation(voucher, alloc) ? 'Regularización de capital' : getTypeLabel(alloc.charge_type)}</span>
                                                             <span>•</span>
-                                                            <span className="font-mono">{alloc.period}</span>
+                                                            <span className={isRegularizationAllocation(voucher, alloc) ? 'font-semibold text-violet-600' : 'font-mono'}>
+                                                                {isRegularizationAllocation(voucher, alloc)
+                                                                    ? `Regularización de ${periodLabel(regularizationMetadata(voucher).regularizationPeriod)}`
+                                                                    : alloc.period}
+                                                            </span>
                                                         </p>
                                                     </div>
                                                 </div>

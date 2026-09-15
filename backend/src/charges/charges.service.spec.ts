@@ -22,6 +22,9 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
         if (sql.includes('SELECT id, amount, date FROM vouchers')) {
             return Promise.resolve({ rows: duplicateVoucherRows });
         }
+        if (sql.includes('JOIN group_members gm')) {
+            return Promise.resolve({ rows: [] });
+        }
         if (sql.includes('INSERT INTO vouchers')) {
             return Promise.resolve({ rows: [{ id: 'voucher-1' }] });
         }
@@ -125,6 +128,30 @@ describe('ChargesService.processBatchPayment', () => {
         // que no rompe aunque la fila no exista (UPDATE sin match no falla).
         const intakeUpdateCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id')) as any[] | undefined;
         expect(intakeUpdateCall).toBeDefined();
+    });
+
+    it('marca como regularización el capital de un socio suspendido sin cambiar el cargo original', async () => {
+        const client = makeClient();
+        client.query.mockImplementation((sql: string) => {
+            if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
+            if (sql.includes('SELECT id, amount, date FROM vouchers')) return Promise.resolve({ rows: [] });
+            if (sql.includes('JOIN group_members gm')) return Promise.resolve({ rows: [{ id: 'charge-1' }] });
+            if (sql.includes('INSERT INTO vouchers')) return Promise.resolve({ rows: [{ id: 'voucher-1' }] });
+            if (sql.includes('FROM charges WHERE id = $1 FOR UPDATE')) return Promise.resolve({ rows: [{
+                group_id: 'group-1', amount: '20.00', paid_amount: '0', fine_amount: '0',
+                type: 'loan_capital', loan_id: 'loan-1', due_date: new Date().toISOString(), period: '2026-07', user_id: 'user-1',
+            }] });
+            if (sql.includes('INSERT INTO voucher_allocations') || sql.includes('UPDATE charges')) return Promise.resolve({ rows: [] });
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+        const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+        await service.processBatchPayment(baseDto({ notes: JSON.stringify({ method: 'auto_apply' }), paidAt: '2026-09-15T15:00:00.000Z' }));
+
+        const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers')) as any[];
+        const metadata = JSON.parse(insertCall[1][2]);
+        expect(metadata.regularizationPeriod).toBe('2026-09');
+        expect(metadata.regularizationChargeIds).toEqual(['charge-1']);
     });
 
     describe('comprobante único (anti-duplicado)', () => {

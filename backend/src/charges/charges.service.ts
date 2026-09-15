@@ -831,6 +831,38 @@ export class ChargesService {
             }
         }
 
+        // Un pago de capital de un socio suspendido puede estar aplicado al cargo
+        // histórico más antiguo (para conservar el saldo y la auditoría correctos),
+        // pero se debe presentar como regularización del mes en que se recibió. Se
+        // guarda ese metadato en el voucher, sin alterar periodos ni cargos.
+        const suspendedCapitalRes = await client.query(
+            `SELECT c.id
+             FROM charges c
+             JOIN group_members gm ON gm.group_id = c.group_id AND gm.user_id = c.user_id
+             WHERE c.id = ANY($1::uuid[]) AND c.type = 'loan_capital' AND gm.status = 'suspended'`,
+            [dto.charges.map(charge => charge.id)],
+        );
+        let voucherNotes = dto.notes;
+        if (suspendedCapitalRes.rows.length > 0) {
+            let metadata: Record<string, unknown> = {};
+            try {
+                const parsed = JSON.parse(dto.notes || '{}');
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) metadata = parsed;
+            } catch {
+                metadata = { originalNote: dto.notes };
+            }
+            const existingIds = Array.isArray(metadata.regularizationChargeIds)
+                ? metadata.regularizationChargeIds.filter((id): id is string => typeof id === 'string')
+                : [];
+            voucherNotes = JSON.stringify({
+                ...metadata,
+                regularizationPeriod: typeof metadata.regularizationPeriod === 'string'
+                    ? metadata.regularizationPeriod
+                    : ecuadorPeriodKey(voucherDate),
+                regularizationChargeIds: [...new Set([...existingIds, ...suspendedCapitalRes.rows.map(row => row.id)])],
+            });
+        }
+
         const vRes = await client.query(
             `INSERT INTO vouchers (
                 url, amount, notes, date,
@@ -844,7 +876,7 @@ export class ChargesService {
             [
                 null, // dto.voucherUrl || '' --> Stop storing voucher images
                 dto.charges.reduce((sum, c) => sum + Number(c.amount), 0),
-                dto.notes,
+                voucherNotes,
                 voucherDate,
                 dto.transactionId || null,
                 dto.originName || null,
