@@ -305,14 +305,7 @@ export const RECEIPT_REGISTERED_FULL_COMPONENTS = {
         "Saludos {name}"
     ],
     confirmations: [
-        "registramos tu pago de ${amount} y cubre por completo tu cuota de este período",
-        "tu comprobante por ${amount} fue registrado -- quedaste al día por este período",
-        "confirmamos tu pago de ${amount}, tu cuenta queda saldada por este período",
-        "recibimos y registramos tu comprobante de ${amount}, ya no tienes pendientes este período",
-        "tu pago de ${amount} quedó registrado y cubre todo lo que debías este período",
-        "procesamos tu comprobante por ${amount} -- estás al día",
-        "tu transferencia de ${amount} ya está registrada en tu cuenta, sin pendientes",
-        "listo, tu pago de ${amount} fue aplicado y no queda nada pendiente este período"
+        "registramos tu pago de ${amount}. No quedan cargos pendientes registrados hasta el mes actual; los cargos futuros no están incluidos",
     ],
     closings: [
         "Gracias por tu pago.",
@@ -339,16 +332,11 @@ export const RECEIPT_REGISTERED_PARTIAL_COMPONENTS = {
         "Saludos {name}"
     ],
     confirmations: [
-        "registramos tu pago de ${amount}, todavía queda pendiente ${pendingAmount} de este período",
-        "tu comprobante por ${amount} fue registrado -- te queda un saldo de ${pendingAmount} este período",
-        "confirmamos tu pago de ${amount}, restan ${pendingAmount} por cubrir de este período",
-        "recibimos tu pago de ${amount}, aún queda ${pendingAmount} pendiente",
-        "tu pago de ${amount} quedó registrado, con un saldo de ${pendingAmount} todavía pendiente",
-        "procesamos tu comprobante por ${amount} -- te falta cubrir ${pendingAmount} este período"
+        "registramos tu pago de ${amount}. El saldo de cargos pendientes hasta el mes actual es ${pendingAmount}, incluidos meses anteriores; los recargos por mora aún no registrados se consultan por separado",
     ],
     closings: [
-        "Cuando puedas, completa el saldo restante.",
-        "Puedes completar el saldo restante cuando gustes.",
+        "Revisa los vencimientos y reporta los pagos restantes.",
+        "Consulta con la administración el detalle y los recargos vigentes.",
         "SOMA.",
         "",
         ""

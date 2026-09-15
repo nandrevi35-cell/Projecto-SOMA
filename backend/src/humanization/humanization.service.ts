@@ -202,7 +202,7 @@ export class HumanizationService implements OnModuleInit {
             cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
         }
 
-        return cleaned;
+        return cleaned.replace(/[,;:]$/, '.');
     }
 
     private removeDuplicatePhrases(text: string): string {

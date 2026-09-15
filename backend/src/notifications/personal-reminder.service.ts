@@ -115,22 +115,25 @@ export class PersonalReminderService {
         const ownerName = [first.first_name, first.second_name, first.second_last_name].filter(Boolean).join(' ');
         const loanItems = items.filter(item => item.row.source_type === 'loan');
         const obligationItems = items.filter(item => item.row.source_type === 'obligation');
+        const monthly = today.endsWith('-01');
+        const payableHeading = monthly ? 'Resumen de próximos pagos del mes y pagos vencidos' : 'Pagos que vencen hoy o tienen un recordatorio pospuesto para ahora';
+        const payableScope = monthly ? 'Incluye el próximo vencimiento pendiente de cada obligación; las siguientes repeticiones todavía no están incluidas.' : 'Incluye únicamente los pagos que requieren recordatorio hoy.';
         const lines = [
-          ...loanItems.map(({ row }) => `• Cobrar a: ${row.borrower_name || 'persona registrada'} | ${row.description} | Saldo: $${Number(row.amount).toFixed(2)}`),
-          ...obligationItems.map(({ row }) => `• Pagar: ${row.description} | $${Number(row.amount).toFixed(2)} | Vence: ${formatEcuadorDateOnly(row.due_on)}`),
+          ...loanItems.map(({ row }) => `• Cobrar a: ${row.borrower_name || 'persona registrada'} — ${row.description} — Saldo: $${Number(row.amount).toFixed(2)}`),
+          ...obligationItems.map(({ row }) => `• Pagar: ${row.description} — $${Number(row.amount).toFixed(2)} — Vencimiento: ${formatEcuadorDateOnly(row.due_on)}`),
         ];
         const total = loanItems.reduce((sum, item) => sum + Number(item.row.amount), 0);
         const payableTotal = obligationItems.reduce((sum, item) => sum + Number(item.row.amount), 0);
         const message = loanItems.length && obligationItems.length
-          ? `Hola ${ownerName}. Resumen de gestión personal:\n\nValores por cobrar:\n${lines.slice(0, loanItems.length).join('\n')}\nTotal por cobrar: $${total.toFixed(2)}.\n\nPagos pendientes:\n${lines.slice(loanItems.length).join('\n')}\nTotal por pagar: $${payableTotal.toFixed(2)}.\n\nRevisa SOMA para registrar abonos y confirmar pagos.`
+          ? `Hola ${ownerName}. Resumen de gestión personal:\n\nValores por cobrar:\n${lines.slice(0, loanItems.length).join('\n')}\nTotal por cobrar: $${total.toFixed(2)}.\n\n${payableHeading}:\n${lines.slice(loanItems.length).join('\n')}\nTotal de pagos incluidos: $${payableTotal.toFixed(2)}.\n${payableScope}\n\nRevisa SOMA para registrar abonos y confirmar pagos.`
           : loanItems.length
-            ? `Hola ${ownerName}. Tienes ${loanItems.length} valor(es) pendiente(s) por cobrar:\n${lines.join('\n')}\nTotal por cobrar: $${total.toFixed(2)}. Revisa SOMA para registrar abonos.`
-            : `Hola ${ownerName}. Tienes ${obligationItems.length} pago(s) pendiente(s):\n${lines.join('\n')}\nTotal por pagar: $${payableTotal.toFixed(2)}. Revisa SOMA para confirmarlos cuando los hayas realizado.`;
+            ? `Hola ${ownerName}. Recordatorio de saldos pendientes por cobrar (${loanItems.length}):\n${lines.join('\n')}\nTotal por cobrar: $${total.toFixed(2)}. Revisa SOMA para registrar abonos.`
+            : `Hola ${ownerName}. ${payableHeading} (${obligationItems.length}):\n${lines.join('\n')}\nTotal de pagos incluidos: $${payableTotal.toFixed(2)}.\n${payableScope}\nRevisa SOMA para confirmarlos cuando los hayas realizado.`;
 
         const log = await this.db.query(`
           INSERT INTO notification_logs (user_id, member_name, phone, category, subtype, message, status)
           VALUES ($1, $2, $3, 'personal_reminder', $4, $5, 'queued') RETURNING id
-        `, [first.user_id, ownerName, first.phone, 'summary', message]);
+        `, [first.user_id, ownerName, first.phone, loanItems.length && obligationItems.length ? 'combined_summary' : loanItems.length ? 'receivables_summary' : monthly ? 'payables_monthly' : 'payables_due', message]);
         const logId = log.rows[0]?.id;
         if (!logId) throw new Error('No se pudo crear el registro de notificación personal');
         createdLogId = logId;

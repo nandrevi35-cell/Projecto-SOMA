@@ -108,3 +108,26 @@ describe('buildSuspendedDebtReminderMessage', () => {
         expect(new Set(seeds).size).toBeGreaterThan(1);
     });
 });
+
+
+describe('claridad financiera del recordatorio', () => {
+    it('no cuenta capital e interés como dos cuotas y conserva los años', () => {
+        const msg = buildFamilyMessage({ recipientFirstName: 'Ana', groupName: 'Ahorro', contributors: [{ label: 'Ana', items: [
+            { concept: 'Préstamo', pending: 100, fine: 0, period: '2025-12' },
+            { concept: 'Préstamo', pending: 5, fine: 0, period: '2025-12' },
+            { concept: 'Préstamo', pending: 100, fine: 0, period: '2026-01' },
+        ] }], seed: 0, variant: 0 });
+        expect(msg).not.toContain('cuotas');
+        expect(msg).toContain('Dic 2025, Ene 2026');
+        expect(msg).toContain('Grupo: Ahorro');
+        expect(msg).toContain('$205.00');
+        expect(msg).not.toContain('no generan multas');
+    });
+    it('identifica un único dependiente cuando recibe el representante', () => {
+        const msg = buildFamilyMessage({ recipientFirstName: 'Ana', contributors: [{ label: 'Luis', items: [{ concept: 'Aporte', pending: 20, fine: 2, dueShort: '15/09', period: '2026-09' }] }], seed: 0, variant: 0 });
+        expect(msg).toContain('*Luis:*');
+        expect(msg).toContain('15/09');
+        expect(msg).not.toContain('siga incrementando');
+        expect(msg).toContain('$22.00');
+    });
+});
