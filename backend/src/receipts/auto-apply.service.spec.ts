@@ -1,10 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { AutoApplyService } from './auto-apply.service';
 
-function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean }> = {}) {
+function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
         if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
+        if (sql.includes('FROM vouchers') && sql.includes('transaction_id')) return Promise.resolve({ rows: overrides.duplicateVoucherId ? [{ id: overrides.duplicateVoucherId }] : [] });
         if (sql.includes('count(*)::int AS n FROM vouchers')) return Promise.resolve({ rows: [{ n: overrides.dailyCount ?? 0 }] });
         // Dedup de la alerta de duplicado (insertAdminAlert corre dentro de una transacción con lock).
         if (sql.includes('SELECT 1') && sql.includes('notification_logs')) return Promise.resolve({ rows: overrides.duplicateAlreadyAlerted ? [{ x: 1 }] : [] });
@@ -14,12 +15,15 @@ function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAle
     return { query, release: jest.fn() };
 }
 
-function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; alreadyAlertedToday: boolean }> = {}) {
+function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; alreadyAlertedToday: boolean; duplicateVoucherId: string }> = {}) {
     const client = overrides.client ?? makeClient();
     return {
         query: jest.fn().mockImplementation((sql: string) => {
             if (sql.includes('FROM auto_payment_config')) {
                 return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
+            }
+            if (sql.includes('FROM vouchers') && sql.includes('transaction_id')) {
+                return Promise.resolve({ rows: overrides.duplicateVoucherId ? [{ id: overrides.duplicateVoucherId }] : [] });
             }
             if (sql.includes("message LIKE '%tope diario%'")) {
                 return Promise.resolve({ rows: overrides.alreadyAlertedToday ? [{ x: 1 }] : [] });
@@ -204,7 +208,7 @@ describe('AutoApplyService.tryApply', () => {
         expect(db.getClient).not.toHaveBeenCalled();
     });
 
-    it('trata un comprobante duplicado (ConflictException) como caso dudoso, no como error interno', async () => {
+    it('descarta un comprobante duplicado antes de buscar cargos y no alerta al administrador', async () => {
         const db = makeDb();
         const allocation = makeAllocation();
         const charges = makeCharges({ applyError: new ConflictException('Este comprobante ya fue registrado') });
@@ -226,29 +230,38 @@ describe('AutoApplyService.tryApply', () => {
 
         const dismissCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes') && sql.includes('dismissed_at'));
         expect(dismissCall).toBeDefined();
-        expect(dismissCall[1]).toEqual(['intake-1']); // marca ESTE intake como descartado
+        expect(dismissCall[1]).toEqual([
+            'intake-1',
+            'Comprobante duplicado: el N° de transacción ya estaba registrado',
+        ]); // marca ESTE intake como descartado con motivo auditable
     });
 
-    it('un comprobante duplicado reenviado alerta al admin UNA sola vez (deduplica reenvíos casi simultáneos)', async () => {
-        // 1er reenvío: no hay alerta previa -> se encola una.
-        const client1 = makeClient({ duplicateAlreadyAlerted: false });
-        const db1 = makeDb({ client: client1 });
-        const charges1 = makeCharges({ applyError: new ConflictException('duplicado') });
-        const queue1 = makeNotificationQueue();
-        const svc1 = new AutoApplyService(db1, makeAllocation(), charges1, makeGroups(['0991234567']), queue1);
-        await svc1.tryApply(baseInput());
-        await flushMicrotasks();
-        expect(queue1.enqueue).toHaveBeenCalledTimes(1);
+    it('descarta un reenvío conocido antes de abrir la asignación y no lo escala al administrador', async () => {
+        const db = makeDb({ duplicateVoucherId: 'voucher-original' });
+        const allocation = makeAllocation();
+        const charges = makeCharges();
+        const queue = makeNotificationQueue();
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(['0991234567']), queue);
 
-        // 2do reenvío: ya existe una alerta idéntica hoy -> no se encola nada.
-        const client2 = makeClient({ duplicateAlreadyAlerted: true });
-        const db2 = makeDb({ client: client2 });
-        const charges2 = makeCharges({ applyError: new ConflictException('duplicado') });
-        const queue2 = makeNotificationQueue();
-        const svc2 = new AutoApplyService(db2, makeAllocation(), charges2, makeGroups(['0991234567']), queue2);
-        await svc2.tryApply(baseInput());
-        await flushMicrotasks();
-        expect(queue2.enqueue).not.toHaveBeenCalled();
+        await expect(service.tryApply(baseInput())).resolves.toEqual({ applied: false, reason: 'duplicate_receipt' });
+        expect(db.getClient).not.toHaveBeenCalled();
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+        expect(queue.enqueue).not.toHaveBeenCalled();
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE whatsapp_receipt_intakes'), expect.arrayContaining(['intake-1', expect.stringContaining('voucher-original')]));
+    });
+
+    it('descarta dentro del lock un duplicado que llegó al mismo tiempo que otro envío', async () => {
+        const client = makeClient({ duplicateVoucherId: 'voucher-original' });
+        const db = makeDb({ client });
+        const allocation = makeAllocation();
+        const charges = makeCharges();
+        const queue = makeNotificationQueue();
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(['0991234567']), queue);
+
+        await expect(service.tryApply(baseInput())).resolves.toEqual({ applied: false, reason: 'duplicate_receipt' });
+        expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        expect(allocation.buildAllocation).not.toHaveBeenCalled();
+        expect(queue.enqueue).not.toHaveBeenCalled();
     });
 
     it('el dedup de alertas aplica a CUALQUIER motivo, no solo a duplicados (ej. comprobante sin N° reenviado)', async () => {
