@@ -128,7 +128,7 @@ export class LoansService {
             // única para poder mostrar el desglose igual que en los préstamos nuevos.
             const split = computeLoanSplit(loan);
             const chargesRes = await this.db.query(
-                `SELECT period,
+                `SELECT period, MIN(due_date) AS due_date,
                         SUM(CASE WHEN type = 'loan_capital'  THEN amount ELSE 0 END)::float AS capital,
                         SUM(CASE WHEN type = 'loan_interest' THEN amount ELSE 0 END)::float AS interest,
                         SUM(CASE WHEN type = 'loan_payment'  THEN amount ELSE 0 END)::float AS combined
@@ -144,9 +144,9 @@ export class LoansService {
                 if (combined > 0 && Number(r.capital) === 0 && Number(r.interest) === 0) {
                     // Cuota legada: repartir el combinado en capital/interés con la fórmula única.
                     const interest = Math.min(split.interestPerMonth, combined);
-                    return { period: r.period, capital: combined - interest, interest };
+                    return { period: r.period, dueDate: r.due_date, capital: combined - interest, interest };
                 }
-                return { period: r.period, capital: Number(r.capital) || 0, interest: Number(r.interest) || 0 };
+                return { period: r.period, dueDate: r.due_date, capital: Number(r.capital) || 0, interest: Number(r.interest) || 0 };
             });
 
             if (installments.length === 0) {

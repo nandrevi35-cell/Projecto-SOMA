@@ -30,14 +30,7 @@ const INTROS = [
 ];
 
 const POLICIES = [
-    "*Aviso:* Los Aportes y Préstamos son de cumplimiento obligatorio hasta la fecha máxima designada. Otros rubros no generan multas.",
-    "*Recordatorio:* La fecha límite es obligatoria para Aportes y Préstamos. Los demás valores no aplican recargos.",
-    "*Nota:* Solo los Aportes y Préstamos tienen fecha tope obligatoria. Gestión o Agasajo no generan mora.",
-    "*Importante:* Aportes y Préstamos deben pagarse puntualmente para evitar multas. Los demás valores están exentos.",
-    "*Regla:* Los valores por Aporte y Préstamo son obligatorios hasta la fecha designada. El resto no genera multas.",
-    "*Información:* No olvides que Aportes y Préstamos tienen prioridad y fecha tope obligatoria. Otros no tienen multa.",
-    "*Atención:* Los pagos de Aportes/Préstamos son obligatorios por fecha. Otros conceptos no cargan multa.",
-    "*Dato:* La puntualidad es obligatoria en Aportes y Préstamos. Gestión/Agasajo no generan recargos por mora.",
+    "*Nota:* Los saldos y multas corresponden al registro actual y a las reglas configuradas del grupo. Revisa las fechas de vencimiento y reporta tus pagos a la administración.",
 ];
 
 const INSTRUCTIONS = [
@@ -51,9 +44,7 @@ const INSTRUCTIONS = [
 ];
 
 const FINE_INSTRUCTIONS = [
-    "te informamos que se aplicó una multa por mora sobre los siguientes valores. Te recomendamos regularizar a la brevedad para evitar que la multa siga incrementando.",
-    "queremos avisarte que tienes valores con multa por atraso en el pago. Mientras más pronto se regularice, menor será el recargo acumulado.",
-    "se generó un recargo por mora en tu cuenta. Por favor acércate con la administración para coordinar el pago y evitar más recargos.",
+    "Hay multas pendientes por mora incluidas en el total. Consulta con la administración los recargos aplicables antes de pagar.",
 ];
 
 const CLOSINGS = [
@@ -81,6 +72,7 @@ export interface BuildMessageArgs {
     firstName: string;
     items: DebtLine[];
     seed: number;
+    groupName?: string;
     variant: number; // # de envíos previos este mes -> avanza la variante
 }
 
@@ -97,6 +89,7 @@ const formatPeriods = (periods: string[]): string => {
     if (periods.length === 0) return '';
     const sorted = [...new Set(periods)].sort();
     const year = sorted[0].split('-')[0];
+    if (sorted.some(p => p.split('-')[0] !== year)) return sorted.map(p => `${periodAbbr(p)} ${p.split('-')[0]}`).join(', ');
     const abbrs = sorted.map(periodAbbr);
     const nums = sorted.map(p => parseInt(p.split('-')[1] || '0', 10));
     const consecutive = nums.length >= 3 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
@@ -136,10 +129,12 @@ const renderDebtList = (items: DebtLine[]): { text: string; total: number } => {
     let text = '';
     for (const g of groups.values()) {
         const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
-        const meta = [periodsLabel, g.count > 1 ? `${g.count} cuotas` : ''].filter(Boolean).join(' · ');
+        const meta = periodsLabel;
         const metaStr = meta ? ` (${meta})` : '';
         const fineLabel = g.fine > 0 ? ` + $${g.fine.toFixed(2)} multa` : '';
         text += `• ${g.concept}${metaStr}: $${g.pending.toFixed(2)}${fineLabel}\n`;
+        const dueDates = [...new Set(items.filter(i => i.concept === g.concept && i.dueShort).map(i => `${i.period ? periodAbbr(i.period) + ': ' : ''}${i.dueShort!.trim()}`))];
+        if (dueDates.length) text += `   Vencimientos: ${dueDates.join('; ')}\n`;
 
         g.fineItems.forEach(item => {
             if (!item.breakdownLine) return;
@@ -157,6 +152,7 @@ export interface FamilyContributor {
 }
 
 export interface BuildFamilyMessageArgs {
+    groupName?: string;
     recipientFirstName: string;   // a quién se saluda (el dueño real del teléfono)
     contributors: FamilyContributor[]; // 1 = mensaje normal de una sola persona; 2+ = combinado
     seed: number;
@@ -176,7 +172,7 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
     const s = args.seed + args.variant;
 
     const greeting = pick(GREETINGS, s).replace('{name}', recipientFirstName);
-    const intro = pick(INTROS, s);
+    const intro = "Detalle de los valores pendientes de las personas indicadas, acumulados a la fecha:";
     const policy = pick(POLICIES, s);
     const instruction = pick(INSTRUCTIONS, s);
     const closing = pick(CLOSINGS, s);
@@ -184,7 +180,7 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
     let grandTotal = 0;
     let hasFine = false;
     const sections: string[] = [];
-    const labeled = contributors.length > 1;
+    const labeled = contributors.length > 1 || contributors.some(c => c.label !== recipientFirstName);
     for (const c of contributors) {
         const { text, total } = renderDebtList(c.items);
         if (!text) continue;
@@ -194,6 +190,7 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
     }
 
     const blocks: string[] = [greeting];
+    if (args.groupName) blocks.push(`*Grupo: ${args.groupName}*`);
     blocks.push(`${intro}\n\n${sections.join('\n\n')}\n\n💰 *Total a pagar: $${grandTotal.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
     if (hasFine) blocks.push(`🚨 ${pick(FINE_INSTRUCTIONS, s)}`);
     blocks.push(closing);
@@ -208,6 +205,7 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
 export function buildConsolidatedMessage(args: BuildMessageArgs): string {
     return buildFamilyMessage({
         recipientFirstName: args.firstName,
+        groupName: args.groupName,
         contributors: [{ label: args.firstName, items: args.items }],
         seed: args.seed,
         variant: args.variant,

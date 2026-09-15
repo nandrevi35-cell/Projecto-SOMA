@@ -40,6 +40,7 @@ const dueLabel = (period: string): string => {
 
 export interface LoanPlanInstallment {
     period: string;    // 'YYYY-MM'
+    dueDate?: string | Date;
     capital: number;
     interest: number;
 }
@@ -114,7 +115,7 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
 
     const calendarLines = rows.map((r, i) => {
         const cuota = round2(Number(r.capital) + Number(r.interest));
-        return `${i + 1}. ${periodLabel(r.period)} — vence ${dueLabel(r.period)} — ${money(cuota)}`;
+        return `${i + 1}. ${periodLabel(r.period)} — vence ${r.dueDate ? new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil' }).format(new Date(r.dueDate)) : dueLabel(r.period)} — ${money(cuota)}`;
     });
     const rango = rows.length > 0
         ? `\nPagas desde ${periodLabel(rows[0].period)} hasta ${periodLabel(rows[rows.length - 1].period)}. Cada cuota vence el día 15.`

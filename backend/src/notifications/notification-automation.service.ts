@@ -378,7 +378,7 @@ export class NotificationAutomationService {
 
         const total = roundCents(fineSummary.reduce((s, e) => s + e.totalFine, 0));
         const lines = fineSummary.map(e => `• ${e.firstName} — $${e.totalFine.toFixed(2)}`).join('\n');
-        const header = groupName ? `🚨 Multas generadas hoy en ${groupName}:` : '🚨 Multas generadas hoy:';
+        const header = groupName ? `🚨 Multas pendientes incluidas en los recordatorios de hoy en ${groupName}:` : '🚨 Multas pendientes incluidas en los recordatorios de hoy:';
         const message = `${header}\n\n${lines}\n\n💰 *Total: $${total.toFixed(2)} (${fineSummary.length} persona${fineSummary.length === 1 ? '' : 's'})*`;
 
         const logRes = await this.db.query(
@@ -497,17 +497,12 @@ export class NotificationAutomationService {
                     pending,
                     fine: 0,
                     period: c.period || undefined,
+                    dueShort: c.due_date ? formatDueShort(c.due_date) : undefined,
                 };
-
-                // Gestión/Agasajo: nunca disparan, solo se listan como informativo.
-                if (!isNotifiableType(c.type)) {
-                    infoItems.push(line);
-                    continue;
-                }
 
                 const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date };
                 if (!checkOverdue(chargeLike, currentTime)) {
-                    paymentItems.push(line);
+                    (isNotifiableType(c.type) ? paymentItems : infoItems).push(line);
                     continue;
                 }
 
@@ -518,7 +513,7 @@ export class NotificationAutomationService {
                 const fine = calculateFineFromDays(base, days, fineConfig);
 
                 if (fine <= 0) {
-                    paymentItems.push(line);
+                    (isNotifiableType(c.type) ? paymentItems : infoItems).push(line);
                     continue;
                 }
 
@@ -641,6 +636,7 @@ export class NotificationAutomationService {
 
             const message = buildFamilyMessage({
                 recipientFirstName: recipientInfo.firstName,
+                groupName,
                 contributors: contributors.map(c => ({ label: c.label, items: c.items })),
                 seed,
                 variant,

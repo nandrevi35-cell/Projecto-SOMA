@@ -31,3 +31,25 @@ describe('PersonalReminderService', () => {
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 });
+
+
+describe('contenido de pagos personales', () => {
+  it.each([
+    ['2026-10-01', 'Resumen de próximos pagos del mes', 'payables_monthly'],
+    ['2026-10-04', 'Pagos que vencen hoy', 'payables_due'],
+  ])('distingue el aviso del %s y conserva el total y vencimiento', async (today, heading, subtype) => {
+    const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
+    db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{
+      user_id: 'u', first_name: 'Nixon', second_name: 'Andrade', second_last_name: 'Velez', phone: '0990000001',
+      source_type: 'obligation', source_id: 'o', description: 'Spotify', amount: 4.79, due_on: '2026-10-04',
+    }] }).mockResolvedValueOnce({ rows: [{ id: 'd' }] }).mockResolvedValueOnce({ rows: [{ id: 'log' }] });
+    const queue = { enqueue: jest.fn() } as any;
+    const service = new PersonalReminderService(db, queue);
+    jest.spyOn(service as any, 'ecuadorDateKey').mockReturnValue(today);
+    await service.sendDueReminders();
+    expect(queue.enqueue.mock.calls[0][1]).toContain(heading);
+    expect(queue.enqueue.mock.calls[0][1]).toContain('4/10/2026');
+    expect(queue.enqueue.mock.calls[0][1]).toContain('Total de pagos incluidos: $4.79');
+    expect(db.query.mock.calls[3][1][3]).toBe(subtype);
+  });
+});

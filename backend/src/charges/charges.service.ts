@@ -520,7 +520,7 @@ export class ChargesService {
             if (!phone) return;
 
             const reasonText = reason || 'sin motivo especificado';
-            const text = `Hola ${firstName || 'Usuario'}, tu comprobante de $${Number(amount).toFixed(2)} fue eliminado por el administrador. Motivo: ${reasonText}. Tus cargos vuelven a figurar pendientes.`;
+            const text = `Hola ${firstName || 'Usuario'}, tu comprobante de $${Number(amount).toFixed(2)} fue eliminado por el administrador. Motivo: ${reasonText}. Se revirtieron las asignaciones de este comprobante. Revisa en SOMA los saldos actualizados.`;
             const currentPeriodKey = ecuadorPeriodKey();
 
             const logRes = await this.db.query(
@@ -630,7 +630,7 @@ export class ChargesService {
             pending: pendingRes.rows,
         });
 
-        return { text, phone, firstName: firstName || 'Usuario' };
+        return { text, phone, firstName: firstName?.trim() || 'Usuario' };
     }
 
     // Se dispara al suspender un miembro (GroupsService.setMemberSuspension) --
@@ -993,7 +993,7 @@ export class ChargesService {
             const perUserRes = await this.db.query(
                 `SELECT c.user_id,
                         SUM(va.amount) AS amount,
-                        SUM(CASE WHEN c.status = 'paid' THEN c.fine_amount ELSE 0 END) AS fine_total
+                        SUM(CASE WHEN c.type = 'fine' THEN va.amount ELSE COALESCE(va.fine_amount, 0) END) AS fine_total
                  FROM voucher_allocations va
                  JOIN charges c ON c.id = va.charge_id
                  WHERE va.voucher_id = $1
@@ -1058,7 +1058,7 @@ export class ChargesService {
 
                 const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
                 const { text: baseText, delaySeconds } = this.humanization.getResponse(subtype, {
-                    firstName: firstName || 'Usuario',
+                    firstName: firstName?.trim() || 'Usuario',
                     amount: paidAmount,
                     pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
                 });
@@ -1067,7 +1067,7 @@ export class ChargesService {
                 // Si NO se saldó pero sí hay multa congelada pendiente, se informa igual.
                 let text: string;
                 if (fineClosedAmount > 0) {
-                    text = `${baseText} Además, tu multa de $${fineClosedAmount.toFixed(2)} quedó saldada.`;
+                    text = `${baseText} De este pago, $${fineClosedAmount.toFixed(2)} se aplicaron a multas.`;
                 } else if (pendingFineAmount > 0) {
                     // La multa acumulada fue congelada como cargo independiente --
                     // el socio todavía la debe por separado.
@@ -1076,7 +1076,7 @@ export class ChargesService {
                     text = baseText;
                 }
                 if (!isSender) {
-                    text = `${text} (Pagado por ${senderFirstName || 'un familiar'}.)`;
+                    text = `${text} (Pagado por ${senderFirstName?.trim() || 'un familiar'}.)`;
                 }
 
                 const logRes = await this.db.query(

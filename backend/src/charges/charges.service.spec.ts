@@ -274,7 +274,7 @@ describe('ChargesService.notifyReceiptStatus', () => {
 
         expect(notificationQueue.enqueue).toHaveBeenCalledWith(
             '593999999999',
-            'Tu pago fue registrado. Además, tu multa de $5.00 quedó saldada.',
+            'Tu pago fue registrado. De este pago, $5.00 se aplicaron a multas.',
             expect.any(Function),
             { priority: 'high', delaySeconds: 15 },
         );
