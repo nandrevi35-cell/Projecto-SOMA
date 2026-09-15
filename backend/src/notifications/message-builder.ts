@@ -212,44 +212,27 @@ export function buildConsolidatedMessage(args: BuildMessageArgs): string {
     });
 }
 
-// Recordatorio semanal de capital pendiente a socios SUSPENDIDOS (ver
-// NotificationAutomationService.handleWeeklySuspendedDebtReminder). A propósito NO
-// reusa buildFamilyMessage: sus POLICIES/FINE_INSTRUCTIONS hablan de multas por mora,
-// pero el capital de un socio suspendido nunca genera multa (checkOverdue lo excluye
-// siempre) -- reutilizarlas mandaría un mensaje contradictorio.
-const SUSPENDED_INTROS = [
-    "Este es tu recordatorio semanal: sigues teniendo un saldo de capital pendiente con el grupo.",
-    "Te escribimos con el recordatorio semanal de tu saldo pendiente por préstamo.",
-    "Como cada semana, te recordamos el saldo de capital que aún tienes pendiente:",
-    "Te compartimos el estado actual de tu saldo pendiente de préstamo:",
-    "Aquí va tu recordatorio semanal del saldo que sigue pendiente:",
-];
-
-export interface SuspendedDebtInstallment {
-    label: string;    // ej. "Capital 3/4"
-    amount: number;   // saldo pendiente de esa cuota (ya puede ser un pago parcial)
-    dueShort: string; // ej. " -- vence 15/ago" (vacío si no aplica)
-}
-
 export interface BuildSuspendedDebtReminderArgs {
     firstName: string;
-    installments: SuspendedDebtInstallment[];
+    totalPending: number;
+    monthlyMinimum: number;
+    monthName: string;
     seed: number;
 }
 
 export function buildSuspendedDebtReminderMessage(args: BuildSuspendedDebtReminderArgs): string {
-    const { firstName, installments } = args;
+    const { firstName, totalPending, monthlyMinimum, monthName } = args;
     const s = args.seed;
 
     const greeting = pick(GREETINGS, s).replace('{name}', firstName);
-    const intro = pick(SUSPENDED_INTROS, s);
     const closing = pick(CLOSINGS, s);
 
-    const total = installments.reduce((sum, i) => sum + i.amount, 0);
-    const list = installments.map(i => `• ${i.label}: $${i.amount.toFixed(2)}${i.dueShort}`).join('\n');
-
-    const body = `${intro}\n\n${list}\n\n📌 *Total pendiente: $${total.toFixed(2)}*\n`
-        + `Este saldo es únicamente capital, por lo que no genera multa por mora.`;
+    // No se enumeran las cuotas originales: para un socio suspendido el monto exigido
+    // se recalcula cada mes con el saldo real y los meses que faltan hasta diciembre.
+    // El mensaje comunica solo el mínimo exigido del mes y el saldo total.
+    const body = `Para ${monthName}, necesitamos que realices un depósito mínimo de *$${monthlyMinimum.toFixed(2)}*.\n\n`
+        + `📌 *Saldo pendiente total: $${totalPending.toFixed(2)}*\n`
+        + `Este saldo no genera multas ni intereses por mora.`;
 
     return [greeting, body, closing].join('\n\n').trim();
 }

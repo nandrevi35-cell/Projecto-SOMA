@@ -4,11 +4,30 @@ import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike, ecuadorYMD } from './fine-utils';
-import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage, SuspendedDebtInstallment } from './message-builder';
+import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage } from './message-builder';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
 const roundCents = (n: number): number => Math.round(n * 100) / 100;
+
+const MONTH_NAMES = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+
+/**
+ * Mínimo de regularización para un socio suspendido. No crea ni modifica cuotas:
+ * parte del capital pendiente real y lo distribuye dinámicamente hasta diciembre.
+ * Si el socio no pagó el mes anterior, el divisor se reduce al entrar al nuevo mes.
+ */
+export function suspendedMonthlyMinimum(totalPending: number, now: Date): { amount: number; monthName: string } {
+    const ec = ecuadorYMD(now);
+    const monthsIncludingCurrent = Math.max(1, 12 - ec.m);
+    return {
+        amount: roundCents(totalPending / monthsIncludingCurrent),
+        monthName: MONTH_NAMES[ec.m],
+    };
+}
 
 /**
  * Días del mes en que salen los avisos de multa. La grilla se ancla en cada uno de los
@@ -132,23 +151,6 @@ export class NotificationAutomationService {
         return { weekStart, weekEnd };
     }
 
-    // Etiqueta de cuota a partir de notes tipo "Capital 2/4 - Préstamo <uuid>" ->
-    // "Capital 2/4" (mismo patrón que ChargesService.installmentLabel). Cae al period si
-    // notes no calza.
-    private installmentLabel(notes: string | null, period: string | null): string {
-        const match = notes ? notes.match(/^(.*?)\s*-\s*Préstamo/) : null;
-        return match ? match[1] : (period || 'Capital');
-    }
-
-    private formatDueForReminder(dueDate: string | Date | null): string {
-        if (!dueDate) return '';
-        const d = new Date(dueDate);
-        if (isNaN(d.getTime())) return '';
-        const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-        const ec = ecuadorYMD(d);
-        return ` -- vence ${ec.day}/${MESES_CORTOS[ec.m]}`;
-    }
-
     // Socios SUSPENDIDOS (group_members.status='suspended', cualquier grupo) que todavía
     // tienen capital de préstamo pendiente -- ver Suspension panel: al liquidar el ahorro
     // contra la deuda suele quedar un resto de capital puro sin cubrir, que nunca genera
@@ -156,11 +158,11 @@ export class NotificationAutomationService {
     // propia porque la automatización diaria excluye a los suspendidos a propósito.
     private async getSuspendedDebtCandidates(): Promise<Array<{
         groupId: string; userId: string; firstName: string; phone: string;
-        installments: Array<{ label: string; amount: number; dueDate: string }>;
+        totalPending: number;
     }>> {
         const res = await this.db.query(
             `SELECT gm.group_id, gm.user_id, u.first_name, u.telefono,
-                    c.id AS charge_id, c.notes, c.period, c.amount, c.paid_amount, c.due_date
+                    c.id AS charge_id, c.amount, c.paid_amount
              FROM group_members gm
              JOIN users u ON u.id = gm.user_id
              JOIN charges c ON c.user_id = gm.user_id AND c.group_id = gm.group_id
@@ -170,15 +172,14 @@ export class NotificationAutomationService {
              ORDER BY gm.user_id, c.due_date ASC`,
         );
 
-        type CandidateInstallment = { label: string; amount: number; dueDate: string };
-        type Candidate = { groupId: string; userId: string; firstName: string; phone: string; installments: CandidateInstallment[] };
+        type Candidate = { groupId: string; userId: string; firstName: string; phone: string; totalPending: number };
         const byUser = new Map<string, Candidate>();
         for (const row of res.rows) {
             const pending = roundCents(Number(row.amount) - Number(row.paid_amount || 0));
             if (pending <= 0) continue;
             if (!row.telefono) continue; // sin teléfono no hay a quién avisarle
-            const entry: Candidate = byUser.get(row.user_id) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: row.telefono, installments: [] };
-            entry.installments.push({ label: this.installmentLabel(row.notes, row.period), amount: pending, dueDate: row.due_date });
+            const entry: Candidate = byUser.get(row.user_id) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: row.telefono, totalPending: 0 };
+            entry.totalPending = roundCents(entry.totalPending + pending);
             byUser.set(row.user_id, entry);
         }
         return Array.from(byUser.values());
@@ -217,12 +218,14 @@ export class NotificationAutomationService {
             if (alreadySent.rows.length > 0) continue; // ya se le mandó esta semana
 
             const seed = c.userId.split('').reduce((s, ch) => s + ch.charCodeAt(0), 0) + weekStart.getUTCDate();
-            const installments: SuspendedDebtInstallment[] = c.installments.map(i => ({
-                label: i.label,
-                amount: i.amount,
-                dueShort: this.formatDueForReminder(i.dueDate),
-            }));
-            const message = buildSuspendedDebtReminderMessage({ firstName: c.firstName, installments, seed });
+            const requirement = suspendedMonthlyMinimum(c.totalPending, now);
+            const message = buildSuspendedDebtReminderMessage({
+                firstName: c.firstName,
+                totalPending: c.totalPending,
+                monthlyMinimum: requirement.amount,
+                monthName: requirement.monthName,
+                seed,
+            });
 
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status)

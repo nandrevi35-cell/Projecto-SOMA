@@ -1,4 +1,4 @@
-import { NotificationAutomationService, computeFineDays } from './notification-automation.service';
+import { NotificationAutomationService, computeFineDays, suspendedMonthlyMinimum } from './notification-automation.service';
 
 // Filas tal como las devuelve getSuspendedDebtCandidates: una fila por cuota de
 // loan_capital pendiente/parcial de un socio suspendido (join group_members+users+charges).
@@ -62,9 +62,8 @@ describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
         expect(queue.enqueue).toHaveBeenCalledTimes(1);
         const [phone, message] = queue.enqueue.mock.calls[0];
         expect(phone).toBe('0984875455');
-        expect(message).toContain('Capital 2/4: $94.19'); // 112.50 - 18.31
-        expect(message).toContain('Capital 3/4: $112.50');
-        expect(message).toContain('Total pendiente: $206.69*');
+        expect(message).toContain('Saldo pendiente total: $206.69*');
+        expect(message).not.toContain('Capital 2/4');
     });
 
     it('no manda nada si el capital pendiente ya llegó a $0 (cuota cerrada)', async () => {
@@ -114,6 +113,20 @@ describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
 
         expect(result).toEqual({ evaluated: 1, sent: 1 });
         expect(queue.enqueue).toHaveBeenCalledWith('0991782113', expect.any(String), expect.any(Function));
+    });
+});
+
+describe('suspendedMonthlyMinimum', () => {
+    it('distribuye el saldo real entre septiembre y diciembre', () => {
+        expect(suspendedMonthlyMinimum(319.19, new Date('2026-09-15T15:00:00.000Z'))).toEqual({ amount: 79.8, monthName: 'septiembre' });
+    });
+
+    it('recalcula con menos meses cuando entra octubre, aunque no existan pagos', () => {
+        expect(suspendedMonthlyMinimum(319.19, new Date('2026-10-01T15:00:00.000Z'))).toEqual({ amount: 106.4, monthName: 'octubre' });
+    });
+
+    it('usa el saldo reducido por un abono al recalcular el nuevo mes', () => {
+        expect(suspendedMonthlyMinimum(289.19, new Date('2026-10-01T15:00:00.000Z'))).toEqual({ amount: 96.4, monthName: 'octubre' });
     });
 });
 
