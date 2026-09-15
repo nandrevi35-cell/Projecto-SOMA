@@ -85,11 +85,23 @@ export class AutoApplyService {
     ) { }
 
     async tryApply(input: AutoApplyInput): Promise<AutoApplyOutcome> {
-        if (!isUnambiguousMatch(input.allocationResult)) {
-            return this.reject(input, 'strategy_not_exact_match');
-        }
         if (!input.transactionId) {
             return this.reject(input, 'missing_transaction_id');
+        }
+
+        // Un mismo comprobante puede llegar por el chat privado y por el grupo. Antes
+        // de examinar cargos, reconocer el N° de transacción ya aplicado evita que el
+        // segundo envío parezca un pago de monto incorrecto porque el primero ya dejó
+        // los cargos en cero.
+        const existingVoucherId = await this.findExistingVoucher(this.db, input.transactionId, input.bankName);
+        if (existingVoucherId) {
+            await this.dismissDuplicateIntake(input.intakeId, existingVoucherId);
+            this.logger.log(`Comprobante duplicado descartado antes de asignar: intake ${input.intakeId} -> voucher ${existingVoucherId}`);
+            return { applied: false, reason: 'duplicate_receipt' };
+        }
+
+        if (!isUnambiguousMatch(input.allocationResult)) {
+            return this.reject(input, 'strategy_not_exact_match');
         }
         if (!this.isDateWithinProximity(input.receiptDate)) {
             return this.reject(input, 'date_out_of_range');
@@ -120,6 +132,17 @@ export class AutoApplyService {
             // ambos podrían decidir aplicar al mismo cargo con datos viejos.
             for (const uid of candidateUserIds) {
                 await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
+            }
+
+            // La comprobación se repite con el lock tomado. Así, si dos mensajes con
+            // el mismo comprobante entran casi al mismo tiempo, el segundo espera al
+            // primero y se descarta sin disparar una alerta manual.
+            const duplicateAfterLock = await this.findExistingVoucher(client, input.transactionId, input.bankName);
+            if (duplicateAfterLock) {
+                await client.query('ROLLBACK');
+                await this.dismissDuplicateIntake(input.intakeId, duplicateAfterLock);
+                this.logger.log(`Comprobante duplicado descartado tras lock: intake ${input.intakeId} -> voucher ${duplicateAfterLock}`);
+                return { applied: false, reason: 'duplicate_receipt' };
             }
 
             const appliedTodayRes = await client.query(
@@ -182,15 +205,12 @@ export class AutoApplyService {
         } catch (error) {
             await client.query('ROLLBACK');
             if (error instanceof ConflictException) {
-                // Un N° de transacción repetido es SIEMPRE la misma transferencia ya
-                // registrada (el banco no emite dos comprobantes con el mismo documento)
-                // -- el pago ya se aplicó en su primer envío. Se auto-descarta este intake
-                // para que NO quede listado como "disponible" en Deudas Pendientes:
-                // aplicarlo a mano duplicaría el cobro. Además se escala al admin como
-                // caso dudoso, pero UNA sola vez por reenvío (ver escalateToAdmin).
+                // La comprobación temprana y la del lock cubren el flujo normal. Este
+                // fallback protege una carrera con un registro manual: tampoco es un
+                // caso dudoso para el administrador, sino un reenvío ya aplicado.
                 this.logger.warn(`Auto-apply rechazado por comprobante duplicado (intake ${input.intakeId}): ${error.message}`);
                 await this.dismissDuplicateIntake(input.intakeId);
-                return this.reject(input, 'duplicate_receipt');
+                return { applied: false, reason: 'duplicate_receipt' };
             }
             // Error interno real (no un criterio del gate) -- se loggea pero no se
             // escala como "caso dudoso" al admin, para no confundir un bug con algo
@@ -329,14 +349,30 @@ export class AutoApplyService {
     // getPendingForMember filtran dismissed_at IS NULL). dismissed_by es TEXT (no FK a
     // users), así que se marca con 'auto' -- queda el rastro para auditoría. Nunca lanza:
     // un fallo acá no debe romper el flujo de rechazo del gate.
-    private async dismissDuplicateIntake(intakeId: string): Promise<void> {
+    private async findExistingVoucher(
+        executor: { query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<{ id: string }> }> },
+        transactionId: string,
+        bankName?: string,
+    ): Promise<string | null> {
+        const existing = await executor.query(
+            `SELECT id FROM vouchers
+             WHERE transaction_id = $1 AND COALESCE(bank_name, '') = COALESCE($2, '')
+             LIMIT 1`,
+            [transactionId, bankName || null],
+        );
+        return existing.rows[0]?.id || null;
+    }
+
+    private async dismissDuplicateIntake(intakeId: string, voucherId?: string): Promise<void> {
         try {
             await this.db.query(
                 `UPDATE whatsapp_receipt_intakes
                  SET dismissed_at = NOW(), dismissed_by = 'auto',
-                     dismissed_reason = 'Comprobante duplicado: el N° de transacción ya estaba registrado'
+                     dismissed_reason = $2
                  WHERE id = $1 AND dismissed_at IS NULL AND voucher_id IS NULL`,
-                [intakeId],
+                [intakeId, voucherId
+                    ? `Comprobante duplicado: la transacción ya fue aplicada en el voucher ${voucherId}`
+                    : 'Comprobante duplicado: el N° de transacción ya estaba registrado'],
             );
         } catch (err) {
             this.logger.error(`No se pudo auto-descartar el intake duplicado ${intakeId}`, err as Error);

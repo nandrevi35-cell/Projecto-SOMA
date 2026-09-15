@@ -80,6 +80,25 @@ const TONE_CLASSES: Record<Outcome['tone'], string> = {
     slate: 'bg-slate-100 text-slate-600',
 };
 
+// Postgres entrega los timestamps históricos sin offset. En SOMA se guardan en UTC;
+// añadirlo explícitamente evita que el navegador interprete "18:21" como hora local.
+export function formatReceiptReceivedAt(value: string): string {
+    const utcValue = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)
+        ? value
+        : `${value.replace(' ', 'T')}Z`;
+    const date = new Date(utcValue);
+    if (Number.isNaN(date.getTime())) return 'Fecha no disponible';
+    return new Intl.DateTimeFormat('es-EC', {
+        timeZone: 'America/Guayaquil',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    }).format(date);
+}
+
 const METRIC_TILES: { key: keyof WindowMetrics; label: string; accent: string }[] = [
     { key: 'ingested', label: 'Recibidos', accent: 'text-slate-800' },
     { key: 'autoApplied', label: 'Auto-aplicados', accent: 'text-emerald-600' },
@@ -234,7 +253,7 @@ export default function ReceiptReviewPage() {
                                     <React.Fragment key={row.intake_id}>
                                         <tr className={`hover:bg-slate-50 ${rowTint}`}>
                                             <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                                                {new Date(row.received_at).toLocaleString('es-EC')}
+                                                {formatReceiptReceivedAt(row.received_at)}
                                             </td>
                                             <td className="px-4 py-3 whitespace-nowrap">
                                                 <span className={`inline-block px-2 py-1 rounded-lg text-xs font-medium ${TONE_CLASSES[outcome.tone]}`}>
