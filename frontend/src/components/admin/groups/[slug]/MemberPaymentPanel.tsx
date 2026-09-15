@@ -5,7 +5,7 @@ import { X, Users, ChevronRight, ChevronDown, DollarSign, CheckCircle2, Search, 
 import { toast } from 'sonner';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, calculateDaysOverdue, getFineConfig, computeLoanSplit } from '@/utils/financialUtils';
-import { r2, chargePendingMax, capAndOverflow } from '@/lib/paymentAllocation';
+import { r2, chargePendingMax, capAndOverflow, distributeVirtualAllocation } from '@/lib/paymentAllocation';
 import ReceiptOCRModal from './ReceiptOCRModal';
 import ImageLightbox from '@/components/common/ImageLightbox';
 import DismissReceiptModal from './DismissReceiptModal';
@@ -108,6 +108,7 @@ export default function MemberPaymentPanel({
     // de WhatsApp pendiente para el miembro preseleccionado) o el admin lo sube a mano
     // acá mismo con "Subir comprobante" -- ver los dos efectos/handlers más abajo.
     const [receiptData, setReceiptData] = useState<ExtractedReceiptData | null>(null);
+    const [manualAmount, setManualAmount] = useState('');
     const [receiptImage, setReceiptImage] = useState<string | null>(null);
     const [intakeId, setIntakeId] = useState<string | null>(null);
     const [showReceiptModal, setShowReceiptModal] = useState(false);
@@ -119,7 +120,8 @@ export default function MemberPaymentPanel({
     const [pendingReceipts, setPendingReceipts] = useState<PendingReceiptDetail[]>([]);
     const [activeIntakeId, setActiveIntakeId] = useState<string | null>(null);
 
-    const receiptAmount = receiptData?.amount || 0;
+    const parsedManualAmount = Number(manualAmount);
+    const paymentBudget = receiptData?.amount ?? (Number.isFinite(parsedManualAmount) ? Math.max(0, parsedManualAmount) : 0);
     const activeReceiptColorIndex = pendingReceipts.findIndex(r => r.intakeId === activeIntakeId);
     const activeReceiptColor = activeReceiptColorIndex >= 0 ? RECEIPT_COLORS[activeReceiptColorIndex % RECEIPT_COLORS.length] : null;
 
@@ -146,6 +148,7 @@ export default function MemberPaymentPanel({
         setReceiptImage(null);
         setIntakeId(null);
         setActiveIntakeId(null);
+        setManualAmount('');
         setAllocations({});
     }, []);
 
@@ -164,6 +167,7 @@ export default function MemberPaymentPanel({
         setReceiptImage(`/api/admin/receipt-review/${item.intakeId}/image`);
         setIntakeId(item.intakeId);
         setActiveIntakeId(item.intakeId);
+        setManualAmount('');
 
         // Blindaje: la propuesta del comprobante puede venir mal repartida (ej. un pago
         // de préstamo con capital recibiendo parte de lo que era del interés). Nunca se
@@ -445,7 +449,7 @@ export default function MemberPaymentPanel({
                     // Create virtual fee
                     const virtualFee: Fee = {
                         ...userFees[0],
-                        id: `sum-agasajo-${userId}`,
+                        id: `sum-agasajo|${userId}|${period}`,
                         amount: totalAmount,
                         paid_amount: totalPaid,
                         notes: `Acumulado de ${userFees.length} Agasajos`
@@ -492,7 +496,7 @@ export default function MemberPaymentPanel({
                     const totalPaid = userFees.reduce((sum, f) => sum + Number(f.paid_amount || 0), 0);
                     const virtualFee: Fee = {
                         ...userFees[0],
-                        id: `sum-loan_capital-${userId}`,
+                        id: `sum-loan_capital|${userId}|${period}`,
                         amount: totalAmount,
                         paid_amount: totalPaid,
                         notes: `Capital consolidado de ${userFees.length} préstamos`,
@@ -558,7 +562,7 @@ export default function MemberPaymentPanel({
         return Object.values(allocations).reduce((sum, a) => sum + a.amount, 0);
     }, [allocations]);
 
-    const remaining = receiptAmount - totalAllocated;
+    const remaining = r2(paymentBudget - totalAllocated);
 
     const toggleAllocation = useCallback((feeId: string, maxAmount: number) => {
         setAllocations(prev => {
@@ -567,14 +571,14 @@ export default function MemberPaymentPanel({
                 delete next[feeId];
             } else {
                 const currentAllocated = Object.values(next).reduce((sum, a) => sum + a.amount, 0);
-                const available = receiptAmount - currentAllocated;
+                const available = paymentBudget - currentAllocated;
                 const toPay = Math.min(maxAmount, Math.max(0, available));
                 next[feeId] = { feeId, amount: toPay, maxAmount };
             }
             return next;
         });
         setEditingFeeId(null);
-    }, [receiptAmount]);
+    }, [paymentBudget]);
 
     const startEdit = (feeId: string) => {
         setEditingFeeId(feeId);
@@ -590,7 +594,7 @@ export default function MemberPaymentPanel({
                 const otherAllocated = Object.entries(prev)
                     .filter(([k]) => k !== feeId)
                     .reduce((sum, [, a]) => sum + a.amount, 0);
-                const maxBudget = receiptAmount - otherAllocated;
+                const maxBudget = paymentBudget - otherAllocated;
                 const clamped = Math.min(val, alloc.maxAmount, Math.max(0, maxBudget));
                 return { ...prev, [feeId]: { ...alloc, amount: clamped } };
             });
@@ -614,6 +618,7 @@ export default function MemberPaymentPanel({
         setAllocations({});
         setEditingFeeId(null);
         setReceiptData(null);
+        setManualAmount('');
         setReceiptImage(null);
         setIntakeId(null);
         setPendingReceipts([]);
@@ -711,7 +716,27 @@ export default function MemberPaymentPanel({
                                     <div className="w-px h-10 bg-slate-100" />
                                     <div>
                                         <span className="text-xs text-slate-400 font-bold">Monto</span>
-                                        <p className="text-emerald-700 font-black text-base">${receiptData.amount?.toFixed(2) || '—'}</p>
+                                        {receiptData.amount !== undefined ? (
+                                            <p className="text-emerald-700 font-black text-base">${receiptData.amount.toFixed(2)}</p>
+                                        ) : (
+                                            <div className="relative mt-0.5 w-24">
+                                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-bold">$</span>
+                                                <input
+                                                    type="number"
+                                                    value={manualAmount}
+                                                    onChange={(event) => {
+                                                        setManualAmount(event.target.value);
+                                                        setAllocations({});
+                                                    }}
+                                                    min="0.01"
+                                                    step="0.01"
+                                                    inputMode="decimal"
+                                                    placeholder="0.00"
+                                                    aria-label="Monto del comprobante"
+                                                    className="w-full rounded-lg border border-amber-300 bg-amber-50 py-1 pl-6 pr-2 text-sm font-black text-slate-800 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15"
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                     <div className="w-px h-10 bg-slate-100" />
                                     <div className="flex-1 min-w-0">
@@ -735,8 +760,28 @@ export default function MemberPaymentPanel({
                                     )}
                                 </>
                             ) : (
-                                <div className="flex items-center justify-between w-full gap-3">
-                                    <p className="text-sm text-slate-400 font-medium">Sin comprobante detectado — puedes registrar el pago manualmente.</p>
+                                <div className="flex items-end justify-between w-full gap-3">
+                                    <label className="flex-1 min-w-0">
+                                        <span className="block text-xs text-slate-500 font-bold mb-1">Monto recibido</span>
+                                        <div className="relative max-w-48">
+                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">$</span>
+                                            <input
+                                                type="number"
+                                                value={manualAmount}
+                                                onChange={(event) => {
+                                                    setManualAmount(event.target.value);
+                                                    setAllocations({});
+                                                    setEditingFeeId(null);
+                                                }}
+                                                min="0.01"
+                                                step="0.01"
+                                                inputMode="decimal"
+                                                placeholder="0.00"
+                                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-7 pr-3 text-sm font-black text-slate-800 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15"
+                                            />
+                                        </div>
+                                        <span className="block text-[11px] text-slate-400 font-medium mt-1">Ingresa el valor antes de seleccionar los cargos.</span>
+                                    </label>
                                     <button
                                         onClick={() => setShowReceiptModal(true)}
                                         className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-white text-xs font-bold rounded-xl hover:bg-slate-900 transition-colors shrink-0"
@@ -848,8 +893,8 @@ export default function MemberPaymentPanel({
                                     </div>
                                     <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mb-2">
                                         <div
-                                            className={`h-full rounded-full transition-all duration-300 ${totalAllocated > receiptAmount ? 'bg-rose-400' : 'bg-emerald-500'}`}
-                                            style={{ width: `${Math.min(100, (totalAllocated / receiptAmount) * 100)}%` }}
+                                            className={`h-full rounded-full transition-all duration-300 ${totalAllocated > paymentBudget ? 'bg-rose-400' : 'bg-emerald-500'}`}
+                                            style={{ width: `${paymentBudget > 0 ? Math.min(100, (totalAllocated / paymentBudget) * 100) : 0}%` }}
                                         />
                                     </div>
                                     <div className="flex justify-between text-xs">
@@ -1027,24 +1072,29 @@ export default function MemberPaymentPanel({
                                 try {
                                     const payload = {
                                         charges: Object.values(allocations).flatMap(alloc => {
-                                            if (alloc.feeId.startsWith('sum-agasajo-')) {
-                                                const userId = alloc.feeId.replace('sum-agasajo-', '');
-                                                const pendingAgasajos = fees.filter(f => f.user_id === userId && (f.type === 'agasajo' || f.type === 'Agasajo') && f.status !== 'paid');
-
-                                                return pendingAgasajos.map(f => {
-                                                    // paid_amount puede ser solo multa preservada de un
-                                                    // reclamo de ahorro (ver finalizeSource en
-                                                    // charges.service.ts).
-                                                    const unpaid = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
-                                                    const fine = (f.type !== 'adminFee')
-                                                        ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, groupConfig, currentTime)
-                                                        : 0;
-                                                    return {
-                                                        id: f.id,
-                                                        amount: unpaid + fine,
-                                                        fine: fine
-                                                    };
+                                            if (alloc.feeId.startsWith('sum-agasajo|') || alloc.feeId.startsWith('sum-loan_capital|')) {
+                                                const [kind, userId, displayPeriod] = alloc.feeId.split('|');
+                                                const isAgasajo = kind === 'sum-agasajo';
+                                                const currentMonth = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+                                                const underlying = fees.filter(f => {
+                                                    const matchesType = isAgasajo
+                                                        ? (f.type === 'agasajo' || f.type === 'Agasajo')
+                                                        : f.type === 'loan_capital';
+                                                    const appearsInDisplayPeriod = f.period === displayPeriod
+                                                        || (displayPeriod === currentPeriod && displayPeriod === currentMonth && f.period <= currentMonth);
+                                                    return f.user_id === userId && matchesType && f.status !== 'paid' && appearsInDisplayPeriod;
                                                 });
+
+                                                return distributeVirtualAllocation(
+                                                    alloc.amount,
+                                                    underlying.map(f => {
+                                                        const pendingBase = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
+                                                        const fine = isAgasajo
+                                                            ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, groupConfig, currentTime)
+                                                            : 0;
+                                                        return { id: f.id, pendingBase, fine };
+                                                    }),
+                                                );
                                             }
 
                                             const originalFee = fees.find(f => f.id === alloc.feeId);
@@ -1110,14 +1160,11 @@ export default function MemberPaymentPanel({
                                     });
 
                                     if (!res.ok) {
-                                        // 409 = comprobante duplicado (mismo N° + banco ya registrado) -- el
-                                        // backend ya arma un mensaje claro con la fecha/monto del voucher
-                                        // existente, se muestra tal cual en vez del genérico de abajo.
-                                        if (res.status === 409) {
-                                            const data = await res.json().catch(() => null);
-                                            throw new Error(data?.message || 'Este comprobante ya fue registrado anteriormente.');
-                                        }
-                                        throw new Error('Error al procesar el pago');
+                                        const data = await res.json().catch(() => null);
+                                        const fallback = res.status === 409
+                                            ? 'Este comprobante ya fue registrado anteriormente.'
+                                            : 'No se pudo procesar el pago.';
+                                        throw new Error(Array.isArray(data?.message) ? data.message.join(' ') : (data?.message || fallback));
                                     }
 
                                     // Si el pago venía de un comprobante de WhatsApp (intakeId), puede que
@@ -1177,6 +1224,8 @@ export default function MemberPaymentPanel({
             onClose={() => setShowReceiptModal(false)}
             onDataExtracted={(data, imageFile) => {
                 setReceiptData(data);
+                setManualAmount('');
+                setAllocations({});
                 setIntakeId(null); // subida manual, no está ligado a un comprobante de WhatsApp
                 if (imageFile) {
                     const reader = new FileReader();

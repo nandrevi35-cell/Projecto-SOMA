@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chargePendingMax, capAndOverflow, r2 } from './paymentAllocation';
+import { chargePendingMax, capAndOverflow, distributeVirtualAllocation, r2 } from './paymentAllocation';
 
 describe('chargePendingMax', () => {
     it('pendiente = amount - (paid - fine_preservada), más la multa', () => {
@@ -59,5 +59,32 @@ describe('r2', () => {
     it('redondea a 2 decimales', () => {
         expect(r2(99.999)).toBe(100);
         expect(r2(0.1 + 0.2)).toBe(0.3);
+    });
+});
+
+describe('distributeVirtualAllocation', () => {
+    const charges = [
+        { id: 'a', pendingBase: 10, fine: 2 },
+        { id: 'b', pendingBase: 20, fine: 3 },
+    ];
+
+    it('conserva un abono parcial sin pagar todos los cargos acumulados', () => {
+        expect(distributeVirtualAllocation(5, charges)).toEqual([
+            { id: 'a', amount: 5, fine: 0 },
+        ]);
+    });
+
+    it('pasa al siguiente cargo solo después de cubrir el anterior', () => {
+        expect(distributeVirtualAllocation(17, charges)).toEqual([
+            { id: 'a', amount: 12, fine: 2 },
+            { id: 'b', amount: 5, fine: 0 },
+        ]);
+    });
+
+    it('no distribuye más dinero que el total realmente pendiente', () => {
+        expect(distributeVirtualAllocation(100, charges)).toEqual([
+            { id: 'a', amount: 12, fine: 2 },
+            { id: 'b', amount: 23, fine: 3 },
+        ]);
     });
 });

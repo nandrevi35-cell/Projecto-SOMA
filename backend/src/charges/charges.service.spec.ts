@@ -5,6 +5,7 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
     const intakeRows = overrides.intakeRows ?? [];
     // Campos completos que ahora necesita applyVoucherWithClient para el cálculo de multa.
     const chargeRows = overrides.chargeRows ?? [{
+        group_id: 'group-1',
         amount: '20.00', paid_amount: '0', fine_amount: '0',
         type: 'fee', loan_id: null, due_date: new Date().toISOString(),
         period: '2026-07', user_id: 'user-1',
@@ -63,7 +64,7 @@ function makeHumanization() {
     return { getResponse: jest.fn().mockReturnValue({ text: 'mock', delaySeconds: 15, type: 'receipt_registered_full' }) } as any;
 }
 
-function baseDto(overrides: Partial<{ intakeId: string; transactionId: string; bankName: string; receiptDate: string }> = {}) {
+function baseDto(overrides: Record<string, any> = {}) {
     return {
         charges: [{ id: 'charge-1', amount: 20, fine: 0 }],
         voucherUrl: '',
@@ -172,6 +173,64 @@ describe('ChargesService.processBatchPayment', () => {
             const insertCall = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO vouchers')) as any[] | undefined;
             const params = insertCall?.[1] as any[] | undefined;
             expect(params?.[15]).toBe('2026-07-05'); // receipt_date
+        });
+    });
+
+    describe('abonos parciales y validación de saldos', () => {
+        it('registra un aporte parcial y conserva el cargo como parcial', async () => {
+            const client = makeClient();
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            await service.processBatchPayment(baseDto({ charges: [{ id: 'charge-1', amount: 5, fine: 0 }] }));
+
+            const update = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE charges') && sql.includes('paid_amount = $2')) as any[];
+            expect(update[1].slice(0, 3)).toEqual(['partial', 5, 0]);
+        });
+
+        it('conserva las multas pagadas anteriormente sin confundirlas con capital pagado', async () => {
+            const client = makeClient({ chargeRows: [{
+                group_id: 'group-1', amount: '20', paid_amount: '8', fine_amount: '2',
+                type: 'fee', loan_id: null, due_date: '2026-12-01', period: '2026-12', user_id: 'user-1',
+            }] });
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            await service.processBatchPayment(baseDto({ charges: [{ id: 'charge-1', amount: 4, fine: 0 }] }));
+
+            const update = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE charges') && sql.includes('paid_amount = $2')) as any[];
+            expect(update[1].slice(0, 3)).toEqual(['partial', 12, 2]);
+        });
+
+        it('marca pagado al completar el capital aunque existan multas pagadas acumuladas', async () => {
+            const client = makeClient({ chargeRows: [{
+                group_id: 'group-1', amount: '20', paid_amount: '8', fine_amount: '2',
+                type: 'fee', loan_id: null, due_date: '2026-12-01', period: '2026-12', user_id: 'user-1',
+            }] });
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            await service.processBatchPayment(baseDto({ charges: [{ id: 'charge-1', amount: 14, fine: 0 }] }));
+
+            const update = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE charges') && sql.includes('paid_amount = $2')) as any[];
+            expect(update[1].slice(0, 3)).toEqual(['paid', 22, 2]);
+        });
+
+        it('rechaza un abono que excede el capital pendiente y revierte toda la transacción', async () => {
+            const client = makeClient();
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            await expect(service.processBatchPayment(baseDto({ charges: [{ id: 'charge-1', amount: 20.01, fine: 0 }] })))
+                .rejects.toThrow(/supera su saldo pendiente/);
+            expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        });
+
+        it('rechaza cargos de otro grupo', async () => {
+            const client = makeClient({ chargeRows: [{
+                group_id: 'group-2', amount: '20', paid_amount: '0', fine_amount: '0',
+                type: 'fee', loan_id: null, due_date: '2026-12-01', period: '2026-12', user_id: 'user-1',
+            }] });
+            const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+            await expect(service.processBatchPayment(baseDto())).rejects.toThrow(/no pertenece a este grupo/);
+            expect(client.query).toHaveBeenCalledWith('ROLLBACK');
         });
     });
 });
@@ -688,4 +747,3 @@ describe('ChargesSuspensionService.undoMemberAction', () => {
         await expect(svc(makeClientForUndo({ log, conflict: true })).undoMemberAction('x')).rejects.toThrow('ya existe otro cargo');
     });
 });
-
