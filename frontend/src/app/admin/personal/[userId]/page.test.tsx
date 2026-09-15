@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { vi, describe, it, expect, beforeEach } from "vitest";
+import Page from "./page";
+vi.mock("@/components/admin/Sidebar", () => ({ default: () => null }));
+vi.mock("next/link", () => ({
+  default: ({ children, href }: any) => <a href={href}>{children}</a>,
+}));
+const data = {
+  profile: {
+    first_name: "Nixon",
+    middle_name: "José",
+    last_name: "Andrade",
+    second_last_name: "Velez",
+    opening_balance: "100",
+  },
+  month: new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Guayaquil",
+    year: "numeric",
+    month: "2-digit",
+  }).format(new Date()),
+  summary: {
+    personal_balance: 100,
+    linked_capital: 200,
+    balance: 300,
+    income: "30",
+    loan_recovered: "10",
+    expense: "5",
+    loaned: "24",
+  },
+  transactions: [
+    {
+      id: "t",
+      kind: "expense",
+      amount: "5",
+      occurred_on: "2026-09-01",
+      description: "Luz pagada",
+      obligation_id: "o",
+    },
+  ],
+  categories: [],
+  linked_groups: [],
+  recurrences: [],
+  descriptions: [],
+  obligations: [
+    {
+      id: "o",
+      kind: "expense",
+      frequency: "monthly",
+      amount: "5",
+      description: "Luz",
+      due_on: "2020-01-01",
+      reminder_due: true,
+    },
+  ],
+  loans: [
+    {
+      id: "l",
+      borrower_name: "María López",
+      description: "Préstamo",
+      original_amount: "24",
+      outstanding_amount: "14",
+      lent_on: "2026-01-01",
+      reminder_due: false,
+      payments: [{ id: "p", amount: "10", paid_on: "2026-02-01" }],
+    },
+  ],
+};
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.endsWith("/groups") ? [] : data),
+    })),
+  );
+});
+describe("gestión personal", () => {
+  it("mantiene los pagos separados del registro de movimientos y muestra nombres completos", async () => {
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    expect(
+      await screen.findByText("Nixon José Andrade Velez"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pago" }));
+    expect(screen.getByText(/se descontarán/)).toBeInTheDocument();
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.every(
+          ([, options]) => !options?.method || options.method === "GET",
+        ),
+    ).toBe(true);
+  });
+  it("permite revisar abonos y filtrar pagos confirmados", async () => {
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    await screen.findByText("Nixon José Andrade Velez");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Por cobrar", exact: true }),
+    );
+    expect(screen.getByText("María López")).toBeInTheDocument();
+    expect(screen.getByText("Sin recordatorio pendiente")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "42",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pagos", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmados" }));
+    await waitFor(() =>
+      expect(screen.getByText("Luz pagada")).toBeInTheDocument(),
+    );
+  });
+  it("ofrece reintentar si falla la consulta", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, json: async () => ({}) })),
+    );
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    expect(
+      await screen.findByRole("button", { name: "Reintentar" }),
+    ).toBeInTheDocument();
+  });
+});

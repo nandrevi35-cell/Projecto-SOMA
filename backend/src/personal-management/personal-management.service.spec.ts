@@ -83,3 +83,25 @@ describe('nextPersonalObligationDueDate', () => {
         expect(nextPersonalObligationDueDate('2024-02-29', 'yearly', 29)).toBe('2025-02-28');
     });
 });
+
+
+describe('PersonalManagementService.getDashboard', () => {
+    it('mantiene el capital actual al consultar movimientos de otro mes', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-10-01T02:00:00Z'));
+        try {
+            const db = { query: jest.fn(async (sql: string) => {
+                if (sql.includes('SELECT p.*')) return {rowCount:1,rows:[{opening_balance:'100'}]};
+                if (sql.includes('SELECT g.id')) return {rows:[{id:'group',name:'Grupo',slug:'grupo'}]};
+                if (sql.includes('AS net')) return {rows:[{net:'10'}]};
+                if (sql.includes('AS income')) return {rows:[{income:'10',expense:'0'}]};
+                return {rows:[]};
+            }) } as any;
+            const reports = {getMonthlyMetrics:jest.fn().mockResolvedValue({global:{physicalCash:200}})} as any;
+            const result = await new PersonalManagementService(db,reports).getDashboard('user','2026-03');
+            expect(reports.getMonthlyMetrics).toHaveBeenCalledWith('group','2026-09');
+            expect(result.month).toBe('2026-03');
+            expect(result.summary.personal_balance).toBe(110);
+            expect(result.summary.balance).toBe(310);
+        } finally { jest.useRealTimers(); }
+    });
+});
