@@ -52,3 +52,44 @@ export function capAndOverflow(proposals: AllocationProposal[]): AllocationPropo
     }
     return out;
 }
+
+export interface PendingChargePart {
+    id: string;
+    pendingBase: number;
+    fine: number;
+}
+
+export interface DistributedChargePayment {
+    id: string;
+    amount: number;
+    fine: number;
+}
+
+// Una fila acumulada de la interfaz representa varios cargos reales. Reparte únicamente
+// el valor que el administrador asignó a esa fila, en orden, sin convertir un abono
+// parcial en el pago completo de todos los cargos incluidos. La multa se paga después
+// de cubrir la base del cargo correspondiente.
+export function distributeVirtualAllocation(
+    budget: number,
+    charges: PendingChargePart[],
+): DistributedChargePayment[] {
+    let remaining = r2(Math.max(0, budget));
+    const distributed: DistributedChargePayment[] = [];
+
+    for (const charge of charges) {
+        if (remaining <= 0) break;
+        const pendingBase = r2(Math.max(0, Number(charge.pendingBase) || 0));
+        const pendingFine = r2(Math.max(0, Number(charge.fine) || 0));
+        const amount = r2(Math.min(remaining, pendingBase + pendingFine));
+        if (amount <= 0) continue;
+
+        distributed.push({
+            id: charge.id,
+            amount,
+            fine: r2(Math.max(0, Math.min(pendingFine, amount - pendingBase))),
+        });
+        remaining = r2(remaining - amount);
+    }
+
+    return distributed;
+}

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
@@ -773,6 +773,20 @@ export class ChargesService {
     async applyVoucherWithClient(client: PoolClient, dto: BatchPaymentInput): Promise<{ voucherId: string; count: number }> {
         const voucherDate = dto.paidAt ? new Date(dto.paidAt) : new Date();
 
+        if (!Array.isArray(dto.charges) || dto.charges.length === 0) {
+            throw new BadRequestException('Debes seleccionar al menos un cargo para registrar el pago.');
+        }
+        if (new Set(dto.charges.map((charge) => charge.id)).size !== dto.charges.length) {
+            throw new BadRequestException('Un mismo cargo no puede aparecer más de una vez en el pago.');
+        }
+        for (const item of dto.charges) {
+            const amount = Number(item.amount);
+            const fine = Number(item.fine || 0);
+            if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(fine) || fine < 0 || fine > amount) {
+                throw new BadRequestException('El pago contiene montos o multas inválidos.');
+            }
+        }
+
         // Solo cuando el pago viene de un comprobante de WhatsApp ya detectado por
         // el sistema automático (Revisar Pagos -> "comprobante detectado") se
         // clasifica distinto y se guarda la imagen ya recibida. En cualquier otro
@@ -854,29 +868,54 @@ export class ChargesService {
             // sobre el mismo charge no se pisen al sumar paid_amount.
             // Se traen todos los campos necesarios para el cálculo de multa.
             const chargeRes = await client.query(
-                `SELECT amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
+                `SELECT group_id, amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
                  FROM charges WHERE id = $1 FOR UPDATE`,
                 [item.id],
             );
-            if (chargeRes.rows.length === 0) continue;
+            if (chargeRes.rows.length === 0) {
+                throw new NotFoundException(`No se encontró el cargo ${item.id}.`);
+            }
 
             const charge = chargeRes.rows[0];
+            if (dto.groupId && charge.group_id !== dto.groupId) {
+                throw new BadRequestException('El cargo seleccionado no pertenece a este grupo.');
+            }
             const totalToPay = Number(charge.amount);
             const previouslyPaid = Number(charge.paid_amount || 0);
             const paymentAmount = Number(item.amount);
+            const previouslyPaidFine = Number(charge.fine_amount || 0);
+            const paymentFine = Number(item.fine || 0);
+            const previousBasePaid = roundCents(Math.max(0, previouslyPaid - previouslyPaidFine));
+            const pendingBase = roundCents(Math.max(0, totalToPay - previousBasePaid));
+            const basePayment = roundCents(paymentAmount - paymentFine);
+            const liveFineBeforePayment = dto.groupId
+                ? await this.computeLiveFineForCharge(client, charge, dto.groupId, voucherDate)
+                : 0;
+
+            if (basePayment > pendingBase + 0.001) {
+                throw new BadRequestException(
+                    `El abono al cargo ${item.id} supera su saldo pendiente de $${pendingBase.toFixed(2)}.`,
+                );
+            }
+            if (paymentFine > liveFineBeforePayment + 0.001) {
+                throw new BadRequestException(
+                    `La multa aplicada al cargo ${item.id} supera el valor pendiente de $${liveFineBeforePayment.toFixed(2)}.`,
+                );
+            }
 
             const finalPaidAmount = roundCents(previouslyPaid + paymentAmount);
+            const finalFineAmount = roundCents(previouslyPaidFine + paymentFine);
+            const finalBasePaid = roundCents(finalPaidAmount - finalFineAmount);
 
-            // La base cubría solo la parte principal (amount), igual que antes.
-            const baseWasPaid = previouslyPaid < totalToPay;
+            const baseWasPaid = previousBasePaid < totalToPay;
             let newStatus = 'partial';
-            if (finalPaidAmount >= totalToPay) {
+            if (finalBasePaid >= totalToPay) {
                 newStatus = 'paid';
             }
 
             await client.query(
                 'INSERT INTO voucher_allocations (voucher_id, charge_id, amount, fine_amount) VALUES ($1, $2, $3, $4)',
-                [voucherId, item.id, paymentAmount, item.fine || 0]
+                [voucherId, item.id, paymentAmount, paymentFine]
             );
 
             let updateQuery = `
@@ -886,7 +925,7 @@ export class ChargesService {
                     fine_amount = $3,
                     updated_at = NOW()
             `;
-            const params: any[] = [newStatus, finalPaidAmount, item.fine || 0];
+            const params: any[] = [newStatus, finalPaidAmount, finalFineAmount];
 
             if (newStatus === 'paid') {
                 updateQuery += `, paid_at = $${params.length + 1}`;
@@ -904,9 +943,7 @@ export class ChargesService {
             // Esto detiene la acumulación sin perdonar la deuda: la multa queda pendiente
             // y se sigue notificando hasta que el socio la pague por separado.
             if (newStatus === 'paid' && baseWasPaid && dto.groupId) {
-                const outstandingFine = await this.computeLiveFineForCharge(
-                    client, charge, dto.groupId, voucherDate,
-                );
+                const outstandingFine = roundCents(Math.max(0, liveFineBeforePayment - paymentFine));
                 if (outstandingFine > 0) {
                     await this.freezeFineCharge(
                         client, charge, dto.groupId, item.id, outstandingFine, voucherDate,
