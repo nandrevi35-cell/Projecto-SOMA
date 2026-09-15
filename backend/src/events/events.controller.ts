@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { EventsService } from './events.service';
+import { ecuadorPeriodKey } from '../notifications/fine-utils';
 
 @Controller('events')
 export class EventsController {
@@ -9,8 +10,7 @@ export class EventsController {
     @Roles('admin')
     @Get('group/:groupId')
     async listForGroup(@Param('groupId') groupId: string, @Query('period') period?: string) {
-        const now = new Date();
-        const resolvedPeriod = period || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const resolvedPeriod = period || ecuadorPeriodKey();
         return this.eventsService.listForGroupPeriod(groupId, resolvedPeriod);
     }
 }

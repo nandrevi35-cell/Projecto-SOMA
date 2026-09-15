@@ -66,6 +66,16 @@ describe('LoansService.createLoan', () => {
         expect(client.chargeInserts.filter((p) => p[2] === 'loan_capital')).toHaveLength(1);
         expect(client.chargeInserts.filter((p) => p[2] === 'loan_interest')[0][3]).toBe('30.00'); // 300 * 10%
     });
+
+    it('calcula el primer mes con el calendario de Ecuador cerca de medianoche UTC', async () => {
+        const client = makeClient();
+        const svc = new LoansService(makeDb(client), makeQueue());
+
+        await svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 100, interestRate: 5, termMonths: 1, simulatedDate: '2026-10-01T02:00:00.000Z' });
+
+        const capital = client.chargeInserts.find((params) => params[2] === 'loan_capital');
+        expect(capital[5]).toBe('2026-10');
+    });
 });
 
 // Cliente transaccional configurable: devuelve filas según el SELECT y registra

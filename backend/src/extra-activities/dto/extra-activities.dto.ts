@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 
 export class ActivityAssignmentDto {
     @IsUUID()
@@ -24,12 +24,14 @@ export class CreateExtraActivityDto {
     @IsString()
     unitLabel: string;
 
-    @IsNumber()
+    @IsInt()
     @Min(1)
+    @Max(120)
     termMonths: number;
 
-    @IsNumber()
+    @IsInt()
     @Min(1)
+    @Max(31)
     paymentDeadlineDay: number;
 
     @IsNumber()

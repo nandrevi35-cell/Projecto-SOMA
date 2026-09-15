@@ -62,9 +62,24 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
     // WhatsApp: si ya se entregó, se reconcilia sin reenviar; si no, se reencola de
     // verdad -- nunca se asume nada a ciegas.
     async onApplicationBootstrap(): Promise<void> {
+        await this.restoreDailyCount().catch((err) => {
+            this.logger.error('No se pudo restaurar el contador diario de WhatsApp', err);
+        });
         this.reconcileStuckMessages().catch((err) => {
             this.logger.error('Fallo al reconciliar notificaciones atascadas al arrancar', err);
         });
+    }
+
+    private async restoreDailyCount(): Promise<void> {
+        const today = this.ecuadorDayKey();
+        const result = await this.db.query(
+            `SELECT COUNT(*)::int AS count FROM notification_logs
+             WHERE status = 'sent'
+               AND (sent_at AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil')::date = $1::date`,
+            [today],
+        );
+        this.dayKey = today;
+        this.sentToday = Number(result.rows[0]?.count) || 0;
     }
 
     async onApplicationShutdown(signal?: string): Promise<void> {
@@ -93,6 +108,11 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                     `UPDATE notification_logs SET status = 'sent', sent_at = NOW() WHERE id = $1`,
                     [row.id],
                 );
+                await this.db.query(
+                    `UPDATE personal_reminder_deliveries SET status = 'sent', sent_at = COALESCE(sent_at, NOW())
+                     WHERE notification_log_id = $1`,
+                    [row.id],
+                );
                 this.logger.log(`Notificación ${row.id} ya se había entregado -- reconciliada sin reenviar.`);
             } else {
                 this.logger.log(`Notificación ${row.id} nunca se entregó -- reencolando.`);
@@ -107,6 +127,12 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                              SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
                              WHERE id = $3`,
                             [success ? 'sent' : 'failed', error || null, row.id, success],
+                        );
+                        await this.db.query(
+                            `UPDATE personal_reminder_deliveries
+                             SET status = $1, sent_at = CASE WHEN $3 THEN COALESCE(sent_at, NOW()) ELSE sent_at END
+                             WHERE notification_log_id = $2`,
+                            [success ? 'sent' : 'failed', row.id, success],
                         );
                     } catch (err) {
                         this.logger.error(`No se pudo actualizar notification_logs ${row.id} tras reintento`, err as Error);

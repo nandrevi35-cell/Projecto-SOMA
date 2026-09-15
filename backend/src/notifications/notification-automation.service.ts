@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
-import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike } from './fine-utils';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike, ecuadorYMD } from './fine-utils';
 import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage, SuspendedDebtInstallment } from './message-builder';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
@@ -60,8 +60,9 @@ const formatDueShort = (dueDate: string | Date | null): string => {
     if (!dueDate) return '';
     const d = new Date(dueDate);
     if (isNaN(d.getTime())) return '';
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const ec = ecuadorYMD(d);
+    const dd = String(ec.day).padStart(2, '0');
+    const mm = String(ec.m + 1).padStart(2, '0');
     return ` (venc. ${dd}/${mm})`;
 };
 
@@ -144,7 +145,8 @@ export class NotificationAutomationService {
         const d = new Date(dueDate);
         if (isNaN(d.getTime())) return '';
         const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-        return ` -- vence ${d.getDate()}/${MESES_CORTOS[d.getMonth()]}`;
+        const ec = ecuadorYMD(d);
+        return ` -- vence ${ec.day}/${MESES_CORTOS[ec.m]}`;
     }
 
     // Socios SUSPENDIDOS (group_members.status='suspended', cualquier grupo) que todavía

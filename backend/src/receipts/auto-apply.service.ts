@@ -4,6 +4,7 @@ import { AllocationService, AllocationResult } from '../charges/allocation.servi
 import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
 import { GroupsService } from '../groups/groups.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 
 const REASON_LABELS: Record<string, string> = {
     strategy_not_exact_match: 'no hay una combinación exacta de cargos para el monto',
@@ -205,8 +206,9 @@ export class AutoApplyService {
         if (!dateStr) return true;
         const d = new Date(`${dateStr}T00:00:00`);
         if (isNaN(d.getTime())) return true;
-        const now = new Date();
-        const monthDiff = Math.abs((now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth()));
+        const now = ecuadorYMD(new Date());
+        const receipt = ecuadorYMD(d);
+        const monthDiff = Math.abs((now.y - receipt.y) * 12 + (now.m - receipt.m));
         return monthDiff <= DATE_PROXIMITY_MONTHS;
     }
 
@@ -250,8 +252,7 @@ export class AutoApplyService {
             : 'un socio';
         const reasonLabel = REASON_LABELS[reason] || reason;
         const message = `⚠️ Comprobante de ${memberName} por $${input.amount.toFixed(2)} necesita revisión manual: ${reasonLabel}. Puedes resolverlo desde el panel de Pagos.`;
-        const now = new Date();
-        const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const currentPeriodKey = ecuadorPeriodKey();
 
         // Cualquier motivo de escalación sufre la misma clase de spam: un socio que
         // reenvía el mismo comprobante problemático N veces (duplicado, ilegible, fecha

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { roundCents } from './charges.service';
-import { checkOverdue } from '../notifications/fine-utils';
+import { checkOverdue, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 
 export interface ChargeAllocation {
     chargeId: string;
@@ -44,8 +44,9 @@ export interface MultiUserAllocationResult {
 }
 
 function periodKeyOf(dateLike: string | Date): string {
-    const d = new Date(dateLike);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (typeof dateLike === 'string') return dateLike.slice(0, 7);
+    const { y, m } = ecuadorYMD(dateLike);
+    return `${y}-${String(m + 1).padStart(2, '0')}`;
 }
 
 interface OutstandingCharge {
@@ -121,7 +122,7 @@ export class AllocationService {
         // miembro con muchos meses generados por adelantado haría que la búsqueda se
         // saltara entera por superar MAX_CHARGES_FOR_EXACT_MATCH_SEARCH (bug real
         // encontrado en producción: 16 cargos pendientes por meses futuros).
-        const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const currentPeriodKey = ecuadorPeriodKey(now);
         const exactMatchCandidates = outstandingCharges.filter((c) => periodKeyOf(c.due_date) <= currentPeriodKey);
 
         // Estrategia preferida: si el monto del comprobante coincide EXACTO con la suma
@@ -235,7 +236,7 @@ export class AllocationService {
             });
 
         const targetCents = Math.round(roundCents(amount) * 100);
-        const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const currentPeriodKey = ecuadorPeriodKey(now);
         const exactMatchCandidates = outstandingCharges.filter((c) => periodKeyOf(c.due_date) <= currentPeriodKey);
 
         if (

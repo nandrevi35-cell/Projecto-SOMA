@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, LinkGroupDto, PostponeObligationDto } from './dto/personal.dto';
+import { ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, LinkGroupDto, PostponeObligationDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
 
 @Controller('personal-management')
@@ -15,7 +15,7 @@ export class PersonalManagementController {
     @Post(':userId/transactions') transaction(@Param('userId') userId: string, @Body() dto: CreateTransactionDto, @CurrentUser() actor: AuthUser) { return this.service.createTransaction(userId, dto, actor.sub); }
     @Post(':userId/recurrences') recurrence(@Param('userId') userId: string, @Body() dto: CreateRecurrenceDto, @CurrentUser() actor: AuthUser) { return this.service.createRecurrence(userId, dto, actor.sub); }
     @Post(':userId/obligations') obligation(@Param('userId') userId: string, @Body() dto: CreateObligationDto, @CurrentUser() actor: AuthUser) { return this.service.createObligation(userId, dto, actor.sub); }
-    @Post(':userId/obligations/:obligationId/confirm') confirmObligation(@Param('userId') userId: string, @Param('obligationId') id: string, @CurrentUser() actor: AuthUser) { return this.service.confirmObligation(userId, id, actor.sub); }
+    @Post(':userId/obligations/:obligationId/confirm') confirmObligation(@Param('userId') userId: string, @Param('obligationId') id: string, @Body() dto: ConfirmObligationDto, @CurrentUser() actor: AuthUser) { return this.service.confirmObligation(userId, id, dto.dueOn, actor.sub); }
     @Post(':userId/obligations/:obligationId/postpone') postponeObligation(@Param('userId') userId: string, @Param('obligationId') id: string, @Body() dto: PostponeObligationDto) { return this.service.postponeObligation(userId, id, dto.days); }
     @Post(':userId/loans') loan(@Param('userId') userId: string, @Body() dto: CreatePersonalLoanDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoan(userId, dto, actor.sub); }
     @Post(':userId/loans/:loanId/payments') loanPayment(@Param('userId') userId: string, @Param('loanId') id: string, @Body() dto: CreatePersonalLoanPaymentDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoanPayment(userId, id, dto, actor.sub); }
