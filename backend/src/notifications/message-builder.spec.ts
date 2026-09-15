@@ -72,39 +72,36 @@ describe('buildFamilyMessage', () => {
 });
 
 describe('buildSuspendedDebtReminderMessage', () => {
-    const installments = [
-        { label: 'Capital 2/4', amount: 94.19, dueShort: ' -- vence 15/jul' },
-        { label: 'Capital 3/4', amount: 112.50, dueShort: ' -- vence 15/ago' },
-    ];
+    const args = { totalPending: 206.69, monthlyMinimum: 51.67, monthName: 'septiembre' };
 
-    it('lista cada cuota con su monto y suma el total pendiente', () => {
-        const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', installments, seed: 1 });
+    it('comunica el mínimo exigido del mes y el saldo real, sin cuotas originales', () => {
+        const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', ...args, seed: 1 });
         expect(msg).toContain('Arleth');
-        expect(msg).toContain('• Capital 2/4: $94.19 -- vence 15/jul');
-        expect(msg).toContain('• Capital 3/4: $112.50 -- vence 15/ago');
-        expect(msg).toContain('Total pendiente: $206.69*'); // 94.19 + 112.50
+        expect(msg).toContain('Para septiembre, necesitamos que realices un depósito mínimo de *$51.67*.');
+        expect(msg).toContain('Saldo pendiente total: $206.69*');
+        expect(msg).not.toContain('Capital 2/4');
     });
 
-    it('aclara que el saldo no genera multa por mora', () => {
-        const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', installments, seed: 1 });
-        expect(msg.toLowerCase()).toContain('no genera multa por mora');
+    it('aclara que el saldo no genera multas ni intereses por mora', () => {
+        const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', ...args, seed: 1 });
+        expect(msg.toLowerCase()).toContain('no genera multas ni intereses por mora');
     });
 
     it('nunca menciona multas cobradas ni política de recargos (a diferencia del recordatorio normal)', () => {
-        const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', installments, seed: 1 });
+        const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', ...args, seed: 1 });
         expect(msg).not.toContain('🚨');
         expect(msg.toLowerCase()).not.toContain('recargo');
     });
 
     it('es determinístico para los mismos argumentos', () => {
-        const a = buildSuspendedDebtReminderMessage({ firstName: 'Milton', installments, seed: 5 });
-        const b = buildSuspendedDebtReminderMessage({ firstName: 'Milton', installments, seed: 5 });
+        const a = buildSuspendedDebtReminderMessage({ firstName: 'Milton', ...args, seed: 5 });
+        const b = buildSuspendedDebtReminderMessage({ firstName: 'Milton', ...args, seed: 5 });
         expect(a).toBe(b);
     });
 
     it('semillas distintas producen saludo/intro distintos (no siempre el mismo texto)', () => {
         const seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(seed =>
-            buildSuspendedDebtReminderMessage({ firstName: 'Milton', installments, seed }));
+            buildSuspendedDebtReminderMessage({ firstName: 'Milton', ...args, seed }));
         expect(new Set(seeds).size).toBeGreaterThan(1);
     });
 });
