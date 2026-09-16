@@ -108,7 +108,9 @@ function Head({ children, align = 'left' }: { children: React.ReactNode; align?:
     const alignment = { left: 'text-left', right: 'text-right', center: 'text-center' }[align];
     return <th className={`px-4 py-3 ${alignment} text-[10px] font-black uppercase tracking-widest text-slate-400 first:px-6 last:px-6`}>{children}</th>;
 }
-function Cell({ children, className = '' }: { children: React.ReactNode; className?: string }) { return <td className={`px-4 py-4 text-right text-sm font-bold ${className}`}>{children}</td>; }
+function Cell({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+    return <td className={`px-4 py-4 text-right text-sm font-bold text-slate-700 ${className}`}>{children}</td>;
+}
 function Conciliation({ label, value, highlight = false }: { label: string; value: string; highlight?: boolean }) { return <div><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{label}</p><p className={`mt-1 text-lg font-black ${highlight ? 'text-emerald-300' : 'text-white'}`}>{highlight && <CheckCircle2 className="mr-1 inline h-4 w-4" />}{value}</p></div>; }
 function MemberCalculation({ member, consideredInterest, section, qualifyingCount, isProjection }: { member: DistributionMember; consideredInterest: number; section: DistributionSection; qualifyingCount: number; isProjection: boolean }) {
     const message = member.reachesThreshold ? <>Sus intereses considerados suman <strong>{fmt(consideredInterest)}</strong>, por encima del mínimo de <strong>{fmt(section.threshold)}</strong>. Participa junto con {qualifyingCount} socio{qualifyingCount === 1 ? '' : 's'} en el fondo restante y su asignación calculada es <strong className="text-violet-700">{fmt(member.payout)}</strong>.</> : <>Sus intereses considerados suman <strong>{fmt(consideredInterest)}</strong>, por debajo del mínimo de <strong>{fmt(section.threshold)}</strong>. Recibe <strong>{fmt(consideredInterest)}</strong> de interés más <strong>{fmt(section.bonus)}</strong> de bono: <strong className="text-violet-700">{fmt(member.payout)}</strong>.</>;
