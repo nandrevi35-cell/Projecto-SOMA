@@ -1103,6 +1103,9 @@ export class ChargesReportsService {
 
         return {
             year,
+            // The report is computed live. Including this timestamp lets the UI clearly
+            // distinguish a consultation from an executed year-end distribution.
+            asOf: new Date().toISOString(),
             totalMembers,
             totalInterestCollected: Math.round(totalInterestCollected * 100) / 100,
             totalInterestPending: Math.round(totalInterestPending * 100) / 100,
