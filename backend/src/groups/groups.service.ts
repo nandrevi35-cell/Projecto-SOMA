@@ -554,6 +554,7 @@ export class GroupsService {
                         'id', v.id, 
                         'url', v.url, 
                         'amount', va.amount, 
+                        'fine_amount', va.fine_amount,
                         'allocation_id', va.id,
                         'date', v.date,
                         'notes', v.notes
