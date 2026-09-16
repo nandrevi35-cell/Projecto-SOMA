@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Landmark, Plus, History as HistoryIcon } from 'lucide-react';
+import { Landmark, Plus, History as HistoryIcon, LayoutList, TableProperties } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import ConceptModalShell from './annual/ConceptModalShell';
 import AnnualMatrix from './annual/AnnualMatrix';
@@ -7,6 +7,7 @@ import LoanRequestModal from './LoanRequestModal';
 import LoanHistoryModal from './LoanHistoryModal';
 import { LoanRestructureModal } from './LoanRestructureModal';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
+import LoanSummaryView from './LoanSummaryView';
 
 interface PrestamosAnnualModalProps {
     isOpen: boolean;
@@ -37,9 +38,18 @@ export default function PrestamosAnnualModal({
     const [showRequest, setShowRequest] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
     const [restructuringLoan, setRestructuringLoan] = useState<any>(null);
+    const [view, setView] = useState<'summary' | 'calendar'>('summary');
 
     const actions = (
         <>
+            <div className="flex items-center rounded-xl bg-slate-100 p-1">
+                <button onClick={() => setView('summary')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${view === 'summary' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                    <LayoutList className="w-3.5 h-3.5" /> Resumen
+                </button>
+                <button onClick={() => setView('calendar')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${view === 'calendar' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                    <TableProperties className="w-3.5 h-3.5" /> Calendario
+                </button>
+            </div>
             <button
                 onClick={() => setShowHistory(true)}
                 className="flex items-center gap-2 bg-white text-slate-700 border border-slate-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-slate-50 transition-all active:scale-95"
@@ -60,23 +70,34 @@ export default function PrestamosAnnualModal({
             <ConceptModalShell
                 isOpen={isOpen}
                 onClose={onClose}
-                title="Préstamos — Vista Anual"
-                subtitle="Cuotas de préstamo (capital + interés) por miembro a lo largo del año"
+                title="Préstamos"
+                subtitle={view === 'summary' ? 'Estado operativo de capital, cobros y préstamos activos.' : 'Cuotas de préstamo por miembro a lo largo del año.'}
                 icon={<Landmark className="w-6 h-6" />}
                 actions={actions}
             >
-                <AnnualMatrix
-                    members={members}
-                    fees={fees}
-                    chargeTypes={LOAN_TYPES}
-                    conceptLabel="Préstamos"
-                    groupConfig={groupConfig}
-                    currentTime={currentTime}
-                    loans={loans}
-                    getAvatarColor={getAvatarColor}
-                    onSelectMember={onSelectMember}
-                    loanColoring
-                />
+                {view === 'summary' ? (
+                    <LoanSummaryView
+                        loans={loans}
+                        fees={fees}
+                        members={members}
+                        currentTime={currentTime}
+                        onSelectMember={onSelectMember}
+                        onRestructure={setRestructuringLoan}
+                    />
+                ) : (
+                    <AnnualMatrix
+                        members={members}
+                        fees={fees}
+                        chargeTypes={LOAN_TYPES}
+                        conceptLabel="Préstamos"
+                        groupConfig={groupConfig}
+                        currentTime={currentTime}
+                        loans={loans}
+                        getAvatarColor={getAvatarColor}
+                        onSelectMember={onSelectMember}
+                        loanColoring
+                    />
+                )}
             </ConceptModalShell>
 
             <LoanRequestModal
