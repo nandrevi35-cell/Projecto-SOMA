@@ -77,12 +77,19 @@ export class PersonalManagementService {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : currentPeriod;
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const [summary, transactions, categories, linked, recurrences, obligations, loans, descriptions] = await Promise.all([
+        const [summary, transactions, categories, linked, recurrences, recurrenceHistory, obligations, loans, descriptions] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND NOT EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS expense, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loaned, COALESCE(SUM(CASE WHEN t.kind = 'income' AND EXISTS (SELECT 1 FROM personal_loan_payments lp WHERE lp.transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loan_recovered, (SELECT COALESCE(SUM(o.amount), 0) FROM personal_obligations o WHERE o.user_id = $1 AND o.is_active AND to_char(o.due_on, 'YYYY-MM') = $2 AND o.kind = 'expense') AS pending_expenses FROM personal_transactions t WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2`, [userId, period]),
             this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color, l.id AS loan_id, lp.loan_id AS repayment_loan_id, op.obligation_id FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id LEFT JOIN personal_loans l ON l.loan_transaction_id = t.id LEFT JOIN personal_loan_payments lp ON lp.transaction_id = t.id LEFT JOIN personal_obligation_payments op ON op.transaction_id = t.id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
             this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
             this.db.query(`SELECT g.id, g.name, g.slug, l.created_at FROM personal_group_links l JOIN savings_groups g ON g.id = l.group_id WHERE l.user_id = $1 ORDER BY g.name`, [userId]),
             this.db.query(`SELECT r.*, c.name AS category_name FROM personal_recurrences r LEFT JOIN personal_categories c ON c.id = r.category_id WHERE r.user_id = $1 AND r.is_active ORDER BY r.description, r.start_on`, [userId]),
+            this.db.query(`SELECT h.*, r.description, r.kind, r.frequency, r.amount, r.start_on,
+                COALESCE(NULLIF(CONCAT_WS(' ', actor_user.first_name, actor_user.middle_name, actor_user.second_name, actor_user.second_last_name), ''), 'Administrador') AS actor_name
+                FROM personal_recurrence_history h
+                JOIN personal_recurrences r ON r.id = h.recurrence_id
+                LEFT JOIN users actor_user ON actor_user.id::text = h.actor
+                WHERE h.user_id = $1
+                ORDER BY h.occurred_at DESC, h.id DESC`, [userId]),
             this.db.query(`SELECT o.*, c.name AS category_name, (o.due_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date AND (o.remind_after IS NULL OR o.remind_after <= NOW())) AS reminder_due FROM personal_obligations o LEFT JOIN personal_categories c ON c.id = o.category_id WHERE o.user_id = $1 AND o.is_active ORDER BY o.due_on, lower(o.description), o.description`, [userId]),
             this.db.query(`SELECT l.*, ((EXTRACT(DAY FROM (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date) IN (10,20) OR (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date = (date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date) + INTERVAL '1 month - 1 day')::date) AND (l.reminder_on IS NULL OR l.reminder_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date)) AS reminder_due, COALESCE(json_agg(json_build_object('id', p.id, 'amount', p.amount, 'paid_on', p.paid_on, 'notes', p.notes) ORDER BY p.paid_on DESC) FILTER (WHERE p.id IS NOT NULL), '[]') AS payments FROM personal_loans l LEFT JOIN personal_loan_payments p ON p.loan_id = l.id WHERE l.user_id = $1 AND l.status = 'active' GROUP BY l.id ORDER BY l.reminder_on NULLS LAST, l.lent_on`, [userId]),
             this.db.query(`SELECT description FROM (SELECT description FROM personal_transactions WHERE user_id = $1 UNION SELECT description FROM personal_recurrences WHERE user_id = $1 UNION SELECT description FROM personal_obligations WHERE user_id = $1) d ORDER BY lower(description), description`, [userId]),
@@ -98,7 +105,7 @@ export class PersonalManagementService {
         }));
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
-        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description) };
+        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description) };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
@@ -127,15 +134,31 @@ export class PersonalManagementService {
             const category = await this.db.query('SELECT 1 FROM personal_categories WHERE id = $1 AND user_id = $2 AND kind = $3', [dto.categoryId, userId, dto.kind]);
             if (!category.rowCount) throw new BadRequestException('La categoría no corresponde a este usuario o tipo de movimiento');
         }
-        const result = await this.db.query(`INSERT INTO personal_recurrences (user_id, category_id, kind, frequency, amount, description, start_on, day_of_month, day_of_week, end_on, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [userId, dto.categoryId || null, dto.kind, dto.frequency, dto.amount, dto.description.trim(), dto.startOn, dto.frequency === 'weekly' ? null : dto.dayOfMonth, dto.frequency === 'weekly' ? dto.dayOfWeek : null, dto.endOn || null, actor]);
+        const result = await this.db.query(`WITH recurrence AS (
+            INSERT INTO personal_recurrences (user_id, category_id, kind, frequency, amount, description, start_on, day_of_month, day_of_week, end_on, created_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            RETURNING *
+        ), history AS (
+            INSERT INTO personal_recurrence_history (recurrence_id, user_id, event_type, actor, details)
+            SELECT id, user_id, 'created', created_by,
+                jsonb_build_object('description', description, 'kind', kind, 'frequency', frequency, 'amount', amount, 'start_on', start_on, 'day_of_month', day_of_month, 'day_of_week', day_of_week)
+            FROM recurrence
+        ) SELECT * FROM recurrence`, [userId, dto.categoryId || null, dto.kind, dto.frequency, dto.amount, dto.description.trim(), dto.startOn, dto.frequency === 'weekly' ? null : dto.dayOfMonth, dto.frequency === 'weekly' ? dto.dayOfWeek : null, dto.endOn || null, actor]);
         return result.rows[0];
     }
 
-    async deactivateRecurrence(userId: string, recurrenceId: string) {
-        const result = await this.db.query(`UPDATE personal_recurrences
+    async deactivateRecurrence(userId: string, recurrenceId: string, actor: string) {
+        const result = await this.db.query(`WITH recurrence AS (
+            UPDATE personal_recurrences
             SET is_active = false, updated_at = NOW()
             WHERE id = $1 AND user_id = $2 AND is_active
-            RETURNING id`, [recurrenceId, userId]);
+            RETURNING *
+        ), history AS (
+            INSERT INTO personal_recurrence_history (recurrence_id, user_id, event_type, actor, details)
+            SELECT id, user_id, 'deactivated', $3,
+                jsonb_build_object('description', description, 'kind', kind, 'frequency', frequency, 'amount', amount, 'start_on', start_on, 'day_of_month', day_of_month, 'day_of_week', day_of_week)
+            FROM recurrence
+        ) SELECT id FROM recurrence`, [recurrenceId, userId, actor]);
         if (!result.rowCount) throw new NotFoundException('Planificación recurrente no encontrada');
         return { success: true };
     }
