@@ -126,6 +126,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         let leftoverAmount: number | null = null;
         let autoApplyOutcome: { applied: boolean; reason?: string } | null = null;
         let shadowDecisionSaved = false;
+        let duplicateOfIntakeId: string | null = null;
 
         // Comprobante con el destinatario y el remitente al revés (ver
         // looksLikeOwnDestination) -- no es un pago entrante de este socio, así que ni
@@ -182,10 +183,15 @@ export class ShadowModeService implements OnApplicationBootstrap {
             await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text);
             shadowDecisionSaved = true;
 
+            // Se consulta antes de la autonomía: un reenvío idéntico no debe llegar a
+            // aplicar dinero ni siquiera si el primero todavía espera revisión.
+            duplicateOfIntakeId = await this.findEquivalentPendingIntake(intake, parsed);
+
             // Autonomía real (Fase 8B): si califica, se aplica el pago de verdad acá
             // mismo -- ver AutoApplyService para los criterios concretos y el blindaje
             // de concurrencia (advisory lock por usuario).
-            const result = await this.autoApply.tryApply({
+            if (!duplicateOfIntakeId) {
+                const result = await this.autoApply.tryApply({
                 intakeId: intake.id,
                 userId: matchedUserId,
                 candidateUserIds,
@@ -199,10 +205,11 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 destinationAccount: parsed.destinationAccount || undefined,
                 receiptDate: parsed.date || undefined,
                 allocationResult,
-            });
-            autoApplyOutcome = result.applied
-                ? { applied: true }
-                : { applied: false, reason: result.reason };
+                });
+                autoApplyOutcome = result.applied
+                    ? { applied: true }
+                    : { applied: false, reason: result.reason };
+            }
         } else if (matches.length === 1 && parsed.amount === undefined) {
             // El teléfono SÍ resuelve a un único miembro pero el OCR no logró extraer
             // un monto -- falla de procesamiento genuina (no un problema de identidad,
@@ -214,6 +221,24 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
         if (!shadowDecisionSaved) {
             await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text);
+            duplicateOfIntakeId = await this.findEquivalentPendingIntake(intake, parsed);
+        }
+
+        // El message_id evita reintentos del mismo webhook, pero no cubre que una persona
+        // reenvíe la misma imagen y WhatsApp le asigne otro identificador. Solo se descarta
+        // automáticamente cuando las cuatro pistas objetivas coinciden: mismo remitente,
+        // banco, número de transacción y monto. Nunca toca vouchers ni cargos; los casos
+        // con una sola pista igual siguen en revisión humana.
+        if (duplicateOfIntakeId) {
+            await this.db.query(
+                `UPDATE whatsapp_receipt_intakes
+                 SET dismissed_at = NOW(), dismissed_by = 'auto',
+                     dismissed_reason = $2, processed_at = NOW()
+                 WHERE id = $1 AND voucher_id IS NULL AND dismissed_at IS NULL`,
+                [intake.id, `Reenvío duplicado del comprobante ${duplicateOfIntakeId}`],
+            );
+            this.logger.log(`Intake ${intake.id} descartado como reenvío del intake ${duplicateOfIntakeId}`);
+            return;
         }
 
         await this.db.query('UPDATE whatsapp_receipt_intakes SET processed_at = NOW() WHERE id = $1', [intake.id]);
@@ -265,6 +290,30 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 rawText || null,
             ],
         );
+    }
+
+    private async findEquivalentPendingIntake(
+        intake: { id: string; phone: string; received_at?: Date },
+        parsed: { amount?: number; bankName?: string; transactionId?: string },
+    ): Promise<string | null> {
+        if (!parsed.transactionId || parsed.amount === undefined) return null;
+
+        const res = await this.db.query(
+            `SELECT i.id
+             FROM whatsapp_receipt_intakes i
+             JOIN shadow_voucher_decisions d ON d.intake_id = i.id
+             WHERE i.id <> $1
+               AND i.phone = $2
+               AND i.voucher_id IS NULL
+               AND i.dismissed_at IS NULL
+               AND d.parsed_transaction_id = $3
+               AND COALESCE(d.parsed_bank_name, '') = COALESCE($4, '')
+               AND d.parsed_amount = $5
+             ORDER BY i.received_at ASC
+             LIMIT 1`,
+            [intake.id, intake.phone, parsed.transactionId, parsed.bankName || null, parsed.amount],
+        );
+        return res.rows[0]?.id || null;
     }
 
     // Se llama ANTES de insertar la decisión de este intake, para que

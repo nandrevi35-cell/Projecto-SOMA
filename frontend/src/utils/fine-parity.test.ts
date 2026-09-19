@@ -24,20 +24,24 @@ function loadVectors(): any {
 const vectors = loadVectors();
 
 describe('paridad frontend con vectores dorados compartidos', () => {
-    it.each(vectors.fineFromDays)('calculateFineFromDays: $name', (v: any) => {
+    it.each(vectors.fineFromDays)('calculateFineFromDays: $name', (...args: any[]) => {
+        const v = args[0];
         expect(calculateFineFromDays(v.base, v.days, v.config)).toBeCloseTo(v.expected, 6);
     });
 
-    it.each(vectors.daysOverdue)('calculateDaysOverdue: $name', (v: any) => {
+    it.each(vectors.daysOverdue)('calculateDaysOverdue: $name', (...args: any[]) => {
+        const v = args[0];
         expect(calculateDaysOverdue(new Date(v.due), new Date(v.cur))).toBe(v.expected);
     });
 
-    it.each(vectors.overdue)('checkOverdue: $name', (v: any) => {
+    it.each(vectors.overdue)('checkOverdue: $name', (...args: any[]) => {
+        const v = args[0];
         const fee = { type: v.type, status: v.status, due_date: v.due_date } as unknown as Fee;
         expect(checkOverdue(fee, new Date(v.currentTime))).toBe(v.expected);
     });
 
-    it.each(vectors.loanSplit)('computeLoanSplit: $name', (v: any) => {
+    it.each(vectors.loanSplit)('computeLoanSplit: $name', (...args: any[]) => {
+        const v = args[0];
         const split = computeLoanSplit({ amount: v.amount, interest_rate: v.interest_rate, term_months: v.term_months });
         expect(split.capitalPerMonth).toBeCloseTo(v.capitalPerMonth, 6);
         expect(split.interestPerMonth).toBeCloseTo(v.interestPerMonth, 6);

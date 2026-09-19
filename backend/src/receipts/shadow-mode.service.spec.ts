@@ -11,10 +11,13 @@ N. de comprobante
 40000001
 `;
 
-function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[]; followUpTextRows: any[] }> = {}) {
+function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[]; followUpTextRows: any[]; equivalentIntakeRows: any[] }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
         if (sql.includes('FROM whatsapp_text_messages')) {
             return Promise.resolve({ rows: overrides.followUpTextRows ?? [] });
+        }
+        if (sql.includes('JOIN shadow_voucher_decisions d') && sql.includes('parsed_transaction_id')) {
+            return Promise.resolve({ rows: overrides.equivalentIntakeRows ?? [] });
         }
         if (sql.includes('FROM whatsapp_receipt_intakes')) {
             return Promise.resolve({ rows: intakeRows });
@@ -125,6 +128,25 @@ describe('ShadowModeService.processIntake', () => {
         const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes'));
         expect(updateCall).toBeDefined();
         expect(updateCall[1]).toEqual(['intake-1']);
+    });
+
+    it('descarta un reenvío idéntico antes de auto-aplicarlo, sin modificar ningún voucher ni cargo', async () => {
+        const db = makeDb(
+            [{ id: 'intake-2', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }],
+            { equivalentIntakeRows: [{ id: 'intake-1' }] },
+        );
+        const { ocr, phoneResolution, allocation } = makeCollaborators({
+            matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', familyHeadId: null, dependentUserIds: [] }],
+        });
+        const autoApply = makeAutoApply({ applied: true, voucherId: 'should-not-exist' });
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+        await service.processIntake('intake-2');
+
+        expect(autoApply.tryApply).not.toHaveBeenCalled();
+        const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes("dismissed_by = 'auto'"));
+        expect(updateCall).toBeDefined();
+        expect(updateCall[1]).toEqual(['intake-2', 'Reenvío duplicado del comprobante intake-1']);
     });
 
     it('no trata como pago entrante un comprobante con la dirección invertida (el remitente de WhatsApp es el DESTINATARIO de la plata, ej. desembolso de préstamo reenviado)', async () => {

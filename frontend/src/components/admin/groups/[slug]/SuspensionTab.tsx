@@ -1090,7 +1090,7 @@ export default function SuspensionTab({
                 </div>
 
                 {/* Detail panel */}
-                {!selectedMember || !summary ? (
+                {!selectedMember || !displaySummary ? (
                     <div className="bg-white rounded-3xl border border-slate-200 shadow-sm flex items-center justify-center p-16 text-center">
                         <div>
                             <UserMinus className="w-10 h-10 text-slate-300 mx-auto mb-3" />
