@@ -105,3 +105,57 @@ describe('PersonalManagementService.getDashboard', () => {
         } finally { jest.useRealTimers(); }
     });
 });
+
+
+describe('PersonalManagementService planning rules', () => {
+    it('guarda una recurrencia como regla sin crear transacciones', async () => {
+        const db = {
+            query: jest.fn()
+                .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+                .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'recurrence-1' }] }),
+        } as any;
+        const service = new PersonalManagementService(db, {} as any);
+
+        await expect(service.createRecurrence('user-1', {
+            kind: 'expense', frequency: 'monthly', amount: 35,
+            description: 'Internet', startOn: '2026-09-20', dayOfMonth: 20,
+        }, 'admin-1')).resolves.toEqual({ id: 'recurrence-1' });
+
+        expect(db.query).toHaveBeenCalledTimes(2);
+        expect(db.query.mock.calls[1][0]).toContain('INSERT INTO personal_recurrences');
+        expect(db.query.mock.calls[1][0]).not.toContain('personal_transactions');
+    });
+
+    it('permite pendientes de una sola vez sin pedir un día del mes', async () => {
+        const db = {
+            query: jest.fn()
+                .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+                .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'obligation-1' }] }),
+        } as any;
+        const service = new PersonalManagementService(db, {} as any);
+
+        await expect(service.createObligation('user-1', {
+            kind: 'expense', frequency: 'one_time', amount: 15,
+            description: 'Matrícula', dueOn: '2026-09-25',
+        }, 'admin-1')).resolves.toEqual({ id: 'obligation-1' });
+
+        expect(db.query.mock.calls[1][1]).toEqual([
+            'user-1', null, 'expense', 'one_time', 15, 'Matrícula',
+            '2026-09-25', null, null, 'admin-1',
+        ]);
+    });
+});
+
+describe('PersonalManagementService.deactivateRecurrence', () => {
+    it('desactiva solo la regla del usuario y no modifica movimientos', async () => {
+        const db = {
+            query: jest.fn().mockResolvedValue({ rowCount: 1, rows: [{ id: 'recurrence-1' }] }),
+        } as any;
+        const service = new PersonalManagementService(db, {} as any);
+
+        await expect(service.deactivateRecurrence('user-1', 'recurrence-1')).resolves.toEqual({ success: true });
+
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE personal_recurrences'), ['recurrence-1', 'user-1']);
+        expect(db.query.mock.calls[0][0]).not.toContain('personal_transactions');
+    });
+});

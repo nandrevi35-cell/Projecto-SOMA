@@ -131,6 +131,15 @@ export class PersonalManagementService {
         return result.rows[0];
     }
 
+    async deactivateRecurrence(userId: string, recurrenceId: string) {
+        const result = await this.db.query(`UPDATE personal_recurrences
+            SET is_active = false, updated_at = NOW()
+            WHERE id = $1 AND user_id = $2 AND is_active
+            RETURNING id`, [recurrenceId, userId]);
+        if (!result.rowCount) throw new NotFoundException('Planificación recurrente no encontrada');
+        return { success: true };
+    }
+
     async createObligation(userId: string, dto: CreateObligationDto, actor: string) {
         const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');

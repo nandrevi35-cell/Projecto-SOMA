@@ -131,7 +131,7 @@ export default function PersonalDetailPage({
   params: Promise<{ userId: string }>;
 }) {
   const [tab, setTab] = useState<
-    "summary" | "payments" | "loans" | "transactions"
+    "summary" | "payments" | "loans" | "recurrences" | "transactions"
   >("summary");
   const [showLinks, setShowLinks] = useState(false);
   const [search, setSearch] = useState("");
@@ -146,7 +146,7 @@ export default function PersonalDetailPage({
   const [data, setData] = useState<Dashboard | null>(null);
   const [month, setMonth] = useState(ecuadorToday().slice(0, 7));
   const [open, setOpen] = useState<
-    "transaction" | "obligation" | "loan" | null
+    "transaction" | "obligation" | "loan" | "recurrence" | null
   >(null);
   const [kind, setKind] = useState<"income" | "expense">("expense");
   const [frequency, setFrequency] = useState<
@@ -179,7 +179,7 @@ export default function PersonalDetailPage({
   const [actionRequestId, setActionRequestId] = useState("");
   const [actionDays, setActionDays] = useState("3");
   const [confirmAction, setConfirmAction] = useState<{
-    type: "unlink" | "remove";
+    type: "unlink" | "remove" | "deactivateRecurrence";
     id?: string;
   } | null>(null);
   useEffect(() => {
@@ -274,7 +274,9 @@ export default function PersonalDetailPage({
         ? `/api/admin/personal/${userId}/loans`
         : open === "obligation"
           ? `/api/admin/personal/${userId}/obligations`
-          : `/api/admin/personal/${userId}/transactions`;
+          : open === "recurrence"
+            ? `/api/admin/personal/${userId}/recurrences`
+            : `/api/admin/personal/${userId}/transactions`;
     const payload =
       open === "loan"
         ? {
@@ -291,19 +293,33 @@ export default function PersonalDetailPage({
               description,
               amount: Number(amount),
               dueOn: occurredOn,
-              dayOfMonth:
-                frequency === "weekly" ? undefined : Number(dayOfMonth),
+              dayOfMonth: ["monthly", "yearly"].includes(frequency)
+                ? Number(dayOfMonth)
+                : undefined,
               dayOfWeek: frequency === "weekly" ? Number(dayOfWeek) : undefined,
               categoryId: categoryId || undefined,
             }
-          : {
-              kind,
-              description,
-              amount: Number(amount),
-              occurredOn,
-              categoryId: categoryId || undefined,
-              notes: notes || undefined,
-            };
+          : open === "recurrence"
+            ? {
+                kind,
+                frequency,
+                description,
+                amount: Number(amount),
+                startOn: occurredOn,
+                dayOfMonth:
+                  frequency === "weekly" ? undefined : Number(dayOfMonth),
+                dayOfWeek:
+                  frequency === "weekly" ? Number(dayOfWeek) : undefined,
+                categoryId: categoryId || undefined,
+              }
+            : {
+                kind,
+                description,
+                amount: Number(amount),
+                occurredOn,
+                categoryId: categoryId || undefined,
+                notes: notes || undefined,
+              };
     try {
       const res = await fetch(endpoint, {
         method: "POST",
@@ -418,9 +434,14 @@ export default function PersonalDetailPage({
             `/api/admin/personal/${userId}/groups/${confirmAction.id}/unlink`,
             { method: "POST" },
           )
-        : await fetch(`/api/admin/personal/${userId}/remove`, {
-            method: "POST",
-          });
+        : confirmAction.type === "deactivateRecurrence"
+          ? await fetch(
+              `/api/admin/personal/${userId}/recurrences/${confirmAction.id}/deactivate`,
+              { method: "POST" },
+            )
+          : await fetch(`/api/admin/personal/${userId}/remove`, {
+              method: "POST",
+            });
     if (!res.ok) {
       toast.error("No se pudo completar la acción.");
       return;
@@ -429,7 +450,11 @@ export default function PersonalDetailPage({
     setConfirmAction(null);
     if (type === "remove") window.location.href = "/admin/personal";
     else {
-      toast.success("Grupo desvinculado.");
+      toast.success(
+        type === "deactivateRecurrence"
+          ? "Planificación desactivada."
+          : "Grupo desvinculado.",
+      );
       await load();
     }
   };
@@ -504,7 +529,9 @@ export default function PersonalDetailPage({
   );
   const loanTotal =
     data?.loans.reduce((sum, l) => sum + Number(l.outstanding_amount), 0) || 0;
-  const begin = (type: "transaction" | "obligation" | "loan") => {
+  const begin = (
+    type: "transaction" | "obligation" | "loan" | "recurrence",
+  ) => {
     setDescription("");
     setAmount("");
     setCategoryId("");
@@ -731,6 +758,7 @@ export default function PersonalDetailPage({
                     ["summary", "Resumen"],
                     ["payments", "Pagos"],
                     ["loans", "Por cobrar"],
+                    ["recurrences", "Planificación"],
                     ["transactions", "Movimientos"],
                   ] as const
                 ).map(([id, label]) => (
@@ -1259,6 +1287,76 @@ export default function PersonalDetailPage({
                   ) && <Empty text="No hay préstamos activos que coincidan." />}
                 </section>
               )}
+              {tab === "recurrences" && (
+                <section className={panel}>
+                  <SectionTitle
+                    title="Planificación recurrente"
+                    subtitle="Reglas para anticipar ingresos y gastos. No crean movimientos ni alteran el saldo."
+                    extra={
+                      <button
+                        onClick={() => begin("recurrence")}
+                        className={primaryButton}
+                      >
+                        <Plus className="h-4 w-4" />
+                        Planificar recurrencia
+                      </button>
+                    }
+                  />
+                  {data.recurrences.length ? (
+                    <div className="divide-y divide-slate-100">
+                      {data.recurrences.map((recurrence) => (
+                        <div
+                          key={recurrence.id}
+                          className="flex flex-wrap items-center justify-between gap-4 p-5"
+                        >
+                          <div>
+                            <p className="font-semibold text-slate-800">
+                              {recurrence.description}
+                            </p>
+                            <p className="mt-1 text-sm text-slate-500">
+                              {recurrence.kind === "income"
+                                ? "Ingreso"
+                                : "Gasto"}
+                              {recurrence.category_name
+                                ? ` · ${recurrence.category_name}`
+                                : ""}
+                              {` · ${frequencyLabel(recurrence.frequency)}`}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-400">
+                              Desde {formatDate(recurrence.start_on)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-4">
+                            <strong
+                              className={
+                                recurrence.kind === "income"
+                                  ? "text-emerald-700"
+                                  : "text-rose-700"
+                              }
+                            >
+                              {recurrence.kind === "income" ? "+" : "−"}
+                              {money.format(Number(recurrence.amount))}
+                            </strong>
+                            <button
+                              onClick={() =>
+                                setConfirmAction({
+                                  type: "deactivateRecurrence",
+                                  id: recurrence.id,
+                                })
+                              }
+                              className="text-sm font-semibold text-slate-600 hover:text-rose-700"
+                            >
+                              Desactivar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <Empty text="No hay recurrencias planificadas. Puedes registrar una sin afectar el saldo." />
+                  )}
+                </section>
+              )}
               {tab === "transactions" && (
                 <section className={panel}>
                   <SectionTitle
@@ -1338,14 +1436,18 @@ export default function PersonalDetailPage({
                     ? "Registrar dinero por cobrar"
                     : open === "transaction"
                       ? "Registrar movimiento"
-                      : "Guardar pendiente"}
+                      : open === "recurrence"
+                        ? "Planificar recurrencia"
+                        : "Guardar pendiente"}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {open === "loan"
                     ? "Registra el capital prestado y los futuros abonos."
                     : open === "transaction"
                       ? "Confirma un ingreso o gasto realizado."
-                      : "Planifica una obligación y confírmala cuando se pague."}
+                      : open === "recurrence"
+                        ? "Guarda una regla de planificación; no genera movimientos automáticamente."
+                        : "Planifica una obligación y confírmala cuando se pague."}
                 </p>
               </div>
               <button
@@ -1357,7 +1459,7 @@ export default function PersonalDetailPage({
                 ×
               </button>
             </div>
-            {open === "transaction" && (
+            {(open === "transaction" || open === "recurrence") && (
               <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
                 <button
                   type="button"
@@ -1406,7 +1508,9 @@ export default function PersonalDetailPage({
                     ? "Ej. Préstamo para reparación"
                     : open === "obligation"
                       ? "Ej. Servicio de luz"
-                      : "Ej. Compra de mercado"
+                      : open === "recurrence"
+                        ? "Ej. Ingreso mensual"
+                        : "Ej. Compra de mercado"
                 }
               />
               <datalist id="personal-descriptions">
@@ -1433,7 +1537,9 @@ export default function PersonalDetailPage({
                   ? "Fecha del préstamo"
                   : open === "transaction"
                     ? "Fecha"
-                    : "Primer vencimiento"}
+                    : open === "recurrence"
+                      ? "Fecha de inicio"
+                      : "Primer vencimiento"}
                 <input
                   required
                   type="date"
@@ -1455,7 +1561,7 @@ export default function PersonalDetailPage({
                 />
               </label>
             )}
-            {open === "obligation" && (
+            {(open === "obligation" || open === "recurrence") && (
               <>
                 <label className="mt-4 block text-sm font-semibold text-slate-700">
                   Frecuencia
@@ -1466,7 +1572,9 @@ export default function PersonalDetailPage({
                     }
                     className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 shadow-sm outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
                   >
-                    <option value="one_time">Una vez</option>
+                    {open === "obligation" && (
+                      <option value="one_time">Una vez</option>
+                    )}
                     <option value="weekly">Cada semana</option>
                     <option value="monthly">Cada mes</option>
                     <option value="yearly">Cada año</option>
@@ -1538,7 +1646,9 @@ export default function PersonalDetailPage({
             <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
               {open === "obligation"
                 ? "Este pendiente no descuenta dinero hasta confirmar el pago."
-                : `Se ${open === "loan" || kind === "expense" ? "descontarán" : "sumarán"} ${money.format(Number(amount) || 0)} del saldo personal en la fecha registrada.`}
+                : open === "recurrence"
+                  ? "Esta planificación no crea movimientos ni altera el saldo personal."
+                  : `Se ${open === "loan" || kind === "expense" ? "descontarán" : "sumarán"} ${money.format(Number(amount) || 0)} del saldo personal en la fecha registrada.`}
             </p>
             {error && (
               <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
@@ -1563,7 +1673,9 @@ export default function PersonalDetailPage({
                     ? "Registrar dinero por cobrar"
                     : open === "transaction"
                       ? "Registrar movimiento"
-                      : "Guardar pendiente"}
+                      : open === "recurrence"
+                        ? "Guardar planificación"
+                        : "Guardar pendiente"}
               </button>
             </div>
           </form>
@@ -1717,15 +1829,23 @@ export default function PersonalDetailPage({
         title={
           confirmAction?.type === "remove"
             ? "Eliminar gestión personal"
-            : "Desvincular grupo"
+            : confirmAction?.type === "deactivateRecurrence"
+              ? "Desactivar planificación"
+              : "Desvincular grupo"
         }
         message={
           confirmAction?.type === "remove"
             ? "El historial se conservará y podrás habilitar nuevamente la gestión."
-            : "El capital del grupo dejará de formar parte de los valores personales."
+            : confirmAction?.type === "deactivateRecurrence"
+              ? "La regla dejará de aparecer en la planificación. No se modificarán movimientos ni saldos."
+              : "El capital del grupo dejará de formar parte de los valores personales."
         }
         confirmText={
-          confirmAction?.type === "remove" ? "Eliminar gestión" : "Desvincular"
+          confirmAction?.type === "remove"
+            ? "Eliminar gestión"
+            : confirmAction?.type === "deactivateRecurrence"
+              ? "Desactivar"
+              : "Desvincular"
         }
       />
     </div>

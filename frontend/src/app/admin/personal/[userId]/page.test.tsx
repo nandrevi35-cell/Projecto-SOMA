@@ -95,9 +95,7 @@ describe("gestión personal", () => {
   it("permite revisar abonos y filtrar pagos confirmados", async () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
     await screen.findByText("Nixon José Andrade Velez");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Por cobrar" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Por cobrar" }));
     expect(screen.getByText("María López")).toBeInTheDocument();
     expect(screen.getByText("Sin recordatorio pendiente")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute(
@@ -109,6 +107,46 @@ describe("gestión personal", () => {
     await waitFor(() =>
       expect(screen.getByText("Luz pagada")).toBeInTheDocument(),
     );
+  });
+  it("permite planificar recurrencias sin registrarlas como movimientos", async () => {
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    await screen.findByText("Nixon José Andrade Velez");
+
+    fireEvent.click(screen.getByRole("button", { name: "Planificación" }));
+    expect(
+      screen.getByText(/No hay recurrencias planificadas/),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Planificar recurrencia" }),
+    );
+    fireEvent.change(screen.getByLabelText("Descripción"), {
+      target: { value: "Internet" },
+    });
+    fireEvent.change(screen.getByLabelText("Monto"), {
+      target: { value: "35" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Guardar planificación" }),
+    );
+
+    await waitFor(() =>
+      expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+        "/api/admin/personal/u/recurrences",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    const [, options] = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => url === "/api/admin/personal/u/recurrences")!;
+    expect(JSON.parse(String(options?.body))).toMatchObject({
+      kind: "expense",
+      frequency: "monthly",
+      description: "Internet",
+      amount: 35,
+    });
+    expect(
+      screen.getByText(/No crean movimientos ni alteran el saldo/),
+    ).toBeInTheDocument();
   });
   it("ofrece reintentar si falla la consulta", async () => {
     vi.stubGlobal(
