@@ -155,7 +155,7 @@ export default function PersonalDetailPage({
   params: Promise<{ userId: string }>;
 }) {
   const [tab, setTab] = useState<
-    "summary" | "payments" | "loans" | "recurrences" | "transactions"
+    "summary" | "recurring" | "loans" | "transactions"
   >("summary");
   const [showLinks, setShowLinks] = useState(false);
   const [search, setSearch] = useState("");
@@ -569,6 +569,12 @@ export default function PersonalDetailPage({
     setFrequency("monthly");
     setOpen(type);
   };
+  const registerPlannedMovement = (recurrence: Recurrence) => {
+    begin("transaction");
+    setKind(recurrence.kind);
+    setDescription(recurrence.description);
+    setAmount(recurrence.amount);
+  };
   const monthNavigation = (
     <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-3 sm:px-5">
       <button
@@ -780,9 +786,8 @@ export default function PersonalDetailPage({
                 {(
                   [
                     ["summary", "Resumen"],
-                    ["payments", "Pagos"],
+                    ["recurring", "Recurrentes"],
                     ["loans", "Por cobrar"],
-                    ["recurrences", "Planificación"],
                     ["transactions", "Movimientos"],
                   ] as const
                 ).map(([id, label]) => (
@@ -907,7 +912,7 @@ export default function PersonalDetailPage({
                       </details>
                     </div>
                     <button
-                      onClick={() => setTab("payments")}
+                      onClick={() => setTab("recurring")}
                       className="text-left"
                     >
                       <Card
@@ -1086,11 +1091,11 @@ export default function PersonalDetailPage({
                   </section>
                 </>
               )}
-              {tab === "payments" && (
+              {tab === "recurring" && (
                 <section className={panel}>
                   <SectionTitle
-                    title="Pagos"
-                    subtitle="Confirma cada pago cuando se haya realizado. El saldo se descuenta en ese momento."
+                    title="Recurrentes y compromisos"
+                    subtitle="Aquí programas pagos, sueldos y otros valores repetitivos. El saldo cambia solo al confirmar el movimiento real."
                     extra={
                       <button
                         onClick={() => begin("obligation")}
@@ -1311,18 +1316,18 @@ export default function PersonalDetailPage({
                   ) && <Empty text="No hay préstamos activos que coincidan." />}
                 </section>
               )}
-              {tab === "recurrences" && (
+              {tab === "recurring" && (
                 <section className={panel}>
                   <SectionTitle
-                    title="Planificación recurrente"
-                    subtitle="Reglas para anticipar ingresos y gastos. No crean movimientos ni alteran el saldo."
+                    title="Proyecciones de ingresos y gastos"
+                    subtitle="Úsalas para anticipar valores repetitivos. Registra el movimiento real cuando ocurra."
                     extra={
                       <button
                         onClick={() => begin("recurrence")}
                         className={primaryButton}
                       >
                         <Plus className="h-4 w-4" />
-                        Planificar recurrencia
+                        Nueva proyección
                       </button>
                     }
                   />
@@ -1361,6 +1366,14 @@ export default function PersonalDetailPage({
                               {recurrence.kind === "income" ? "+" : "−"}
                               {money.format(Number(recurrence.amount))}
                             </strong>
+                            <button
+                              onClick={() =>
+                                registerPlannedMovement(recurrence)
+                              }
+                              className="text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+                            >
+                              Registrar ahora
+                            </button>
                             <button
                               onClick={() =>
                                 setConfirmAction({
