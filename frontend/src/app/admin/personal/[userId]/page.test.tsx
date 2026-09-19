@@ -103,7 +103,7 @@ describe("gestión personal", () => {
       "aria-valuenow",
       "42",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Pagos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recurrentes" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirmados" }));
     await waitFor(() =>
       expect(screen.getByText("Luz pagada")).toBeInTheDocument(),
@@ -113,12 +113,12 @@ describe("gestión personal", () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
     await screen.findByText("Nixon José Andrade Velez");
 
-    fireEvent.click(screen.getByRole("button", { name: "Planificación" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recurrentes" }));
     expect(
       screen.getByText(/No hay recurrencias planificadas/),
     ).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Planificar recurrencia" }),
+      screen.getByRole("button", { name: "Nueva proyección" }),
     );
     fireEvent.change(screen.getByLabelText("Descripción"), {
       target: { value: "Internet" },
@@ -146,8 +146,45 @@ describe("gestión personal", () => {
       amount: 35,
     });
     expect(
-      screen.getByText(/No crean movimientos ni alteran el saldo/),
+      screen.getByText(/Registra el movimiento real cuando ocurra/),
     ).toBeInTheDocument();
+  });
+  it("prellena un movimiento real desde una proyección sin registrarlo automáticamente", async () => {
+    const dataWithRecurrence = {
+      ...data,
+      recurrences: [
+        {
+          id: "recurrence-1",
+          kind: "income",
+          frequency: "monthly",
+          amount: "1000",
+          description: "Sueldo",
+          start_on: "2026-09-01",
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () => (url.endsWith("/groups") ? [] : dataWithRecurrence),
+      })),
+    );
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    await screen.findByText("Nixon José Andrade Velez");
+    fireEvent.click(screen.getByRole("button", { name: "Recurrentes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ahora" }));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Descripción")).toHaveValue("Sueldo");
+    expect(screen.getByLabelText("Monto")).toHaveValue(1000);
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.every(
+          ([, options]) => !options?.method || options.method === "GET",
+        ),
+    ).toBe(true);
   });
   it("muestra el historial de creación y desactivación de las reglas", async () => {
     const dataWithHistory = {
@@ -176,7 +213,7 @@ describe("gestión personal", () => {
     );
     render(<Page params={Promise.resolve({ userId: "u" })} />);
     await screen.findByText("Nixon José Andrade Velez");
-    fireEvent.click(screen.getByRole("button", { name: "Planificación" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recurrentes" }));
 
     expect(screen.getByText("Historial de planificación")).toBeInTheDocument();
     expect(
