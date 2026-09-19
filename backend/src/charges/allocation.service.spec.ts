@@ -115,6 +115,41 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.partiallyCoveredChargeId).toBe('charge-1');
     });
 
+    it('asigna principal y multa por separado cuando el comprobante contiene ambos importes', async () => {
+        // Daniel: $20 de aporte vencido + $2.50 de multa + $0.50 de gestión.
+        // La multa no puede terminar como $2.50 adicionales del aporte ni pasar a
+        // un cargo futuro: ChargesService recibe amount=22.50 y fine=2.50.
+        const db = makeDb([
+            charge({ id: 'aporte', type: 'fee', amount: 20, due_date: '2026-06-15' }),
+            charge({ id: 'gestion', type: 'adminFee', amount: 0.5, due_date: '2026-06-15' }),
+            charge({ id: 'futuro', type: 'fee', amount: 20, due_date: '2026-08-15' }),
+        ], { fees: { fineType: 'fixed', fineAmount: '2.5' } });
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocation('daniel', 'group-1', 23, NOW);
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.allocations).toEqual([
+            { chargeId: 'aporte', amount: 22.5, fine: 2.5 },
+            { chargeId: 'gestion', amount: 0.5, fine: 0 },
+        ]);
+        expect(result.allocations.find((a) => a.chargeId === 'futuro')).toBeUndefined();
+    });
+
+    it('no usa cargos futuros cuando no existe una combinación exacta', async () => {
+        const db = makeDb([
+            charge({ id: 'actual', amount: 20, due_date: '2026-07-15' }),
+            charge({ id: 'futuro', amount: 20, due_date: '2026-08-15' }),
+        ]);
+        const service = new AllocationService(db);
+
+        const result = await service.buildAllocation('user-1', 'group-1', 25, NOW);
+
+        expect(result.allocations).toEqual([{ chargeId: 'actual', amount: 20, fine: 0 }]);
+        expect(result.leftoverAmount).toBe(5);
+        expect(result.allocations.find((a) => a.chargeId === 'futuro')).toBeUndefined();
+    });
+
     it('ignora un pago previo parcial ya registrado (paid_amount) al calcular lo pendiente', async () => {
         const db = makeDb([charge({ amount: 50, paid_amount: 30 })]);
         const service = new AllocationService(db);
