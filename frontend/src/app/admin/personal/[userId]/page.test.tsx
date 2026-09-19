@@ -42,6 +42,7 @@ const data = {
   categories: [],
   linked_groups: [],
   recurrences: [],
+  recurrence_history: [],
   descriptions: [],
   obligations: [
     {
@@ -147,6 +148,41 @@ describe("gestión personal", () => {
     expect(
       screen.getByText(/No crean movimientos ni alteran el saldo/),
     ).toBeInTheDocument();
+  });
+  it("muestra el historial de creación y desactivación de las reglas", async () => {
+    const dataWithHistory = {
+      ...data,
+      recurrence_history: [
+        {
+          id: "history-1",
+          recurrence_id: "recurrence-1",
+          event_type: "deactivated",
+          actor_name: "Ana Administradora",
+          occurred_at: "2026-09-19T15:00:00-05:00",
+          description: "Internet",
+          kind: "expense",
+          frequency: "monthly",
+          amount: "35",
+          start_on: "2026-09-01",
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () => (url.endsWith("/groups") ? [] : dataWithHistory),
+      })),
+    );
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    await screen.findByText("Nixon José Andrade Velez");
+    fireEvent.click(screen.getByRole("button", { name: "Planificación" }));
+
+    expect(screen.getByText("Historial de planificación")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Regla desactivada · Internet/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Ana Administradora/)).toBeInTheDocument();
   });
   it("ofrece reintentar si falla la consulta", async () => {
     vi.stubGlobal(

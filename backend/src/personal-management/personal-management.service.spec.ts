@@ -123,6 +123,7 @@ describe('PersonalManagementService planning rules', () => {
 
         expect(db.query).toHaveBeenCalledTimes(2);
         expect(db.query.mock.calls[1][0]).toContain('INSERT INTO personal_recurrences');
+        expect(db.query.mock.calls[1][0]).toContain('INSERT INTO personal_recurrence_history');
         expect(db.query.mock.calls[1][0]).not.toContain('personal_transactions');
     });
 
@@ -153,9 +154,10 @@ describe('PersonalManagementService.deactivateRecurrence', () => {
         } as any;
         const service = new PersonalManagementService(db, {} as any);
 
-        await expect(service.deactivateRecurrence('user-1', 'recurrence-1')).resolves.toEqual({ success: true });
+        await expect(service.deactivateRecurrence('user-1', 'recurrence-1', 'admin-1')).resolves.toEqual({ success: true });
 
-        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE personal_recurrences'), ['recurrence-1', 'user-1']);
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE personal_recurrences'), ['recurrence-1', 'user-1', 'admin-1']);
+        expect(db.query.mock.calls[0][0]).toContain('INSERT INTO personal_recurrence_history');
         expect(db.query.mock.calls[0][0]).not.toContain('personal_transactions');
     });
 });

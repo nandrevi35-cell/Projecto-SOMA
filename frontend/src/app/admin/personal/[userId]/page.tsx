@@ -56,6 +56,18 @@ type Recurrence = {
   day_of_week?: number;
   category_name?: string;
 };
+type RecurrenceHistory = {
+  id: string;
+  recurrence_id: string;
+  event_type: "created" | "deactivated";
+  actor_name?: string;
+  occurred_at: string;
+  description: string;
+  kind: "income" | "expense";
+  frequency: string;
+  amount: string;
+  start_on: string;
+};
 type Obligation = {
   id: string;
   kind: "income" | "expense";
@@ -101,6 +113,7 @@ type Dashboard = {
   categories: Category[];
   linked_groups: LinkedGroup[];
   recurrences: Recurrence[];
+  recurrence_history: RecurrenceHistory[];
   obligations: Obligation[];
   loans: PersonalLoan[];
   descriptions: string[];
@@ -116,6 +129,17 @@ const formatDate = (value?: string) => {
   return Number.isNaN(date.getTime())
     ? "Sin fecha"
     : date.toLocaleDateString("es-EC");
+};
+const formatDateTime = (value?: string) => {
+  if (!value) return "Sin fecha";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Sin fecha"
+    : date.toLocaleString("es-EC", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "America/Guayaquil",
+      });
 };
 const ecuadorToday = () =>
   new Intl.DateTimeFormat("en-CA", {
@@ -1355,6 +1379,47 @@ export default function PersonalDetailPage({
                   ) : (
                     <Empty text="No hay recurrencias planificadas. Puedes registrar una sin afectar el saldo." />
                   )}
+                  <div className="border-t border-slate-100">
+                    <div className="p-5">
+                      <h3 className="font-bold text-slate-800">
+                        Historial de planificación
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-500">
+                        Creaciones y desactivaciones conservadas para auditoría.
+                      </p>
+                    </div>
+                    {data.recurrence_history.length ? (
+                      <div className="divide-y divide-slate-100">
+                        {data.recurrence_history.map((event) => (
+                          <div
+                            key={event.id}
+                            className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm"
+                          >
+                            <div>
+                              <p className="font-semibold text-slate-800">
+                                {event.event_type === "created"
+                                  ? "Regla creada"
+                                  : "Regla desactivada"}
+                                {` · ${event.description}`}
+                              </p>
+                              <p className="mt-1 text-slate-500">
+                                {event.actor_name || "Administrador"} ·{" "}
+                                {formatDateTime(event.occurred_at)}
+                              </p>
+                            </div>
+                            <span className="font-semibold text-slate-700">
+                              {event.kind === "income" ? "+" : "−"}
+                              {money.format(Number(event.amount))}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="px-5 pb-5 text-sm text-slate-500">
+                        Aún no hay eventos de planificación.
+                      </p>
+                    )}
+                  </div>
                 </section>
               )}
               {tab === "transactions" && (
