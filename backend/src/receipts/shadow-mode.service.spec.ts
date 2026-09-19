@@ -221,6 +221,26 @@ N. de comprobante
             expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ candidateUserIds: ['carolina'] }));
         });
 
+        it('prioriza al dependiente nombrado aunque el jefe tenga un match propio exacto', async () => {
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'incluye la cuota de Ismael' }]);
+            const { ocr, phoneResolution, allocation } = makeCollaborators({
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] }],
+                multiAllocationResult: {
+                    allocations: [{ chargeId: 'ismael-aporte', userId: 'ismael', amount: 20.5, fine: 0 }],
+                    leftoverAmount: 0, fullyCoveredChargeIds: ['ismael-aporte'], partiallyCoveredChargeId: null, strategy: 'exact_match',
+                },
+            });
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+            const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+            await service.processIntake('intake-1');
+
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(
+                ['carolina', 'ismael'], 'group-1', 20.5, expect.any(Date), undefined, { ismael: ['fee'] },
+            );
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ candidateUserIds: ['carolina', 'ismael'] }));
+        });
+
         it('si el pago propio NO calza exacto y hay dependientes, reintenta sumando sus cargos pendientes', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
             const { ocr, phoneResolution, allocation } = makeCollaborators({

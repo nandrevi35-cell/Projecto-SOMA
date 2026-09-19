@@ -5,7 +5,7 @@ import { AllocationService, AllocationResult } from '../charges/allocation.servi
 import { OcrService } from '../charges/ocr.service';
 import { classifyReceipt, parseReceiptText } from '../charges/receipt-parser';
 import { PhoneResolutionService, PhoneMatch } from './phone-resolution.service';
-import { normalize } from './dependent-mention';
+import { findMentionedDependents, normalize } from './dependent-mention';
 import { getContextText } from './context-text';
 import { resolveMultiUserAllocation } from './multi-user-allocation';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
@@ -149,23 +149,21 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 await this.allocation.buildAllocation(matchedUserId, matchedGroupId, parsed.amount);
             let candidateUserIds = [matchedUserId];
 
-            // El remitente no siempre paga solo lo suyo -- puede estar pagando también
-            // la cuota de un dependiente a su cargo (cabeza de familia, ver
-            // group_members.family_head_id) en el mismo comprobante. Solo se intenta
-            // esto si el monto NO calzó exacto contra los cargos propios del remitente,
-            // para no mezclar de más un pago que ya era exacto por sí solo. El texto
-            // que acompaña la imagen (o un mensaje de WhatsApp aparte, antes o después,
-            // ver getContextText) se usa como pista -- ver resolveMultiUserAllocation
-            // para el orden de prioridad (monto explícito > tipo de cargo > nombre >
-            // todos los dependientes).
-            if (allocationResult.strategy !== 'exact_match' && dependents.length > 0) {
+            // Una mención explícita de un dependiente prevalece sobre un match propio:
+            // antes el aporte futuro del jefe podía ganar solo porque coincidía primero.
+            // Sin evidencia en el texto, solo se amplía a la familia si el pago propio
+            // no calza, para no repartir dinero entre familiares a ciegas.
+            if (dependents.length > 0) {
                 const contextText = await getContextText(this.db, intake.phone, intake.received_at, intake.caption);
-                const outcome = await resolveMultiUserAllocation(
-                    this.allocation, matchedUserId, matchedGroupId, parsed.amount, dependents, contextText,
-                );
-                if (outcome.allocationResult.strategy === 'exact_match') {
-                    allocationResult = outcome.allocationResult;
-                    candidateUserIds = outcome.candidateUserIds;
+                const hasNamedDependent = findMentionedDependents(contextText, dependents).length > 0;
+                if (allocationResult.strategy !== 'exact_match' || hasNamedDependent) {
+                    const outcome = await resolveMultiUserAllocation(
+                        this.allocation, matchedUserId, matchedGroupId, parsed.amount, dependents, contextText,
+                    );
+                    if (outcome.allocationResult.strategy === 'exact_match') {
+                        allocationResult = outcome.allocationResult;
+                        candidateUserIds = outcome.candidateUserIds;
+                    }
                 }
             }
 

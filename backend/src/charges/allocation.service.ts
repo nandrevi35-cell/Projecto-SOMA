@@ -2,14 +2,13 @@ import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { roundCents } from './charges.service';
-import { checkOverdue, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
+import { calculateDaysOverdue, calculateFineFromDays, checkOverdue, computeFineBase, ecuadorPeriodKey, ecuadorYMD, getFineConfig } from '../notifications/fine-utils';
 
 export interface ChargeAllocation {
     chargeId: string;
-    amount: number; // hacia el principal (charges.amount), lo que espera processBatchPayment
-    // Siempre 0 desde acá -- esta asignación automática nunca cubre más que la base
-    // pendiente de un cargo, así que nunca cobra de verdad la multa. Ver nota en
-    // toFullyCoveredAllocation.
+    // Total aplicado al cargo: principal + multa. ChargesService distingue ambos
+    // mediante `fine`, para no registrar una multa como si fuera principal.
+    amount: number;
     fine: number;
 }
 
@@ -54,8 +53,9 @@ interface OutstandingCharge {
     userId: string;
     type: string;
     due_date: string;
-    totalToPay: number;
-    outstandingCents: number;
+    baseOutstandingCents: number;
+    fineOutstandingCents: number;
+    totalOutstandingCents: number;
     overdue: boolean;
 }
 
@@ -86,32 +86,19 @@ export class AllocationService {
         const runner = client ?? this.db;
 
         const chargesRes = await runner.query(
-            `SELECT id, type, amount, paid_amount, fine_amount, due_date, status
-             FROM charges
+            `SELECT c.id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
+                    c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
+             FROM charges c
+             LEFT JOIN loans l ON l.id = c.loan_id
              WHERE user_id = $1 AND group_id = $2 AND status IN ('pending', 'partial')
              ORDER BY due_date ASC`,
             [userId, groupId],
         );
 
-        const outstandingCharges: OutstandingCharge[] = chargesRes.rows
-            .map((charge: any) => {
-                const totalToPay = Number(charge.amount);
-                // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
-                // finalizeSource en charges.service.ts) -- restar fine_amount evita asignar
-                // de menos a un cargo que en realidad sigue debiendo toda su base.
-                const trueBasePaid = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
-                const outstanding = roundCents(totalToPay - trueBasePaid);
-                return {
-                    id: charge.id,
-                    userId,
-                    type: charge.type,
-                    due_date: charge.due_date,
-                    totalToPay,
-                    outstandingCents: Math.round(outstanding * 100),
-                    overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now),
-                };
-            })
-            .filter((c) => c.outstandingCents > 0);
+        const groupConfig = await this.groupConfig(runner, groupId);
+        const outstandingCharges = chargesRes.rows
+            .map((charge: any) => this.toOutstandingCharge(charge, userId, groupConfig, now))
+            .filter((c) => c.totalOutstandingCents > 0);
 
         const targetCents = Math.round(roundCents(amount) * 100);
 
@@ -125,22 +112,30 @@ export class AllocationService {
         const currentPeriodKey = ecuadorPeriodKey(now);
         const exactMatchCandidates = outstandingCharges.filter((c) => periodKeyOf(c.due_date) <= currentPeriodKey);
 
+        // Primero se respeta un pago que calza solo con bases. Así, pagar $20 de una
+        // cuota vencida NO cobra una multa que el socio no incluyó en la transferencia.
+        // Si no hay ese match, se busca base+multa: $23 sí equivale a $20+$2.50+$0.50.
         // Estrategia preferida: si el monto del comprobante coincide EXACTO con la suma
         // de uno o varios cargos pendientes, cubrirlos completos -- esto es lo que evita
         // el caso descrito (un gestión viejo chico "comiéndose" parte de un aporte
         // pagado exacto y dejándolo en partial, generando una multa espuria). Un pago
         // parcial nunca es preferible a uno exacto si existe la combinación.
         if (exactMatchCandidates.length > 0 && exactMatchCandidates.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH) {
-            const exactSubset = findBestExactSubset(exactMatchCandidates, targetCents);
-            if (exactSubset) {
-                const allocations = exactSubset.map((charge) => this.toFullyCoveredAllocation(charge));
+            const baseSubset = findBestExactSubset(exactMatchCandidates, targetCents, 'base');
+            if (baseSubset) {
+                const allocations = baseSubset.map((charge) => this.toFullyCoveredAllocation(charge, false));
                 return {
                     allocations,
                     leftoverAmount: 0,
-                    fullyCoveredChargeIds: exactSubset.map((c) => c.id),
+                    fullyCoveredChargeIds: baseSubset.map((c) => c.id),
                     partiallyCoveredChargeId: null,
                     strategy: 'exact_match',
                 };
+            }
+            const totalSubset = findBestExactSubset(exactMatchCandidates, targetCents, 'total');
+            if (totalSubset) {
+                const allocations = totalSubset.map((charge) => this.toFullyCoveredAllocation(charge, true));
+                return { allocations, leftoverAmount: 0, fullyCoveredChargeIds: totalSubset.map((c) => c.id), partiallyCoveredChargeId: null, strategy: 'exact_match' };
             }
         }
 
@@ -152,15 +147,14 @@ export class AllocationService {
         const fullyCoveredChargeIds: string[] = [];
         let partiallyCoveredChargeId: string | null = null;
 
-        for (const charge of outstandingCharges) {
+        // Un comprobante sin match exacto jamás anticipa meses futuros. El reparto es
+        // solo una propuesta para revisión; el gate automático exige match exacto.
+        for (const charge of exactMatchCandidates) {
             if (remainingCents <= 0) break;
 
-            const appliedCents = Math.min(remainingCents, charge.outstandingCents);
-            const willFullyCover = appliedCents >= charge.outstandingCents;
+            const appliedCents = Math.min(remainingCents, charge.baseOutstandingCents);
+            const willFullyCover = appliedCents >= charge.baseOutstandingCents;
 
-            // fine siempre 0 acá: outstandingCents es SOLO la base (nunca incluye la
-            // multa en el objetivo de búsqueda), así que appliedCents jamás alcanza a
-            // cubrir nada más allá de la base -- ver nota en toFullyCoveredAllocation.
             allocations.push({ chargeId: charge.id, amount: roundCents(appliedCents / 100), fine: 0 });
 
             if (willFullyCover) {
@@ -205,31 +199,19 @@ export class AllocationService {
         const runner = client ?? this.db;
 
         const chargesRes = await runner.query(
-            `SELECT id, user_id, type, amount, paid_amount, fine_amount, due_date, status
-             FROM charges
+            `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
+                    c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
+             FROM charges c
+             LEFT JOIN loans l ON l.id = c.loan_id
              WHERE user_id = ANY($1::uuid[]) AND group_id = $2 AND status IN ('pending', 'partial')
              ORDER BY due_date ASC`,
             [userIds, groupId],
         );
 
-        const outstandingCharges: OutstandingCharge[] = chargesRes.rows
-            .map((charge: any) => {
-                const totalToPay = Number(charge.amount);
-                // Ver comentario equivalente en buildAllocation: paid_amount puede ser solo
-                // multa preservada de un reclamo de ahorro.
-                const trueBasePaid = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
-                const outstanding = roundCents(totalToPay - trueBasePaid);
-                return {
-                    id: charge.id,
-                    userId: charge.user_id,
-                    type: charge.type,
-                    due_date: charge.due_date,
-                    totalToPay,
-                    outstandingCents: Math.round(outstanding * 100),
-                    overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now),
-                };
-            })
-            .filter((c) => c.outstandingCents > 0)
+        const groupConfig = await this.groupConfig(runner, groupId);
+        const outstandingCharges = chargesRes.rows
+            .map((charge: any) => this.toOutstandingCharge(charge, charge.user_id, groupConfig, now))
+            .filter((c) => c.totalOutstandingCents > 0)
             .filter((c) => {
                 const allowedTypes = typeFilterByUser?.[c.userId];
                 return !allowedTypes || allowedTypes.length === 0 || allowedTypes.includes(c.type);
@@ -244,16 +226,16 @@ export class AllocationService {
             exactMatchCandidates.length > 0 &&
             exactMatchCandidates.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH
         ) {
-            const exactSubset = findBestExactSubset(exactMatchCandidates, targetCents);
+            const baseSubset = findBestExactSubset(exactMatchCandidates, targetCents, 'base');
+            const exactSubset = baseSubset || findBestExactSubset(exactMatchCandidates, targetCents, 'total');
             if (exactSubset) {
+                const includeFine = !baseSubset;
                 // fine: 0 -- mismo motivo que toFullyCoveredAllocation: el objetivo de
                 // la búsqueda exacta es siempre la base sola, la multa nunca fue parte
                 // del comprobante aunque el cargo quede 'paid'.
                 const allocations: MultiUserChargeAllocation[] = exactSubset.map((charge) => ({
-                    chargeId: charge.id,
                     userId: charge.userId,
-                    amount: roundCents(charge.outstandingCents / 100),
-                    fine: 0,
+                    ...this.toFullyCoveredAllocation(charge, includeFine),
                 }));
                 return {
                     allocations,
@@ -300,7 +282,32 @@ export class AllocationService {
         return { allocations, leftoverAmount: 0, fullyCoveredChargeIds, partiallyCoveredChargeId: null, strategy: 'exact_match' };
     }
 
-    // fine: 0 siempre -- ver nota abajo. outstandingCents (lo que este método cubre)
+    private async groupConfig(runner: { query: Function }, groupId: string): Promise<any> {
+        const res = await runner.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+        return res.rows[0]?.modules_config || {};
+    }
+
+    private toOutstandingCharge(charge: any, userId: string, groupConfig: any, now: Date): OutstandingCharge {
+        const trueBasePaid = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
+        const baseOutstanding = roundCents(Math.max(0, Number(charge.amount) - trueBasePaid));
+        let fineOutstanding = 0;
+        if (baseOutstanding > 0 && checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now)) {
+            const config = getFineConfig(charge.type, groupConfig);
+            const loan = charge.loan_amount == null ? null : { amount: charge.loan_amount, interest_rate: charge.loan_interest_rate };
+            const fine = calculateFineFromDays(computeFineBase(charge, loan), calculateDaysOverdue(new Date(charge.due_date), now), config);
+            fineOutstanding = roundCents(Math.max(0, fine - Number(charge.fine_amount || 0)));
+        }
+        return {
+            id: charge.id, userId, type: charge.type, due_date: charge.due_date,
+            baseOutstandingCents: Math.round(baseOutstanding * 100),
+            fineOutstandingCents: Math.round(fineOutstanding * 100),
+            totalOutstandingCents: Math.round((baseOutstanding + fineOutstanding) * 100),
+            overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now),
+        };
+    }
+
+    // `includeFine` solo se usa cuando el comprobante calzó contra base+multa. Nunca
+    // se inventa una multa en un pago que calzó exactamente con la base.
     // es SOLO la base del cargo (amount - paid base), la búsqueda de combinación exacta
     // (findBestExactSubset) nunca incluye la multa en el objetivo, así que por más que
     // el cargo quede en 'paid' acá, ese dinero extra de la multa nunca entró en el
@@ -315,11 +322,13 @@ export class AllocationService {
     // eso pasa por MemberPaymentPanel como allocation manual, no por acá -- ver el
     // cálculo de `fine` en el submit del panel, que sí compara lo asignado contra la
     // base pendiente antes de reportarla como cobrada.
-    private toFullyCoveredAllocation(charge: OutstandingCharge): ChargeAllocation {
+    private toFullyCoveredAllocation(charge: OutstandingCharge, includeFine: boolean): ChargeAllocation {
+        const base = roundCents(charge.baseOutstandingCents / 100);
+        const fine = includeFine ? roundCents(charge.fineOutstandingCents / 100) : 0;
         return {
             chargeId: charge.id,
-            amount: roundCents(charge.outstandingCents / 100),
-            fine: 0,
+            amount: roundCents(base + fine),
+            fine,
         };
     }
 }
@@ -330,7 +339,9 @@ export class AllocationService {
 // instantáneo. Si hay más de una combinación posible, se prefiere la que: (1) cubre más
 // cargos ya vencidos (protege primero lo que ya genera o va a generar multa), (2) cubre
 // más cargos en total, (3) tiene la fecha de vencimiento promedio más antigua.
-function findBestExactSubset(charges: OutstandingCharge[], targetCents: number): OutstandingCharge[] | null {
+function findBestExactSubset(
+    charges: OutstandingCharge[], targetCents: number, component: 'base' | 'total',
+): OutstandingCharge[] | null {
     if (targetCents <= 0) return null;
 
     const solutions: OutstandingCharge[][] = [];
@@ -342,8 +353,11 @@ function findBestExactSubset(charges: OutstandingCharge[], targetCents: number):
         }
         if (index >= charges.length || remaining < 0) return;
 
+        const value = component === 'base'
+            ? charges[index].baseOutstandingCents
+            : charges[index].totalOutstandingCents;
         current.push(charges[index]);
-        backtrack(index + 1, remaining - charges[index].outstandingCents, current);
+        backtrack(index + 1, remaining - value, current);
         current.pop();
 
         backtrack(index + 1, remaining, current);
