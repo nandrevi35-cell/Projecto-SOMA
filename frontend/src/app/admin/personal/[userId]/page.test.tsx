@@ -96,7 +96,7 @@ describe("gestión personal", () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
     await screen.findByText("Nixon José Andrade Velez");
     fireEvent.click(
-      screen.getByRole("button", { name: "Por cobrar", exact: true }),
+      screen.getByRole("button", { name: "Por cobrar" }),
     );
     expect(screen.getByText("María López")).toBeInTheDocument();
     expect(screen.getByText("Sin recordatorio pendiente")).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe("gestión personal", () => {
       "aria-valuenow",
       "42",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Pagos", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Pagos" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirmados" }));
     await waitFor(() =>
       expect(screen.getByText("Luz pagada")).toBeInTheDocument(),

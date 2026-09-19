@@ -1,5 +1,4 @@
 import { defineConfig } from 'vitest/config';
-import tsconfigPaths from 'vite-tsconfig-paths';
 
 // Runner de tests del frontend. Cubre las funciones puras de dinero (financialUtils,
 // memberFinance, paymentAllocation) -- las que si divergen del backend muestran
@@ -7,7 +6,9 @@ import tsconfigPaths from 'vite-tsconfig-paths';
 // `// @vitest-environment jsdom` en su cabecera. El entorno default es `node` (rápido);
 // solo los tests de componente pagan el costo de jsdom, por archivo.
 export default defineConfig({
-  plugins: [tsconfigPaths()],
+  resolve: {
+    tsconfigPaths: true,
+  },
   test: {
     // globals: true habilita el afterEach global que React Testing Library usa para
     // limpiar el DOM entre tests (sin esto, cada render se acumula y rompe getByRole).

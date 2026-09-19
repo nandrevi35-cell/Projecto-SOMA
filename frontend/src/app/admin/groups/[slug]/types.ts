@@ -12,7 +12,7 @@ export interface Member {
     phone?: string;
     pendingAmount: number;
     monthlyPending?: number; // Added for monthly view total
-    status: string;
+    status: 'active' | 'suspended' | string;
     due_date?: string;
     paid_at?: string;
     is_admin?: boolean;
@@ -22,7 +22,6 @@ export interface Member {
     // Recibe por WhatsApp las alertas de casos dudosos que el sistema automático de
     // pagos no puede resolver solo (Fase 8C) -- distinto del admin global de la app.
     is_group_admin?: boolean;
-    status?: 'active' | 'suspended';
     suspended_at?: string;
     suspended_reason?: string;
 
@@ -77,6 +76,7 @@ export interface Fee {
     paid_at?: string;
     voucher_url?: string;
     notes?: string;
+    loan_id?: string;
     vouchers?: any[];
     fine_amount?: string;
     interest_waived?: boolean;
