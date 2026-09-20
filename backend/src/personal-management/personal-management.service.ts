@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateTransactionDto } from './dto/personal.dto';
-import { CreateRecurrenceDto, LinkGroupDto } from './dto/personal.dto';
+import { CreateRecurrenceDto, LinkGroupDto, SetPersonalCategoryBudgetDto } from './dto/personal.dto';
 import { ChargesReportsService } from '../charges/charges-reports.service';
 import { ecuadorYMD } from '../notifications/fine-utils';
 
@@ -77,7 +77,7 @@ export class PersonalManagementService {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : currentPeriod;
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const [summary, transactions, categories, linked, recurrences, recurrenceHistory, obligations, loans, descriptions] = await Promise.all([
+        const [summary, transactions, categories, linked, recurrences, recurrenceHistory, obligations, loans, descriptions, budgets] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND NOT EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS expense, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loaned, COALESCE(SUM(CASE WHEN t.kind = 'income' AND EXISTS (SELECT 1 FROM personal_loan_payments lp WHERE lp.transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loan_recovered, (SELECT COALESCE(SUM(o.amount), 0) FROM personal_obligations o WHERE o.user_id = $1 AND o.is_active AND to_char(o.due_on, 'YYYY-MM') = $2 AND o.kind = 'expense') AS pending_expenses FROM personal_transactions t WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2`, [userId, period]),
             this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color, l.id AS loan_id, lp.loan_id AS repayment_loan_id, op.obligation_id FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id LEFT JOIN personal_loans l ON l.loan_transaction_id = t.id LEFT JOIN personal_loan_payments lp ON lp.transaction_id = t.id LEFT JOIN personal_obligation_payments op ON op.transaction_id = t.id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
             this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
@@ -93,6 +93,11 @@ export class PersonalManagementService {
             this.db.query(`SELECT o.*, c.name AS category_name, (o.due_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date AND (o.remind_after IS NULL OR o.remind_after <= NOW())) AS reminder_due FROM personal_obligations o LEFT JOIN personal_categories c ON c.id = o.category_id WHERE o.user_id = $1 AND o.is_active ORDER BY o.due_on, lower(o.description), o.description`, [userId]),
             this.db.query(`SELECT l.*, ((EXTRACT(DAY FROM (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date) IN (10,20) OR (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date = (date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date) + INTERVAL '1 month - 1 day')::date) AND (l.reminder_on IS NULL OR l.reminder_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date)) AS reminder_due, COALESCE(json_agg(json_build_object('id', p.id, 'amount', p.amount, 'paid_on', p.paid_on, 'notes', p.notes) ORDER BY p.paid_on DESC) FILTER (WHERE p.id IS NOT NULL), '[]') AS payments FROM personal_loans l LEFT JOIN personal_loan_payments p ON p.loan_id = l.id WHERE l.user_id = $1 AND l.status = 'active' GROUP BY l.id ORDER BY l.reminder_on NULLS LAST, l.lent_on`, [userId]),
             this.db.query(`SELECT description FROM (SELECT description FROM personal_transactions WHERE user_id = $1 UNION SELECT description FROM personal_recurrences WHERE user_id = $1 UNION SELECT description FROM personal_obligations WHERE user_id = $1) d ORDER BY lower(description), description`, [userId]),
+            this.db.query(`SELECT b.id, b.category_id, b.period, b.amount, c.name AS category_name, c.color AS category_color
+                FROM personal_category_budgets b
+                JOIN personal_categories c ON c.id = b.category_id
+                WHERE b.user_id = $1 AND b.period = $2
+                ORDER BY lower(c.name), c.name`, [userId, period]),
         ]);
         const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date`, [userId]);
         const linkedGroups = await Promise.all(linked.rows.map(async (group) => {
@@ -105,7 +110,7 @@ export class PersonalManagementService {
         }));
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
-        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description) };
+        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
@@ -117,6 +122,21 @@ export class PersonalManagementService {
             if (!category.rowCount) throw new BadRequestException('La categoría no corresponde a este usuario o tipo de movimiento');
         }
         const result = await this.db.query(`INSERT INTO personal_transactions (user_id, category_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [userId, dto.categoryId || null, dto.kind, dto.amount, dto.occurredOn, dto.description.trim(), dto.notes?.trim() || null, actor]);
+        return result.rows[0];
+    }
+
+    async setCategoryBudget(userId: string, dto: SetPersonalCategoryBudgetDto, actor: string) {
+        if (!/^\d{4}-\d{2}$/.test(dto.period)) throw new BadRequestException('El período debe tener el formato AAAA-MM');
+        const category = await this.db.query(`SELECT 1 FROM personal_categories c
+            JOIN personal_profiles p ON p.user_id = c.user_id AND p.is_active
+            WHERE c.id = $1 AND c.user_id = $2 AND c.kind = 'expense'`, [dto.categoryId, userId]);
+        if (!category.rowCount) throw new BadRequestException('La categoría debe ser un gasto de esta gestión personal');
+        const result = await this.db.query(`INSERT INTO personal_category_budgets
+            (user_id, category_id, period, amount, created_by, updated_by)
+            VALUES ($1,$2,$3,$4,$5,$5)
+            ON CONFLICT (user_id, category_id, period) DO UPDATE
+            SET amount = EXCLUDED.amount, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+            RETURNING id, category_id, period, amount`, [userId, dto.categoryId, dto.period, dto.amount, actor]);
         return result.rows[0];
     }
 

@@ -161,3 +161,21 @@ describe('PersonalManagementService.deactivateRecurrence', () => {
         expect(db.query.mock.calls[0][0]).not.toContain('personal_transactions');
     });
 });
+
+describe('PersonalManagementService.setCategoryBudget', () => {
+    it('guarda una meta mensual de gasto sin crear movimientos', async () => {
+        const db = {
+            query: jest.fn()
+                .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+                .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'budget-1', amount: '80' }] }),
+        } as any;
+        const service = new PersonalManagementService(db, {} as any);
+
+        await expect(service.setCategoryBudget('user-1', {
+            categoryId: 'category-1', period: '2026-09', amount: 80,
+        }, 'admin-1')).resolves.toMatchObject({ id: 'budget-1' });
+
+        expect(db.query.mock.calls[1][0]).toContain('INSERT INTO personal_category_budgets');
+        expect(db.query.mock.calls.flatMap(([sql]: [string]) => sql).join('\n')).not.toContain('INSERT INTO personal_transactions');
+    });
+});
