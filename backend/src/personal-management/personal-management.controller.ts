@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, LinkGroupDto, PostponeObligationDto } from './dto/personal.dto';
+import { ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, LinkGroupDto, PostponeObligationDto, SetPersonalCategoryBudgetDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
 
 @Controller('personal-management')
@@ -21,6 +21,7 @@ export class PersonalManagementController {
     @Post(':userId/loans') loan(@Param('userId') userId: string, @Body() dto: CreatePersonalLoanDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoan(userId, dto, actor.sub); }
     @Post(':userId/loans/:loanId/payments') loanPayment(@Param('userId') userId: string, @Param('loanId') id: string, @Body() dto: CreatePersonalLoanPaymentDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoanPayment(userId, id, dto, actor.sub); }
     @Post(':userId/loans/:loanId/postpone') postponeLoan(@Param('userId') userId: string, @Param('loanId') id: string, @Body() dto: PostponeObligationDto) { return this.service.postponePersonalLoan(userId, id, dto.days); }
+    @Post(':userId/budgets') budget(@Param('userId') userId: string, @Body() dto: SetPersonalCategoryBudgetDto, @CurrentUser() actor: AuthUser) { return this.service.setCategoryBudget(userId, dto, actor.sub); }
     @Post(':userId/categories') category(@Param('userId') userId: string, @Body() dto: CreateCategoryDto) { return this.service.createCategory(userId, dto); }
     @Get(':userId/groups') groups(@Param('userId') userId: string) { return this.service.listGroups(userId); }
     @Post(':userId/groups') linkGroup(@Param('userId') userId: string, @Body() dto: LinkGroupDto) { return this.service.linkGroup(userId, dto); }

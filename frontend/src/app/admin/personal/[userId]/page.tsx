@@ -34,6 +34,7 @@ type Transaction = {
   occurred_on: string;
   description: string;
   notes?: string;
+  category_id?: string;
   category_name?: string;
   category_color?: string;
   loan_id?: string;
@@ -90,6 +91,14 @@ type PersonalLoan = {
   reminder_due: boolean;
   payments: { id: string; amount: string; paid_on: string; notes?: string }[];
 };
+type Budget = {
+  id: string;
+  category_id: string;
+  period: string;
+  amount: string;
+  category_name: string;
+  category_color?: string;
+};
 type Dashboard = {
   profile: {
     first_name: string;
@@ -118,6 +127,7 @@ type Dashboard = {
   obligations: Obligation[];
   loans: PersonalLoan[];
   descriptions: string[];
+  budgets: Budget[];
 };
 const money = new Intl.NumberFormat("es-EC", {
   style: "currency",
@@ -188,6 +198,7 @@ export default function PersonalDetailPage({
   const [reminderOn, setReminderOn] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [budgetDrafts, setBudgetDrafts] = useState<Record<string, string>>({});
   const [allGroups, setAllGroups] = useState<
     { id: string; name: string; linked: boolean }[]
   >([]);
@@ -250,6 +261,14 @@ export default function PersonalDetailPage({
   useEffect(() => {
     params.then((v) => setUserId(v.userId));
   }, [params]);
+  useEffect(() => {
+    if (!data) return;
+    setBudgetDrafts(
+      Object.fromEntries(
+        data.budgets.map((budget) => [budget.category_id, String(budget.amount)]),
+      ),
+    );
+  }, [data]);
   const load = async () => {
     if (!userId) return;
     const sequence = ++requestSequence.current;
@@ -543,6 +562,31 @@ export default function PersonalDetailPage({
       setSaving(false);
     }
   };
+  const saveBudget = async (categoryId: string) => {
+    const amount = Math.round(Number(budgetDrafts[categoryId]) * 100) / 100;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error("Ingresa un presupuesto mayor que cero.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/personal/${userId}/budgets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ categoryId, period: month, amount }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "No se pudo guardar el presupuesto.");
+      }
+      toast.success("Presupuesto mensual guardado.");
+      await load();
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "No se pudo guardar el presupuesto.");
+    } finally {
+      setSaving(false);
+    }
+  };
   const today = ecuadorToday();
   const obligations =
     data?.obligations.filter((o) => o.kind === "expense") || [];
@@ -580,6 +624,18 @@ export default function PersonalDetailPage({
       Number(data.summary.loaned) +
       Number(data.summary.loan_recovered)
     : 0;
+  const expenseCategories = data?.categories.filter((category) => category.kind === "expense") || [];
+  const budgetByCategory = new Map(data?.budgets.map((budget) => [budget.category_id, Number(budget.amount)]) || []);
+  const spentByCategory = new Map<string, number>();
+  for (const transaction of data?.transactions || []) {
+    if (transaction.kind !== "expense" || transaction.loan_id || !transaction.category_id) continue;
+    spentByCategory.set(
+      transaction.category_id,
+      (spentByCategory.get(transaction.category_id) || 0) + Number(transaction.amount),
+    );
+  }
+  const totalBudget = [...budgetByCategory.values()].reduce((sum, amount) => sum + amount, 0);
+  const categorizedExpense = [...spentByCategory.values()].reduce((sum, amount) => sum + amount, 0);
   const begin = (
     type: "transaction" | "obligation" | "loan" | "recurrence",
   ) => {
@@ -1045,6 +1101,73 @@ export default function PersonalDetailPage({
                           Movimientos reales netos registrados en el mes: <strong className="text-slate-700">{money.format(actualNet)}</strong>. Incluye movimientos puntuales, préstamos y abonos, por lo que puede diferir de esta proyección.
                         </p>
                       )}
+                    </div>
+                  </section>
+                  <section className={panel}>
+                    <SectionTitle
+                      title="Presupuesto por categoría"
+                      subtitle="Define un límite para este mes y compáralo con los gastos confirmados. Es una meta de control; no modifica el saldo."
+                      extra={
+                        <span className="text-sm font-bold text-slate-700">
+                          {money.format(categorizedExpense)} / {totalBudget ? money.format(totalBudget) : "Sin presupuesto"}
+                        </span>
+                      }
+                    />
+                    <div className="divide-y divide-slate-100">
+                      {expenseCategories.map((category) => {
+                        const budget = budgetByCategory.get(category.id) || 0;
+                        const spent = spentByCategory.get(category.id) || 0;
+                        const percentage = budget ? Math.min(100, (spent / budget) * 100) : 0;
+                        const exceeded = budget > 0 && spent > budget;
+                        return (
+                          <div key={category.id} className="p-5">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span className="h-3 w-3 rounded-full" style={{ backgroundColor: category.color }} />
+                              <p className="min-w-32 flex-1 font-semibold text-slate-800">{category.name}</p>
+                              <span className={exceeded ? "text-sm font-bold text-rose-700" : "text-sm font-semibold text-slate-600"}>
+                                {money.format(spent)} gastado
+                              </span>
+                              <label className="flex items-center gap-2 text-sm text-slate-500">
+                                Límite
+                                <input
+                                  aria-label={`Presupuesto de ${category.name}`}
+                                  min="0.01"
+                                  step="0.01"
+                                  type="number"
+                                  value={budgetDrafts[category.id] || ""}
+                                  onChange={(event) => setBudgetDrafts((drafts) => ({ ...drafts, [category.id]: event.target.value }))}
+                                  className="w-28 rounded-lg border border-slate-200 p-2 text-right text-slate-800"
+                                  placeholder="0.00"
+                                />
+                              </label>
+                              <button
+                                onClick={() => saveBudget(category.id)}
+                                disabled={saving}
+                                className="text-sm font-bold text-emerald-700 disabled:opacity-50"
+                              >
+                                Guardar
+                              </button>
+                            </div>
+                            {budget > 0 ? (
+                              <>
+                                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+                                  <div
+                                    className={exceeded ? "h-full bg-rose-500" : percentage >= 80 ? "h-full bg-amber-500" : "h-full bg-emerald-500"}
+                                    style={{ width: `${percentage}%` }}
+                                  />
+                                </div>
+                                <p className={exceeded ? "mt-2 text-xs font-semibold text-rose-700" : "mt-2 text-xs text-slate-500"}>
+                                  {exceeded
+                                    ? `Excedido por ${money.format(spent - budget)}.`
+                                    : `Disponible: ${money.format(budget - spent)} · ${Math.round((spent / budget) * 100)}% usado.`}
+                                </p>
+                              </>
+                            ) : (
+                              <p className="mt-2 text-xs text-slate-500">Aún no has definido un límite para esta categoría.</p>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </section>
                   <section className={panel}>

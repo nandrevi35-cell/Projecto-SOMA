@@ -69,3 +69,9 @@ export class CreatePersonalLoanPaymentDto {
     @IsOptional() @IsString() @MaxLength(2000) notes?: string;
     @IsOptional() @IsUUID() requestId?: string;
 }
+
+export class SetPersonalCategoryBudgetDto {
+    @IsString() @IsNotEmpty() categoryId!: string;
+    @IsString() @IsNotEmpty() period!: string;
+    @IsNumber() @Min(0.01) amount!: number;
+}

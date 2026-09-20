@@ -43,6 +43,7 @@ const data = {
   linked_groups: [],
   recurrences: [],
   recurrence_history: [],
+  budgets: [],
   descriptions: [],
   obligations: [
     {
@@ -185,6 +186,50 @@ describe("gestión personal", () => {
           ([, options]) => !options?.method || options.method === "GET",
         ),
     ).toBe(true);
+  });
+  it("permite definir un presupuesto mensual sin registrar un movimiento", async () => {
+    const dataWithBudget = {
+      ...data,
+      categories: [
+        { id: "services", kind: "expense", name: "Servicios", color: "#0ea5e9" },
+      ],
+      budgets: [
+        { id: "budget", category_id: "services", period: data.month, amount: "60", category_name: "Servicios" },
+      ],
+      transactions: [
+        { ...data.transactions[0], category_id: "services", category_name: "Servicios" },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () => (url.endsWith("/groups") ? [] : dataWithBudget),
+      })),
+    );
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    await screen.findByText("Nixon José Andrade Velez");
+    expect(screen.getByText("Presupuesto por categoría")).toBeInTheDocument();
+    expect(screen.getByLabelText("Presupuesto de Servicios")).toHaveValue(60);
+    fireEvent.change(screen.getByLabelText("Presupuesto de Servicios"), {
+      target: { value: "75" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+        "/api/admin/personal/u/budgets",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    const [, options] = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => url === "/api/admin/personal/u/budgets")!;
+    expect(JSON.parse(String(options?.body))).toEqual({
+      categoryId: "services",
+      period: data.month,
+      amount: 75,
+    });
   });
   it("muestra el historial de creación y desactivación de las reglas", async () => {
     const dataWithHistory = {
