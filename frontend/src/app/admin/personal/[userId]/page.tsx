@@ -19,6 +19,7 @@ import {
 import AdminSidebar from "@/components/admin/Sidebar";
 import ConfirmationModal from "@/components/ui/ConfirmationModal";
 import { toast } from "sonner";
+import { personalForecast } from "@/utils/personalForecast";
 
 type Category = {
   id: string;
@@ -553,6 +554,32 @@ export default function PersonalDetailPage({
   );
   const loanTotal =
     data?.loans.reduce((sum, l) => sum + Number(l.outstanding_amount), 0) || 0;
+  const forecast = personalForecast(data?.recurrences || [], month);
+  const commitmentsThisMonth = obligations
+    .filter((obligation) => obligation.due_on.slice(0, 7) === month)
+    .map((obligation) => ({
+      date: obligation.due_on.slice(0, 10),
+      kind: obligation.kind,
+      amount: Number(obligation.amount),
+      description: obligation.description,
+      source: "Compromiso",
+    }));
+  const forecastAgenda = [
+    ...forecast.occurrences.map((item) => ({ ...item, source: "Proyección" })),
+    ...commitmentsThisMonth,
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description));
+  const committedExpense = commitmentsThisMonth.reduce(
+    (sum, item) => sum + item.amount,
+    0,
+  );
+  const expectedExpense = forecast.expense + committedExpense;
+  const expectedNet = forecast.income - expectedExpense;
+  const actualNet = data
+    ? Number(data.summary.income) -
+      Number(data.summary.expense) -
+      Number(data.summary.loaned) +
+      Number(data.summary.loan_recovered)
+    : 0;
   const begin = (
     type: "transaction" | "obligation" | "loan" | "recurrence",
   ) => {
@@ -945,6 +972,81 @@ export default function PersonalDetailPage({
                       </p>
                     </button>
                   </div>
+                  <section className={panel}>
+                    {monthNavigation}
+                    <SectionTitle
+                      title="Panorama proyectado"
+                      subtitle="Calculado a partir de tus reglas recurrentes y compromisos con vencimiento en este mes. Es una guía: no registra ni modifica dinero."
+                    />
+                    <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
+                      <Card
+                        label="Ingresos previstos"
+                        value={money.format(forecast.income)}
+                        icon={<ArrowUpCircle className="h-5 w-5" />}
+                        tone="emerald"
+                      />
+                      <Card
+                        label="Gastos previstos"
+                        value={money.format(forecast.expense)}
+                        icon={<ArrowDownCircle className="h-5 w-5" />}
+                        tone="rose"
+                      />
+                      <Card
+                        label="Compromisos del mes"
+                        value={money.format(committedExpense)}
+                        icon={<CalendarDays className="h-5 w-5" />}
+                        tone="blue"
+                      />
+                      <Card
+                        label="Neto esperado"
+                        value={money.format(expectedNet)}
+                        icon={<Wallet className="h-5 w-5" />}
+                        tone={expectedNet >= 0 ? "emerald" : "rose"}
+                      />
+                    </div>
+                    <div className="border-t border-slate-100 p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-bold text-slate-800">Agenda del mes</h3>
+                          <p className="mt-1 text-sm text-slate-500">
+                            Proyecciones y próximos compromisos; registra o confirma cada valor cuando ocurra.
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => setTab("recurring")}
+                          className="text-sm font-bold text-emerald-700"
+                        >
+                          Gestionar recurrentes →
+                        </button>
+                      </div>
+                      {forecastAgenda.length ? (
+                        <div className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-100">
+                          {forecastAgenda.slice(0, 5).map((item, index) => (
+                            <div
+                              key={`${item.source}-${item.description}-${item.date}-${index}`}
+                              className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
+                            >
+                              <span className="w-20 text-slate-500">{formatDate(item.date)}</span>
+                              <span className="min-w-0 flex-1 font-semibold text-slate-700">{item.description}</span>
+                              <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">{item.source}</span>
+                              <strong className={item.kind === "income" ? "text-emerald-700" : "text-rose-700"}>
+                                {item.kind === "income" ? "+" : "−"}{money.format(item.amount)}
+                              </strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-4 text-sm text-slate-500">
+                          No hay valores recurrentes ni compromisos agendados para este mes.
+                        </p>
+                      )}
+                      {data.month === month && (
+                        <p className="mt-4 text-xs text-slate-500">
+                          Movimientos reales netos registrados en el mes: <strong className="text-slate-700">{money.format(actualNet)}</strong>. Incluye movimientos puntuales, préstamos y abonos, por lo que puede diferir de esta proyección.
+                        </p>
+                      )}
+                    </div>
+                  </section>
                   <section className={panel}>
                     <SectionTitle
                       title="Requiere atención"
