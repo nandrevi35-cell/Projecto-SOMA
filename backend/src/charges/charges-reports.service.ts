@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
 
@@ -12,6 +12,48 @@ const VOUCHER_HISTORY_GLOBAL_LIMIT = 300;
 @Injectable()
 export class ChargesReportsService {
     constructor(private db: DatabaseService) { }
+
+    async getInterestSimulationAdjustments(groupId: string, year?: number) {
+        const params: (string | Date)[] = [groupId];
+        let dateFilter = '';
+        if (year) {
+            params.push(new Date(year, 0, 1), new Date(year, 11, 31, 23, 59, 59, 999));
+            dateFilter = 'AND effective_date >= $2 AND effective_date <= $3';
+        }
+        const result = await this.db.query(
+            `SELECT id, target, amount, description, effective_date, created_by, created_at
+             FROM interest_simulation_adjustments
+             WHERE group_id = $1 ${dateFilter}
+             ORDER BY effective_date DESC, created_at DESC`,
+            params,
+        );
+        return result.rows;
+    }
+
+    async createInterestSimulationAdjustment(groupId: string, data: { target: 'collected' | 'planned'; amount: number; description: string; effectiveDate: string }, createdBy: string) {
+        if (!Number.isFinite(data.amount) || data.amount === 0) {
+            throw new BadRequestException('El ajuste debe ser distinto de cero');
+        }
+        if (!data.description.trim()) {
+            throw new BadRequestException('Describe el motivo del ajuste');
+        }
+        const result = await this.db.query(
+            `INSERT INTO interest_simulation_adjustments (group_id, target, amount, description, effective_date, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id, target, amount, description, effective_date, created_by, created_at`,
+            [groupId, data.target, roundCents(data.amount), data.description.trim(), data.effectiveDate, createdBy],
+        );
+        return result.rows[0];
+    }
+
+    async deleteInterestSimulationAdjustment(groupId: string, id: string) {
+        const result = await this.db.query(
+            'DELETE FROM interest_simulation_adjustments WHERE id = $1 AND group_id = $2 RETURNING id',
+            [id, groupId],
+        );
+        if (!result.rows.length) throw new BadRequestException('Ajuste no encontrado');
+        return { success: true };
+    }
 
     async getVouchersByGroup(groupId: string, period?: string) {
         const hasPeriod = !!period;
@@ -750,8 +792,16 @@ export class ChargesReportsService {
 
         const yearStartMonth = `${year}-01`;
         const yearEndMonth = `${year}-12`;
+        // These adjustments are simulation-only. They deliberately stay out of the
+        // cash-flow queries above, so they can never change Capital Disponible.
+        const interestSimulationByTargetQuery = `
+            SELECT target, COALESCE(SUM(amount), 0) AS total
+            FROM interest_simulation_adjustments
+            WHERE group_id = $1 AND effective_date >= $2 AND effective_date <= $3
+            GROUP BY target
+        `;
 
-        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, globalMovementsRes] = await Promise.all([
+        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, globalMovementsRes, monthlyInterestSimulationRes, yearlyInterestSimulationRes] = await Promise.all([
             this.db.query(billedToDateQuery, [groupId, month]),
             this.db.query(collectedPriorQuery, [groupId, startDate, month]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
@@ -764,8 +814,17 @@ export class ChargesReportsService {
             this.db.query(totalInvestedQuery, [groupId, endDate]),
             this.db.query(monthlyLiquidityMovementsQuery, [groupId, month]),
             this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month]),
-            this.db.query(globalMovementsQuery, [groupId, endDate])
+            this.db.query(globalMovementsQuery, [groupId, endDate]),
+            this.db.query(interestSimulationByTargetQuery, [groupId, startDate, endDate]),
+            this.db.query(interestSimulationByTargetQuery, [groupId, yearStart, yearEnd])
         ]);
+
+        const readSimulation = (rows: any[]) => rows.reduce((totals, row) => ({
+            ...totals,
+            [row.target]: Number(row.total || 0),
+        }), { collected: 0, planned: 0 } as { collected: number; planned: number });
+        const monthlyInterestSimulation = readSimulation(monthlyInterestSimulationRes.rows);
+        const yearlyInterestSimulation = readSimulation(yearlyInterestSimulationRes.rows);
 
         // Build projected = billed_to_date - collected_prior (per type)
         const billedMap: Record<string, number> = {};
@@ -817,6 +876,7 @@ export class ChargesReportsService {
             },
             yearlyBreakdown: yearlyRes.rows,
             yearlyBilled: yearlyBilledRes.rows,
+            interestSimulation: { monthly: monthlyInterestSimulation, yearly: yearlyInterestSimulation },
         };
     }
 
@@ -988,11 +1048,21 @@ export class ChargesReportsService {
             GROUP BY c.user_id
         `;
 
-        const [membersRes, interestRes, pendingRes, ahorroRes] = await Promise.all([
+        // Manual simulation adjustments are group-level rather than member-level.
+        // They change the fund being projected, never vouchers, charges, or cash.
+        const simulationQuery = `
+            SELECT target, COALESCE(SUM(amount), 0) AS total
+            FROM interest_simulation_adjustments
+            WHERE group_id = $1 AND effective_date >= $2 AND effective_date <= $3
+            GROUP BY target
+        `;
+
+        const [membersRes, interestRes, pendingRes, ahorroRes, simulationRes] = await Promise.all([
             this.db.query(membersQuery, [groupId]),
             this.db.query(interestQuery, [groupId, yearStart, yearEnd]),
             this.db.query(pendingInterestQuery, [groupId]),
-            this.db.query(ahorroQuery, [groupId])
+            this.db.query(ahorroQuery, [groupId]),
+            this.db.query(simulationQuery, [groupId, yearStart, yearEnd])
         ]);
 
         const members = membersRes.rows;
@@ -1009,9 +1079,15 @@ export class ChargesReportsService {
             ahorroMap[row.user_id] = Number(row.ahorro || 0);
         }
 
+        const simulation = simulationRes.rows.reduce((totals: { collected: number; planned: number }, row: any) => ({
+            ...totals,
+            [row.target]: Number(row.total || 0),
+        }), { collected: 0, planned: 0 });
         const totalMembers = members.length;
-        const totalInterestCollected = Object.values(interestMap).reduce((a, b) => a + b, 0);
-        const totalInterestPending = Object.values(pendingMap).reduce((a, b) => a + b, 0);
+        const automaticInterestCollected = Object.values(interestMap).reduce((a, b) => a + b, 0);
+        const automaticInterestPending = Object.values(pendingMap).reduce((a, b) => a + b, 0);
+        const totalInterestCollected = Math.max(0, automaticInterestCollected + simulation.collected);
+        const totalInterestPending = Math.max(0, automaticInterestPending + simulation.planned);
         const totalAhorro = Object.values(ahorroMap).reduce((a, b) => a + b, 0);
 
         // Dos apartados independientes del mismo reglamento (Art. 21-26):
@@ -1110,6 +1186,10 @@ export class ChargesReportsService {
             totalInterestCollected: Math.round(totalInterestCollected * 100) / 100,
             totalInterestPending: Math.round(totalInterestPending * 100) / 100,
             totalAhorro: Math.round(totalAhorro * 100) / 100,
+            simulation: {
+                collected: Math.round(simulation.collected * 100) / 100,
+                planned: Math.round(simulation.planned * 100) / 100,
+            },
             current: buildDistribution(false),
             future: buildDistribution(true),
         };

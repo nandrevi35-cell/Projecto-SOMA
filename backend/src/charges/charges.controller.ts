@@ -7,7 +7,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, CreateInterestSimulationAdjustmentDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -75,6 +75,24 @@ export class ChargesController {
     @Get('group/:groupId/distribution/:year')
     getInterestDistribution(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.reportsService.getInterestDistribution(groupId, Number(year));
+    }
+
+    @Roles('admin')
+    @Get('group/:groupId/interest-adjustments')
+    getInterestSimulationAdjustments(@Param('groupId') groupId: string, @Query('year') year?: string) {
+        return this.reportsService.getInterestSimulationAdjustments(groupId, year ? Number(year) : undefined);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/interest-adjustments')
+    createInterestSimulationAdjustment(@Param('groupId') groupId: string, @Body() body: CreateInterestSimulationAdjustmentDto, @CurrentUser() currentUser: AuthUser) {
+        return this.reportsService.createInterestSimulationAdjustment(groupId, body, currentUser.sub);
+    }
+
+    @Roles('admin')
+    @Delete('group/:groupId/interest-adjustments/:id')
+    deleteInterestSimulationAdjustment(@Param('groupId') groupId: string, @Param('id') id: string) {
+        return this.reportsService.deleteInterestSimulationAdjustment(groupId, id);
     }
 
     @Roles('admin')

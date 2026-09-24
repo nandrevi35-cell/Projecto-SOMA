@@ -20,3 +20,28 @@ describe('ChargesReportsService.getVouchersByGroup', () => {
         expect(sql).not.toContain('LIMIT');
     });
 });
+
+describe('ChargesReportsService interest simulation adjustments', () => {
+    it('stores a simulation adjustment without touching vouchers or liquidity', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rows: [{ id: 'adjustment-1' }] }) } as any;
+        const service = new ChargesReportsService(db);
+
+        await expect(service.createInterestSimulationAdjustment('group-1', {
+            target: 'planned', amount: -25.5, description: 'Escenario conservador', effectiveDate: '2026-09-01',
+        }, 'admin')).resolves.toEqual({ id: 'adjustment-1' });
+
+        const [sql, params] = db.query.mock.calls[0];
+        expect(sql).toContain('INSERT INTO interest_simulation_adjustments');
+        expect(sql).not.toContain('liquidity_movements');
+        expect(params).toEqual(['group-1', 'planned', -25.5, 'Escenario conservador', '2026-09-01', 'admin']);
+    });
+
+    it('rejects a zero-value adjustment', async () => {
+        const db = { query: jest.fn() } as any;
+        const service = new ChargesReportsService(db);
+        await expect(service.createInterestSimulationAdjustment('group-1', {
+            target: 'collected', amount: 0, description: 'No-op', effectiveDate: '2026-09-01',
+        }, 'admin')).rejects.toThrow('distinto de cero');
+        expect(db.query).not.toHaveBeenCalled();
+    });
+});
