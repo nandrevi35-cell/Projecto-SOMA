@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Wallet, TrendingUp, Landmark, DollarSign, Gift, Briefcase, Percent, AlertTriangle, Banknote, ArrowLeft, ArrowRight, Calendar, Target, CheckCircle2, Plus } from 'lucide-react';
 import LiquidityDetailModal from './LiquidityDetailModal';
+import InterestAdjustmentsModal from './InterestAdjustmentsModal';
 
 interface GeneralSummaryTabProps {
     groupId?: string;
@@ -35,6 +36,7 @@ interface MonthlyMetrics {
     };
     yearlyBreakdown: { type: string; total: string; total_fines: string }[];
     yearlyBilled: { type: string; total_billed: string }[];
+    interestSimulation?: { monthly: { collected: number; planned: number }; yearly: { collected: number; planned: number } };
 }
 
 export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
@@ -43,6 +45,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const [isLoading, setIsLoading] = useState(true);
     const [carryoverPrevMonth, setCarryoverPrevMonth] = useState<number | null>(null);
     const [showLiquidityModal, setShowLiquidityModal] = useState(false);
+    const [showInterestAdjustments, setShowInterestAdjustments] = useState(false);
     const [metricsRefreshKey, setMetricsRefreshKey] = useState(0);
 
     const navigateMonth = (dir: 'prev' | 'next') => {
@@ -149,7 +152,12 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const cuotas = { proj: getProjected(CHARGE_TYPE_ALIASES.cuota), coll: getCollected(CHARGE_TYPE_ALIASES.cuota).paid };
     const agasajos = { proj: getProjected(CHARGE_TYPE_ALIASES.agasajo), coll: getCollected(CHARGE_TYPE_ALIASES.agasajo).paid };
     const capital = { proj: getProjected(CHARGE_TYPE_ALIASES.loanCapital), coll: getCollected(CHARGE_TYPE_ALIASES.loanCapital).paid };
-    const interes = { proj: getProjected(CHARGE_TYPE_ALIASES.loanInterest), coll: getCollected(CHARGE_TYPE_ALIASES.loanInterest).paid };
+    // Simulation-only overlays: they alter the interest cards/reporting, never the
+    // monthly cash computation used by Capital Disponible.
+    const interes = {
+        proj: Math.max(0, getProjected(CHARGE_TYPE_ALIASES.loanInterest) + (metrics?.interestSimulation?.monthly.planned || 0)),
+        coll: Math.max(0, getCollected(CHARGE_TYPE_ALIASES.loanInterest).paid + (metrics?.interestSimulation?.monthly.collected || 0)),
+    };
     const gestion = { proj: getProjected(CHARGE_TYPE_ALIASES.adminFee), coll: getCollected(CHARGE_TYPE_ALIASES.adminFee).paid };
     const multasCongeladas = { proj: getProjected(CHARGE_TYPE_ALIASES.fine), coll: getCollected(CHARGE_TYPE_ALIASES.fine).paid };
 
@@ -164,22 +172,22 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const remainingBalance = metrics?.global.remainingBalance || 0;
     const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
 
-    const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj + multasCongeladas.proj;
-    const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + interes.coll + gestion.coll + totalFines;
+    const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + getProjected(CHARGE_TYPE_ALIASES.loanInterest) + gestion.proj + multasCongeladas.proj;
+    const totalCollectedMonth = cuotas.coll + agasajos.coll + capital.coll + getCollected(CHARGE_TYPE_ALIASES.loanInterest).paid + gestion.coll + totalFines;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCollectedMonth / totalProjectedMonth) * 100, 100) : 0;
     const netChangeThisMonth = totalCollectedMonth - monthlyDisbursed + monthlyLiquidityNet;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
-    const CompactMetric = ({ icon: Icon, label, proj, coll, color, paidOff, paidOffAmount }: {
+    const CompactMetric = ({ icon: Icon, label, proj, coll, color, paidOff, paidOffAmount, onClick }: {
         icon: any; label: string; proj: number; coll: number;
         color: { bg: string; text: string; bar: string };
-        paidOff?: boolean; paidOffAmount?: number;
+        paidOff?: boolean; paidOffAmount?: number; onClick?: () => void;
     }) => {
         const pct = proj > 0 ? (coll / proj) * 100 : 0;
         const bounded = Math.min(pct, 100);
         if (paidOff) {
             return (
-                <div className="bg-emerald-50/60 rounded-2xl border border-emerald-100 p-4">
+                <div onClick={onClick} className={`bg-emerald-50/60 rounded-2xl border border-emerald-100 p-4 ${onClick ? 'cursor-pointer transition hover:shadow-md' : ''}`}>
                     <div className="flex items-center gap-2.5 mb-3">
                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${color.bg}`}>
                             <Icon className={`w-4 h-4 ${color.text}`} />
@@ -195,7 +203,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
             );
         }
         return (
-            <div className="bg-white rounded-2xl border border-slate-100 p-4 hover:shadow-md transition-all">
+            <div onClick={onClick} className={`bg-white rounded-2xl border border-slate-100 p-4 transition-all hover:shadow-md ${onClick ? 'cursor-pointer' : ''}`}>
                 <div className="flex items-center gap-2.5 mb-3">
                     <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${color.bg}`}>
                         <Icon className={`w-4 h-4 ${color.text}`} />
@@ -334,7 +342,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
                             <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />
                             <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />
-                            <CompactMetric icon={Percent} label="Interés Préstamos" proj={interes.proj} coll={interes.coll} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} />
+                            <CompactMetric icon={Percent} label="Interés Préstamos" proj={interes.proj} coll={interes.coll} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} onClick={() => setShowInterestAdjustments(true)} />
                             <CompactMetric icon={Gift} label="Agasajos" proj={agasajos.proj} coll={agasajos.coll} color={{ bg: 'bg-violet-50', text: 'text-violet-500', bar: 'bg-violet-400' }} paidOff={agasajoFullyPaid} paidOffAmount={agasajoYearBilled} />
                             <CompactMetric icon={Briefcase} label="Gastos Admin" proj={gestion.proj} coll={gestion.coll} color={{ bg: 'bg-slate-100', text: 'text-slate-400', bar: 'bg-slate-400' }} />
                             {totalFines > 0 && (
@@ -356,8 +364,8 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
             {!isLoading && metrics?.yearlyBreakdown && (() => {
                 const yCuotas = getYearlyCollected(CHARGE_TYPE_ALIASES.cuota);
                 const yCuotasExp = getYearlyBilled(CHARGE_TYPE_ALIASES.cuota);
-                const yInteres = getYearlyCollected(CHARGE_TYPE_ALIASES.loanInterest);
-                const yInteresExp = getYearlyBilled(CHARGE_TYPE_ALIASES.loanInterest);
+                const yInteres = Math.max(0, getYearlyCollected(CHARGE_TYPE_ALIASES.loanInterest) + (metrics.interestSimulation?.yearly.collected || 0));
+                const yInteresExp = Math.max(0, getYearlyBilled(CHARGE_TYPE_ALIASES.loanInterest) + (metrics.interestSimulation?.yearly.planned || 0));
                 const yAgasajos = getYearlyCollected(CHARGE_TYPE_ALIASES.agasajo);
                 const yAgasajosExp = getYearlyBilled(CHARGE_TYPE_ALIASES.agasajo);
                 const yAdmin = getYearlyCollected(CHARGE_TYPE_ALIASES.adminFee);
@@ -375,12 +383,12 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                 const yTotal = yCuotas + yInteres + yAgasajos + yMultas;
                 const yTotalExp = yCuotasExp + yInteresExp + yAgasajosExp + yMultasRecargo + yFineChargesExp;
 
-                const YearlyCard = ({ icon: Icon, label, collected, expected, color }: {
-                    icon: any; label: string; collected: number; expected: number; color: string;
+                const YearlyCard = ({ icon: Icon, label, collected, expected, color, onClick }: {
+                    icon: any; label: string; collected: number; expected: number; color: string; onClick?: () => void;
                 }) => {
                     const pct = expected > 0 ? Math.min((collected / expected) * 100, 100) : 0;
                     return (
-                        <div className="rounded-xl p-3 border border-slate-100 bg-slate-50/50">
+                        <div onClick={onClick} className={`rounded-xl border border-slate-100 bg-slate-50/50 p-3 ${onClick ? 'cursor-pointer transition hover:shadow-md' : ''}`}>
                             <div className="flex items-center gap-2 mb-2">
                                 <Icon className={`w-3.5 h-3.5 ${color}`} />
                                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</span>
@@ -414,7 +422,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                         </div>
                         <div className="p-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
                             <YearlyCard icon={DollarSign} label="Cuotas" collected={yCuotas} expected={yCuotasExp} color="text-emerald-600" />
-                            <YearlyCard icon={Percent} label="Intereses" collected={yInteres} expected={yInteresExp} color="text-amber-600" />
+                            <YearlyCard icon={Percent} label="Intereses" collected={yInteres} expected={yInteresExp} color="text-amber-600" onClick={() => setShowInterestAdjustments(true)} />
                             <YearlyCard icon={Gift} label="Agasajos" collected={yAgasajos} expected={yAgasajosExp} color="text-violet-600" />
                             <YearlyCard icon={Briefcase} label="Gastos Admin" collected={yAdmin} expected={yAdminExp} color="text-slate-500" />
                             <div className="rounded-xl p-3 border border-rose-100 bg-rose-50/50">
@@ -440,6 +448,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                     onRefresh={() => setMetricsRefreshKey(k => k + 1)}
                 />
             )}
+            {groupId && <InterestAdjustmentsModal isOpen={showInterestAdjustments} onClose={() => setShowInterestAdjustments(false)} groupId={groupId} year={selectedDate.getFullYear()} onChanged={() => setMetricsRefreshKey(key => key + 1)} />}
         </div>
     );
 }

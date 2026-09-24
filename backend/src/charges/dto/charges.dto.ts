@@ -190,3 +190,17 @@ export class UpdateDueDateByPeriodDto {
     @IsString({ each: true })
     types?: string[];
 }
+
+export class CreateInterestSimulationAdjustmentDto {
+    @IsIn(['collected', 'planned'])
+    target: 'collected' | 'planned';
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    amount: number;
+
+    @IsString()
+    description: string;
+
+    @IsISO8601()
+    effectiveDate: string;
+}
