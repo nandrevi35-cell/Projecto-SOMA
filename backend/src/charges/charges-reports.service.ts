@@ -1086,8 +1086,13 @@ export class ChargesReportsService {
         const totalMembers = members.length;
         const automaticInterestCollected = Object.values(interestMap).reduce((a, b) => a + b, 0);
         const automaticInterestPending = Object.values(pendingMap).reduce((a, b) => a + b, 0);
+        // `planned` adjusts the annual interest target, not its remaining balance.
+        // The balance must stay consistent with the summary card: adjusted plan minus
+        // adjusted collected. If equal deltas are applied to both, the pending amount
+        // rightly stays unchanged.
         const totalInterestCollected = Math.max(0, automaticInterestCollected + simulation.collected);
-        const totalInterestPending = Math.max(0, automaticInterestPending + simulation.planned);
+        const totalInterestPlanned = Math.max(0, automaticInterestCollected + automaticInterestPending + simulation.planned);
+        const totalInterestPending = Math.max(0, totalInterestPlanned - totalInterestCollected);
         const totalAhorro = Object.values(ahorroMap).reduce((a, b) => a + b, 0);
 
         // Dos apartados independientes del mismo reglamento (Art. 21-26):

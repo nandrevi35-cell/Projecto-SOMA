@@ -44,4 +44,25 @@ describe('ChargesReportsService interest simulation adjustments', () => {
         }, 'admin')).rejects.toThrow('distinto de cero');
         expect(db.query).not.toHaveBeenCalled();
     });
+
+    it('keeps pending interest unchanged when collected and planned receive equal adjustments', async () => {
+        const db = {
+            query: jest.fn()
+                .mockResolvedValueOnce({ rows: [{ id: 'member-1', full_name: 'Socio Uno' }] })
+                .mockResolvedValueOnce({ rows: [{ user_id: 'member-1', interest_generated: '1204.04' }] })
+                .mockResolvedValueOnce({ rows: [{ user_id: 'member-1', pending_interest: '440' }] })
+                .mockResolvedValueOnce({ rows: [{ user_id: 'member-1', ahorro: '100' }] })
+                .mockResolvedValueOnce({ rows: [
+                    { target: 'collected', total: '-323.64' },
+                    { target: 'planned', total: '-323.64' },
+                ] }),
+        } as any;
+        const service = new ChargesReportsService(db);
+
+        const result = await service.getInterestDistribution('group-1', 2026);
+
+        expect(result.totalInterestCollected).toBe(880.4);
+        expect(result.totalInterestPending).toBe(440);
+        expect(result.future.totalInterest).toBe(1320.4);
+    });
 });
