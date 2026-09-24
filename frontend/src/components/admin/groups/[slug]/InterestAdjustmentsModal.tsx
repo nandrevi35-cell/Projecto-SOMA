@@ -15,12 +15,11 @@ interface Props {
     onClose: () => void;
     groupId: string;
     year: number;
-    onChanged: () => void;
 }
 
 const money = (value: number) => `${value < 0 ? '−' : '+'}$${Math.abs(value).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export default function InterestAdjustmentsModal({ isOpen, onClose, groupId, year, onChanged }: Props) {
+export default function InterestAdjustmentsModal({ isOpen, onClose, groupId, year }: Props) {
     const [items, setItems] = useState<Adjustment[]>([]);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -58,7 +57,8 @@ export default function InterestAdjustmentsModal({ isOpen, onClose, groupId, yea
             if (!response.ok) throw new Error('save failed');
             toast.success('Ajuste de simulación registrado');
             setAmount(''); setDescription('');
-            await load(); onChanged();
+            await load();
+            window.dispatchEvent(new CustomEvent('interest-simulation-adjustments-changed', { detail: { groupId, year } }));
         } catch { toast.error('No se pudo registrar el ajuste'); }
         finally { setSaving(false); }
     };
@@ -69,7 +69,8 @@ export default function InterestAdjustmentsModal({ isOpen, onClose, groupId, yea
             const response = await fetch(`/api/admin/charges/group/${groupId}/interest-adjustments/${id}`, { method: 'DELETE' });
             if (!response.ok) throw new Error('delete failed');
             toast.success('Ajuste eliminado');
-            await load(); onChanged();
+            await load();
+            window.dispatchEvent(new CustomEvent('interest-simulation-adjustments-changed', { detail: { groupId, year } }));
         } catch { toast.error('No se pudo eliminar el ajuste'); }
     };
 
