@@ -38,6 +38,18 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
         return () => { cancelled = true; };
     }, [groupId, selectedYear, refreshKey]);
 
+    // Keep this report in sync when its sibling Summary card records a simulation.
+    useEffect(() => {
+        const handleInterestSimulationChange = (event: Event) => {
+            const detail = (event as CustomEvent<{ groupId: string; year: number }>).detail;
+            if (detail?.groupId === groupId && detail.year === selectedYear) {
+                setRefreshKey(key => key + 1);
+            }
+        };
+        window.addEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
+        return () => window.removeEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
+    }, [groupId, selectedYear]);
+
     const section = distribution?.[viewMode] ?? null;
     const summary = useMemo(() => {
         if (!section) return null;
@@ -101,7 +113,7 @@ export default function InterestDistributionTab({ groupId }: InterestDistributio
 
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1.9fr]"><aside className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-slate-800"><Landmark className="h-5 w-5 text-violet-600" /><h3 className="font-black">Cómo se aplica la regla</h3></div><ol className="mt-4 space-y-3 text-sm leading-relaxed text-slate-600"><li><span className="mr-2 font-black text-violet-600">1.</span>El fondo se forma con {isProjection ? 'lo cobrado, lo pendiente y ajustes de simulación' : 'lo cobrado y ajustes de simulación del año'}.</li><li><span className="mr-2 font-black text-violet-600">2.</span>El mínimo para participar en reparto equitativo es {fmt(section.threshold)}.</li><li><span className="mr-2 font-black text-violet-600">3.</span>Quien no alcanza el mínimo recibe su interés considerado más un bono de {fmt(section.bonus)}.</li></ol></aside><aside className="rounded-3xl border border-slate-200 bg-slate-900 p-5 text-white shadow-sm"><p className="text-[10px] font-black uppercase tracking-widest text-violet-300">Comprobación del cálculo</p><div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3"><Conciliation label="Fondo considerado" value={fmt(section.totalInterest)} /><Conciliation label="Intereses asignados" value={fmt(summary.distributedInterest)} /><Conciliation label={Math.abs(summary.difference) < 0.01 ? 'Fondo conciliado' : 'Diferencia pendiente'} value={fmt(Math.abs(summary.difference))} highlight={Math.abs(summary.difference) < 0.01} /></div><p className="mt-4 border-t border-white/10 pt-4 text-xs leading-relaxed text-slate-300">Este reporte es una simulación: no registra pagos ni cambia el capital disponible. Consulta actualizada: {shortDate(distribution.asOf)}.</p></aside></div>
             </>}
-        {groupId && <InterestAdjustmentsModal isOpen={showAdjustments} onClose={() => setShowAdjustments(false)} groupId={groupId} year={selectedYear} onChanged={() => setRefreshKey(key => key + 1)} />}
+        {groupId && <InterestAdjustmentsModal isOpen={showAdjustments} onClose={() => setShowAdjustments(false)} groupId={groupId} year={selectedYear} />}
     </section>;
 }
 

@@ -77,6 +77,18 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
         fetchMetrics();
     }, [groupId, monthString, metricsRefreshKey]);
 
+    // The adjustment modal can be opened from this section or from the sibling
+    // distribution report. Refresh either way, without involving liquidity.
+    useEffect(() => {
+        const handleInterestSimulationChange = (event: Event) => {
+            if ((event as CustomEvent<{ groupId: string }>).detail?.groupId === groupId) {
+                setMetricsRefreshKey(key => key + 1);
+            }
+        };
+        window.addEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
+        return () => window.removeEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
+    }, [groupId]);
+
     const computeMonthlyNet = (data: MonthlyMetrics) => {
         const collectedPaid = (types: readonly string[]) =>
             types.reduce((acc, t) => acc + Number(data.collected.find(r => r.type === t)?.total_collected || 0), 0);
@@ -448,7 +460,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                     onRefresh={() => setMetricsRefreshKey(k => k + 1)}
                 />
             )}
-            {groupId && <InterestAdjustmentsModal isOpen={showInterestAdjustments} onClose={() => setShowInterestAdjustments(false)} groupId={groupId} year={selectedDate.getFullYear()} onChanged={() => setMetricsRefreshKey(key => key + 1)} />}
+            {groupId && <InterestAdjustmentsModal isOpen={showInterestAdjustments} onClose={() => setShowInterestAdjustments(false)} groupId={groupId} year={selectedDate.getFullYear()} />}
         </div>
     );
 }
