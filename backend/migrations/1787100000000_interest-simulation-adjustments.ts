@@ -4,7 +4,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
   pgm.sql(`
     CREATE TABLE interest_simulation_adjustments (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+      group_id UUID NOT NULL REFERENCES savings_groups(id) ON DELETE CASCADE,
       target VARCHAR(16) NOT NULL CHECK (target IN ('collected', 'planned')),
       amount NUMERIC(14,2) NOT NULL CHECK (amount <> 0),
       description TEXT NOT NULL,
