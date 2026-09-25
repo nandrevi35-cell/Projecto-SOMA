@@ -2,26 +2,30 @@
 
 ## Project Structure & Architecture
 
-SOMA is a savings-group and small-loan management monorepo. `frontend/` is a Next.js 16 App Router application using TypeScript and Tailwind CSS; its source is in `frontend/src/app`, reusable UI in `frontend/src/components`, and finance helpers in `frontend/src/lib` and `frontend/src/utils`. `backend/` is a NestJS/TypeScript API backed by PostgreSQL and raw `pg` queries. Keep backend features in their module directory under `backend/src/<feature>/`; put schema changes in `backend/migrations/`. Shared static data lives in `shared/`.
+SOMA is a savings-group and loan-management monorepo. `frontend/` contains the Next.js App Router: routes in `src/app`, UI in `src/components`, finance helpers in `src/lib` and `src/utils`. `backend/` is a NestJS API using PostgreSQL and raw `pg` queries; features live in `src/<feature>/` and schema changes in `migrations/`. Shared static data lives in `shared/`.
 
 ## Build, Test, and Development Commands
 
 From the repository root:
 
 ```bash
-npm run install:all  # install all three package workspaces
+npm run install:all  # install root, frontend, and backend packages
 npm run dev          # run Next.js and NestJS concurrently
 ```
 
-From `frontend/`, use `npm run lint`, `npm test`, and `npm run build`. Frontend tests use Vitest. From `backend/`, use `npm run build`, `npm run lint`, `npm test`, `npm run test:e2e`, and `npm run test:cov`. Create and apply local migrations with `npm run migrate:create -- descriptive-name` and `npm run migrate:up`.
+From `frontend/`, run `npm run lint`, `npm test` (Vitest), and `npm run build`. From `backend/`, run `npm run build`, `npm run lint`, `npm test`, `npm run test:e2e`, and `npm run test:cov`. Create/apply local migrations with `npm run migrate:create -- descriptive-name` and `npm run migrate:up`.
 
 ## Coding Style & Naming Conventions
 
-Use TypeScript throughout. Follow existing formatting: two spaces in frontend files and Prettier formatting in backend files. Use PascalCase for React components/classes (`MemberPaymentPanel.tsx`), camelCase for functions and variables, and kebab-case for backend feature files (`receipt-review.service.ts`). Nest modules should retain the established `*.controller.ts`, `*.service.ts`, `*.module.ts`, and `dto/` layout. Reuse `backendFetch` helpers for frontend API proxies and add validated DTO properties for all Nest controller bodies.
+Use TypeScript, two-space frontend indentation, and backend Prettier formatting. Name components/classes in PascalCase (`MemberPaymentPanel.tsx`), functions in camelCase, and backend feature files in kebab-case (`receipt-review.service.ts`). Preserve Nest's controller/service/module/DTO layout. Reuse `backendFetch` for API proxies and validate all controller DTO properties.
 
 ## Testing Guidelines
 
-Name backend tests `*.spec.ts` next to the code under test; use Jest. Name frontend unit tests `*.test.ts` beside pure utilities and use Vitest. Add or update tests for business rules, especially payment allocation and fine calculations; keep frontend and backend implementations aligned. Run the affected package's lint, tests, and build before opening a PR.
+Place Jest `*.spec.ts` beside backend code and Vitest `*.test.ts` beside frontend utilities. Cover payment allocation, fines, and interest distribution. Run affected packages' lint, tests, and build before a PR.
+
+## Annual Interest Distribution
+
+The calculation lives in `backend/src/charges/interest-distribution-calculator.ts`, reporting in `charges-reports.service.ts`, and UI in `frontend/src/components/admin/groups/[slug]/InterestDistributionTab.tsx`. Split annual interest between cuotas and agasajo by historical contributions, then attribute each share to contributors. Apply the 65% threshold to each member's *attributed interest*. Include suspended/settled members' historical contributions even if reclaimable savings are zero. Simulation adjustments affect interest and projections, never cash or available capital. Preserve cent-level reconciliation and fallback behavior. Cover changes in `interest-distribution-calculator.spec.ts` and `interestDistributionView.test.ts`.
 
 ## Commits, Pull Requests, and Safety
 
