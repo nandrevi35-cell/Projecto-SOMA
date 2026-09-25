@@ -70,15 +70,15 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                     ? 'bg-white border-emerald-200 border-l-4 border-l-emerald-500 shadow-sm'
                     : 'bg-slate-50/80 border-slate-200 opacity-75 hover:opacity-100'}`}
             >
-                <div className="p-5">
-                    <div className="flex items-start gap-4">
+                <div className="p-3 sm:p-5">
+                    <div className="flex items-start gap-3 sm:gap-4">
                         <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-sm shrink-0 shadow-sm border-2 border-white ${avatarColor}`}>
                             {memberInitials}
                         </div>
                         <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between mb-2">
-                                <div>
-                                    <h4 className={`font-bold text-sm ${isActive ? 'text-slate-900' : 'text-slate-500'}`}>
+                            <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <h4 className={`break-words text-sm font-bold ${isActive ? 'text-slate-900' : 'text-slate-500'}`}>
                                         {member ? `${member.first_name} ${member.last_name}` : 'Desconocido'}
                                     </h4>
                                     <div className="flex items-center gap-2 mt-0.5">
@@ -91,7 +91,7 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                                 <StatusBadge status={loan.status} />
                             </div>
 
-                            <div className="grid grid-cols-4 gap-3 mt-3">
+                            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
                                 <div className="bg-slate-50 rounded-lg px-3 py-2">
                                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Monto</p>
                                     <p className={`text-sm font-black ${isActive ? 'text-slate-800' : 'text-slate-500'}`}>${amount.toFixed(2)}</p>
@@ -110,7 +110,7 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-3 mt-3">
+                            <div className="mt-3 flex flex-wrap items-center gap-3">
                                 <div className="flex-1">
                                     <div className="flex items-center justify-between mb-1">
                                         <span className="text-[10px] font-bold text-slate-400">Progreso: {paidCount}/{term} cuotas</span>
@@ -124,16 +124,18 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                                     {isActive && (
                                         <button
                                             onClick={() => { onClose(); onRestructure(loan); }}
-                                            className="p-2 text-blue-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
+                                            className="flex h-11 w-11 items-center justify-center rounded-xl text-blue-400 transition-all hover:bg-blue-50 hover:text-blue-600"
                                             title="Reestructurar"
+                                            aria-label="Reestructurar préstamo"
                                         >
                                             <RefreshCw className="w-4 h-4" />
                                         </button>
                                     )}
                                     <button
                                         onClick={() => onDelete({ id: loan.id, memberName: member ? `${member.first_name} ${member.last_name}` : 'Desconocido', amount })}
-                                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
+                                        className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 transition-all hover:bg-rose-50 hover:text-rose-600"
                                         title="Eliminar"
+                                        aria-label="Eliminar préstamo"
                                     >
                                         <Trash2 className="w-4 h-4" />
                                     </button>
@@ -147,10 +149,10 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
     };
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
-                <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-white">
-                    <div>
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4" onClick={onClose}>
+            <div className="flex h-[100dvh] w-full max-w-3xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-3xl" onClick={e => e.stopPropagation()}>
+                <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 py-4 sm:px-6 sm:py-5">
+                    <div className="min-w-0">
                         <h2 className="text-xl font-black text-slate-900 flex items-center gap-3">
                             <div className="p-2 bg-slate-100 rounded-xl">
                                 <HistoryIcon className="w-5 h-5 text-slate-600" />
@@ -159,12 +161,12 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                         </h2>
                         <p className="text-xs font-bold text-slate-400 mt-1 ml-12">{sortedLoans.length} préstamo{sortedLoans.length !== 1 ? 's' : ''} registrado{sortedLoans.length !== 1 ? 's' : ''}</p>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-xl transition-colors">
+                    <button onClick={onClose} aria-label="Cerrar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-slate-100">
                         <XCircle className="w-6 h-6 text-slate-400" />
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50">
+                <div className="min-h-0 flex-1 space-y-6 overflow-y-auto bg-slate-50/50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
                     {sortedLoans.length === 0 ? (
                         <div className="text-center py-16">
                             <Banknote className="w-12 h-12 text-slate-300 mx-auto mb-3" />

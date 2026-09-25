@@ -59,7 +59,7 @@ export default function MemberEditModal({ isOpen, onClose, member, onSave }: Mem
 
     return (
         <AnimatePresence>
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="fixed inset-0 z-50 flex items-center justify-center sm:p-4">
                 <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
@@ -72,23 +72,24 @@ export default function MemberEditModal({ isOpen, onClose, member, onSave }: Mem
                     initial={{ scale: 0.95, opacity: 0, y: 20 }}
                     animate={{ scale: 1, opacity: 1, y: 0 }}
                     exit={{ scale: 0.95, opacity: 0, y: 20 }}
-                    className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden z-10 max-h-[90vh] flex flex-col"
+                    className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-3xl"
                 >
                     {/* Header */}
-                    <div className="p-6 border-b border-slate-100 flex justify-between items-start bg-slate-50/50">
-                        <div>
-                            <h3 className="text-xl font-black text-slate-900 tracking-tighter">Editar Información de Miembro</h3>
+                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/50 p-4 sm:p-6">
+                        <div className="min-w-0">
+                            <h3 className="text-lg font-black tracking-tighter text-slate-900 sm:text-xl">Editar Información de Miembro</h3>
                             <p className="text-sm text-slate-500 font-medium">Actualiza datos personales y cuenta bancaria de {member.first_name.toLowerCase().replace(/\b\w/g, s => s.toUpperCase())}</p>
                         </div>
                         <button
                             onClick={onClose}
-                            className="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-400"
+                            aria-label="Cerrar"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100"
                         >
                             <X className="w-5 h-5" />
                         </button>
                     </div>
 
-                    <form onSubmit={handleSubmit} className="overflow-y-auto flex-1 p-8 space-y-8">
+                    <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-8 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-8">
                         {/* Personal Information */}
                         <section className="space-y-4">
                             <div className="flex items-center gap-2 text-emerald-600 mb-2">
@@ -96,7 +97,7 @@ export default function MemberEditModal({ isOpen, onClose, member, onSave }: Mem
                                 <h4 className="font-black uppercase tracking-widest text-[10px]">Información Personal</h4>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div className="space-y-1">
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 px-1">Primer Nombre</label>
                                     <input
@@ -133,7 +134,7 @@ export default function MemberEditModal({ isOpen, onClose, member, onSave }: Mem
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div className="space-y-1">
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 px-1">Cédula</label>
                                     <input
@@ -162,7 +163,7 @@ export default function MemberEditModal({ isOpen, onClose, member, onSave }: Mem
                                 <h4 className="font-black uppercase tracking-widest text-[10px]">Contacto</h4>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div className="space-y-1">
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 px-1">Email</label>
                                     <input

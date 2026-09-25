@@ -146,25 +146,25 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
     if (!isOpen || !simulation) return null;
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-7xl overflow-hidden animate-in fade-in zoom-in-95 duration-300 flex flex-col max-h-[95vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm sm:p-4">
+            <div className="flex h-[100dvh] w-full max-w-7xl flex-col overflow-hidden bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-300 sm:h-auto sm:max-h-[95vh] sm:rounded-3xl">
 
                 {/* Header System Style */}
-                <div className="bg-white px-8 py-5 border-b border-slate-100 flex justify-between items-center shrink-0">
-                    <div>
-                        <h3 className="text-xl font-black text-slate-800 tracking-tight flex items-center gap-3">
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 py-4 sm:px-8 sm:py-5">
+                    <div className="min-w-0">
+                        <h3 className="flex items-center gap-3 text-base font-black tracking-tight text-slate-800 sm:text-xl">
                             <TrendingUp className="w-6 h-6 text-emerald-600" />
                             Reestructuración de Crédito
                         </h3>
                         <p className="text-sm text-slate-500 font-medium mt-1">Ajuste de condiciones y refinanciamiento</p>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-full transition-all text-slate-400 hover:text-slate-600">
+                    <button onClick={onClose} aria-label="Cerrar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 transition-all hover:bg-slate-100 hover:text-slate-600">
                         <XCircle className="w-6 h-6" />
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto bg-slate-50 p-6">
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
+                <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-3 sm:p-6">
+                    <div className="grid grid-cols-1 gap-4 lg:h-full lg:grid-cols-12 lg:gap-6">
 
                         {/* LEFT COLUMN: Control Panel */}
                         <div className="lg:col-span-3 flex flex-col gap-4">
@@ -232,8 +232,8 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
                             {/* MAIN COMPARISON CARD */}
                             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex-1 flex flex-col">
                                 {/* BEFORE (Original Loan) */}
-                                <div className="p-6 bg-slate-50/50 border-b border-slate-100 flex-1">
-                                    <div className="flex justify-between items-start mb-4">
+                                <div className="flex-1 border-b border-slate-100 bg-slate-50/50 p-4 sm:p-6">
+                                    <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                                         <div className="flex items-center gap-3">
                                             <div className="w-8 h-8 rounded-lg bg-slate-200 flex items-center justify-center font-black text-slate-600 text-xs">A</div>
                                             <h4 className="font-bold text-slate-600 text-xs uppercase tracking-wide">Condiciones Originales</h4>
@@ -246,8 +246,8 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
                                     <div className="space-y-4 pl-1">
                                         <div>
                                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Costo Total Original</p>
-                                            <div className="flex items-baseline gap-2">
-                                                <p className="text-3xl font-black text-slate-400 decoration-slate-300 decoration-2 line-through opacity-70">
+                                            <div className="flex flex-wrap items-baseline gap-2">
+                                                <p className="text-2xl font-black text-slate-400 decoration-slate-300 decoration-2 line-through opacity-70 sm:text-3xl">
                                                     ${(simulation.oldTotalQuota * loan.term_months).toFixed(2)}
                                                 </p>
                                                 <span className="text-xs font-bold text-slate-400">a {loan.term_months} meses</span>
@@ -270,8 +270,8 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
                                 </div>
 
                                 {/* AFTER (New Structure) */}
-                                <div className="p-6 bg-white flex-1 relative">
-                                    <div className="flex justify-between items-start mb-4">
+                                <div className="relative flex-1 bg-white p-4 sm:p-6">
+                                    <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                                         <div className="flex items-center gap-3">
                                             <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center font-black text-white text-xs shadow-md shadow-emerald-200">B</div>
                                             <h4 className="font-bold text-emerald-900 text-xs uppercase tracking-wide">Nueva Estructura</h4>
@@ -284,8 +284,8 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
                                     <div className="space-y-4 pl-1">
                                         <div>
                                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Saldo a Reestructurar</p>
-                                            <div className="flex items-baseline gap-2">
-                                                <p className="text-4xl font-black text-slate-800 tracking-tighter">${simulation.remainingPrincipal.toFixed(2)}</p>
+                                            <div className="flex flex-wrap items-baseline gap-2">
+                                                <p className="break-all text-3xl font-black tracking-tighter text-slate-800 sm:text-4xl">${simulation.remainingPrincipal.toFixed(2)}</p>
                                                 <span className="text-sm font-bold text-slate-500">a {simulation.newRemainingMonths} meses</span>
                                             </div>
                                         </div>
@@ -307,9 +307,9 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
                         </div>
 
                         {/* RIGHT COLUMN: Table */}
-                        <div className="lg:col-span-5 h-full flex flex-col">
-                            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-full min-h-[400px]">
-                                <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-white sticky top-0 z-10">
+                        <div className="flex flex-col lg:col-span-5 lg:h-full">
+                            <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:min-h-[400px]">
+                                <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-4 py-4 sm:px-6">
                                     <div className="flex items-center gap-3">
                                         <div className="p-1.5 bg-slate-100 rounded-md">
                                             <Calendar className="w-4 h-4 text-slate-500" />
@@ -323,8 +323,25 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
                                         {simulation.newRemainingMonths} Futuras
                                     </span>
                                 </div>
-                                <div className="overflow-y-scroll flex-1 relative scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
-                                    <table className="w-full text-left border-collapse">
+                                <div className="relative flex-1 lg:overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
+                                    <div className="divide-y divide-slate-100 lg:hidden">
+                                        {paidCharges.map((charge, idx) => (
+                                            <div key={charge.id} className="flex items-center justify-between gap-3 bg-slate-50/70 px-4 py-3 text-xs text-slate-500">
+                                                <span className="font-semibold">Cuota {idx + 1} · Pagada</span>
+                                                <span className="font-mono font-bold line-through">${Number(charge.amount).toFixed(2)}</span>
+                                            </div>
+                                        ))}
+                                        {projection.map((p) => (
+                                            <div key={p.num} className="px-4 py-3">
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <span className="text-sm font-bold text-slate-800">Cuota {p.num} · {p.date.toLocaleDateString('es-ES', { month: 'short', year: 'numeric' })}</span>
+                                                    <span className="shrink-0 font-mono text-sm font-black text-slate-900">${p.total.toFixed(2)}</span>
+                                                </div>
+                                                <p className="mt-1 text-xs text-slate-500">Capital ${p.principal.toFixed(2)} · Interés ${p.interest.toFixed(2)}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <table className="hidden w-full border-collapse text-left lg:table">
                                         <thead className="sticky top-0 bg-slate-50 shadow-sm z-[5]">
                                             <tr className="text-[9px] font-black text-slate-400 uppercase tracking-widest border-y border-slate-100">
                                                 <th className="px-5 py-3 first:pl-6 last:pr-6">#</th>
@@ -372,24 +389,24 @@ export function LoanRestructureModal({ isOpen, onClose, loan, paidCharges, onSuc
                 </div>
 
                 {/* Footer System Style */}
-                <div className="px-8 py-5 border-t border-slate-100 bg-white flex justify-between items-center shrink-0 z-20">
-                    <div className="flex items-center gap-3 text-slate-400">
+                <div className="z-20 flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-5">
+                    <div className="hidden items-center gap-3 text-slate-400 sm:flex">
                         <Info className="w-4 h-4" />
                         <p className="text-[10px] font-bold uppercase tracking-wider max-w-lg">
                             * Confirmar reestructuración
                         </p>
                     </div>
-                    <div className="flex gap-4">
+                    <div className="flex w-full gap-2 sm:w-auto sm:gap-4">
                         <button
                             onClick={onClose}
-                            className="px-6 py-3 text-xs font-black text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-xl transition-all tracking-wide border border-transparent hover:border-slate-200"
+                            className="min-h-11 flex-1 rounded-xl border border-transparent px-3 py-3 text-xs font-black tracking-wide text-slate-500 transition-all hover:border-slate-200 hover:bg-slate-50 hover:text-slate-800 sm:flex-none sm:px-6"
                         >
                             CANCELAR
                         </button>
                         <button
                             onClick={handleRestructure}
                             disabled={loading || newTerm === loan.term_months}
-                            className="px-8 py-3 bg-slate-900 hover:bg-black text-white text-xs font-black rounded-xl shadow-lg shadow-slate-900/20 hover:shadow-xl hover:shadow-slate-900/30 transition-all flex items-center gap-2.5 disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed"
+                            className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 py-3 text-xs font-black text-white shadow-lg shadow-slate-900/20 transition-all hover:bg-black hover:shadow-xl hover:shadow-slate-900/30 disabled:cursor-not-allowed disabled:shadow-none disabled:opacity-50 sm:flex-none sm:px-8"
                         >
                             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                             CONFIRMAR CAMBIOS
