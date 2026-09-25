@@ -299,12 +299,10 @@ describe('ChargesService.notifyReceiptStatus', () => {
 
         await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
 
-        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
-            '593999999999',
-            'Tu pago fue registrado. De este pago, $5.00 se aplicaron a multas.',
-            expect.any(Function),
-            { priority: 'high', delaySeconds: 15 },
-        );
+        expect(humanization.getResponse).toHaveBeenCalledWith('receipt_registered_full', expect.objectContaining({
+            amount: 20, paidFineAmount: 5,
+        }));
+        expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'Tu pago fue registrado.', expect.any(Function), { priority: 'high', delaySeconds: 15 });
     });
 
     it('no agrega nada si ningún cargo pagado tenía multa', async () => {
@@ -344,12 +342,10 @@ describe('ChargesService.notifyReceiptStatus', () => {
             expect.any(Function),
             { priority: 'high', delaySeconds: 15 },
         );
-        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
-            '0987654321',
-            'Tu pago fue registrado. (Pagado por Nixon.)',
-            expect.any(Function),
-            { priority: 'high', delaySeconds: 15 },
-        );
+        expect(humanization.getResponse).toHaveBeenCalledWith('receipt_registered_full', expect.objectContaining({
+            firstName: 'Ismael', amount: 20.5, paidBy: 'Nixon',
+        }));
+        expect(notificationQueue.enqueue).toHaveBeenCalledWith('0987654321', 'Tu pago fue registrado.', expect.any(Function), { priority: 'high', delaySeconds: 15 });
     });
 
     it('si el dependiente no tiene teléfono propio registrado, no intenta notificarle (pero sí al remitente)', async () => {
@@ -423,6 +419,9 @@ describe('ChargesService.deleteVoucherById', () => {
             query: jest.fn().mockImplementation((sql: string) => {
                 if (sql.includes('SELECT first_name, telefono FROM users')) {
                     return Promise.resolve({ rows: [{ first_name: 'Nixon', telefono: '593999999999' }] });
+                }
+                if (sql.includes('SELECT name FROM savings_groups')) {
+                    return Promise.resolve({ rows: [{ name: 'Grupo Test' }] });
                 }
                 if (sql.includes('INSERT INTO notification_logs')) {
                     return Promise.resolve({ rows: [{ id: 'log-1' }] });

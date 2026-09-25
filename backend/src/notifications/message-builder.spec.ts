@@ -22,7 +22,7 @@ describe('buildConsolidatedMessage', () => {
 
     it('total = suma de base + multa de todos los ítems', () => {
         const msg = buildConsolidatedMessage({ firstName: 'Juan', items, seed: 1, variant: 0 });
-        expect(msg).toContain('Total a pagar: $92.00*'); // 20+20+2+50
+        expect(msg).toContain('Total pendiente: $92.00*'); // 20+20+2+50
     });
 
     it('incluye el aviso de multa cuando hay mora', () => {
@@ -35,7 +35,7 @@ describe('buildConsolidatedMessage', () => {
         const clean: DebtLine[] = [{ concept: 'Aporte', pending: 10, fine: 0, period: '2026-06' }];
         const msg = buildConsolidatedMessage({ firstName: 'Ana', items: clean, seed: 3, variant: 0 });
         expect(msg).not.toContain('🚨');
-        expect(msg).toContain('Total a pagar: $10.00*');
+        expect(msg).toContain('Total pendiente: $10.00*');
     });
 
     it('es determinístico para los mismos argumentos', () => {
@@ -57,7 +57,7 @@ describe('buildFamilyMessage', () => {
         });
         expect(msg).toContain('*Juan:*');
         expect(msg).toContain('*Maria:*');
-        expect(msg).toContain('Total a pagar: $70.00*');
+        expect(msg).toContain('Total pendiente: $70.00*');
     });
 
     it('un solo aportante no agrega etiqueta de nombre', () => {
@@ -67,7 +67,7 @@ describe('buildFamilyMessage', () => {
             seed: 2, variant: 0,
         });
         expect(msg).not.toContain('*Ana:*'); // sin etiqueta cuando es uno solo
-        expect(msg).toContain('Total a pagar: $15.00*');
+        expect(msg).toContain('Total pendiente: $15.00*');
     });
 });
 
@@ -77,7 +77,7 @@ describe('buildSuspendedDebtReminderMessage', () => {
     it('comunica el mínimo exigido del mes y el saldo real, sin cuotas originales', () => {
         const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', ...args, seed: 1 });
         expect(msg).toContain('Arleth');
-        expect(msg).toContain('Para septiembre, necesitamos que realices un depósito mínimo de *$51.67*.');
+        expect(msg).toContain('Para septiembre, el pago mínimo de regularización es *$51.67*.');
         expect(msg).toContain('Saldo pendiente total: $206.69*');
         expect(msg).not.toContain('Capital 2/4');
     });
@@ -126,5 +126,11 @@ describe('claridad financiera del recordatorio', () => {
         expect(msg).toContain('15/09');
         expect(msg).not.toContain('siga incrementando');
         expect(msg).toContain('$22.00');
+    });
+    it('muestra estado y siguiente paso sin prometer que el pago ya fue registrado', () => {
+        const msg = buildConsolidatedMessage({ firstName: 'Ana', items: [{ concept: 'Aporte', pending: 10, fine: 0 }], seed: 1, variant: 0 });
+        expect(msg).toContain('*SOMA · Valores pendientes*');
+        expect(msg).toContain('Si ya pagaste, envía tu comprobante');
+        expect(msg).not.toContain('quedó registrado');
     });
 });

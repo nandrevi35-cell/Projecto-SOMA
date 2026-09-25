@@ -51,7 +51,7 @@ describe('ReceiptReviewService', () => {
 
         const health = await service.getHealthMetrics();
 
-        expect(health.last7d).toEqual({ ingested: 10, autoApplied: 6, manual: 2, pending: 1, unidentified: 1, duplicates: 3, unreadable: 0 });
+        expect(health.last7d).toEqual({ ingested: 10, autoApplied: 6, manual: 2, pending: 1, unidentified: 1, duplicates: 3, unreadable: 0, allocationReview: 0, operational: 0, systemFailures: 0 });
         expect(health.last24h.ingested).toBe(10);
         expect(typeof health.last7d.autoApplied).toBe('number');
         // Dos consultas: una por ventana (24h y 7d), cada una con su intervalo bindeado.
@@ -220,6 +220,22 @@ describe('ReceiptReviewService', () => {
         });
     });
 
+    it('guarda la conclusión humana y un evento de auditoría en una sola sentencia', async () => {
+        const db = makeDb([{ id: 'event-1' }], 1);
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
+        expect(await service.reviewDiagnosis('intake-1', 'admin-1', 'unsupported_format', 'El monto se ve en la imagen')).toBe(true);
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO receipt_diagnostic_events'), [
+            'intake-1', 'unsupported_format', 'El monto se ve en la imagen', 'admin-1',
+        ]);
+    });
+
+    it('permite reintentar OCR solo cuando hay un evento de fallo y el intake sigue abierto', async () => {
+        const db = makeDb([{ '?column?': 1 }]);
+        const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
+        expect(await service.canRetryOcrFailure('intake-1')).toBe(true);
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining("reason_code = 'ocr_service_failure'"), ['intake-1']);
+    });
+
     describe('retryAutoApply', () => {
         const RECEIPT_TEXT_FIXED = [
             'BANCO PICHINCHA',
@@ -313,18 +329,35 @@ describe('ReceiptReviewService', () => {
             expect(result).toEqual({ applied: true, voucherId: 'voucher-nuevo' });
         });
 
-        it('si el pago propio ya calza exacto, no consulta dependientes', async () => {
+        it('si el pago propio ya calza exacto, comprueba la dirección pero no consulta cargos de dependientes', async () => {
             const db = makeDb([
                 { matched_user_id: 'user-1', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_FIXED, phone: '593999999999' },
             ]);
             const allocation = makeAllocation();
-            const phoneResolution = makePhoneResolution();
+            const phoneResolution = makePhoneResolution([{ userId: 'user-1', groupId: 'group-1', firstName: 'Otro', lastName: 'Socio', dependents: [] }]);
             const service = new ReceiptReviewService(db, allocation, makeAutoApply(), phoneResolution);
 
             await service.retryAutoApply('intake-1');
 
-            expect(phoneResolution.findByPhone).not.toHaveBeenCalled();
+            expect(phoneResolution.findByPhone).toHaveBeenCalledWith('593999999999');
             expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
+        });
+
+        it('detiene un reintento si el teléfono ya no identifica al socio original', async () => {
+            const db = makeDb([{ matched_user_id: 'user-1', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_FIXED, phone: '593999999999' }]);
+            const autoApply = makeAutoApply();
+            const service = new ReceiptReviewService(db, makeAllocation(), autoApply, makePhoneResolution());
+            expect(await service.retryAutoApply('intake-1')).toEqual({ applied: false, reason: 'identity_changed' });
+            expect(autoApply.tryApply).not.toHaveBeenCalled();
+        });
+
+        it('un reintento tampoco convierte un desembolso reenviado en pago entrante', async () => {
+            const db = makeDb([{ matched_user_id: 'user-1', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_FIXED, phone: '593999999999' }]);
+            const autoApply = makeAutoApply();
+            const phoneResolution = makePhoneResolution([{ userId: 'user-1', groupId: 'group-1', firstName: 'Nixon', lastName: 'Andrade', dependents: [] }]);
+            const service = new ReceiptReviewService(db, makeAllocation(), autoApply, phoneResolution);
+            expect(await service.retryAutoApply('intake-1')).toEqual({ applied: false, reason: 'reversed_direction' });
+            expect(autoApply.tryApply).not.toHaveBeenCalled();
         });
 
         it('si el caption guardado menciona a un dependiente específico, restringe la búsqueda a ese/esos', async () => {

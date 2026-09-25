@@ -5,6 +5,7 @@ import { NotificationQueueService } from '../notifications/notification-queue.se
 import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
+import { buildVoucherReversalMessage } from '../messaging/message-catalog';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -519,8 +520,10 @@ export class ChargesService {
             const { first_name: firstName, telefono: phone } = userRes.rows[0];
             if (!phone) return;
 
-            const reasonText = reason || 'sin motivo especificado';
-            const text = `Hola ${firstName || 'Usuario'}, tu comprobante de $${Number(amount).toFixed(2)} fue eliminado por el administrador. Motivo: ${reasonText}. Se revirtieron las asignaciones de este comprobante. Revisa en SOMA los saldos actualizados.`;
+            const groupRes = groupId ? await this.db.query('SELECT name FROM savings_groups WHERE id = $1', [groupId]) : null;
+            const text = buildVoucherReversalMessage({
+                firstName, amount, reason, groupName: groupRes?.rows[0]?.name,
+            });
             const currentPeriodKey = ecuadorPeriodKey();
 
             const logRes = await this.db.query(
@@ -1010,16 +1013,17 @@ export class ChargesService {
     async notifyReceiptStatus(intakeId: string, groupId: string, voucherId: string): Promise<void> {
         try {
             const identityRes = await this.db.query(
-                `SELECT d.matched_user_id AS user_id, i.phone, u.first_name
+                `SELECT d.matched_user_id AS user_id, i.phone, u.first_name, g.name AS group_name
                  FROM whatsapp_receipt_intakes i
                  LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
                  LEFT JOIN users u ON u.id = d.matched_user_id
+                 JOIN savings_groups g ON g.id = $2
                  WHERE i.id = $1`,
-                [intakeId],
+                [intakeId, groupId],
             );
             if (identityRes.rows.length === 0) return;
 
-            const { user_id: senderId, phone: senderPhone, first_name: senderFirstName } = identityRes.rows[0];
+            const { user_id: senderId, phone: senderPhone, first_name: senderFirstName, group_name: groupName } = identityRes.rows[0];
             if (!senderId || !senderPhone) return; // sin identidad clara, no hay a quién avisar
 
             const perUserRes = await this.db.query(
@@ -1089,27 +1093,15 @@ export class ChargesService {
                 const pendingFineAmount = roundCents(Number(pendingFineRes.rows[0].pending_fine));
 
                 const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
-                const { text: baseText, delaySeconds } = this.humanization.getResponse(subtype, {
+                const { text, delaySeconds } = this.humanization.getResponse(subtype, {
                     firstName: firstName?.trim() || 'Usuario',
                     amount: paidAmount,
                     pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
+                    paidFineAmount: fineClosedAmount,
+                    pendingFineAmount: pendingFineAmount,
+                    paidBy: isSender ? undefined : senderFirstName?.trim() || 'un familiar',
+                    groupName,
                 });
-
-                // Multa saldada en este pago (el admin pagó la multa junto con la base).
-                // Si NO se saldó pero sí hay multa congelada pendiente, se informa igual.
-                let text: string;
-                if (fineClosedAmount > 0) {
-                    text = `${baseText} De este pago, $${fineClosedAmount.toFixed(2)} se aplicaron a multas.`;
-                } else if (pendingFineAmount > 0) {
-                    // La multa acumulada fue congelada como cargo independiente --
-                    // el socio todavía la debe por separado.
-                    text = `${baseText} Recuerda que tienes una multa pendiente de $${pendingFineAmount.toFixed(2)} por pagar.`;
-                } else {
-                    text = baseText;
-                }
-                if (!isSender) {
-                    text = `${text} (Pagado por ${senderFirstName?.trim() || 'un familiar'}.)`;
-                }
 
                 const logRes = await this.db.query(
                     `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)

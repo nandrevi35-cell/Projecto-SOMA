@@ -75,4 +75,15 @@ describe('buildLoanPlanMessage', () => {
         expect(a).toContain('Total a pagar: $720.00');
         expect(b).toContain('Total a pagar: $720.00');
     });
+
+    it('resume los planes largos y ofrece el detalle autenticado en SOMA', () => {
+        const installments = Array.from({ length: 12 }, (_, i) => ({
+            period: `2026-${String(i + 1).padStart(2, '0')}`, capital: 50, interest: 5,
+        }));
+        const msg = buildLoanPlanMessage({ ...base, termMonths: 12, installments, groupSlug: 'ahorro-2026' });
+        expect(msg).toContain('… y 9 cuotas intermedias');
+        expect(msg).toContain('https://bancasoma.site/groups/ahorro-2026');
+        expect(msg).not.toContain('6. Jun');
+        expect(msg).toContain('Total a pagar: $660.00');
+    });
 });

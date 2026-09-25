@@ -107,9 +107,10 @@ export class LoansService {
             const loanRes = await this.db.query(
                 `SELECT l.id, l.group_id, l.user_id, l.original_amount, l.amount,
                         l.interest_rate, l.term_months, l.notified_at,
-                        u.first_name, u.telefono
+                        u.first_name, u.telefono, g.slug AS group_slug
                  FROM loans l
                  JOIN users u ON u.id = l.user_id
+                 JOIN savings_groups g ON g.id = l.group_id
                  WHERE l.id = $1`,
                 [loanId],
             );
@@ -162,6 +163,7 @@ export class LoansService {
                 termMonths: Number(loan.term_months),
                 installments,
                 seed,
+                groupSlug: loan.group_slug,
             });
 
             const period = installments[0].period;

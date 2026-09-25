@@ -268,7 +268,8 @@ describe('NotificationAutomationService admin fine summary', () => {
         const [, adminMessage, , options] = adminCall!;
         expect(adminMessage).toContain('María');
         expect(adminMessage).toContain('$5.00'); // fineType fixed, fineAmount 5
-        expect(adminMessage).toContain('Total: $5.00 (1 persona)');
+        expect(adminMessage).toContain('1 persona con multas');
+        expect(adminMessage).toContain('Total calculado: $5.00');
         expect(options).toEqual({ priority: 'high' });
     });
 

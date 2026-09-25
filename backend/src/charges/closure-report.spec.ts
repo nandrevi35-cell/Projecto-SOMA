@@ -40,8 +40,8 @@ describe('buildClosureReportMessage', () => {
 
     it('encabezado, totales y desglose', () => {
         const t = buildClosureReportMessage(base);
-        expect(t).toContain('*Informe de Cierre de Cuenta*\nGrupo X\n15 de julio de 2026');
-        expect(t).toContain('Hola Ana 👋');
+        expect(t).toContain('*SOMA · Cierre de cuenta*\nGrupo: Grupo X\n15 de julio de 2026');
+        expect(t).toContain('Hola, Ana.');
         expect(t).toContain('Ahorro que tenías: $80.00');
         expect(t).toContain('Total condonado: $35.00');           // 20 + 15
         expect(t).toContain('Cubierto con tu ahorro: $67.00');    // 50 + 12 + 5
@@ -66,7 +66,7 @@ describe('buildClosureReportMessage', () => {
         const t = buildClosureReportMessage(base);
         expect(t).toContain('excedente de tu ahorro ($13.00)'); // 80 - 67
         expect(t).toContain('- Capital 3/3: $50.00 — vence 15/ago');
-        expect(t).toContain('*Total pendiente: $50.00*');
+        expect(t).toContain('Saldo final pendiente: *$50.00*');
     });
 
     it('sin pendiente ni condonado -> cierre sin deuda', () => {

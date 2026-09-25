@@ -1,60 +1,9 @@
-// Mismo matrix de frases Y MISMA ESTRUCTURA que el envío manual (NotificationsPanel.tsx):
-// un único mensaje con UNA sola lista de deuda agrupada por concepto, y un único seed para
-// que todas las frases (saludo, intro, política, instrucción, cierre) mantengan el mismo tono.
-// Nunca se arman bloques sueltos con tonos distintos pegados uno tras otro.
+// Mensajes de cobro de estructura estable; la variación solo afecta el saludo.
+import { money, safeInline, title } from '../messaging/message-catalog';
 
 const GREETINGS = [
-    "¡Hola {name}! Te saludamos de SOMA 🚀",
-    "Hola {name}, esperamos que estés bien. Te escribimos de SOMA 👋",
-    "Saludos {name}, un gusto saludarte. Te contactamos de SOMA ✨",
-    "Buen día {name}, te escribimos de la administración de SOMA 💼",
-    "¡Hola {name}! ¿Cómo vas? Te hablamos desde SOMA 📈",
-    "Hola {name}, es un gusto saludarte de parte de SOMA 😊",
-    "Qué tal {name}, te saludamos desde SOMA 🤝",
-    "Hola {name}, te contactamos de SOMA para saludarte 👋",
-    "¡Qué tal {name}! Recibe un saludo de parte de SOMA 🌟",
-    "Hola {name}, te escribimos de SOMA con la información de este mes 📋",
-];
-
-const INTROS = [
-    "Te recordamos tus valores pendientes acumulados a la fecha:",
-    "Queríamos recordarte que tienes los siguientes valores pendientes por cancelar:",
-    "Te compartimos el detalle de tus aportes y pagos que aún se encuentran pendientes:",
-    "Por favor, revisa tus valores pendientes para estar al día con el grupo:",
-    "Te enviamos el recordatorio de tus pagos acumulados por realizar:",
-    "Adjuntamos el detalle de tus obligaciones pendientes según el registro actual:",
-    "Te hacemos llegar el resumen de tus valores por cubrir en el grupo:",
-    "Aquí tienes el desglose de tus pagos pendientes para tu revisión:",
-    "Te enviamos esta información para que puedas estar al tanto de tus aportes:",
-    "Es importante recordarte los valores que constan como pendientes a tu nombre:",
-];
-
-const POLICIES = [
-    "*Nota:* Los saldos y multas corresponden al registro actual y a las reglas configuradas del grupo. Revisa las fechas de vencimiento y reporta tus pagos a la administración.",
-];
-
-const INSTRUCTIONS = [
-    "Por favor, recuerda realizar tu pago y reportarlo a la administración.",
-    "Agradecemos tu compromiso. Estaremos atentos a tu aviso de pago.",
-    "No olvides reportar tu transferencia o pago en efectivo a los encargados.",
-    "Cualquier duda con los valores, estamos a las órdenes.",
-    "Tu puntualidad ayuda al grupo. Por favor reporta tu pago al realizarlo.",
-    "Favor confirmar tu pago con el administrador una vez realizado.",
-    "Quedamos atentos a tu reporte de pago para actualizar el sistema.",
-];
-
-const FINE_INSTRUCTIONS = [
-    "Hay multas pendientes por mora incluidas en el total. Consulta con la administración los recargos aplicables antes de pagar.",
-];
-
-const CLOSINGS = [
-    "¡Muchas gracias! 🙌",
-    "¡Saludos! 🤝",
-    "¡Muchas gracias por tu apoyo! ✨",
-    "¡Bonito día! ☀️",
-    "SOMA.",
-    "Cordialmente.",
-    "¡Un saludo! ✅",
+    'Hola, {name}.',
+    '{name}, te compartimos el estado de tu cuenta.',
 ];
 
 export type DayContext = 'day1' | 'day15' | 'other';
@@ -101,9 +50,7 @@ interface Group {
     concept: string;
     pending: number;
     fine: number;
-    count: number;
     periods: string[];
-    fineItems: DebtLine[];
 }
 
 /**
@@ -115,14 +62,12 @@ const renderDebtList = (items: DebtLine[]): { text: string; total: number } => {
     let total = 0;
     items.forEach(item => {
         if (!groups.has(item.concept)) {
-            groups.set(item.concept, { concept: item.concept, pending: 0, fine: 0, count: 0, periods: [], fineItems: [] });
+            groups.set(item.concept, { concept: item.concept, pending: 0, fine: 0, periods: [] });
         }
         const g = groups.get(item.concept)!;
         g.pending += item.pending;
         g.fine += item.fine;
-        g.count += 1;
         if (item.period) g.periods.push(item.period);
-        if (item.fine > 0) g.fineItems.push(item);
         total += item.pending + item.fine;
     });
 
@@ -131,17 +76,11 @@ const renderDebtList = (items: DebtLine[]): { text: string; total: number } => {
         const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
         const meta = periodsLabel;
         const metaStr = meta ? ` (${meta})` : '';
-        const fineLabel = g.fine > 0 ? ` + $${g.fine.toFixed(2)} multa` : '';
-        text += `• ${g.concept}${metaStr}: $${g.pending.toFixed(2)}${fineLabel}\n`;
+        const fineLabel = g.fine > 0 ? ` + ${money(g.fine)} multa` : '';
+        text += `• ${safeInline(g.concept)}${metaStr}: ${money(g.pending)}${fineLabel}\n`;
         const dueDates = [...new Set(items.filter(i => i.concept === g.concept && i.dueShort).map(i => `${i.period ? periodAbbr(i.period) + ': ' : ''}${i.dueShort!.trim()}`))];
         if (dueDates.length) text += `   Vencimientos: ${dueDates.join('; ')}\n`;
 
-        g.fineItems.forEach(item => {
-            if (!item.breakdownLine) return;
-            const mes = item.period ? periodAbbr(item.period) : '';
-            const label = `${mes}${item.dueShort || ''}`.trim();
-            text += `${label ? item.breakdownLine.replace('↳ Multa', `↳ ${label}`) : item.breakdownLine}\n`;
-        });
     }
     return { text: text.trim(), total };
 };
@@ -160,10 +99,8 @@ export interface BuildFamilyMessageArgs {
 }
 
 /**
- * Construye UN solo mensaje con la misma estructura fija que el envío manual: saludo, intro +
- * lista(s) de deuda + total + política + instrucción, una línea de aviso de multa (si aplica)
- * y cierre. Un único seed decide todas las frases para que suene como escrito por una sola
- * persona. Si `contributors` trae más de una persona (ej. un jefe de familia que recibe además
+ * Construye un mensaje por destinatario: estado, desglose, total y siguiente paso.
+ * Si `contributors` trae más de una persona (ej. un jefe de familia que recibe además
  * las deudas de sus dependientes), cada bloque se etiqueta con el nombre de esa persona; si es
  * un solo aportante, no se agrega ninguna etiqueta (mensaje idéntico al de siempre).
  */
@@ -171,11 +108,7 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
     const { recipientFirstName, contributors } = args;
     const s = args.seed + args.variant;
 
-    const greeting = pick(GREETINGS, s).replace('{name}', recipientFirstName);
-    const intro = "Detalle de los valores pendientes de las personas indicadas, acumulados a la fecha:";
-    const policy = pick(POLICIES, s);
-    const instruction = pick(INSTRUCTIONS, s);
-    const closing = pick(CLOSINGS, s);
+    const greeting = pick(GREETINGS, s).replace('{name}', safeInline(recipientFirstName, 'socio'));
 
     let grandTotal = 0;
     let hasFine = false;
@@ -186,14 +119,16 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
         if (!text) continue;
         grandTotal += total;
         if (c.items.some(i => i.fine > 0)) hasFine = true;
-        sections.push(labeled ? `*${c.label}:*\n${text}` : text);
+        sections.push(labeled ? `*${safeInline(c.label)}:*\n${text}` : text);
     }
 
-    const blocks: string[] = [greeting];
-    if (args.groupName) blocks.push(`*Grupo: ${args.groupName}*`);
-    blocks.push(`${intro}\n\n${sections.join('\n\n')}\n\n💰 *Total a pagar: $${grandTotal.toFixed(2)}*\n\n${policy}\n\n${instruction}`);
-    if (hasFine) blocks.push(`🚨 ${pick(FINE_INSTRUCTIONS, s)}`);
-    blocks.push(closing);
+    const blocks: string[] = [title('Valores pendientes')];
+    if (args.groupName) blocks.push(`Grupo: ${safeInline(args.groupName)}`);
+    blocks.push(greeting, labeled ? 'Pendientes por persona:' : 'Estos son tus valores pendientes registrados:');
+    blocks.push(sections.join('\n\n'));
+    blocks.push(`*Total pendiente: ${money(grandTotal)}*`);
+    if (hasFine) blocks.push('🚨 El total incluye multas por mora. Consulta el desglose actualizado antes de pagar.');
+    blocks.push('Revisa los vencimientos en SOMA. Si ya pagaste, envía tu comprobante; si algún valor no coincide, responde a este mensaje.');
 
     return blocks.join('\n\n').trim();
 }
@@ -224,15 +159,14 @@ export function buildSuspendedDebtReminderMessage(args: BuildSuspendedDebtRemind
     const { firstName, totalPending, monthlyMinimum, monthName } = args;
     const s = args.seed;
 
-    const greeting = pick(GREETINGS, s).replace('{name}', firstName);
-    const closing = pick(CLOSINGS, s);
+    const greeting = pick(GREETINGS, s).replace('{name}', safeInline(firstName, 'socio'));
 
     // No se enumeran las cuotas originales: para un socio suspendido el monto exigido
     // se recalcula cada mes con el saldo real y los meses que faltan hasta diciembre.
     // El mensaje comunica solo el mínimo exigido del mes y el saldo total.
-    const body = `Para ${monthName}, necesitamos que realices un depósito mínimo de *$${monthlyMinimum.toFixed(2)}*.\n\n`
-        + `📌 *Saldo pendiente total: $${totalPending.toFixed(2)}*\n`
-        + `Este saldo no genera multas ni intereses por mora.`;
+    const body = `Para ${safeInline(monthName)}, el pago mínimo de regularización es *${money(monthlyMinimum)}*.\n\n`
+        + `📌 *Saldo pendiente total: ${money(totalPending)}*\n`
+        + `Este saldo no genera multas ni intereses por mora.\n\nRevisa tu cuenta en SOMA y envía el comprobante cuando pagues.`;
 
-    return [greeting, body, closing].join('\n\n').trim();
+    return [title('Regularización de deuda'), greeting, body].join('\n\n').trim();
 }
