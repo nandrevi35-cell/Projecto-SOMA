@@ -381,10 +381,10 @@ function AdminPageContent() {
             />
 
             {/* Main Content */}
-            <div className={`flex-1 transition-all duration-300 ${collapsed ? 'ml-[80px]' : 'ml-[280px]'}`}>
-                <div className="p-8 max-w-[1600px] mx-auto">
+            <div className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+                <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
                     {/* Header Area */}
-                    <div className="mb-8 flex items-end justify-between">
+                    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                         <div>
                             <h2 className="text-3xl font-bold text-slate-800 tracking-tight">Gestión de Usuarios</h2>
                             <p className="text-slate-500 mt-1">Administra accesos y verifica cuentas nuevas.</p>

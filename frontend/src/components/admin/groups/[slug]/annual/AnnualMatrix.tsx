@@ -62,6 +62,7 @@ export default function AnnualMatrix({
 }: AnnualMatrixProps) {
     const [year, setYear] = useState<number>(currentTime.getFullYear());
     const [search, setSearch] = useState('');
+    const [mobileMonth, setMobileMonth] = useState(currentTime.getMonth());
     // Celda seleccionada -> popover de detalle (Fase 2).
     const [detail, setDetail] = useState<{ memberId: string; memberName: string; monthIndex: number; year: number } | null>(null);
 
@@ -231,14 +232,33 @@ export default function AnnualMatrix({
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Buscar miembro..."
-                            className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 w-56"
+                            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-56"
                         />
                     </div>
                 </div>
             </div>
 
+            {/* En móvil se consulta un mes a la vez; la matriz anual queda para escritorio. */}
+            <div className="space-y-3 md:hidden">
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">Mes a consultar
+                    <select value={mobileMonth} onChange={event => setMobileMonth(Number(event.target.value))} className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base font-semibold text-slate-800">
+                        {MONTHS.map((month, index) => <option key={month} value={index}>{month} {year}</option>)}
+                    </select>
+                </label>
+                <p className="text-xs text-slate-500">Recaudado en {MONTHS[mobileMonth]}: <strong className="text-emerald-700">${fmt(monthTotals[mobileMonth].paid)}</strong></p>
+                {rows.length === 0 && <p className="rounded-xl border border-slate-200 p-5 text-center text-sm text-slate-500">Sin miembros</p>}
+                {rows.map(row => {
+                    const cell = row.cells[mobileMonth];
+                    const fine = cell.finePaid + cell.fineLive;
+                    const label = isFineOnly(cell) ? 'Multa' : STATUS_STYLES[cell.status].label;
+                    return <article key={row.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div className="flex items-start justify-between gap-3"><button onClick={() => onSelectMember?.(row.id)} className="min-w-0 break-words text-left text-sm font-bold text-slate-900">{row.name}</button><span className="shrink-0 text-xs font-semibold text-slate-500">{label}</span></div>
+                        <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3"><div><p className="font-mono text-lg font-bold text-slate-900">{cell.status === 'none' ? '—' : `$${fmt(cellValue(cell))}`}</p>{fine > 0 && <p className="text-xs font-semibold text-rose-600">Multa ${fmt(fine)}</p>}</div>{cell.status !== 'none' && <button type="button" onClick={() => setDetail({ memberId: row.id, memberName: row.name, monthIndex: mobileMonth, year })} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Ver detalle</button>}</div>
+                    </article>;
+                })}
+            </div>
             {/* Matriz */}
-            <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 md:block">
                 <table className="w-full border-collapse text-sm">
                     <thead>
                         <tr className="bg-slate-50 border-b border-slate-200">

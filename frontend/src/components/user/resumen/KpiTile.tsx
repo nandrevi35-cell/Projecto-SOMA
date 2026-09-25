@@ -36,7 +36,7 @@ export default function KpiTile({ label, value, icon: Icon, tone, hint, hintTone
                 </div>
                 <div className="min-w-0">
                     <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">{label}</p>
-                    <p className="text-2xl md:text-3xl font-black text-slate-900 mt-0.5 tabular-nums">{value}</p>
+                    <p className="mt-0.5 break-words text-xl font-black tabular-nums text-slate-900 sm:text-2xl md:text-3xl">{value}</p>
                 </div>
             </div>
 

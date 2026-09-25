@@ -684,15 +684,15 @@ export default function MemberPaymentPanel({
 
     return (
         <>
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={handleClose}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 backdrop-blur-sm sm:p-4" onClick={handleClose}>
             <div
-                className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+                className="flex h-dvh w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-3xl"
                 onClick={e => e.stopPropagation()}
             >
                 {/* Header */}
-                <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white">
+                <div className="border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white p-4 sm:p-6">
                     <div className="flex items-center justify-between mb-4">
-                        <div className="flex items-center gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
                             {selectedMemberId && (
                                 <button
                                     onClick={() => { setSelectedMemberId(null); setEditingFeeId(null); clearActiveReceipt(); setPendingReceipts([]); }}
@@ -701,7 +701,7 @@ export default function MemberPaymentPanel({
                                     <ArrowLeft className="w-5 h-5 text-slate-500" />
                                 </button>
                             )}
-                            <h2 className="text-xl font-black text-slate-900">
+                            <h2 className="text-lg font-black text-slate-900 sm:text-xl">
                                 {selectedMemberId ? 'Deudas Pendientes' : 'Seleccionar Miembro'}
                             </h2>
                         </div>
@@ -741,7 +741,7 @@ export default function MemberPaymentPanel({
 
                     {/* Receipt mini-summary */}
                     {selectedMemberId && (
-                        <div className={`flex items-center gap-4 bg-white rounded-xl px-5 py-3 border min-h-[4.25rem] ${activeReceiptColor ? activeReceiptColor.border : 'border-emerald-100'}`}>
+                        <div className={`flex flex-wrap items-center gap-3 rounded-xl border bg-white px-3 py-3 sm:gap-4 sm:px-5 ${activeReceiptColor ? activeReceiptColor.border : 'border-emerald-100'}`}>
                             {isLoadingPendingReceipt ? (
                                 <div className="flex items-center gap-2 text-slate-400 text-sm font-bold py-1">
                                     <Loader2 className="w-4 h-4 animate-spin" /> Buscando comprobante de WhatsApp...
@@ -762,9 +762,9 @@ export default function MemberPaymentPanel({
                                             </div>
                                         </button>
                                     )}
-                                    <div>
+                                    <div className="min-w-0">
                                         <span className="text-xs text-slate-400 font-bold">Comprobante</span>
-                                        <p className="text-slate-800 font-black text-base">{receiptData.transactionId || '—'}</p>
+                                        <p className="break-all text-base font-black text-slate-800">{receiptData.transactionId || '—'}</p>
                                     </div>
                                     <div className="w-px h-10 bg-slate-100" />
                                     <div>
@@ -813,7 +813,7 @@ export default function MemberPaymentPanel({
                                     )}
                                 </>
                             ) : (
-                                <div className="flex items-end justify-between w-full gap-3">
+                                <div className="flex w-full flex-wrap items-end justify-between gap-3">
                                     <label className="flex-1 min-w-0">
                                         <span className="block text-xs text-slate-500 font-bold mb-1">Monto recibido</span>
                                         <div className="relative max-w-48">

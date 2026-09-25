@@ -31,17 +31,17 @@ export default function OverviewTab({
     return (
         <>
             {/* Banner Card */}
-            <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm mb-8 flex items-center justify-between relative overflow-hidden">
+            <div className="relative mb-8 flex flex-col gap-5 overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8 lg:flex-row lg:items-center lg:justify-between">
                 {/* Decoration Bg */}
                 <div className="absolute -right-10 -top-10 w-64 h-64 bg-emerald-50 rounded-full blur-3xl opacity-50 pointer-events-none" />
 
-                <div className="flex items-center gap-6 relative z-10">
-                    <div className="w-20 h-20 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-inner">
+                <div className="relative z-10 flex min-w-0 items-start gap-4 sm:items-center sm:gap-6">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 shadow-inner sm:h-20 sm:w-20">
                         <IconComponent className="w-10 h-10" />
                     </div>
                     <div>
-                        <h1 className="text-3xl font-black text-slate-900 mb-2 tracking-tighter">{group.name}</h1>
-                        <div className="flex items-center gap-4 text-slate-500 text-sm">
+                        <h1 className="mb-2 break-words text-2xl font-black tracking-tighter text-slate-900 sm:text-3xl">{group.name}</h1>
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500 sm:gap-4">
                             <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 rounded-full border border-slate-100">
                                 <Calendar className="w-4 h-4" />
                                 Createdo: {new Date(group.created_at).toLocaleDateString()}
@@ -58,7 +58,7 @@ export default function OverviewTab({
                 <div className="relative z-10">
                     <button
                         onClick={() => setShowAddModal(true)}
-                        className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-6 py-3 rounded-2xl font-black shadow-xl shadow-slate-900/20 transition-all hover:scale-[1.02] active:scale-95"
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3 font-black text-white shadow-xl shadow-slate-900/20 transition-all hover:bg-black active:scale-95 sm:w-auto"
                     >
                         <UserPlus className="w-5 h-5" />
                         <span>Agregar Miembros</span>
@@ -68,7 +68,24 @@ export default function OverviewTab({
 
             <h2 className="text-2xl font-black text-slate-800 mb-6 px-1 tracking-tighter">Participantes</h2>
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <table className="w-full text-left border-collapse">
+                <div className="divide-y divide-slate-100 lg:hidden">
+                    {group.members.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No hay miembros en este grupo aún.</p>}
+                    {group.members.map(member => (
+                        <article key={member.id} className="p-4 sm:p-5">
+                            <div className="flex min-w-0 items-start gap-3">
+                                <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
+                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{`${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`.trim()}</h3><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula} · {member.is_active ? 'Activo' : 'En espera'}</p></div>
+                            </div>
+                            <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p>{member.family_head_id && <p className="sm:col-span-2">Familia: {member.family_head_name}</p>}</div>
+                            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                                <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Editar</button>
+                                <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700">Familia</button>
+                                <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Quitar</button>
+                            </div>
+                        </article>
+                    ))}
+                </div>
+                <table className="hidden w-full border-collapse text-left lg:table">
                     <thead>
                         <tr className="bg-slate-50/50 border-y border-slate-100">
                             <th className="py-5 px-6 text-[11px] font-black text-slate-400 uppercase tracking-widest">

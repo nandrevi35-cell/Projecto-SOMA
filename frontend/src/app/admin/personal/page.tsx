@@ -46,8 +46,8 @@ export default function PersonalManagementPage() {
 
     return <div className="min-h-screen bg-[#f8fafc] flex font-sans">
         <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-        <main className={`flex-1 transition-all duration-300 ${collapsed ? 'ml-[80px]' : 'ml-[280px]'}`}>
-            <div className="p-8 max-w-[1400px] mx-auto">
+        <main className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+            <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
                 <div className="mb-8 flex flex-wrap gap-4 items-end justify-between">
                     <div><h1 className="text-3xl font-bold text-slate-800">Gestión personal</h1><p className="mt-1 text-slate-500">Registra y consulta la economía individual de cada usuario.</p></div>
                     <button onClick={() => setOpen(true)} className="flex gap-2 items-center bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl font-bold shadow-lg"><Plus className="w-5 h-5" />Habilitar gestión</button>

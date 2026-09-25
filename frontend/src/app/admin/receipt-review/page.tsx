@@ -153,8 +153,8 @@ export default function ReceiptReviewPage() {
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto">
-            <div className="flex items-center justify-between mb-6">
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+            <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <h1 className="text-2xl font-bold text-slate-800">Comprobantes de WhatsApp</h1>
                     <p className="text-sm text-slate-500 mt-1 max-w-2xl">
@@ -230,7 +230,11 @@ export default function ReceiptReviewPage() {
             ) : rows.length === 0 ? (
                 <div className="text-center py-20 text-slate-400">Todavía no llegó ningún comprobante por WhatsApp.</div>
             ) : (
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
+                <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
+                    <div className="divide-y divide-slate-100 lg:hidden">
+                        {rows.map(row => { const outcome = outcomeOf(row); return <details key={row.intake_id} className="p-4"><summary className="cursor-pointer list-none"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-bold text-slate-900">{matchLabel(row)}</p><p className="mt-1 text-xs text-slate-500">{formatReceiptReceivedAt(row.received_at)} · {row.matched_group_name || 'Sin grupo'}</p></div><span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-semibold ${TONE_CLASSES[outcome.tone]}`}>{outcome.label}</span></div><p className="mt-3 font-mono text-lg font-bold text-slate-900">{row.parsed_amount !== null && row.parsed_amount !== undefined ? `$${Number(row.parsed_amount).toFixed(2)}` : 'Monto sin leer'}</p><p className="mt-1 text-xs text-indigo-700">Toca para ver el comprobante y detalles</p></summary><div className="mt-4 space-y-2 border-t border-slate-100 pt-4 text-sm text-slate-600"><p>Teléfono: {row.phone}</p><p>Banco: {row.parsed_bank_name || '—'}</p><p>Confianza: {confidencePct(row)}</p><p>Transacción: {row.parsed_transaction_id || '—'}</p><p>Fecha parseada: {row.parsed_date || '—'}</p><p>Tipo: {row.receipt_type || '—'}</p><p className="break-words">Mensaje: {row.caption || '—'}</p>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/admin/receipt-review/${row.intake_id}/image`} alt="Comprobante" className="mt-3 max-h-96 w-full rounded-xl border border-slate-200 object-contain" /></div></details>; })}
+                    </div>
+                    <div className="hidden overflow-x-auto lg:block">
                     <table className="w-full text-sm">
                         <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
                             <tr>
@@ -318,6 +322,7 @@ export default function ReceiptReviewPage() {
                             })}
                         </tbody>
                     </table>
+                    </div>
                 </div>
             )}
         </div>

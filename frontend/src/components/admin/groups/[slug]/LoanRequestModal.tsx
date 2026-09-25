@@ -89,13 +89,13 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
 
     return (
         <>
-            <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[60] flex items-center justify-center p-4 transition-all" onClick={onClose}>
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-0 backdrop-blur-sm transition-all sm:p-4" onClick={onClose}>
                 <div
-                    className={`bg-white rounded-3xl shadow-2xl w-full h-[650px] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-300 transition-all m-auto ${requestData.userId ? 'max-w-5xl' : 'max-w-lg'}`}
+                    className={`m-auto flex h-dvh w-full flex-col overflow-hidden bg-white shadow-2xl transition-all sm:h-[min(650px,90dvh)] sm:rounded-3xl ${requestData.userId ? 'max-w-5xl' : 'max-w-lg'}`}
                     onClick={e => e.stopPropagation()}
                 >
                     {/* Header */}
-                    <div className="bg-white px-8 py-5 border-b border-slate-100 flex justify-between items-center shrink-0">
+                    <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-4 py-4 sm:px-8 sm:py-5">
                         <div className="flex items-center gap-4">
                             {requestData.userId && (
                                 <button
@@ -172,7 +172,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                 )}
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full p-6">
+                            <div className="grid min-h-full grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-12 lg:gap-6">
                                 <div className="lg:col-span-5 space-y-6">
                                     <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
                                         <div className="flex justify-between items-center mb-3">

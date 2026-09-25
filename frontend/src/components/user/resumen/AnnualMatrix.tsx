@@ -25,7 +25,7 @@ export default function AnnualMatrix({ rows, years, year, onYear }: Props) {
     const go = (d: number) => { const ni = idx + d; if (ni >= 0 && ni < years.length) onYear(years[ni]); };
 
     return (
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+        <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
             <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
                 <div>
                     <h3 className="font-black text-slate-900 text-lg tracking-tight flex items-center gap-2">
@@ -49,7 +49,12 @@ export default function AnnualMatrix({ rows, years, year, onYear }: Props) {
             {rows.length === 0 ? (
                 <div className="py-10 text-center text-slate-400 font-bold text-sm">No hay cargos registrados en {year}.</div>
             ) : (
-                <div className="overflow-x-auto">
+                <div className="space-y-2 md:hidden">
+                    {rows.map(row => <details key={row.key} className="rounded-xl border border-slate-200 bg-slate-50/50"><summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-bold text-slate-800"><span className="min-w-0 break-words">{row.label}</span><span className="shrink-0 font-mono">{fmtMoney(row.total)}</span></summary><div className="space-y-1 border-t border-slate-200 p-3">{row.cells.map((cell, index) => <div key={index} className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2 text-sm"><span className="font-semibold text-slate-600">{MONTHS_INITIAL[index]}</span><span className="text-right font-semibold text-slate-800">{cell.status === 'none' ? 'Sin cargo' : `${fmtMoney2(cell.amount)} · ${STATUS_STYLE[cell.status].label}`}{cell.fine > 0 ? ` · multa ${fmtMoney2(cell.fine)}` : ''}</span></div>)}</div></details>)}
+                </div>
+            )}
+            {rows.length > 0 && (
+                <div className="hidden overflow-x-auto md:block">
                     <table className="w-full border-separate" style={{ borderSpacing: '2px' }}>
                         <thead>
                             <tr>

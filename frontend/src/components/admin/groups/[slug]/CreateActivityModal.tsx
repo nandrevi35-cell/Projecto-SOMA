@@ -110,10 +110,10 @@ export default function CreateActivityModal({
     const nextMonthLabel = nextMonth.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
 
     return (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[60] flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-300" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-0 backdrop-blur-sm sm:p-4" onClick={onClose}>
+            <div className="flex h-dvh w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-3xl" onClick={e => e.stopPropagation()}>
                 {/* Header */}
-                <div className="bg-white px-8 py-5 border-b border-slate-100 flex justify-between items-center shrink-0">
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-4 py-4 sm:px-8 sm:py-5">
                     <div className="flex items-center gap-4">
                         <div>
                             <h3 className="text-xl font-black text-slate-800 tracking-tight flex items-center gap-3">
@@ -162,7 +162,7 @@ export default function CreateActivityModal({
                                     </div>
                                 </div>
                             </div>
-                            <div className="grid grid-cols-3 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                                 <div>
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block">Plazo de Pago</label>
                                     <div className="relative">
@@ -297,7 +297,7 @@ export default function CreateActivityModal({
 
                         {/* Financial Summary */}
                         {assignments.length > 0 && (
-                            <div className="grid grid-cols-3 gap-3">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 text-center">
                                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Inversión</p>
                                     <p className="text-xl font-black text-slate-800">${(parseFloat(investmentCost) || 0).toFixed(2)}</p>
