@@ -5,7 +5,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import Page from "./page";
 vi.mock("@/components/admin/Sidebar", () => ({ default: () => null }));
 vi.mock("next/link", () => ({
-  default: ({ children, href }: any) => <a href={href}>{children}</a>,
+  default: ({ children, href }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a>,
 }));
 const data = {
   profile: {
@@ -210,7 +210,7 @@ describe("gestión personal", () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
     await screen.findByText("Nixon José Andrade Velez");
     expect(screen.getByText("Presupuesto por categoría")).toBeInTheDocument();
-    expect(screen.getByLabelText("Presupuesto de Servicios")).toHaveValue(60);
+    await waitFor(() => expect(screen.getByLabelText("Presupuesto de Servicios")).toHaveValue(60));
     fireEvent.change(screen.getByLabelText("Presupuesto de Servicios"), {
       target: { value: "75" },
     });
