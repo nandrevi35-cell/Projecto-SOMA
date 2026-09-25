@@ -2,7 +2,8 @@
 // Antes vivía dentro de ChargesService.buildClosureReportText mezclada con 4 queries;
 // se extrajo acá para poder testearla aislada y adelgazar charges.service.ts. El
 // servicio solo hace las queries y le pasa los datos ya leídos -- ver
-// buildClosureReportText. La salida debe ser byte-idéntica a la anterior.
+// buildClosureReportText. Los importes se mantienen; el texto prioriza el resultado.
+import { money, safeInline, title } from '../messaging/message-catalog';
 
 // Redondeo a centavos local (evita un import circular con charges.service, que a su vez
 // importa este módulo). Misma fórmula que ChargesService.roundCents.
@@ -55,7 +56,7 @@ export interface ClosureReportInput {
 
 export function buildClosureReportMessage(input: ClosureReportInput): string {
     const now = input.now ?? new Date();
-    const firstName = input.firstName || 'Usuario';
+    const firstName = safeInline(input.firstName, 'socio');
 
     // Lo que su ahorro pagó realmente, con el detalle capital/interés/mora por cuota.
     const loanLines: string[] = [];
@@ -67,7 +68,7 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
         const paidLabel = r.status === 'paid' ? '✔️ pagada completa' : 'pagado (parcial)';
         if (r.type === 'loan_capital' || r.type === 'loan_payment') {
             const label = installmentLabel(r.notes, r.period, 'Capital');
-            loanLines.push(`- ${label}: $${applied.toFixed(2)} ${paidLabel}`);
+            loanLines.push(`- ${safeInline(label)}: ${money(applied)} ${paidLabel}`);
         } else if (r.type === 'loan_interest') {
             const base = roundCents(Number(r.amount));
             const fine = roundCents(Number(r.fineAmount || 0));
@@ -75,9 +76,9 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
             if (fine > 0) {
                 const interestPortion = Math.min(base, applied);
                 const moraPortion = roundCents(applied - interestPortion);
-                loanLines.push(`- ${label}: $${interestPortion.toFixed(2)} + mora $${moraPortion.toFixed(2)} (por el atraso) = $${applied.toFixed(2)} ${paidLabel}`);
+                loanLines.push(`- ${safeInline(label)}: ${money(interestPortion)} + mora ${money(moraPortion)} (por el atraso) = ${money(applied)} ${paidLabel}`);
             } else {
-                loanLines.push(`- ${label}: $${applied.toFixed(2)} ${paidLabel}`);
+                loanLines.push(`- ${safeInline(label)}: ${money(applied)} ${paidLabel}`);
             }
         } else if (r.type === 'fine') {
             otherLines.push(`- Multa por aporte vencido: $${applied.toFixed(2)}`);
@@ -97,20 +98,20 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
         totalPendiente = roundCents(totalPendiente + remaining);
         const label = installmentLabel(r.notes, r.period, 'Capital');
         const due = formatShortDate(new Date(r.dueDate));
-        pendingLines.push(`- ${label}: $${remaining.toFixed(2)} — vence ${due}`);
+        pendingLines.push(`- ${safeInline(label)}: ${money(remaining)} — vence ${due}`);
     }
 
     const totalCondonado = roundCents(input.deletedFeesTotal + input.waivedInterestTotal);
     const fecha = `${now.getDate()} de ${MONTHS_LONG_ES[now.getMonth()]} de ${now.getFullYear()}`;
 
-    let text = `*Informe de Cierre de Cuenta*\n${input.groupName}\n${fecha}\n\n`;
-    text += `Hola ${firstName} 👋 Aquí el resumen de tu cierre:\n\n`;
+    let text = `${title('Cierre de cuenta')}\nGrupo: ${safeInline(input.groupName)}\n${fecha}\n\n`;
+    text += `Hola, ${firstName}. Este es el resultado de tu cierre:\n\n`;
     text += `💰 Ahorro que tenías: $${ahorroPropio.toFixed(2)}\n`;
     text += `✅ Total condonado: $${totalCondonado.toFixed(2)}\n`;
     text += `✅ Cubierto con tu ahorro: $${totalCubiertoConAhorro.toFixed(2)}\n`;
     text += `📌 Saldo final pendiente: *$${totalPendiente.toFixed(2)}*\n\n`;
 
-    text += `*¿Qué significa "condonado"?*\nEs que el grupo decidió *perdonar* esa parte de tu deuda. Ya no la debes, no aparece pendiente en ningún lado y nadie te la va a cobrar.\n\n`;
+    if (totalCondonado > 0) text += `*Condonado* significa que el grupo eliminó esa parte de la deuda; ya no tienes que pagarla.\n\n`;
 
     if (input.deletedFeesCount > 0 || input.waivedInterestTotal > 0) {
         text += `*Se te perdonó:*\n`;
@@ -132,12 +133,12 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
 
     if (pendingLines.length > 0) {
         text += `*Lo que SÍ te queda por pagar* (solo capital, sin interés ni mora):\n${pendingLines.join('\n')}\n\n`;
-        text += `📌 *Total pendiente: $${totalPendiente.toFixed(2)}*\nEste saldo es solo capital, por lo que *no genera multa por mora*.\n\n`;
+        text += `Este saldo es solo capital y *no genera multa por mora*.\n\n`;
     } else {
         text += `✅ No tienes ningún saldo pendiente ni cuotas por pagar. Tu cuenta queda cerrada sin deuda.\n\n`;
     }
 
-    text += `Cualquier duda, aquí estamos 🙂`;
+    text += `Revisa el detalle en SOMA. Si algo no coincide, responde a este mensaje para que la administración lo revise.`;
 
     return text;
 }

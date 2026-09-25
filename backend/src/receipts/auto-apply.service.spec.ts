@@ -168,6 +168,20 @@ describe('AutoApplyService.tryApply', () => {
         expect(db.getClient).not.toHaveBeenCalled();
     });
 
+    it('no auto-aplica cuando el parser no detectó fecha, sin inventar la fecha de hoy', async () => {
+        const db = makeDb();
+        const charges = makeCharges();
+        const service = new AutoApplyService(db, makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        const result = await service.tryApply(baseInput({ receiptDate: undefined }));
+        expect(result).toEqual({ applied: false, reason: 'missing_receipt_date' });
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    });
+
+    it('rechaza una fecha imposible aunque el mes parezca cercano', async () => {
+        const service = new AutoApplyService(makeDb(), makeAllocation(), makeCharges(), makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput({ receiptDate: '2026-02-31' }))).toEqual({ applied: false, reason: 'date_out_of_range' });
+    });
+
     it('respeta el tope diario de auto-aplicaciones', async () => {
         const client = makeClient({ dailyCount: 30 });
         const db = makeDb({ configRows: [{ enabled: true, daily_cap: 30 }], client });

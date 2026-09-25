@@ -3,6 +3,7 @@ import { NotificationsService } from './notifications.service';
 import { NotificationAutomationService } from './notification-automation.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { SendNotificationsDto, RunAutomationDto, PreviewAutomationDto } from './dto/notifications.dto';
+import { getMessageCatalogPreviews } from '../messaging/message-previews';
 
 @Controller('groups/:groupId/notifications')
 export class NotificationsController {
@@ -31,6 +32,12 @@ export class NotificationsController {
     @Get('queue-size')
     getQueueSize() {
         return { size: this.notificationsService.getQueueSize() };
+    }
+
+    @Roles('admin')
+    @Get('catalog-preview')
+    getCatalogPreview() {
+        return getMessageCatalogPreviews();
     }
 
     @Roles('admin')

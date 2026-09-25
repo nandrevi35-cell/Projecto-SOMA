@@ -3,9 +3,9 @@ import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
 import { OcrService } from '../charges/ocr.service';
-import { classifyReceipt, parseReceiptText } from '../charges/receipt-parser';
-import { PhoneResolutionService, PhoneMatch } from './phone-resolution.service';
-import { findMentionedDependents, normalize } from './dependent-mention';
+import { classifyReceipt, isUnverifiedDocument, parseReceiptText } from '../charges/receipt-parser';
+import { PhoneResolutionService } from './phone-resolution.service';
+import { findMentionedDependents } from './dependent-mention';
 import { getContextText } from './context-text';
 import { resolveMultiUserAllocation } from './multi-user-allocation';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
@@ -13,12 +13,12 @@ import { HumanizationService } from '../humanization/humanization.service';
 import { AutoApplyService } from './auto-apply.service';
 import { GroupsService } from '../groups/groups.service';
 import { ecuadorPeriodKey } from '../notifications/fine-utils';
+import { buildAdminReceiptAlertMessage } from '../messaging/message-catalog';
+import { diagnoseReceipt, ReceiptDiagnosis } from './receipt-diagnosis';
+import { looksLikeOwnDestination } from './payment-direction';
 
-// Modo sombra: corre el pipeline completo (OCR -> parseo -> resolución de teléfono ->
-// asignación propuesta) para un comprobante ya ingerido, pero SOLO registra la decisión
-// en shadow_voucher_decisions -- nunca escribe en charges/vouchers ni dispara un mensaje
-// de WhatsApp. Es la manera de medir qué tan bien funcionaría el registro automático
-// antes de dejarlo mover dinero real.
+// Procesa OCR, identidad y asignación. Conserva la propuesta antes de intentar la
+// autoaplicación real; los casos que no califican permanecen para revisión humana.
 // El OCR extrae "De"/"A" puramente por posición en el texto del comprobante, sin
 // entender de qué lado está el dinero -- ver receipt-parser.ts. Cuando el REMITENTE de
 // WhatsApp (ya identificado por teléfono) es en realidad el DESTINATARIO de la
@@ -28,15 +28,6 @@ import { ecuadorPeriodKey } from '../notifications/fine-utils';
 // De Andrade Velez Nixon Josue" enviado desde el teléfono de Johanna, tratado como si
 // ella hubiera pagado. Requerir que AMBOS nombre y apellido aparezcan (no uno solo)
 // evita falsos positivos por coincidencia de un nombre común.
-function looksLikeOwnDestination(destinationName: string | undefined, member: PhoneMatch): boolean {
-    if (!destinationName) return false;
-    const normalized = normalize(destinationName);
-    const first = normalize(member.firstName || '');
-    const last = normalize(member.lastName || '');
-    if (!first || !last) return false;
-    return normalized.includes(first) && normalized.includes(last);
-}
-
 @Injectable()
 export class ShadowModeService implements OnApplicationBootstrap {
     private readonly logger = new Logger(ShadowModeService.name);
@@ -113,9 +104,21 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
         const intake = intakeRes.rows[0];
 
-        const text = await this.ocr.extractText(intake.image_path);
+        let text: string;
+        try {
+            text = await this.ocr.extractText(intake.image_path);
+        } catch (error) {
+            // A service/OCR exception is a system failure, not an illegible receipt.
+            try {
+                await this.recordDiagnosticEvent(intake.id, 'ocr', 'failed', 'ocr_service_failure', { retryable: true });
+            } catch (auditError) {
+                this.logger.error(`No se pudo auditar el fallo OCR del intake ${intake.id}`, auditError as Error);
+            }
+            throw error;
+        }
         const parsed = parseReceiptText(text);
         const classification = classifyReceipt(text, parsed);
+        const unverifiedDocument = isUnverifiedDocument(text, parsed, classification);
 
         const matches = await this.phoneResolution.findByPhone(intake.phone);
 
@@ -125,6 +128,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         let proposedAllocations: unknown[] = [];
         let leftoverAmount: number | null = null;
         let autoApplyOutcome: { applied: boolean; reason?: string } | null = null;
+        let allocationForDiagnosis: AllocationResult | null = null;
         let shadowDecisionSaved = false;
         let duplicateOfIntakeId: string | null = null;
 
@@ -169,6 +173,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             }
 
             allocationStrategy = allocationResult.strategy;
+            allocationForDiagnosis = allocationResult;
             proposedAllocations = allocationResult.allocations;
             leftoverAmount = allocationResult.leftoverAmount;
 
@@ -180,7 +185,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
             // carrera contra notifyReceiptStatus: la fila podía no existir todavía cuando
             // se leía, y la notificación se perdía en silencio (sin error, sin fila en
             // notification_logs) -- caso real: comprobante de Nixon Andrade.
-            await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text);
+            await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text,
+                diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection, allocation: allocationForDiagnosis }));
             shadowDecisionSaved = true;
 
             // Se consulta antes de la autonomía: un reenvío idéntico no debe llegar a
@@ -190,7 +196,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             // Autonomía real (Fase 8B): si califica, se aplica el pago de verdad acá
             // mismo -- ver AutoApplyService para los criterios concretos y el blindaje
             // de concurrencia (advisory lock por usuario).
-            if (!duplicateOfIntakeId) {
+            if (!duplicateOfIntakeId && !unverifiedDocument) {
                 const result = await this.autoApply.tryApply({
                 intakeId: intake.id,
                 userId: matchedUserId,
@@ -209,7 +215,16 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 autoApplyOutcome = result.applied
                     ? { applied: true }
                     : { applied: false, reason: result.reason };
+            } else if (unverifiedDocument) {
+                // Capturas de estadísticas/conversaciones reales producían montos y
+                // fechas OCR y alertas al admin, sin un solo indicio bancario. Se
+                // conservan para revisión humana, pero no se notifican como pago.
+                autoApplyOutcome = { applied: false, reason: 'document_unverified' };
             }
+        } else if (unverifiedDocument) {
+            // Tampoco se alerta por una captura ajena cuando el OCR ni siquiera
+            // halló una cifra: no hay evidencia de que haya fallado un comprobante.
+            autoApplyOutcome = { applied: false, reason: 'document_unverified' };
         } else if (matches.length === 1 && parsed.amount === undefined) {
             // El teléfono SÍ resuelve a un único miembro pero el OCR no logró extraer
             // un monto -- falla de procesamiento genuina (no un problema de identidad,
@@ -220,8 +235,25 @@ export class ShadowModeService implements OnApplicationBootstrap {
         }
 
         if (!shadowDecisionSaved) {
-            await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text);
+            await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text,
+                diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection, allocation: allocationForDiagnosis }));
             duplicateOfIntakeId = await this.findEquivalentPendingIntake(intake, parsed);
+        }
+
+        const finalDiagnosis = diagnoseReceipt({
+            parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection,
+            allocation: allocationForDiagnosis, duplicateOfIntakeId, autoApply: autoApplyOutcome,
+        });
+        try {
+            await this.db.query(
+                'UPDATE shadow_voucher_decisions SET diagnosis = $2, auto_apply_reason = $3 WHERE intake_id = $1',
+                [intake.id, JSON.stringify(finalDiagnosis), autoApplyOutcome?.reason || null],
+            );
+            await this.recordDiagnosticEvent(intake.id, 'decision', autoApplyOutcome?.applied ? 'applied' : 'review', finalDiagnosis.code, finalDiagnosis.evidence);
+        } catch (auditError) {
+            // A payment may already be committed. Never repeat financial processing
+            // solely because a secondary audit write failed; the intake is finished below.
+            this.logger.error(`No se pudo completar la auditoría del intake ${intake.id}`, auditError as Error);
         }
 
         // El message_id evita reintentos del mismo webhook, pero no cubre que una persona
@@ -265,14 +297,30 @@ export class ShadowModeService implements OnApplicationBootstrap {
         proposedAllocations: unknown[],
         leftoverAmount: number | null,
         rawText: string,
+        diagnosis: ReceiptDiagnosis,
     ): Promise<void> {
         await this.db.query(
             `INSERT INTO shadow_voucher_decisions (
                 intake_id, phone_match_count, matched_user_id, matched_group_id,
                 receipt_type, confidence_score, parsed_amount, parsed_date,
                 parsed_bank_name, parsed_transaction_id, allocation_strategy,
-                proposed_allocations, leftover_amount, raw_ocr_text
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+                proposed_allocations, leftover_amount, raw_ocr_text, diagnosis
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+            ON CONFLICT (intake_id) DO UPDATE SET
+                phone_match_count = EXCLUDED.phone_match_count,
+                matched_user_id = EXCLUDED.matched_user_id,
+                matched_group_id = EXCLUDED.matched_group_id,
+                receipt_type = EXCLUDED.receipt_type,
+                confidence_score = EXCLUDED.confidence_score,
+                parsed_amount = EXCLUDED.parsed_amount,
+                parsed_date = EXCLUDED.parsed_date,
+                parsed_bank_name = EXCLUDED.parsed_bank_name,
+                parsed_transaction_id = EXCLUDED.parsed_transaction_id,
+                allocation_strategy = EXCLUDED.allocation_strategy,
+                proposed_allocations = EXCLUDED.proposed_allocations,
+                leftover_amount = EXCLUDED.leftover_amount,
+                raw_ocr_text = EXCLUDED.raw_ocr_text,
+                diagnosis = EXCLUDED.diagnosis`,
             [
                 intake.id,
                 phoneMatchCount,
@@ -288,7 +336,18 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 JSON.stringify(proposedAllocations),
                 leftoverAmount,
                 rawText || null,
+                JSON.stringify(diagnosis),
             ],
+        );
+    }
+
+    private async recordDiagnosticEvent(
+        intakeId: string, stage: string, outcome: string, reasonCode: string, evidence: Record<string, unknown>,
+    ): Promise<void> {
+        await this.db.query(
+            `INSERT INTO receipt_diagnostic_events (intake_id, stage, outcome, reason_code, evidence)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [intakeId, stage, outcome, reasonCode, JSON.stringify(evidence)],
         );
     }
 
@@ -374,7 +433,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             return;
         }
 
-        const message = `⚠️ ${memberName} volvió a mandar un comprobante que no se pudo leer (2da vez seguida). Revísalo en el panel de Pagos.`;
+        const message = buildAdminReceiptAlertMessage({ memberName, reason: 'El comprobante no se pudo leer por segunda vez consecutiva.' });
         const currentPeriodKey = ecuadorPeriodKey();
         for (const phone of adminPhones) {
             const logRes = await this.db.query(

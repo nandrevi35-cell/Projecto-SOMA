@@ -25,6 +25,9 @@ function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; u
         if (sql.includes('INSERT INTO shadow_voucher_decisions')) {
             return Promise.resolve({ rows: [] });
         }
+        if (sql.includes('UPDATE shadow_voucher_decisions') || sql.includes('INSERT INTO receipt_diagnostic_events')) {
+            return Promise.resolve({ rows: [] });
+        }
         if (sql.includes('UPDATE whatsapp_receipt_intakes')) {
             return Promise.resolve({ rows: [] });
         }
@@ -85,6 +88,44 @@ function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult
 }
 
 describe('ShadowModeService.processIntake', () => {
+    it('conserva una captura no bancaria para revisión sin alertarla como pago', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }]);
+        const { ocr, phoneResolution, allocation } = makeCollaborators({
+            receiptText: 'Resumen de estadísticas\n17 julio 2026\nTotal $805.64',
+            matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', dependents: [] }],
+        });
+        const autoApply = makeAutoApply();
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+        await service.processIntake('intake-1');
+
+        expect(autoApply.tryApply).not.toHaveBeenCalled();
+        expect(db.query).toHaveBeenCalledWith(
+            expect.stringContaining('UPDATE shadow_voucher_decisions SET diagnosis'),
+            expect.arrayContaining(['document_unverified']),
+        );
+        expect(db.query).toHaveBeenCalledWith(
+            expect.stringContaining('INSERT INTO shadow_voucher_decisions'),
+            expect.any(Array),
+        );
+    });
+
+    it('no avisa de un supuesto error OCR si la imagen tampoco contiene monto ni señales de pago', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }]);
+        const { ocr, phoneResolution, allocation } = makeCollaborators({
+            receiptText: 'Captura de conversación\nHola, buenos días',
+            matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', dependents: [] }],
+        });
+        const queue = makeNotificationQueue();
+        const autoApply = makeAutoApply();
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, queue, makeHumanization(), autoApply, makeGroups());
+
+        await service.processIntake('intake-1');
+
+        expect(autoApply.tryApply).not.toHaveBeenCalled();
+        expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
     it('no hace nada si el intake ya fue procesado o no existe', async () => {
         const db = makeDb([]); // el SELECT ... AND processed_at IS NULL no devuelve filas
         const { ocr, phoneResolution, allocation } = makeCollaborators();
@@ -387,7 +428,7 @@ N. de comprobante
 
     describe('notificación de falla de procesamiento', () => {
         const failedOcrMatches = [{ userId: 'user-1', groupId: 'group-1', firstName: 'A', lastName: 'B', familyHeadId: null, dependentUserIds: [] }];
-        const failedOcrText = 'texto sin ningún monto reconocible';
+        const failedOcrText = 'Comprobante de transferencia\ntexto sin ningún monto reconocible';
 
         it('avisa "reenviá el comprobante" (no escala) en la 1ra falla de OCR, cuando el teléfono resuelve a un único miembro', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }], { failureHistoryRows: [] });

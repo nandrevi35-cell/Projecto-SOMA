@@ -50,7 +50,7 @@ export class WhatsAppService {
 
     /**
      * Busca en el historial real de Evolution API si un mensaje con este texto exacto
-     * ya se le entregó a este número desde `sinceTimestampMs` -- para reconciliar
+     * ya salió hacia este número desde `sinceTimestampMs` -- para reconciliar
      * notification_logs que quedaron en 'queued' por un reinicio del backend a mitad
      * de un envío que en realidad SÍ salió (Evolution ya lo había entregado, solo la
      * escritura a la base quedó cortada). Evita reenviar -- y por lo tanto duplicar --
@@ -115,7 +115,7 @@ export class WhatsAppService {
             }
 
             const data = await response.json();
-            this.logger.log(`WhatsApp Sent Successfully: ${JSON.stringify(data)}`);
+            this.logger.log(`WhatsApp accepted by Evolution API: ${JSON.stringify(data)}`);
             return true;
         } catch (error) {
             this.logger.error(`Failed to send WhatsApp: ${error}`);

@@ -35,8 +35,8 @@ describe('PersonalReminderService', () => {
 
 describe('contenido de pagos personales', () => {
   it.each([
-    ['2026-10-01', 'Resumen de próximos pagos del mes', 'payables_monthly'],
-    ['2026-10-04', 'Pagos que vencen hoy', 'payables_due'],
+    ['2026-10-01', 'Por pagar este mes', 'payables_monthly'],
+    ['2026-10-04', 'Pagos para revisar hoy', 'payables_due'],
   ])('distingue el aviso del %s y conserva el total y vencimiento', async (today, heading, subtype) => {
     const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
     db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{

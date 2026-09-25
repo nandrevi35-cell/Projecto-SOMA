@@ -83,6 +83,22 @@ Referencia:
 `;
 
 describe('parseReceiptText', () => {
+    it('reconoce el documento con separadores variables en depósitos físicos', () => {
+        for (const separator of ['. - ', '. * ', '. : ']) {
+            const parsed = parseReceiptText(`Depósito\nEfectivo: 137.67\nDocumento${separator}40000991\nFecha: 13/08/2026`);
+            expect(parsed.transactionId).toBe('40000991');
+        }
+    });
+
+    it('no confunde una referencia corta con un número de transacción', () => {
+        const parsed = parseReceiptText('Transferencia exitosa\nReferencia: 824\nMonto $20.00');
+        expect(parsed.transactionId).toBe('');
+    });
+
+    it('no inventa una fecha si no se reconoce o si es imposible', () => {
+        expect(parseReceiptText('Transferencia exitosa\nMonto $20.00\nReferencia 12345').date).toBe('');
+        expect(parseReceiptText('Transferencia exitosa\nMonto $20.00\nFecha 31/02/2026').date).toBe('');
+    });
     it('extrae monto, fecha, banco y nombres de una app (Pichincha) con formato "A/De <nombre>"', () => {
         const parsed = parseReceiptText(PICHINCHA_APP);
 

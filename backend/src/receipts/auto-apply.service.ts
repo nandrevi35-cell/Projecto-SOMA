@@ -5,11 +5,13 @@ import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
 import { GroupsService } from '../groups/groups.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
+import { buildAdminReceiptAlertMessage } from '../messaging/message-catalog';
 
 const REASON_LABELS: Record<string, string> = {
-    strategy_not_exact_match: 'no hay una combinación exacta de cargos para el monto',
-    strategy_changed_on_recheck: 'la combinación exacta ya no aplica (cambió justo antes de confirmar)',
-    missing_transaction_id: 'el comprobante no trae un N° de documento legible',
+    strategy_not_exact_match: 'SOMA no pudo determinar una asignación inequívoca; el importe puede ser correcto',
+    strategy_changed_on_recheck: 'los saldos cambiaron durante el proceso y la propuesta debe recalcularse',
+    missing_transaction_id: 'SOMA no pudo identificar el N° de transacción; puede ser un formato no reconocido',
+    missing_receipt_date: 'el sistema no pudo identificar la fecha impresa en el comprobante',
     date_out_of_range: 'la fecha del comprobante no coincide con el período actual',
     daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
     duplicate_receipt: 'el N° de comprobante ya fue usado antes',
@@ -102,6 +104,9 @@ export class AutoApplyService {
 
         if (!isUnambiguousMatch(input.allocationResult)) {
             return this.reject(input, 'strategy_not_exact_match');
+        }
+        if (!input.receiptDate) {
+            return this.reject(input, 'missing_receipt_date');
         }
         if (!this.isDateWithinProximity(input.receiptDate)) {
             return this.reject(input, 'date_out_of_range');
@@ -223,12 +228,16 @@ export class AutoApplyService {
     }
 
     private isDateWithinProximity(dateStr: string | undefined): boolean {
-        if (!dateStr) return true;
-        const d = new Date(`${dateStr}T00:00:00`);
-        if (isNaN(d.getTime())) return true;
+        if (!dateStr) return false;
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+        if (!match) return false;
+        const year = Number(match[1]);
+        const month = Number(match[2]);
+        const day = Number(match[3]);
+        const d = new Date(Date.UTC(year, month - 1, day));
+        if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return false;
         const now = ecuadorYMD(new Date());
-        const receipt = ecuadorYMD(d);
-        const monthDiff = Math.abs((now.y - receipt.y) * 12 + (now.m - receipt.m));
+        const monthDiff = Math.abs((now.y - year) * 12 + (now.m - (month - 1)));
         return monthDiff <= DATE_PROXIMITY_MONTHS;
     }
 
@@ -271,7 +280,7 @@ export class AutoApplyService {
             ? `${userRes.rows[0].first_name} ${userRes.rows[0].second_name || ''}`.trim()
             : 'un socio';
         const reasonLabel = REASON_LABELS[reason] || reason;
-        const message = `⚠️ Comprobante de ${memberName} por $${input.amount.toFixed(2)} necesita revisión manual: ${reasonLabel}. Puedes resolverlo desde el panel de Pagos.`;
+        const message = buildAdminReceiptAlertMessage({ memberName, amount: input.amount, reason: reasonLabel });
         const currentPeriodKey = ecuadorPeriodKey();
 
         // Cualquier motivo de escalación sufre la misma clase de spam: un socio que

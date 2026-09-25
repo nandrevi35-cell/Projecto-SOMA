@@ -5,7 +5,6 @@ describe('HumanizationService -- plantillas de estado de comprobante', () => {
 
     beforeEach(() => {
         service = new HumanizationService();
-        service.onModuleInit();
     });
 
     it('reemplaza {name} y {amount} en un mensaje de pago registrado completo, sin dejar placeholders sin resolver', () => {
@@ -36,5 +35,12 @@ describe('HumanizationService -- plantillas de estado de comprobante', () => {
 
         expect(text.length).toBeGreaterThan(0);
         expect(text).not.toMatch(/{[a-zA-Z]+}/);
+    });
+
+    it('siempre muestra vigencia y advertencia en recuperación de acceso', () => {
+        const { text } = service.getResponse('recovery', { firstName: 'Ana', otp: '123456' });
+        expect(text).toContain('*123456*');
+        expect(text).toContain('15 minutos');
+        expect(text).toContain('No lo compartas');
     });
 });

@@ -7,12 +7,17 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { ReceiptReviewService } from './receipt-review.service';
 import { DismissIntakeDto } from './dto/dismiss-intake.dto';
+import { ReviewDiagnosisDto } from './dto/review-diagnosis.dto';
+import { ShadowModeService } from './shadow-mode.service';
 
 const RECEIPTS_STORAGE_PATH = resolve(process.env.RECEIPTS_STORAGE_PATH || '/app/storage/receipts');
 
 @Controller('receipt-review')
 export class ReceiptReviewController {
-    constructor(private readonly receiptReviewService: ReceiptReviewService) { }
+    constructor(
+        private readonly receiptReviewService: ReceiptReviewService,
+        private readonly shadowModeService: ShadowModeService,
+    ) { }
 
     @Roles('admin')
     @Get('pending')
@@ -46,6 +51,18 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @Patch(':intakeId/diagnosis')
+    async reviewDiagnosis(
+        @Param('intakeId') intakeId: string,
+        @Body() dto: ReviewDiagnosisDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        const reviewed = await this.receiptReviewService.reviewDiagnosis(intakeId, currentUser.sub, dto.cause, dto.note || '');
+        if (!reviewed) throw new BadRequestException('Comprobante no encontrado o sin diagnóstico');
+        return { success: true };
+    }
+
+    @Roles('admin')
     @Patch(':intakeId/dismiss')
     async dismiss(
         @Param('intakeId') intakeId: string,
@@ -56,6 +73,16 @@ export class ReceiptReviewController {
         if (!dismissed) {
             throw new BadRequestException('El comprobante ya fue procesado o descartado, no se puede descartar de nuevo');
         }
+        return { success: true };
+    }
+
+    @Roles('admin')
+    @Post(':intakeId/retry-processing')
+    async retryProcessing(@Param('intakeId') intakeId: string) {
+        if (!await this.receiptReviewService.canRetryOcrFailure(intakeId)) {
+            throw new BadRequestException('Solo se puede reintentar un fallo OCR sin pago ni descarte');
+        }
+        await this.shadowModeService.processIntake(intakeId);
         return { success: true };
     }
 

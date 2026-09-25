@@ -56,6 +56,15 @@ function monthKeyFor(rawMonth: string): string | undefined {
     return Object.keys(MONTH_MAP).find((k) => clean.startsWith(k));
 }
 
+function validIsoDate(year: string, month: string, day: string): string | null {
+    const y = Number(year);
+    const m = Number(month);
+    const d = Number(day);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+}
+
 function extractDate(cleanLines: string[], fullText: string): string {
     const fechaLine = cleanLines.find((l) => l.toLowerCase().includes('fecha'));
     const candidates = fechaLine ? [fechaLine, fullText] : [fullText];
@@ -66,7 +75,8 @@ function extractDate(cleanLines: string[], fullText: string): string {
         if (spanishLongDateMatch) {
             const key = monthKeyFor(spanishLongDateMatch[2]);
             if (key) {
-                return `${spanishLongDateMatch[3]}-${MONTH_MAP[key]}-${spanishLongDateMatch[1].padStart(2, '0')}`;
+                const date = validIsoDate(spanishLongDateMatch[3], MONTH_MAP[key], spanishLongDateMatch[1]);
+                if (date) return date;
             }
         }
 
@@ -75,7 +85,8 @@ function extractDate(cleanLines: string[], fullText: string): string {
         if (textDateMatch) {
             const key = monthKeyFor(textDateMatch[2]);
             if (key) {
-                return `${textDateMatch[3]}-${MONTH_MAP[key]}-${textDateMatch[1].padStart(2, '0')}`;
+                const date = validIsoDate(textDateMatch[3], MONTH_MAP[key], textDateMatch[1]);
+                if (date) return date;
             }
         }
 
@@ -84,18 +95,21 @@ function extractDate(cleanLines: string[], fullText: string): string {
         if (reversedDateMatch) {
             const key = monthKeyFor(reversedDateMatch[2]);
             if (key) {
-                return `${reversedDateMatch[1]}-${MONTH_MAP[key]}-${reversedDateMatch[3].padStart(2, '0')}`;
+                const date = validIsoDate(reversedDateMatch[1], MONTH_MAP[key], reversedDateMatch[3]);
+                if (date) return date;
             }
         }
 
         // "16/01/2026", "16-01-2026", "16.01.2026" (con o sin hora)
         const numDateMatch = source.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/);
         if (numDateMatch) {
-            return `${numDateMatch[3]}-${numDateMatch[2].padStart(2, '0')}-${numDateMatch[1].padStart(2, '0')}`;
+            const date = validIsoDate(numDateMatch[3], numDateMatch[2], numDateMatch[1]);
+            if (date) return date;
         }
     }
 
-    return new Date().toISOString().split('T')[0];
+    // Nunca inventar la fecha de hoy: una fecha no reconocida requiere revisión.
+    return '';
 }
 
 function roundCents(value: number): number {
@@ -258,7 +272,10 @@ export function parseReceiptText(text: string): ParsedReceipt {
         }
     }
 
-    const txRegex = /(?:documento|comprobante|transacci[oó]n|referencia|no\.)[:\s]*(\d+)/i;
+    // Los recibos físicos reales imprimen «Documento. - 123456» o incluso
+    // «Documento. * 123456». El OCR conserva el número pero intercala esos
+    // signos; exigir la etiqueta evita tomar un número de cuenta por referencia.
+    const txRegex = /(?:documento|comprobante|transacci[oó]n|referencia|no\.)[ \t.:*#-]*(?:\r?\n[ \t]*)?(\d{5,})/i;
     let txMatch = text.match(txRegex);
     if (!txMatch) {
         // Bancos como Pichincha imprimen "N° de comprobante <dígitos>", pero tesseract
@@ -344,4 +361,13 @@ export function classifyReceipt(text: string, parsed: ParsedReceipt): ReceiptCla
     const confidenceScore = Math.round(fieldScore * typeConfidence * 10000) / 10000;
 
     return { receiptType, confidenceScore };
+}
+
+/** An OCR amount/date alone does not establish that an image is a payment receipt. */
+export function isUnverifiedDocument(text: string, parsed: ParsedReceipt, classification: ReceiptClassification): boolean {
+    return classification.receiptType === 'unknown'
+        && classification.confidenceScore <= 0.2
+        && !parsed.bankName
+        && !parsed.transactionId
+        && !/banco|cooperativa|dep[oó]sito|transferencia|transacci[oó]n|comprobante|documento/i.test(text);
 }

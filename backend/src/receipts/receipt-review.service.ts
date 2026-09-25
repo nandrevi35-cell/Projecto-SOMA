@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AllocationService } from '../charges/allocation.service';
 import { parseReceiptText } from '../charges/receipt-parser';
 import { DatabaseService } from '../database.service';
@@ -6,6 +6,8 @@ import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
 import { PhoneResolutionService } from './phone-resolution.service';
 import { getContextText } from './context-text';
 import { resolveMultiUserAllocation } from './multi-user-allocation';
+import { looksLikeOwnDestination } from './payment-direction';
+import { diagnoseReceipt } from './receipt-diagnosis';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -41,6 +43,7 @@ export interface PendingReceiptDetail {
 // pueda calibrar el umbral de confianza antes de activar la autonomía real (Fase 8).
 @Injectable()
 export class ReceiptReviewService {
+    private readonly logger = new Logger(ReceiptReviewService.name);
     constructor(
         private readonly db: DatabaseService,
         private readonly allocation: AllocationService,
@@ -147,9 +150,27 @@ export class ReceiptReviewService {
                 d.receipt_type, d.confidence_score, d.parsed_amount, d.parsed_date,
                 d.parsed_bank_name, d.parsed_transaction_id, d.allocation_strategy,
                 d.proposed_allocations, d.leftover_amount, d.decided_at,
+                COALESCE(d.diagnosis, (
+                    SELECT jsonb_build_object(
+                        'category', 'system', 'code', 'ocr_service_failure',
+                        'summary', 'El motor OCR falló antes de extraer datos',
+                        'action', 'Revisar el servicio y reintentar; no atribuir el fallo al comprobante.',
+                        'evidence', e.evidence
+                    )
+                    FROM receipt_diagnostic_events e
+                    WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'
+                    ORDER BY e.created_at DESC LIMIT 1
+                )) AS diagnosis,
+                d.auto_apply_reason, d.reviewed_cause, d.reviewed_note, d.reviewed_by, d.reviewed_at,
+                d.raw_ocr_text,
+                (SELECT COALESCE(json_agg(json_build_object(
+                    'stage', e.stage, 'outcome', e.outcome, 'reasonCode', e.reason_code,
+                    'evidence', e.evidence, 'createdAt', e.created_at
+                ) ORDER BY e.created_at), '[]'::json)
+                 FROM receipt_diagnostic_events e WHERE e.intake_id = i.id) AS diagnostic_events,
                 u.first_name AS matched_first_name, u.second_name AS matched_last_name,
                 g.name AS matched_group_name,
-                v.source AS voucher_source
+                v.source AS voucher_source, v.created_at AS voucher_created_at
              FROM whatsapp_receipt_intakes i
              LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
              LEFT JOIN users u ON u.id = d.matched_user_id
@@ -165,7 +186,7 @@ export class ReceiptReviewService {
     // Salud del pipeline de recibos (global, todos los grupos) en dos ventanas: últimas
     // 24h y últimos 7 días. Cuenta por desenlace real -- auto-aplicados, resueltos a mano,
     // pendientes de revisión, sin identificar (teléfono que no matchea a un único miembro),
-    // duplicados auto-descartados, e ilegibles (procesados sin monto legible). Sirve para
+    // duplicados auto-descartados y casos sin monto detectado (sin culpar al documento). Sirve para
     // que el admin vea de un vistazo si la autonomía está trabajando bien y detectar rachas
     // raras (ej. muchos "sin identificar" = un número de socio quedó sin registrar).
     async getHealthMetrics() {
@@ -175,10 +196,18 @@ export class ReceiptReviewService {
                     count(*) AS ingested,
                     count(*) FILTER (WHERE v.source = 'auto_applied') AS auto_applied,
                     count(*) FILTER (WHERE i.voucher_id IS NOT NULL AND v.source IS DISTINCT FROM 'auto_applied') AS manual,
-                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1) AS pending,
-                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND (d.phone_match_count IS NULL OR d.phone_match_count <> 1)) AS unidentified,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1
+                                     AND COALESCE(d.diagnosis->>'category', '') NOT IN ('not_incoming', 'duplicate')) AS pending,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND (d.phone_match_count IS NULL OR d.phone_match_count <> 1)
+                                     AND (d.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM receipt_diagnostic_events e WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'))) AS unidentified,
                     count(*) FILTER (WHERE i.dismissed_by = 'auto') AS duplicates,
-                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1 AND d.parsed_amount IS NULL) AS unreadable
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1 AND d.parsed_amount IS NULL) AS unreadable,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.diagnosis->>'category' = 'allocation') AS allocation_review,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.diagnosis->>'category' = 'operational') AS operational,
+                    count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND
+                                     (d.diagnosis->>'category' = 'system' OR (d.id IS NULL AND EXISTS (
+                                        SELECT 1 FROM receipt_diagnostic_events e WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'
+                                     )))) AS system_failures
                  FROM whatsapp_receipt_intakes i
                  LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
                  LEFT JOIN vouchers v ON v.id = i.voucher_id
@@ -194,6 +223,9 @@ export class ReceiptReviewService {
                 unidentified: Number(r.unidentified),
                 duplicates: Number(r.duplicates),
                 unreadable: Number(r.unreadable),
+                allocationReview: Number(r.allocation_review ?? 0),
+                operational: Number(r.operational ?? 0),
+                systemFailures: Number(r.system_failures ?? 0),
             };
         };
         return { last24h: await windowCounts('1 day'), last7d: await windowCounts('7 days') };
@@ -284,12 +316,47 @@ export class ReceiptReviewService {
     // hace nada (WHERE con guardas) para no pisar un estado ya definitivo.
     async dismissIntake(intakeId: string, adminUserId: string, reason: string): Promise<boolean> {
         const res = await this.db.query(
-            `UPDATE whatsapp_receipt_intakes
-             SET dismissed_at = NOW(), dismissed_by = $2, dismissed_reason = $3
-             WHERE id = $1 AND dismissed_at IS NULL AND voucher_id IS NULL`,
+            `WITH updated AS (
+                UPDATE whatsapp_receipt_intakes
+                SET dismissed_at = NOW(), dismissed_by = $2, dismissed_reason = $3
+                WHERE id = $1 AND dismissed_at IS NULL AND voucher_id IS NULL
+                RETURNING id
+             )
+             INSERT INTO receipt_diagnostic_events (intake_id, stage, outcome, reason_code, evidence)
+             SELECT id, 'human_resolution', 'dismissed', 'manual_dismissal',
+                    jsonb_build_object('reviewedBy', $2, 'note', $3)
+             FROM updated RETURNING id`,
             [intakeId, adminUserId, reason],
         );
         return (res.rowCount ?? 0) > 0;
+    }
+
+    async reviewDiagnosis(intakeId: string, adminUserId: string, cause: string, note: string): Promise<boolean> {
+        const res = await this.db.query(
+            `WITH updated AS (
+                UPDATE shadow_voucher_decisions
+                SET reviewed_cause = $2, reviewed_note = $3, reviewed_by = $4, reviewed_at = NOW()
+                WHERE intake_id = $1 RETURNING intake_id
+             )
+             INSERT INTO receipt_diagnostic_events (intake_id, stage, outcome, reason_code, evidence)
+             SELECT intake_id, 'human_review', 'classified', $2,
+                    jsonb_build_object('reviewedBy', $4, 'note', $3)
+             FROM updated RETURNING id`,
+            [intakeId, cause, note, adminUserId],
+        );
+        return (res.rowCount ?? 0) > 0;
+    }
+
+    async canRetryOcrFailure(intakeId: string): Promise<boolean> {
+        const res = await this.db.query(
+            `SELECT 1 FROM whatsapp_receipt_intakes i
+             WHERE i.id = $1 AND i.processed_at IS NULL AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
+               AND EXISTS (SELECT 1 FROM receipt_diagnostic_events e
+                           WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure')
+             LIMIT 1`,
+            [intakeId],
+        );
+        return res.rows.length > 0;
     }
 
     // Reintenta la autonomía real (Fase 8B) sobre un comprobante que quedó "sin
@@ -315,7 +382,19 @@ export class ReceiptReviewService {
         const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone, caption, received_at: receivedAt } = res.rows[0];
         const parsed = parseReceiptText(rawText || '');
         if (parsed.amount === undefined) {
+            await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'no_amount_parsed' });
             return { applied: false, reason: 'no_amount_parsed' };
+        }
+
+        const phoneMatches = phone ? await this.phoneResolution.findByPhone(phone) : [];
+        const matchedPhone = phoneMatches.find((m) => m.groupId === groupId && m.userId === userId);
+        if (phone && !matchedPhone) {
+            await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'identity_changed' }, false, phoneMatches.length);
+            return { applied: false, reason: 'identity_changed' };
+        }
+        if (matchedPhone && looksLikeOwnDestination(parsed.destinationName, matchedPhone)) {
+            await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'reversed_direction' }, true);
+            return { applied: false, reason: 'reversed_direction' };
         }
 
         // Mismo criterio que ShadowModeService.processIntake: si el pago propio no
@@ -328,8 +407,7 @@ export class ReceiptReviewService {
         let candidateUserIds = [userId];
 
         if (allocationResult.strategy !== 'exact_match') {
-            const matches = await this.phoneResolution.findByPhone(phone);
-            const match = matches.find((m) => m.groupId === groupId);
+            const match = phoneMatches.find((m) => m.groupId === groupId);
             const dependents = match?.dependents || [];
             if (dependents.length > 0) {
                 const contextText = await getContextText(this.db, phone, receivedAt, caption);
@@ -343,7 +421,7 @@ export class ReceiptReviewService {
             }
         }
 
-        return this.autoApply.tryApply({
+        const result = await this.autoApply.tryApply({
             intakeId,
             userId,
             candidateUserIds,
@@ -358,6 +436,29 @@ export class ReceiptReviewService {
             receiptDate: parsed.date || undefined,
             allocationResult,
         });
+        await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', allocationResult, result);
+        return result;
+    }
+
+    private async recordRetryDiagnosis(
+        intakeId: string, parsed: ReturnType<typeof parseReceiptText>, rawText: string,
+        allocation: Awaited<ReturnType<AllocationService['buildAllocation']>> | null,
+        outcome: AutoApplyOutcome, reversedDirection = false, phoneMatchCount = 1,
+    ): Promise<void> {
+        const diagnosis = diagnoseReceipt({ parsed, ocrText: rawText, phoneMatchCount, reversedDirection, allocation, autoApply: outcome });
+        try {
+            await this.db.query(
+                'UPDATE shadow_voucher_decisions SET diagnosis = $2, auto_apply_reason = $3 WHERE intake_id = $1',
+                [intakeId, JSON.stringify(diagnosis), outcome.applied ? null : outcome.reason],
+            );
+            await this.db.query(
+                `INSERT INTO receipt_diagnostic_events (intake_id, stage, outcome, reason_code, evidence)
+                 VALUES ($1, 'retry', $2, $3, $4)`,
+                [intakeId, outcome.applied ? 'applied' : 'review', diagnosis.code, JSON.stringify(diagnosis.evidence)],
+            );
+        } catch (error) {
+            this.logger.error(`No se pudo registrar el diagnóstico del reintento ${intakeId}`, error as Error);
+        }
     }
 
     async getImagePath(intakeId: string): Promise<{ imagePath: string; mimetype: string }> {

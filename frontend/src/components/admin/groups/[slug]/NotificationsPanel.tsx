@@ -2,12 +2,13 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-    Bell, Send, ChevronLeft, ChevronRight,
+    Bell, Send, ChevronLeft, ChevronRight, BookOpen,
     Loader2, Clock, Play, Search,
     X, Zap, ShieldCheck, Users, UserCheck, Eye, Shield
 } from 'lucide-react';
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
+import MessageCatalogModal from './MessageCatalogModal';
 
 interface NotificationsPanelProps {
     allMembers: Member[];
@@ -85,6 +86,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
     const [queueSize, setQueueSize] = useState(0);
     const [showAutomation, setShowAutomation] = useState(false);
     const [showRecipients, setShowRecipients] = useState(false);
+    const [showCatalog, setShowCatalog] = useState(false);
     const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date());
     const [logsByUser, setLogsByUser] = useState<Record<string, LogRow[]>>({});
     const [detailUser, setDetailUser] = useState<{ id: string; name: string; avatarColor: string } | null>(null);
@@ -257,7 +259,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
         setConfirm({
             title: `Enviar a ${n} ${n === 1 ? 'socio' : 'socios'}`,
             message: sendClearDupes
-                ? `Se borrará el registro de HOY de estos socios y se enviará un WhatsApp real (mismas reglas del cron) a quien tenga algo pendiente hoy. Saldrán de forma escalonada (20–90s). ¿Continuar?`
+                ? `Se permitirá reenviar a quienes ya recibieron un aviso hoy. El historial anterior se conserva. Se enviará un WhatsApp real a quien tenga algo pendiente; saldrán de forma escalonada (20–90s). ¿Continuar?`
                 : `Se enviará un WhatsApp real (mismas reglas del cron) a quien de los seleccionados tenga algo pendiente hoy. Quien ya haya recibido aviso hoy se salta. Saldrán de forma escalonada (20–90s). ¿Continuar?`,
             confirmLabel: 'Sí, enviar',
             tone: 'emerald',
@@ -337,6 +339,13 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                         </div>
                     )}
                     <button
+                        onClick={() => setShowCatalog(true)}
+                        disabled={!groupId}
+                        className="flex min-h-11 items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                        <BookOpen className="h-4 w-4" /> Galería de mensajes
+                    </button>
+                    <button
                         onClick={() => setShowRecipients(true)}
                         className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider shadow-sm transition-all active:scale-95"
                     >
@@ -390,7 +399,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                             className="w-3.5 h-3.5 rounded accent-emerald-600"
                         />
                         <span className="text-[11.5px] font-semibold text-slate-600">
-                            Ignorar duplicados de hoy <span className="text-slate-400 font-normal">(borra su registro de hoy antes de enviar, para poder reenviar)</span>
+                            Permitir reenvío hoy <span className="text-slate-400 font-normal">(conserva el historial anterior)</span>
                         </span>
                     </label>
                     <div className="flex items-center gap-2 shrink-0">
@@ -486,6 +495,8 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
             {previewItems !== null && (
                 <PreviewModal items={previewItems} onClose={() => setPreviewItems(null)} />
             )}
+
+            {showCatalog && groupId && <MessageCatalogModal groupId={groupId} onClose={() => setShowCatalog(false)} />}
 
             {confirm && (
                 <ConfirmDialog
@@ -615,7 +626,7 @@ function SendHistoryModal({ name, avatarColor, logs, onClose }: { name: string; 
     const sorted = [...logs].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     const statusLabel: Record<string, { label: string; cls: string }> = {
         queued: { label: 'En cola', cls: 'bg-amber-50 text-amber-700 border-amber-100' },
-        sent: { label: 'Enviado', cls: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
+        sent: { label: 'Aceptado por proveedor', cls: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
         failed: { label: 'Falló', cls: 'bg-rose-50 text-rose-700 border-rose-100' },
         simulated: { label: 'Simulado', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
     };

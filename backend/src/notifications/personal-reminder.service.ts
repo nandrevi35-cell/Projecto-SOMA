@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from './notification-queue.service';
+import { buildPersonalReminderMessage } from './personal-message-builder';
 
 type ReminderCandidate = {
   user_id: string;
@@ -116,19 +117,20 @@ export class PersonalReminderService {
         const loanItems = items.filter(item => item.row.source_type === 'loan');
         const obligationItems = items.filter(item => item.row.source_type === 'obligation');
         const monthly = today.endsWith('-01');
-        const payableHeading = monthly ? 'Resumen de próximos pagos del mes y pagos vencidos' : 'Pagos que vencen hoy o tienen un recordatorio pospuesto para ahora';
-        const payableScope = monthly ? 'Incluye el próximo vencimiento pendiente de cada obligación; las siguientes repeticiones todavía no están incluidas.' : 'Incluye únicamente los pagos que requieren recordatorio hoy.';
-        const lines = [
-          ...loanItems.map(({ row }) => `• Cobrar a: ${row.borrower_name || 'persona registrada'} — ${row.description} — Saldo: $${Number(row.amount).toFixed(2)}`),
-          ...obligationItems.map(({ row }) => `• Pagar: ${row.description} — $${Number(row.amount).toFixed(2)} — Vencimiento: ${formatEcuadorDateOnly(row.due_on)}`),
-        ];
-        const total = loanItems.reduce((sum, item) => sum + Number(item.row.amount), 0);
-        const payableTotal = obligationItems.reduce((sum, item) => sum + Number(item.row.amount), 0);
-        const message = loanItems.length && obligationItems.length
-          ? `Hola ${ownerName}. Resumen de gestión personal:\n\nValores por cobrar:\n${lines.slice(0, loanItems.length).join('\n')}\nTotal por cobrar: $${total.toFixed(2)}.\n\n${payableHeading}:\n${lines.slice(loanItems.length).join('\n')}\nTotal de pagos incluidos: $${payableTotal.toFixed(2)}.\n${payableScope}\n\nRevisa SOMA para registrar abonos y confirmar pagos.`
-          : loanItems.length
-            ? `Hola ${ownerName}. Recordatorio de saldos pendientes por cobrar (${loanItems.length}):\n${lines.join('\n')}\nTotal por cobrar: $${total.toFixed(2)}. Revisa SOMA para registrar abonos.`
-            : `Hola ${ownerName}. ${payableHeading} (${obligationItems.length}):\n${lines.join('\n')}\nTotal de pagos incluidos: $${payableTotal.toFixed(2)}.\n${payableScope}\nRevisa SOMA para confirmarlos cuando los hayas realizado.`;
+        const message = buildPersonalReminderMessage({
+          ownerName,
+          monthly,
+          receivables: loanItems.map(({ row }) => ({
+            borrowerName: row.borrower_name || 'persona registrada',
+            description: row.description,
+            amount: Number(row.amount),
+          })),
+          payables: obligationItems.map(({ row }) => ({
+            description: row.description,
+            amount: Number(row.amount),
+            dueDate: formatEcuadorDateOnly(row.due_on),
+          })),
+        });
 
         const log = await this.db.query(`
           INSERT INTO notification_logs (user_id, member_name, phone, category, subtype, message, status)

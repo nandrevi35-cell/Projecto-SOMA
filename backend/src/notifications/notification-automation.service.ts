@@ -5,6 +5,7 @@ import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike, ecuadorYMD } from './fine-utils';
 import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage } from './message-builder';
+import { money, safeInline, title } from '../messaging/message-catalog';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
@@ -285,16 +286,12 @@ export class NotificationAutomationService {
      * comportamiento real de la automatización (estructura del mensaje, dedup, etc.) sin
      * disparar envíos reales al resto del grupo.
      *
-     * `clearTodayDuplicates` borra, antes de evaluar, los registros de HOY (calendario
-     * Ecuador) de esos socios -- así el modo prueba no queda bloqueado por el dedup diario
-     * cuando se quiere repetir la prueba varias veces en el mismo día.
+     * `clearTodayDuplicates` conserva el nombre del parámetro por compatibilidad con el
+     * panel, pero ahora solo omite el filtro de duplicados. El historial nunca se borra.
      */
     async runNow(groupId: string, userIds?: string[], clearTodayDuplicates?: boolean) {
         const config = await this.getConfig(groupId);
-        if (clearTodayDuplicates && userIds && userIds.length > 0) {
-            await this.clearTodayLogs(groupId, userIds);
-        }
-        return this.evaluateGroup(groupId, config, true, userIds);
+        return this.evaluateGroup(groupId, config, true, userIds, !!clearTodayDuplicates && !!userIds?.length);
     }
 
     /**
@@ -302,10 +299,7 @@ export class NotificationAutomationService {
      * gatillos, dedup, enrutamiento a cabeza de familia) pero sin insertar en
      * notification_logs ni encolar ningún envío -- para el botón "Vista previa".
      *
-     * `ignoreDedup` simula "Ignorar duplicados de hoy" SIN borrar nada de verdad (a
-     * diferencia de `clearTodayDuplicates` en el envío real) -- la vista previa nunca debe
-     * tocar la base de datos, así que si el checkbox está marcado, el chequeo de dedup
-     * simplemente se salta al calcular, en vez de borrar el registro y luego calcular.
+     * `ignoreDedup` permite ver un reenvío manual sin tocar el historial.
      */
     async previewGroup(groupId: string, userIds: string[], ignoreDedup = false) {
         const config = await this.getConfig(groupId);
@@ -318,18 +312,8 @@ export class NotificationAutomationService {
         }));
     }
 
-    private async clearTodayLogs(groupId: string, userIds: string[]) {
-        const ec = this.ecuadorParts(new Date());
-        const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
-        const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-        await this.db.query(
-            `DELETE FROM notification_logs WHERE group_id = $1 AND user_id = ANY($2) AND category = 'consolidated' AND created_at >= $3 AND created_at < $4`,
-            [groupId, userIds, dayStart, dayEnd]
-        );
-    }
-
-    private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[]) {
-        const { evaluated, currentMonthKey, messages, fineSummary, groupName } = await this.resolveMessages(groupId, config, force, userIds);
+    private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[], ignoreDedup = false) {
+        const { evaluated, currentMonthKey, messages, fineSummary, groupName } = await this.resolveMessages(groupId, config, force, userIds, ignoreDedup);
 
         let sent = 0;
         for (const m of messages) {
@@ -380,9 +364,15 @@ export class NotificationAutomationService {
         if (dupRes.rows.length > 0) return; // ya se le avisó hoy por este grupo
 
         const total = roundCents(fineSummary.reduce((s, e) => s + e.totalFine, 0));
-        const lines = fineSummary.map(e => `• ${e.firstName} — $${e.totalFine.toFixed(2)}`).join('\n');
-        const header = groupName ? `🚨 Multas pendientes incluidas en los recordatorios de hoy en ${groupName}:` : '🚨 Multas pendientes incluidas en los recordatorios de hoy:';
-        const message = `${header}\n\n${lines}\n\n💰 *Total: $${total.toFixed(2)} (${fineSummary.length} persona${fineSummary.length === 1 ? '' : 's'})*`;
+        const lines = fineSummary.map(e => `• ${safeInline(e.firstName)}: ${money(e.totalFine)}`).join('\n');
+        const message = [
+            title('Multas pendientes · administración'),
+            groupName ? `Grupo: ${safeInline(groupName)}` : null,
+            `${fineSummary.length} persona${fineSummary.length === 1 ? '' : 's'} con multas incluidas en los avisos de hoy:`,
+            lines,
+            `*Total calculado: ${money(total)}*`,
+            'Revisa el detalle actualizado en el panel antes de gestionar un cobro.',
+        ].filter(Boolean).join('\n\n');
 
         const logRes = await this.db.query(
             `INSERT INTO notification_logs (group_id, phone, category, subtype, message, status)
@@ -615,20 +605,12 @@ export class NotificationAutomationService {
             // repetir el texto (mismo criterio de antes, solo que ahora es por destinatario
             // final en vez de por dueño de la deuda).
             //
-            // Si `ignoreDedup` está activo (vista previa con "Ignorar duplicados" marcado), el
-            // envío real que sigue va a BORRAR el registro de hoy antes de contar (vía
-            // clearTodayDuplicates) -- para que la vista previa muestre exactamente el mismo
-            // texto que se va a enviar, acá se excluye el registro de hoy del conteo también,
-            // sin borrar nada de verdad.
-            let variantQuery = `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`;
-            const variantParams: any[] = [groupId, recipientUserId, currentMonthKey];
-            if (ignoreDedup) {
-                const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
-                const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-                variantQuery += ` AND (created_at < $4 OR created_at >= $5)`;
-                variantParams.push(dayStart, dayEnd);
-            }
-            const priorRes = await this.db.query(variantQuery, variantParams);
+            // El reenvío manual no borra registros. La variante cuenta todo el historial
+            // del mes, de modo que la vista previa coincida con el envío real.
+            const priorRes = await this.db.query(
+                `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`,
+                [groupId, recipientUserId, currentMonthKey],
+            );
             const variant = Number(priorRes.rows[0]?.n) || 0;
             const seed = recipientUserId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + ec.day;
 
