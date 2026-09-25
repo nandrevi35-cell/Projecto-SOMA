@@ -123,7 +123,7 @@ export default function UserTable({ users, onApprove, onSuspend, onEdit, onDelet
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: 20 }}
-                        className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-6 py-3 rounded-full shadow-2xl z-50 flex items-center gap-6"
+                        className="fixed inset-x-3 bottom-3 z-50 flex max-h-[40vh] flex-wrap items-center justify-center gap-3 overflow-y-auto rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-2xl sm:inset-x-auto sm:bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:flex-nowrap sm:gap-6 sm:rounded-full sm:px-6"
                     >
                         <span className="font-bold text-slate-200">{selected.size} seleccionados</span>
                         <div className="h-6 w-px bg-slate-700" />
@@ -190,7 +190,25 @@ export default function UserTable({ users, onApprove, onSuspend, onEdit, onDelet
 
             {/* Table */}
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-                <div className="overflow-x-auto">
+                <div className="divide-y divide-slate-100 xl:hidden">
+                    {filteredAndSorted.length > 0 && <div className="flex items-center justify-between p-4"><span className="text-xs font-bold uppercase tracking-wide text-slate-500">{filteredAndSorted.length} usuarios</span><button onClick={toggleSelectAll} className="text-sm font-bold text-emerald-700">{selected.size === filteredAndSorted.length ? 'Deseleccionar' : 'Seleccionar todos'}</button></div>}
+                    {filteredAndSorted.map(user => (
+                        <article key={user.id} className="p-4 sm:p-5">
+                            <div className="flex items-start gap-3">
+                                <button aria-label={`Seleccionar a ${user.first_name} ${user.last_name}`} onClick={() => toggleSelect(user.id)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-emerald-700">{selected.has(user.id) ? <CheckSquare className="h-5 w-5" /> : <Square className="h-5 w-5" />}</button>
+                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{user.last_name} {user.second_last_name} {user.first_name} {user.middle_name}</h3><p className="mt-1 text-xs text-slate-500">Cédula {user.cedula} · {user.is_active ? 'Activo' : 'Pendiente'}</p></div>
+                            </div>
+                            <div className="mt-3 space-y-1 pl-14 text-sm text-slate-600"><p className="break-all">{user.email}</p><p>{user.telefono || 'Sin teléfono'}</p>{user.group_names?.length ? <p className="break-words text-xs text-slate-500">Grupos: {user.group_names.join(', ')}</p> : null}</div>
+                            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                                <button onClick={() => onEdit(user)} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Editar</button>
+                                <button onClick={() => user.is_active ? onSuspend([user.id]) : onApprove([user.id])} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700">{user.is_active ? 'Suspender' : 'Aprobar'}</button>
+                                <button onClick={() => onDelete(user)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Eliminar</button>
+                            </div>
+                        </article>
+                    ))}
+                    {filteredAndSorted.length === 0 && <p className="p-8 text-center text-sm text-slate-500">No se encontraron usuarios.</p>}
+                </div>
+                <div className="hidden overflow-x-auto xl:block">
                     <table className="w-full text-left">
                         <thead className="bg-[#f8fafc] border-b border-slate-200">
                             <tr>

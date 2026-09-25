@@ -26,7 +26,7 @@ export default function MobileHeader() {
     };
 
     return (
-        <header className="md:hidden bg-emerald-950 text-white sticky top-0 z-50">
+        <header className="sticky top-0 z-50 bg-emerald-950 text-white lg:hidden">
             <div className="flex items-center justify-between px-4 h-14">
                 {/* Left: Back button or Logo */}
                 {isGroupContext ? (

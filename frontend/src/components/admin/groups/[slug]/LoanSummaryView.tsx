@@ -156,7 +156,7 @@ export default function LoanSummaryView({ loans, fees, members, currentTime, onS
     ] as const;
 
     return <div className="space-y-6">
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{metricCards.map(card => <MetricCard key={card.label} {...card} />)}</div>
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">{metricCards.map(card => <MetricCard key={card.label} {...card} />)}</div>
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="flex flex-col gap-2 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div><h3 className="font-black text-slate-800">Préstamos activos</h3><p className="mt-0.5 text-xs font-medium text-slate-400">Capital pendiente, cobertura del período y seguimiento de cada préstamo.</p></div>

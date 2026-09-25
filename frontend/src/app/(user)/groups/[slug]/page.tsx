@@ -64,7 +64,7 @@ export default function UserGroupResumenPage() {
             </div>
 
             {/* KPIs — número principal + pista breve (el detalle vive abajo, sin repetir) */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4 md:gap-6">
                 <KpiTile label="Mi ahorro" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald"
                     hint="Cuotas y agasajo pagados" hintTone="good" />
                 <KpiTile label="Aportes por pagar" value={fmtMoney2(aportesTotal)} icon={Coins} tone="amber"
@@ -77,7 +77,7 @@ export default function UserGroupResumenPage() {
 
             {/* Próximo vencimiento destacado */}
             {kpis.proximoVencimiento && (
-                <div className={`rounded-3xl p-5 md:p-6 border flex items-center gap-4 ${kpis.proximoVencimiento.liveStatus === 'overdue' ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-200 shadow-sm'}`}>
+                <div className={`rounded-3xl p-5 md:p-6 border flex flex-wrap items-center gap-4 sm:flex-nowrap ${kpis.proximoVencimiento.liveStatus === 'overdue' ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-200 shadow-sm'}`}>
                     <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${kpis.proximoVencimiento.liveStatus === 'overdue' ? 'bg-rose-100 text-rose-600' : 'bg-emerald-50 text-emerald-600'}`}>
                         <Calendar className="w-6 h-6" />
                     </div>
@@ -89,7 +89,7 @@ export default function UserGroupResumenPage() {
                             {CONCEPTS[kpis.proximoVencimiento.conceptKey].label} · {fmtMoney2(kpis.proximoVencimiento.totalPending)}
                         </p>
                     </div>
-                    <div className="shrink-0 text-right">
+                    <div className="w-full text-left sm:w-auto sm:shrink-0 sm:text-right">
                         <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">Vence</p>
                         <p className="font-black text-slate-900">{new Date(kpis.proximoVencimiento.due_date).toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}</p>
                     </div>

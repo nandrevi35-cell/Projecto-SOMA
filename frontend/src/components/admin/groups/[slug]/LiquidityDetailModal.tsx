@@ -380,7 +380,7 @@ export default function LiquidityDetailModal({
     );
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4" onClick={onClose}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-0 backdrop-blur-sm sm:p-4" onClick={onClose}>
             <style jsx global>{`
                 input[type='number']::-webkit-inner-spin-button,
                 input[type='number']::-webkit-outer-spin-button {
@@ -396,11 +396,11 @@ export default function LiquidityDetailModal({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 20 }}
                 transition={{ duration: 0.2 }}
-                className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]"
+                className="flex h-dvh w-full max-w-4xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-[2.5rem]"
                 onClick={e => e.stopPropagation()}
             >
                 {/* Header */}
-                <div className="p-8 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-slate-50 to-white">
+                <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white p-4 sm:p-8">
                     <div className="flex items-center gap-4">
                         <div className="w-12 h-12 rounded-2xl bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
                             <Calculator className="w-6 h-6 text-white" />
@@ -415,7 +415,7 @@ export default function LiquidityDetailModal({
                     </button>
                 </div>
 
-                <div className="p-8 overflow-y-auto custom-scrollbar flex-1 space-y-8">
+                <div className="custom-scrollbar flex-1 space-y-6 overflow-y-auto p-4 sm:space-y-8 sm:p-8">
                     {/* Official Balance Section */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="bg-slate-900 rounded-3xl p-6 text-white relative overflow-hidden shadow-xl">

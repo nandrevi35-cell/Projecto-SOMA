@@ -292,7 +292,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                         <p className="text-[10px] font-medium text-slate-400 mt-1">
                             Arrastre: {(carryoverPrevMonth === null) ? '...' : fmt(carryoverPrevMonth)} + (Ingresos {MONTH_NAMES[selectedDate.getMonth()]} − Admin − Préstamos − Movimientos del mes)
                         </p>
-                        <div className="mt-3 flex items-center gap-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
+                        <div className="mt-3 flex items-center gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/card:opacity-100">
                             <span className="text-[9px] font-black text-emerald-400 uppercase tracking-widest">Ver detalle y ajustes</span>
                             <ArrowRight className="w-3 h-3 text-emerald-400" />
                         </div>
@@ -324,7 +324,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                         <Calendar className="w-4 h-4 text-emerald-600" />
                         <h3 className="text-sm font-black text-slate-700 tracking-tight">{monthLabel}</h3>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">|</span>
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Proyectado vs Real</span>
+                        <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:inline">Proyectado vs Real</span>
                     </div>
                     <button onClick={() => navigateMonth('next')} className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200">
                         <ArrowRight className="w-4 h-4" />
@@ -336,13 +336,13 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                     </div>
                 ) : (
                     <div className="p-5">
-                        <div className="flex items-center gap-6 mb-5">
+                        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
                             <div className="flex items-center gap-2">
                                 <Target className="w-4 h-4 text-slate-400" />
                                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Planificado</span>
                                 <span className="text-lg font-black text-slate-600 tracking-tighter ml-1">{fmt(totalProjectedMonth)}</span>
                             </div>
-                            <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-2 w-full flex-1 overflow-hidden rounded-full bg-slate-100 sm:w-auto">
                                 <div className={`h-full rounded-full transition-all duration-1000 ${pctOverall >= 100 ? 'bg-emerald-500' : 'bg-amber-400'}`} style={{ width: `${Math.max(pctOverall, 2)}%` }} />
                             </div>
                             <div className="flex items-center gap-2">
@@ -351,7 +351,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                                 <span className="text-lg font-black text-emerald-700 tracking-tighter ml-1">{fmt(totalCollectedMonth)}</span>
                             </div>
                         </div>
-                        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
                             <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />
                             <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />
                             <CompactMetric icon={Percent} label="Interés Préstamos" proj={interes.proj} coll={interes.coll} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} onClick={() => setShowInterestAdjustments(true)} />

@@ -17,7 +17,9 @@ import {
     CreditCard,
     Bell,
     UserMinus,
-    NotebookTabs
+    NotebookTabs,
+    Menu,
+    X
 } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -56,12 +58,28 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     const currentTab = searchParams.get('tab') || 'overview';
     const { currentTime, isSimulated } = useTime();
     const [showTimeModal, setShowTimeModal] = useState(false);
+    const [mobileOpen, setMobileOpen] = useState(false);
+    const compact = collapsed && !mobileOpen;
 
     const [mounted, setMounted] = useState(false);
 
     // Detect if we are in a specific group view (e.g. /admin/groups/some-slug)
     const isGroupView = pathname.startsWith('/admin/groups/') && pathname.split('/').filter(Boolean).length > 2;
     const currentSlug = isGroupView ? pathname.split('/')[3] : '';
+
+    const navigateTo = (url: string) => {
+        setMobileOpen(false);
+        router.push(url);
+    };
+
+    useEffect(() => {
+        if (!mobileOpen) return;
+        const onEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setMobileOpen(false);
+        };
+        window.addEventListener('keydown', onEscape);
+        return () => window.removeEventListener('keydown', onEscape);
+    }, [mobileOpen]);
 
     // Navigation items order state
     // Aportes/Préstamos/Actividad-Extra dejaron de ser pestañas de nivel superior: ahora
@@ -132,13 +150,22 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
         <>
             <TimeConfigModal isOpen={showTimeModal} onClose={() => setShowTimeModal(false)} />
 
+            <div className="fixed inset-x-0 top-0 z-40 flex h-16 items-center gap-3 border-b border-emerald-800 bg-[#047857] px-4 text-white shadow-sm lg:hidden">
+                <button type="button" onClick={() => setMobileOpen(true)} aria-label="Abrir menú" aria-expanded={mobileOpen} aria-controls="admin-navigation" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 focus-visible:outline-2 focus-visible:outline-white">
+                    <Menu className="h-5 w-5" />
+                </button>
+                <div className="min-w-0"><p className="truncate text-sm font-bold">SOMA · {isGroupView ? 'Grupo' : 'Administración'}</p><p className="truncate text-xs text-emerald-100">{isGroupView ? 'Gestiona el grupo' : 'Panel de control'}</p></div>
+            </div>
+            {mobileOpen && <button type="button" aria-label="Cerrar menú" onClick={() => setMobileOpen(false)} className="fixed inset-0 z-40 bg-slate-950/55 lg:hidden" />}
+
             <motion.div
-                animate={{ width: collapsed ? 80 : 280 }}
-                className="h-screen bg-[#047857] text-white flex flex-col shadow-2xl z-40 fixed left-0 top-0 border-r border-emerald-600/30"
+                id="admin-navigation"
+                animate={{ width: compact ? 80 : 280 }}
+                className={`fixed left-0 top-0 z-50 flex h-dvh max-w-[calc(100vw-2rem)] flex-col border-r border-emerald-600/30 bg-[#047857] text-white shadow-2xl transition-transform duration-200 lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full'}`}
             >
                 {/* Header / Logo */}
                 <div className="h-20 flex items-center justify-center border-b border-emerald-600/30 relative">
-                    {collapsed ? (
+                    {compact ? (
                         <Shield className="w-8 h-8 text-white" />
                     ) : (
                         <div className="flex items-center gap-3">
@@ -161,10 +188,12 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                     )}
                     <button
                         onClick={() => setCollapsed(!collapsed)}
-                        className="absolute -right-3 top-1/2 -translate-y-1/2 bg-white text-emerald-700 p-1 rounded-full shadow-md hover:bg-emerald-50 transition-colors border border-emerald-100"
+                        aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'}
+                        className="absolute -right-3 top-1/2 hidden -translate-y-1/2 rounded-full border border-emerald-100 bg-white p-1 text-emerald-700 shadow-md transition-colors hover:bg-emerald-50 lg:block"
                     >
                         {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
                     </button>
+                    <button type="button" aria-label="Cerrar menú" onClick={() => setMobileOpen(false)} className="absolute right-4 top-4 rounded-lg p-2 text-white hover:bg-white/10 lg:hidden"><X className="h-5 w-5" /></button>
                 </div>
 
                 {/* Navigation */}
@@ -176,11 +205,11 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                 icon={ChevronLeft}
                                 label="Volver a Grupos"
                                 active={false}
-                                collapsed={collapsed}
-                                onClick={() => router.push('/admin/groups')}
+                                collapsed={compact}
+                                onClick={() => navigateTo('/admin/groups')}
                             />
 
-                            <div className={`my-4 border-t border-emerald-600/30 ${collapsed ? 'mx-2' : ''}`} />
+                            <div className={`my-4 border-t border-emerald-600/30 ${compact ? 'mx-2' : ''}`} />
 
                             {/* Sortable Navigation Items */}
                             <DndContext
@@ -217,8 +246,8 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                                 icon={item.icon}
                                                 label={item.label}
                                                 active={currentTab === item.tab}
-                                                collapsed={collapsed}
-                                                onClick={() => router.push(`/admin/groups/${currentSlug}?tab=${item.tab}`)}
+                                                collapsed={compact}
+                                                onClick={() => navigateTo(`/admin/groups/${currentSlug}?tab=${item.tab}`)}
                                             />
                                         );
                                     })}
@@ -233,39 +262,39 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                 icon={Users}
                                 label="Usuarios"
                                 active={pathname === '/admin'}
-                                collapsed={collapsed}
-                                onClick={() => router.push('/admin')}
+                                collapsed={compact}
+                                onClick={() => navigateTo('/admin')}
                             />
                             <NavItem
                                 icon={PiggyBank}
                                 label="Grupos Ahorro"
                                 active={pathname === '/admin/groups'}
-                                collapsed={collapsed}
-                                onClick={() => router.push('/admin/groups')}
+                                collapsed={compact}
+                                onClick={() => navigateTo('/admin/groups')}
                             />
                             <NavItem
                                 icon={NotebookTabs}
                                 label="Gestión personal"
                                 active={pathname.startsWith('/admin/personal')}
-                                collapsed={collapsed}
-                                onClick={() => router.push('/admin/personal')}
+                                collapsed={compact}
+                                onClick={() => navigateTo('/admin/personal')}
                             />
                         </>
                     )}
 
                     {/* Time Display Widget (Display Only - Click to Configure) */}
-                    <div className={`mt-8 ${collapsed ? 'flex justify-center' : ''}`}>
-                        {!collapsed && (
+                    <div className={`mt-8 ${compact ? 'flex justify-center' : ''}`}>
+                        {!compact && (
                             <div className="text-xs font-bold text-emerald-200 uppercase tracking-wider mb-3 px-3">
                                 Sistema
                             </div>
                         )}
 
                         <button
-                            onClick={() => setShowTimeModal(true)}
-                            className={`w-full bg-emerald-800/40 rounded-xl overflow-hidden border border-emerald-600/30 transition-all hover:bg-emerald-700/50 text-left ${collapsed ? 'w-10 h-10 flex items-center justify-center p-0' : 'p-4'}`}
+                            onClick={() => { setMobileOpen(false); setShowTimeModal(true); }}
+                            className={`w-full bg-emerald-800/40 rounded-xl overflow-hidden border border-emerald-600/30 transition-all hover:bg-emerald-700/50 text-left ${compact ? 'w-10 h-10 flex items-center justify-center p-0' : 'p-4'}`}
                         >
-                            {collapsed ? (
+                            {compact ? (
                                 <Clock className="w-5 h-5 text-emerald-200" />
                             ) : (
                                 <>
@@ -302,11 +331,11 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                 {/* Footer / Logout */}
                 <div className="p-4 border-t border-emerald-600/30 bg-emerald-800/20">
                     <button
-                        onClick={() => router.push('/login')}
-                        className={`flex items-center gap-3 w-full text-emerald-100 hover:text-white hover:bg-emerald-700/50 p-2 rounded-lg transition-colors ${collapsed ? 'justify-center' : ''}`}
+                        onClick={() => navigateTo('/login')}
+                        className={`flex items-center gap-3 w-full text-emerald-100 hover:text-white hover:bg-emerald-700/50 p-2 rounded-lg transition-colors ${compact ? 'justify-center' : ''}`}
                     >
                         <LogOut className="w-5 h-5" />
-                        {!collapsed && <span className="font-medium text-sm">Cerrar Sesión</span>}
+                        {!compact && <span className="font-medium text-sm">Cerrar Sesión</span>}
                     </button>
                 </div>
             </motion.div>

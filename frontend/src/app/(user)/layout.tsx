@@ -46,18 +46,18 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
 
     return (
         <AutoLogoutProvider>
-            <div className="min-h-screen bg-[#f8fafc] flex flex-col md:flex-row">
+            <div className="flex min-h-screen flex-col bg-[#f8fafc] lg:flex-row">
                 <TimeProvider>
                     {/* Mobile Header: visible only on mobile */}
                     <MobileHeader />
 
                     {/* Sidebar: hidden on mobile */}
-                    <div className="hidden md:block">
+                    <div className="hidden lg:block">
                         <UserSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
                     </div>
 
                     {/* Main content: no margin on mobile, margin on desktop */}
-                    <div className={`flex-1 transition-all duration-300 ml-0 ${collapsed ? 'md:ml-[80px]' : 'md:ml-[280px]'}`}>
+                    <div className={`ml-0 min-w-0 flex-1 transition-all duration-300 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
                         {children}
                     </div>
                 </TimeProvider>

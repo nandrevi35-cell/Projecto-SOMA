@@ -437,7 +437,7 @@ export default function PagosTab({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 w-full">
-                        <div className="relative group flex-1 min-w-[260px]">
+                        <div className="relative group min-w-0 w-full flex-1 sm:min-w-[260px]">
                             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-emerald-500 transition-colors" />
                             <input
                                 type="text"
@@ -447,17 +447,17 @@ export default function PagosTab({
                                 className="w-full pl-12 pr-6 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all shadow-sm"
                             />
                         </div>
-                        <div className="flex items-center gap-3 shrink-0">
+                        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
                             <button
                                 onClick={() => setShowHistoryModal(true)}
-                                className="flex items-center gap-2 bg-white text-slate-700 hover:text-slate-900 border border-slate-200 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-slate-300 transition-all active:scale-95"
+                                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 font-bold text-slate-700 shadow-sm transition-all hover:border-slate-300 hover:text-slate-900 active:scale-95 sm:flex-none sm:px-6"
                             >
                                 <FileText className="w-5 h-5 text-slate-400" />
                                 Historial
                             </button>
                             <button
                                 onClick={() => setShowEventsModal(true)}
-                                className="flex items-center gap-2 bg-white text-slate-700 hover:text-slate-900 border border-slate-200 px-6 py-3 rounded-2xl font-bold shadow-sm hover:shadow-md hover:border-slate-300 transition-all active:scale-95"
+                                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 font-bold text-slate-700 shadow-sm transition-all hover:border-slate-300 hover:text-slate-900 active:scale-95 sm:flex-none sm:px-6"
                             >
                                 <Activity className="w-5 h-5 text-slate-400" />
                                 Eventos
@@ -496,7 +496,7 @@ export default function PagosTab({
                     {/* Filtro de la tabla del mes (secundario) */}
                     <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Filtrar tabla</span>
-                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-fit">
+                        <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
                             {([
                                 { key: 'all', label: 'Todos' },
                                 { key: 'aportes', label: 'Aportes' },
@@ -506,7 +506,7 @@ export default function PagosTab({
                                 <button
                                     key={opt.key}
                                     onClick={() => setConceptFilter(opt.key)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${conceptFilter === opt.key
+                                    className={`shrink-0 px-3 py-2 rounded-lg text-xs font-bold transition-all ${conceptFilter === opt.key
                                         ? 'bg-white text-emerald-700 shadow-sm'
                                         : 'text-slate-500 hover:text-slate-800'}`}
                                 >
@@ -555,7 +555,7 @@ export default function PagosTab({
                     </div>
                 )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 divide-x divide-slate-100">
+                <div className="grid grid-cols-2 gap-px bg-slate-100 sm:grid-cols-3 xl:grid-cols-7">
                     {[
                         { label: 'Cuotas', value: monthlySummary.cuotas, icon: DollarSign, color: 'emerald' },
                         { label: 'Gestión', value: monthlySummary.gestion, icon: Briefcase, color: 'slate' },
@@ -577,7 +577,7 @@ export default function PagosTab({
                         };
                         const colors = colorMap[item.color];
                         return (
-                            <div key={item.label} className="p-4 flex flex-col items-center gap-2 hover:bg-slate-50/50 transition-colors">
+                            <div key={item.label} className="flex flex-col items-center gap-2 bg-white p-3 transition-colors hover:bg-slate-50/50 sm:p-4">
                                 <div className={`w-9 h-9 rounded-xl ${colors.bg} flex items-center justify-center`}>
                                     <Icon className={`w-4.5 h-4.5 ${colors.icon}`} />
                                 </div>
@@ -629,7 +629,21 @@ export default function PagosTab({
                     </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="divide-y divide-slate-100 lg:hidden">
+                    {groupedByMember.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Sin miembros en este grupo.</p>}
+                    {groupedByMember.map(group => (
+                        <article key={group.memberId} className="p-4 sm:p-5">
+                            <button onClick={() => setSelectedMemberId(group.memberId)} className="flex min-h-11 w-full items-center gap-3 text-left">
+                                <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(group.firstName, group.lastName)}`}>{group.firstName[0]}{group.lastName[0]}</span>
+                                <span className="min-w-0 flex-1 break-words font-bold text-slate-900">{group.memberName}</span>
+                                <span className="shrink-0 text-xs font-bold text-emerald-700">Cobrar →</span>
+                            </button>
+                            {group.pendingReceipt && <p className="mt-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">Comprobante detectado{group.pendingReceipt.parsedAmount !== null ? ` · $${group.pendingReceipt.parsedAmount.toFixed(2)}` : ''}</p>}
+                            {group.rows.length === 0 ? <p className="mt-3 text-sm font-semibold text-emerald-700">Todo pagado este mes</p> : <div className="mt-3 space-y-2">{group.rows.map(row => <div key={row.chargeId} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3"><div className="min-w-0"><p className="text-sm font-bold text-slate-700">{row.typeLabel}{row.isCarry ? ' · Acumulado' : ''}</p><p className={`mt-0.5 text-xs font-semibold ${row.daysOverdue > 0 || row.status === 'overdue' ? 'text-rose-700' : 'text-amber-700'}`}>{row.daysOverdue > 0 || row.status === 'overdue' ? 'Vencido' : row.status === 'partial' ? 'Parcial' : 'Pendiente'}</p></div><div className="shrink-0 text-right"><p className="font-mono text-base font-bold text-slate-900">${row.totalPending.toFixed(2)}</p>{row.fine > 0 && <p className="text-xs font-semibold text-rose-600">Incluye ${row.fine.toFixed(2)} de multa</p>}</div></div>)}</div>}
+                        </article>
+                    ))}
+                </div>
+                <div className="hidden overflow-x-auto lg:block">
                     <table className="w-full text-left border-collapse">
                         <thead>
                             <tr className="bg-slate-50/50 border-y border-slate-100">

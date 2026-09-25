@@ -33,7 +33,7 @@ export default function UpcomingTable({ charges, limit }: { charges: EnrichedCha
                         const meta = CONCEPTS[c.conceptKey];
                         const chip = STATUS_CHIP[c.liveStatus];
                         return (
-                            <div key={c.id} className={`px-6 py-4 flex items-center gap-4 ${c.liveStatus === 'overdue' ? 'bg-rose-50/40' : ''}`}>
+                            <div key={c.id} className={`flex flex-wrap items-center gap-3 px-4 py-4 sm:flex-nowrap sm:gap-4 sm:px-6 ${c.liveStatus === 'overdue' ? 'bg-rose-50/40' : ''}`}>
                                 <span className="w-2.5 h-9 rounded-full shrink-0" style={{ background: meta.color }} />
                                 <div className="min-w-0 flex-1">
                                     <p className="font-bold text-slate-900 text-sm truncate">{meta.label}</p>
@@ -42,7 +42,7 @@ export default function UpcomingTable({ charges, limit }: { charges: EnrichedCha
                                         {c.liveStatus === 'overdue' && c.daysOverdue > 0 && <span className="text-rose-600"> · {c.daysOverdue} días de mora</span>}
                                     </p>
                                 </div>
-                                <div className="text-right shrink-0">
+                                <div className="w-full text-left sm:w-auto sm:shrink-0 sm:text-right">
                                     <p className="font-black text-slate-900 tabular-nums">{fmtMoney2(c.totalPending)}</p>
                                     {c.fine > 0 && <p className="text-[11px] font-black text-rose-600">incluye +{fmtMoney2(c.fine)} multa</p>}
                                     {c.paidNum > 0 && c.liveStatus !== 'paid' && <p className="text-[11px] font-bold text-slate-400">abonado {fmtMoney2(c.paidNum)}</p>}

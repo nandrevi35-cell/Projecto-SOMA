@@ -788,11 +788,9 @@ export default function PersonalDetailPage({
     );
   return (
     <div className="min-h-screen bg-[#f8fafc] font-sans">
-      <div className="hidden md:block">
-        <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-      </div>
+      <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
       <main
-        className={`min-w-0 transition-all duration-300 ${collapsed ? "md:ml-[80px]" : "md:ml-[280px]"}`}
+        className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[280px]"}`}
       >
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
           <Link
@@ -1450,7 +1448,7 @@ export default function PersonalDetailPage({
                                 : "Sin recordatorio pendiente"}
                             </span>
                           </div>
-                          <div className="grid grid-cols-3 gap-3 text-sm">
+                          <div className="grid grid-cols-1 gap-3 text-sm min-[420px]:grid-cols-3">
                             <div>
                               <p className="text-slate-500">Original</p>
                               <p className="mt-1 font-semibold">
@@ -1463,7 +1461,7 @@ export default function PersonalDetailPage({
                                 {money.format(paid)}
                               </p>
                             </div>
-                            <div className="text-right">
+                            <div className="min-[420px]:text-right">
                               <p className="text-slate-500">Por recuperar</p>
                               <p className="mt-1 text-lg font-bold text-violet-700">
                                 {money.format(Number(l.outstanding_amount))}
