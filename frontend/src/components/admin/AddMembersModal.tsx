@@ -93,7 +93,7 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
     return (
         <AnimatePresence>
             {isOpen && (
-                <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+                <div className="fixed inset-0 z-[70] flex items-center justify-center sm:p-4">
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -105,26 +105,26 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
                         initial={{ scale: 0.95, opacity: 0, y: 20 }}
                         animate={{ scale: 1, opacity: 1, y: 0 }}
                         exit={{ scale: 0.95, opacity: 0, y: 20 }}
-                        className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden z-10 flex flex-col max-h-[85vh]"
+                        className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[85vh] sm:max-w-lg sm:rounded-2xl"
                     >
                         {/* Header */}
-                        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-white shrink-0">
+                        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-4 py-4 sm:px-6">
                             <h3 className="font-bold text-lg text-slate-900">Agregar Miembros</h3>
-                            <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-colors">
+                            <button onClick={onClose} aria-label="Cerrar" className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-slate-100">
                                 <X className="w-5 h-5 text-slate-500" />
                             </button>
                         </div>
 
                         {/* Body */}
-                        <div className="flex-1 overflow-y-auto p-6">
-                            <div className="flex justify-between items-center mb-3">
+                        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+                            <div className="mb-3 flex flex-wrap items-center gap-2">
                                 <label className="block text-sm font-bold text-slate-700">Participantes Disponibles</label>
-                                <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-bold">
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
                                     {selectedUsers.size} seleccionados
                                 </span>
                                 <button
                                     onClick={toggleSelectAll}
-                                    className="text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
+                                    className="ml-auto min-h-10 text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
                                 >
                                     {selectedUsers.size === availableUsers.length ? 'Deseleccionar Todos' : 'Seleccionar Todos'}
                                 </button>
@@ -141,7 +141,7 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
                                 />
                             </div>
 
-                            <div className="border border-slate-200 rounded-xl overflow-hidden h-96 overflow-y-auto bg-slate-50">
+                            <div className="h-[min(48dvh,24rem)] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 sm:h-96">
                                 {loading ? (
                                     <div className="flex items-center justify-center h-full text-slate-400 gap-2">
                                         <Loader2 className="w-5 h-5 animate-spin" /> Cargando usuarios...
@@ -153,24 +153,26 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
                                 ) : (
                                     <div className="divide-y divide-slate-100">
                                         {filteredUsers.map(user => (
-                                            <div
+                                            <button
                                                 key={user.id}
+                                                type="button"
                                                 onClick={() => toggleUser(user.id)}
-                                                className={`p-3 flex items-center justify-between cursor-pointer hover:bg-white transition-colors ${selectedUsers.has(user.id) ? 'bg-white' : ''}`}
+                                                aria-pressed={selectedUsers.has(user.id)}
+                                                className={`flex min-h-14 w-full items-center justify-between gap-3 p-3 text-left transition-colors hover:bg-white ${selectedUsers.has(user.id) ? 'bg-white' : ''}`}
                                             >
-                                                <div className="flex items-center gap-3">
+                                                <div className="flex min-w-0 items-center gap-3">
                                                     <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${selectedUsers.has(user.id) ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}`}>
                                                         {user.first_name[0]}{user.last_name[0]}
                                                     </div>
-                                                    <div>
-                                                        <p className={`text-sm font-medium ${selectedUsers.has(user.id) ? 'text-emerald-900' : 'text-slate-700'}`}>
+                                                    <div className="min-w-0">
+                                                        <p className={`break-words text-sm font-medium ${selectedUsers.has(user.id) ? 'text-emerald-900' : 'text-slate-700'}`}>
                                                             {user.first_name} {user.last_name}
                                                         </p>
                                                         <p className="text-[10px] text-slate-400">{user.cedula}</p>
                                                     </div>
                                                 </div>
-                                                {selectedUsers.has(user.id) && <Check className="w-4 h-4 text-emerald-600" />}
-                                            </div>
+                                                {selectedUsers.has(user.id) && <Check className="h-4 w-4 shrink-0 text-emerald-600" />}
+                                            </button>
                                         ))}
                                     </div>
                                 )}
@@ -178,14 +180,14 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
                         </div>
 
                         {/* Footer */}
-                        <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-3 shrink-0">
-                            <button onClick={onClose} className="px-5 py-2.5 text-slate-600 font-bold hover:bg-slate-200/50 rounded-xl transition-colors">
+                        <div className="flex shrink-0 gap-3 border-t border-slate-100 bg-slate-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                            <button onClick={onClose} className="min-h-11 flex-1 rounded-xl px-3 font-bold text-slate-600 transition-colors hover:bg-slate-200/50 sm:flex-none sm:px-5">
                                 Cancelar
                             </button>
                             <button
                                 onClick={handleSubmit}
                                 disabled={selectedUsers.size === 0 || submitting}
-                                className="px-6 py-2.5 bg-emerald-600 text-white font-bold rounded-xl hover:bg-emerald-700 shadow-lg shadow-emerald-900/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 font-bold text-white shadow-lg shadow-emerald-900/20 hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none sm:px-6"
                             >
                                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
                                 Agregar ({selectedUsers.size})
