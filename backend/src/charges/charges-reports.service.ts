@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
+import { calculateInterestDistribution } from './interest-distribution-calculator';
 
 // Reportes / métricas de SOLO LECTURA del panel admin (recaudado mensual y global,
 // liquidez, distribución de interés, historial de comprobantes). Extraído de
@@ -886,11 +887,11 @@ export class ChargesReportsService {
 
         // 1. Get all group members with full name
         const membersQuery = `
-            SELECT u.id,
+            SELECT u.id, gm.status,
                    TRIM(CONCAT(u.first_name, ' ', COALESCE(u.middle_name, ''), ' ', u.second_name, ' ', COALESCE(u.second_last_name, ''))) as full_name
             FROM group_members gm
             JOIN users u ON gm.user_id = u.id
-            WHERE gm.group_id = $1 AND u.is_active = true
+            WHERE gm.group_id = $1
             ORDER BY u.first_name, u.second_name
         `;
 
@@ -1048,6 +1049,35 @@ export class ChargesReportsService {
             GROUP BY c.user_id
         `;
 
+        // Historical paid principal, not the currently reclaimable balance. The
+        // source charge is untouched by a settlement transfer, so suspended members
+        // keep their original contribution. Fine allocations are never principal.
+        // Voucher dates make past-year consultations independent of later payments;
+        // legacy charges without allocation rows fall back to their recorded balance.
+        const contributionsQuery = `
+            WITH paid AS (
+                SELECT c.user_id, c.type,
+                       GREATEST(va.amount - COALESCE(va.fine_amount, 0), 0) AS principal
+                FROM charges c
+                JOIN voucher_allocations va ON va.charge_id = c.id
+                JOIN vouchers v ON v.id = va.voucher_id
+                WHERE c.group_id = $1 AND c.type IN ('fee', 'agasajo')
+                  AND v.date <= $2
+                UNION ALL
+                SELECT c.user_id, c.type,
+                       GREATEST(COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0), 0) AS principal
+                FROM charges c
+                WHERE c.group_id = $1 AND c.type IN ('fee', 'agasajo')
+                  AND c.period < $3
+                  AND NOT EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)
+            )
+            SELECT user_id,
+                   COALESCE(SUM(principal) FILTER (WHERE type = 'fee'), 0) AS fee_contributions,
+                   COALESCE(SUM(principal) FILTER (WHERE type = 'agasajo'), 0) AS agasajo_contributions
+            FROM paid
+            GROUP BY user_id
+        `;
+
         // Manual simulation adjustments are group-level rather than member-level.
         // They change the fund being projected, never vouchers, charges, or cash.
         const simulationQuery = `
@@ -1057,12 +1087,13 @@ export class ChargesReportsService {
             GROUP BY target
         `;
 
-        const [membersRes, interestRes, pendingRes, ahorroRes, simulationRes] = await Promise.all([
+        const [membersRes, interestRes, pendingRes, ahorroRes, simulationRes, contributionsRes] = await Promise.all([
             this.db.query(membersQuery, [groupId]),
             this.db.query(interestQuery, [groupId, yearStart, yearEnd]),
             this.db.query(pendingInterestQuery, [groupId]),
             this.db.query(ahorroQuery, [groupId]),
-            this.db.query(simulationQuery, [groupId, yearStart, yearEnd])
+            this.db.query(simulationQuery, [groupId, yearStart, yearEnd]),
+            this.db.query(contributionsQuery, [groupId, yearEnd, `${year + 1}-01`])
         ]);
 
         const members = membersRes.rows;
@@ -1077,6 +1108,13 @@ export class ChargesReportsService {
         const ahorroMap: Record<string, number> = {};
         for (const row of ahorroRes.rows) {
             ahorroMap[row.user_id] = Number(row.ahorro || 0);
+        }
+        const contributionMap = new Map<string, { fee: number; agasajo: number }>();
+        for (const row of contributionsRes.rows) {
+            contributionMap.set(row.user_id, {
+                fee: Number(row.fee_contributions || 0),
+                agasajo: Number(row.agasajo_contributions || 0),
+            });
         }
 
         const simulation = simulationRes.rows.reduce((totals: { collected: number; planned: number }, row: any) => ({
@@ -1095,92 +1133,16 @@ export class ChargesReportsService {
         const totalInterestPending = Math.max(0, totalInterestPlanned - totalInterestCollected);
         const totalAhorro = Object.values(ahorroMap).reduce((a, b) => a + b, 0);
 
-        // Dos apartados independientes del mismo reglamento (Art. 21-26):
-        // - "current": reparto real con el dinero YA cobrado este año (lo que el reglamento
-        //   manda repartir hoy).
-        // - "future": proyección de cómo quedaría el reparto si los préstamos activos terminan
-        //   de pagarse (generado + pendiente). Puramente informativo -- no es dinero real todavía.
-        // Cada apartado tiene su propio baseShare/umbral/bono porque el total sobre el que se
-        // divide es distinto en cada caso; un socio puede calificar en uno y no en el otro.
-        const buildDistribution = (includePending: boolean) => {
-            const totalInterest = includePending ? totalInterestCollected + totalInterestPending : totalInterestCollected;
-            // Art. 21: Base share = Total interest / Active members
-            const baseShare = totalMembers > 0 ? totalInterest / totalMembers : 0;
-            // Art. 22: Threshold = 65% of base share
-            const threshold = baseShare * 0.65;
-            // Art. 23: 10% of base share
-            const bonus = baseShare * 0.10;
-
-            const distribution = members.map((m: any) => {
-                const generated = interestMap[m.id] || 0;
-                const pending = pendingMap[m.id] || 0;
-                const qualifyingAmount = includePending ? generated + pending : generated;
-                const reachesThreshold = qualifyingAmount >= threshold;
-                return {
-                    userId: m.id,
-                    fullName: m.full_name,
-                    interestGenerated: generated,
-                    interestPending: pending,
-                    // Ahorro no depende de includePending -- es el acumulado actual de cuotas
-                    // pagadas, no algo que se "genera" a lo largo del año como el interés.
-                    ahorro: ahorroMap[m.id] || 0,
-                    qualifyingAmount,
-                    reachesThreshold,
-                    // Placeholder for final payout
-                    payout: 0,
-                };
-            });
-
-            // Art. 23 + 24: Calculate payouts
-            let nonQualifiersPool = 0;
-            const qualifyingMembers: typeof distribution = [];
-
-            for (const m of distribution) {
-                if (!m.reachesThreshold) {
-                    // Art. 23: Gets their qualifying interest + 10% bonus
-                    m.payout = m.qualifyingAmount + bonus;
-                    nonQualifiersPool += m.payout;
-                } else {
-                    qualifyingMembers.push(m);
-                }
-            }
-
-            // Art. 24 + 25: Remaining interest split EQUALLY among qualifiers.
-            // Clamp at 0: si el bono del 10% a los no-calificadores supera el interés total,
-            // no hay remanente que repartir -- nunca debe resultar en un payout negativo.
-            if (qualifyingMembers.length > 0) {
-                const remainingPool = Math.max(0, totalInterest - nonQualifiersPool);
-                const payoutPerQualifier = Math.floor((remainingPool / qualifyingMembers.length) * 100) / 100;
-
-                let totalDistributedToQualifiers = 0;
-                for (let i = 0; i < qualifyingMembers.length; i++) {
-                    const m = qualifyingMembers[i];
-                    if (i === qualifyingMembers.length - 1) {
-                        // Last qualifier gets the remainder to handle rounding exactly
-                        m.payout = Math.round((remainingPool - totalDistributedToQualifiers) * 100) / 100;
-                    } else {
-                        m.payout = payoutPerQualifier;
-                        totalDistributedToQualifiers += m.payout;
-                    }
-                }
-            }
-
-            return {
-                totalInterest: Math.round(totalInterest * 100) / 100,
-                baseShare: Math.round(baseShare * 100) / 100,
-                threshold: Math.round(threshold * 100) / 100,
-                bonus: Math.round(bonus * 100) / 100,
-                distribution: distribution
-                    .sort((a, b) => b.qualifyingAmount - a.qualifyingAmount)
-                    .map(({ qualifyingAmount, ...rest }) => ({
-                        ...rest,
-                        payout: Math.round(rest.payout * 100) / 100,
-                        interestGenerated: Math.round(rest.interestGenerated * 100) / 100,
-                        interestPending: Math.round(rest.interestPending * 100) / 100,
-                        ahorro: Math.round(rest.ahorro * 100) / 100,
-                    })),
-            };
-        };
+        const participants = members.map((member: any) => ({
+            userId: member.id,
+            fullName: member.full_name,
+            status: member.status,
+            feeContributions: contributionMap.get(member.id)?.fee || 0,
+            agasajoContributions: contributionMap.get(member.id)?.agasajo || 0,
+            interestGenerated: interestMap[member.id] || 0,
+            interestPending: pendingMap[member.id] || 0,
+            ahorro: ahorroMap[member.id] || 0,
+        }));
 
         return {
             year,
@@ -1195,8 +1157,8 @@ export class ChargesReportsService {
                 collected: Math.round(simulation.collected * 100) / 100,
                 planned: Math.round(simulation.planned * 100) / 100,
             },
-            current: buildDistribution(false),
-            future: buildDistribution(true),
+            current: calculateInterestDistribution(participants, totalInterestCollected, false),
+            future: calculateInterestDistribution(participants, totalInterestCollected + totalInterestPending, true),
         };
     }
 

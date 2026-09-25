@@ -1,0 +1,163 @@
+export interface InterestParticipant {
+  userId: string;
+  fullName: string;
+  status: string;
+  feeContributions: number;
+  agasajoContributions: number;
+  interestGenerated: number;
+  interestPending: number;
+  ahorro: number;
+}
+
+const cents = (amount: number) => Math.round(amount * 100);
+const money = (amount: number) => amount / 100;
+
+// Largest-remainder allocation keeps every category and final payout balanced to a cent.
+function allocate(total: number, weights: number[], keys: string[]): number[] {
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+  if (total <= 0 || weightTotal <= 0) return weights.map(() => 0);
+  const exact = weights.map((weight) => (total * weight) / weightTotal);
+  const result = exact.map(Math.floor);
+  let remaining = total - result.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({
+      index,
+      fraction: value - result[index],
+      key: keys[index],
+    }))
+    .sort((a, b) => b.fraction - a.fraction || a.key.localeCompare(b.key));
+  for (const entry of order) {
+    if (remaining-- <= 0) break;
+    result[entry.index]++;
+  }
+  return result;
+}
+
+export function calculateInterestDistribution(
+  participants: InterestParticipant[],
+  fund: number,
+  includePending: boolean,
+) {
+  const totalInterestCents = Math.max(0, cents(fund));
+  const feeWeights = participants.map((member) =>
+    Math.max(0, cents(member.feeContributions)),
+  );
+  const agasajoWeights = participants.map((member) =>
+    Math.max(0, cents(member.agasajoContributions)),
+  );
+  const totalFee = feeWeights.reduce((sum, amount) => sum + amount, 0);
+  const totalAgasajo = agasajoWeights.reduce((sum, amount) => sum + amount, 0);
+  const [feeFund, agasajoFund] = allocate(
+    totalInterestCents,
+    [totalFee, totalAgasajo],
+    ['fee', 'agasajo'],
+  );
+  const feeShares = allocate(
+    feeFund,
+    feeWeights,
+    participants.map((member) => member.userId),
+  );
+  const agasajoShares = allocate(
+    agasajoFund,
+    agasajoWeights,
+    participants.map((member) => member.userId),
+  );
+  const baseShare = participants.length
+    ? totalInterestCents / participants.length
+    : 0;
+  const bonus = Math.round(baseShare * 0.1);
+
+  const distribution = participants.map((member, index) => {
+    const attributedCents = feeShares[index] + agasajoShares[index];
+    const personalThreshold = Math.ceil(attributedCents * 0.65 - 1e-9);
+    const ownInterest = Math.max(
+      0,
+      cents(
+        member.interestGenerated +
+          (includePending ? member.interestPending : 0),
+      ),
+    );
+    const reachesThreshold =
+      attributedCents > 0 && ownInterest >= personalThreshold;
+    return {
+      userId: member.userId,
+      fullName: member.fullName,
+      status: member.status,
+      feeContributions: money(feeWeights[index]),
+      agasajoContributions: money(agasajoWeights[index]),
+      feePercentage: totalFee ? (feeWeights[index] / totalFee) * 100 : 0,
+      agasajoPercentage: totalAgasajo
+        ? (agasajoWeights[index] / totalAgasajo) * 100
+        : 0,
+      feeInterest: money(feeShares[index]),
+      agasajoInterest: money(agasajoShares[index]),
+      attributedInterest: money(attributedCents),
+      personalThreshold: money(personalThreshold),
+      interestGenerated: money(Math.max(0, cents(member.interestGenerated))),
+      interestPending: money(Math.max(0, cents(member.interestPending))),
+      ownInterestConsidered: money(ownInterest),
+      ahorro: member.ahorro,
+      reachesThreshold,
+      bonus: 0,
+      payout: 0,
+    };
+  });
+
+  const qualifiers = distribution.filter((member) => member.reachesThreshold);
+  const nonQualifiers = distribution.filter(
+    (member) => !member.reachesThreshold && member.attributedInterest > 0,
+  );
+  const proposedNonQualifierPayouts = nonQualifiers.map(
+    (member) => cents(member.ownInterestConsidered) + bonus,
+  );
+  const proposedTotal = proposedNonQualifierPayouts.reduce(
+    (sum, amount) => sum + amount,
+    0,
+  );
+  let calculationMode:
+    'standard' | 'proportional-fallback' | 'no-contributions' = 'standard';
+
+  if (totalFee + totalAgasajo === 0) {
+    calculationMode = 'no-contributions';
+  } else if (!qualifiers.length || proposedTotal > totalInterestCents) {
+    // The statutory branch cannot consume more than the fund or leave it unassigned.
+    // In this exceptional case the already-computed contribution shares are the
+    // only balanced, non-negative allocation. Show this explicitly in the UI.
+    calculationMode = 'proportional-fallback';
+    distribution.forEach((member) => {
+      member.payout = member.attributedInterest;
+    });
+  } else {
+    nonQualifiers.forEach((member, index) => {
+      member.payout = money(proposedNonQualifierPayouts[index]);
+      member.bonus = money(bonus);
+    });
+    const remaining = totalInterestCents - proposedTotal;
+    const qualifierShares = allocate(
+      remaining,
+      qualifiers.map(() => 1),
+      qualifiers.map((member) => member.userId),
+    );
+    qualifiers.forEach((member, index) => {
+      member.payout = money(qualifierShares[index]);
+    });
+  }
+
+  return {
+    totalInterest: money(totalInterestCents),
+    feeFund: money(feeFund),
+    agasajoFund: money(agasajoFund),
+    totalFeeContributions: money(totalFee),
+    totalAgasajoContributions: money(totalAgasajo),
+    baseShare: money(Math.round(baseShare)),
+    bonus: money(bonus),
+    calculationMode,
+    unallocatedInterest:
+      calculationMode === 'no-contributions' ? money(totalInterestCents) : 0,
+    distribution: distribution.sort(
+      (a, b) =>
+        b.attributedInterest - a.attributedInterest ||
+        a.userId.localeCompare(b.userId),
+    ),
+  };
+}
