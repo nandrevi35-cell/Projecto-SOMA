@@ -26,10 +26,8 @@ const KNOWN_CHARGE_TYPES = new Set<string>(Object.values(CHARGE_TYPE_ALIASES).fl
 
 interface MonthlyMetrics {
     projected: { type: string; total_projected: string }[];
-    overdue: { type: string; total_overdue: string }[];
     collected: { type: string; total_collected: string; total_fines: string }[];
     settled: { type: string; total_settled: string; total_fines: string }[];
-    internalTransfers: { count: number; total: number };
     cashReconciliation: { voucherCount: number; voucherTotal: number; assignedTotal: number; mismatchedCount: number };
     global: {
         availableLiquidity: number;
@@ -149,9 +147,6 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
         }, 0);
     };
 
-    const getOverdue = (typeOptions: readonly string[]) =>
-        typeOptions.reduce((sum, type) => sum + Number(metrics?.overdue?.find(row => row.type === type)?.total_overdue || 0), 0);
-
     const getCollected = (typeOptions: readonly string[]) => {
         if (!metrics) return { paid: 0, fines: 0 };
         return typeOptions.reduce((acc, t) => {
@@ -196,18 +191,10 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const cashFines = (metrics?.collected || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0) + multasCongeladas.cash;
     const settledFines = (metrics?.settled || []).reduce((acc, r) => acc + Number(r.total_fines || 0), 0) + multasCongeladas.settled;
     const totalFines = cashFines + settledFines;
-    const overdueItems = [
-        { label: 'Cuotas', amount: getOverdue(CHARGE_TYPE_ALIASES.cuota) },
-        { label: 'Capital préstamos', amount: getOverdue(CHARGE_TYPE_ALIASES.loanCapital) },
-        { label: 'Interés préstamos', amount: getOverdue(CHARGE_TYPE_ALIASES.loanInterest) },
-        { label: 'Agasajos', amount: getOverdue(CHARGE_TYPE_ALIASES.agasajo) },
-        { label: 'Administración', amount: getOverdue(CHARGE_TYPE_ALIASES.adminFee) },
-        { label: 'Multas pendientes', amount: getOverdue(CHARGE_TYPE_ALIASES.fine) },
-        { label: 'Otros cargos', amount: (metrics?.overdue || []).reduce((sum, row) => sum + (KNOWN_CHARGE_TYPES.has(row.type) ? 0 : Number(row.total_overdue || 0)), 0) },
-    ].filter(item => item.amount > 0.009);
-    const totalOverdue = overdueItems.reduce((sum, item) => sum + item.amount, 0);
     const monthlySimulation = metrics?.interestSimulation?.monthly;
     const hasMonthlySimulation = Math.abs(monthlySimulation?.collected || 0) > 0.009 || Math.abs(monthlySimulation?.planned || 0) > 0.009;
+    const displayedInterestMonth = Math.max(0, interes.coll + (monthlySimulation?.collected || 0));
+    const displayedInterestExpectedMonth = Math.max(0, interes.proj + (monthlySimulation?.planned || 0));
     const monthlyDisbursed = metrics?.global.monthlyDisbursed || 0;
     const remainingBalance = metrics?.global.remainingBalance || 0;
     const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
@@ -218,17 +205,14 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const totalCoveredMonth = totalCashAssigned + totalSettled;
     const cashReconciliation = metrics?.cashReconciliation;
     const monthlyCash = cashReconciliation?.voucherTotal ?? totalCashAssigned;
-    const cashDifference = (cashReconciliation?.voucherTotal || 0) - totalCashAssigned;
-    const cashMatches = !!cashReconciliation && cashReconciliation.mismatchedCount === 0 && Math.abs(cashDifference) < 0.01;
-    const transfersMatch = Math.abs((metrics?.internalTransfers?.total || 0) - totalSettled) < 0.01;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCoveredMonth / totalProjectedMonth) * 100, 100) : 0;
     const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
-    const CompactMetric = ({ icon: Icon, label, proj, coll, cash, settled, color, paidOff, paidOffAmount, onClick }: {
+    const CompactMetric = ({ icon: Icon, label, proj, coll, cash, settled, color, paidOff, paidOffAmount, onClick, simulation, showBreakdown = true }: {
         icon: LucideIcon; label: string; proj: number; coll: number; cash: number; settled: number;
         color: { bg: string; text: string; bar: string };
-        paidOff?: boolean; paidOffAmount?: number; onClick?: () => void;
+        paidOff?: boolean; paidOffAmount?: number; onClick?: () => void; simulation?: boolean; showBreakdown?: boolean;
     }) => {
         const pct = proj > 0 ? (coll / proj) * 100 : 0;
         const bounded = Math.min(pct, 100);
@@ -266,7 +250,8 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                     <div className={`h-full rounded-full transition-all duration-1000 ${pct >= 100 ? 'bg-emerald-500' : color.bar}`} style={{ width: `${Math.max(bounded, 2)}%` }} />
                 </div>
                 <p className="text-[10px] font-semibold text-slate-400">Previsto este mes: {fmt(proj)}</p>
-                {settled > 0.009 && <p className="mt-1 text-[10px] font-semibold text-slate-600">Comprobantes {fmt(cash)} · Liquidaciones {fmt(settled)}</p>}
+                {simulation && <p className="mt-1 text-[10px] font-semibold text-amber-700">Simulación · no modifica la caja</p>}
+                {showBreakdown && settled > 0.009 && <p className="mt-1 text-[10px] font-semibold text-slate-600">Comprobantes {fmt(cash)} · Liquidaciones {fmt(settled)}</p>}
             </div>
         );
     };
@@ -398,7 +383,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                         <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
                             <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} cash={cuotas.cash} settled={cuotas.settled} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />
                             <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} cash={capital.cash} settled={capital.settled} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />
-                            <CompactMetric icon={Percent} label="Interés Préstamos" proj={interes.proj} coll={interes.coll} cash={interes.cash} settled={interes.settled} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} onClick={() => setShowInterestAdjustments(true)} />
+                            <CompactMetric icon={Percent} label="Interés Préstamos" proj={displayedInterestExpectedMonth} coll={displayedInterestMonth} cash={interes.cash} settled={interes.settled} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} onClick={() => setShowInterestAdjustments(true)} simulation={hasMonthlySimulation} showBreakdown={false} />
                             <CompactMetric icon={Gift} label="Agasajos" proj={agasajos.proj} coll={agasajos.coll} cash={agasajos.cash} settled={agasajos.settled} color={{ bg: 'bg-violet-50', text: 'text-violet-500', bar: 'bg-violet-400' }} paidOff={agasajoFullyPaid} paidOffAmount={agasajoYearBilled} />
                             <CompactMetric icon={Briefcase} label="Gastos Admin" proj={gestion.proj} coll={gestion.coll} cash={gestion.cash} settled={gestion.settled} color={{ bg: 'bg-slate-100', text: 'text-slate-400', bar: 'bg-slate-400' }} />
                             {(Math.abs(otros.proj) > 0.009 || Math.abs(otherCovered) > 0.009) && <CompactMetric icon={Banknote} label="Otros cobros" proj={otros.proj} coll={otherCovered} cash={otros.cash} settled={otros.settled} color={{ bg: 'bg-slate-100', text: 'text-slate-600', bar: 'bg-slate-500' }} />}
@@ -412,26 +397,6 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                                     <p className="text-[10px] font-semibold text-rose-600 mt-1.5">Comprobantes {fmt(cashFines)} · Liquidaciones {fmt(settledFines)}</p>
                                 </div>
                             )}
-                        </div>
-                        <div className="mt-5 border-t border-slate-200 pt-4">
-                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Conciliación · {monthLabel}</p>
-                            <p className="mt-1 text-xs text-slate-600">Cada pago o liquidación figura en la fecha en que saldó el cargo, aunque el cargo sea de otro período. El previsto descuenta lo cubierto antes del mes y no incluye deudas anteriores.</p>
-                            {cashMatches
-                                ? <p className="mt-2 text-xs font-semibold text-emerald-700">{cashReconciliation?.voucherCount || 0} comprobantes conciliados · {fmt(cashReconciliation?.voucherTotal || 0)} ingresados y asignados.</p>
-                                : <p role="alert" className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">Revisar conciliación: {fmt(cashReconciliation?.voucherTotal || 0)} en comprobantes, {fmt(cashReconciliation?.assignedTotal || 0)} asignados y {fmt(totalCashAssigned)} mostrados como efectivo; {cashReconciliation?.mismatchedCount || 0} comprobantes con diferencia.</p>}
-                            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                                <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
-                                    <div className="flex items-center justify-between gap-3"><span className="text-xs font-bold text-amber-900">Pendiente de meses anteriores</span><span className="font-black tabular-nums text-amber-950">{fmt(totalOverdue)}</span></div>
-                                    {overdueItems.length > 0 && <p className="mt-1 text-xs text-amber-800">{overdueItems.map(item => `${item.label}: ${fmt(item.amount)}`).join(' · ')}</p>}
-                                    <p className="mt-1 text-[11px] text-amber-800">Se muestra aparte; no aumenta el previsto de este mes.</p>
-                                </div>
-                                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                                    <div className="flex items-center justify-between gap-3"><span className="text-xs font-bold text-slate-700">Compensaciones internas</span><span className="font-black tabular-nums text-slate-900">{fmt(metrics?.internalTransfers?.total || 0)}</span></div>
-                                    <p className="mt-1 text-[11px] text-slate-600">{metrics?.internalTransfers?.count || 0} traspasos que saldaron cargos este mes. Figuran en «Saldado», pero no como entrada nueva de caja ni en Capital Disponible.</p>
-                                    {!transfersMatch && <p role="alert" className="mt-1 text-xs font-bold text-rose-700">Revisar conciliación: el detalle de liquidaciones suma {fmt(totalSettled)}.</p>}
-                                </div>
-                            </div>
-                            {hasMonthlySimulation && <p className="mt-3 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">Escenario de intereses, solo simulación: cobrado {fmt(Math.max(0, interes.coll + (monthlySimulation?.collected || 0)))} · previsto {fmt(Math.max(0, interes.proj + (monthlySimulation?.planned || 0)))}. No modifica lo ingresado en caja.</p>}
                         </div>
                     </div>
                 )}
@@ -463,9 +428,11 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                 const yTotalExp = yCuotasExp + yInteresExp + yAgasajosExp + yFineChargesExp;
                 const yearlySimulation = metrics.interestSimulation?.yearly;
                 const hasYearlySimulation = Math.abs(yearlySimulation?.collected || 0) > 0.009 || Math.abs(yearlySimulation?.planned || 0) > 0.009;
+                const displayedInterestYear = Math.max(0, yInteres + (yearlySimulation?.collected || 0));
+                const displayedInterestExpectedYear = Math.max(0, yInteresExp + (yearlySimulation?.planned || 0));
 
-                const YearlyCard = ({ icon: Icon, label, collected, expected, cash, settled, color, onClick }: {
-                    icon: LucideIcon; label: string; collected: number; expected: number; cash: number; settled: number; color: string; onClick?: () => void;
+                const YearlyCard = ({ icon: Icon, label, collected, expected, cash, settled, color, onClick, simulation, showBreakdown = true }: {
+                    icon: LucideIcon; label: string; collected: number; expected: number; cash: number; settled: number; color: string; onClick?: () => void; simulation?: boolean; showBreakdown?: boolean;
                 }) => {
                     const pct = expected > 0 ? Math.min((collected / expected) * 100, 100) : 0;
                     return (
@@ -482,7 +449,8 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                             <div className="w-full h-1 bg-slate-200 rounded-full overflow-hidden mt-2">
                                 <div className={`h-full rounded-full transition-all duration-1000 ${pct >= 100 ? 'bg-emerald-500' : 'bg-indigo-400'}`} style={{ width: `${Math.max(pct, 2)}%` }} />
                             </div>
-                            {settled > 0.009 && <p className="mt-2 text-[10px] text-slate-600">Comprobantes {fmt(cash)} · Liquidaciones {fmt(settled)}</p>}
+                            {simulation && <p className="mt-2 text-[10px] font-semibold text-amber-700">Simulación · no modifica la caja</p>}
+                            {showBreakdown && settled > 0.009 && <p className="mt-2 text-[10px] text-slate-600">Comprobantes {fmt(cash)} · Liquidaciones {fmt(settled)}</p>}
                         </div>
                     );
                 };
@@ -504,7 +472,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                         </div>
                         <div className="p-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
                             <YearlyCard icon={DollarSign} label="Cuotas" collected={yCuotas} expected={yCuotasExp} cash={yCuotasCash} settled={yCuotasSettled} color="text-emerald-600" />
-                            <YearlyCard icon={Percent} label="Intereses" collected={yInteres} expected={yInteresExp} cash={yInteresCash} settled={yInteresSettled} color="text-amber-600" onClick={() => setShowInterestAdjustments(true)} />
+                            <YearlyCard icon={Percent} label="Intereses" collected={displayedInterestYear} expected={displayedInterestExpectedYear} cash={yInteresCash} settled={yInteresSettled} color="text-amber-600" onClick={() => setShowInterestAdjustments(true)} simulation={hasYearlySimulation} showBreakdown={false} />
                             <YearlyCard icon={Gift} label="Agasajos" collected={yAgasajos} expected={yAgasajosExp} cash={yAgasajosCash} settled={yAgasajosSettled} color="text-violet-600" />
                             <YearlyCard icon={Briefcase} label="Gastos Admin" collected={yAdmin} expected={yAdminExp} cash={yAdminCash} settled={yAdminSettled} color="text-slate-500" />
                             <div className="rounded-xl p-3 border border-rose-100 bg-rose-50/50">
@@ -517,7 +485,6 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                             </div>
                         </div>
                         <p className="px-4 pb-3 text-xs text-slate-600">Incluye cargos saldados con ahorro previo; esas liquidaciones no son nuevas entradas de caja.</p>
-                        {hasYearlySimulation && <p className="border-t border-violet-100 bg-violet-50/60 px-4 py-2 text-xs text-violet-900">Escenario anual de intereses, solo simulación: cobrado {fmt(Math.max(0, yInteres + (yearlySimulation?.collected || 0)))} · planificado {fmt(Math.max(0, yInteresExp + (yearlySimulation?.planned || 0)))}. No forma parte de la recaudación real.</p>}
                     </div>
                 );
             })()}
