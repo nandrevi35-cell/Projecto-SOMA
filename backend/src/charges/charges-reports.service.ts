@@ -105,6 +105,8 @@ export class ChargesReportsService {
         const startDate = new Date(year, m - 1, 1);
         const endDate = new Date(year, m, 0, 23, 59, 59, 999);
 
+        // Recaudación de caja: solo comprobantes fechados en este mes.
+        // Las compensaciones internas no vuelven a ingresar dinero.
         const query = `
             WITH loan_splits AS (
                 SELECT
@@ -161,28 +163,6 @@ export class ChargesReportsService {
                 COUNT(*) as payment_count
             FROM loan_splits
             WHERE type = 'loan_payment'
-
-            UNION ALL
-
-            SELECT
-                CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total_paid,
-                COALESCE(SUM(fine_amount), 0) as total_fines,
-                0 as payment_count
-            FROM internal_transfers
-            WHERE group_id = $1 AND date >= $2 AND date <= $3
-            GROUP BY CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END
-
-            UNION ALL
-
-            SELECT
-                CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END as type,
-                -COALESCE(SUM(amount), 0) as total_paid,
-                0 as total_fines,
-                0 as payment_count
-            FROM internal_transfers
-            WHERE group_id = $1 AND date >= $2 AND date <= $3
-            GROUP BY CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END
         `;
 
         const result = await this.db.query(query, [groupId, startDate, endDate]);
@@ -266,33 +246,6 @@ export class ChargesReportsService {
                     COUNT(*) as payment_count
                 FROM loan_splits
                 WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                -- Traspasos internos (Panel de Suspensión: liquidar ahorro contra deuda vía
-                -- internal_transfers) reclasifican recaudación entre tipos sin crear ni
-                -- destruir dinero: +amount al tipo destino, -amount al tipo origen. La multa
-                -- cobrada dentro del traspaso (fine_amount) se resta del monto del tipo
-                -- destino y se reporta aparte en total_fines, igual que voucher_allocations.
-                SELECT
-                    CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                    COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total_paid,
-                    COALESCE(SUM(fine_amount), 0) as total_fines,
-                    0 as payment_count
-                FROM internal_transfers
-                WHERE group_id = $1
-                GROUP BY CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END
-
-                UNION ALL
-
-                SELECT
-                    CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END as type,
-                    -COALESCE(SUM(amount), 0) as total_paid,
-                    0 as total_fines,
-                    0 as payment_count
-                FROM internal_transfers
-                WHERE group_id = $1
-                GROUP BY CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END
             )
             SELECT type, SUM(total_paid) as total_paid, SUM(total_fines) as total_fines, SUM(payment_count) as payment_count
             FROM combined
@@ -308,146 +261,62 @@ export class ChargesReportsService {
         const startDate = new Date(year, m - 1, 1);
         const endDate = new Date(year, m, 0, 23, 59, 59, 999);
 
-        // 1. Projected = (Total billed up to this month) - (Total collected before this month)
-        // This makes unpaid amounts "roll forward" to the next month
-        const billedToDateQuery = `
+        // Cada meta pertenece a los cargos de ESTE período. Un pago anterior aplicado
+        // al cargo reduce la meta; pagos del mes no cambian el plan. La deuda de períodos
+        // anteriores se devuelve aparte, sin disfrazarla de meta nueva.
+        const monthlyExpectedQuery = `
             WITH loan_data AS (
-                SELECT
-                    c.type,
-                    c.amount as charge_amount,
-                    c.interest_waived,
-                    l.amount as loan_amount,
-                    l.interest_rate,
-                    l.term_months,
-                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN
-                        (l.amount::numeric / l.term_months)
-                    ELSE 0 END as capital_per_month,
-                    CASE WHEN l.id IS NOT NULL THEN
-                        (l.amount::numeric * l.interest_rate / 100)
-                    ELSE 0 END as interest_per_month
+                SELECT c.id, c.type, c.period, c.amount, c.interest_waived,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0
+                        THEN l.amount::numeric / l.term_months ELSE 0 END AS capital_part,
+                    CASE WHEN l.id IS NOT NULL
+                        THEN l.amount::numeric * l.interest_rate / 100 ELSE 0 END AS interest_part
                 FROM charges c
                 LEFT JOIN loans l ON c.type = 'loan_payment'
                     AND l.user_id = c.user_id
                     AND l.status IN ('active', 'approved', 'completed', 'paid')
                     AND c.notes LIKE '%' || l.id::text || '%'
                 WHERE c.group_id = $1 AND c.period <= $2
-            ),
-            combined AS (
-                SELECT
-                    CASE
-                        WHEN type = 'loan_payment' THEN 'loan_capital'
-                        ELSE type
-                    END as type,
-                    SUM(
-                        CASE
-                            WHEN type = 'loan_payment' THEN capital_per_month
-                            ELSE charge_amount
-                        END
-                    ) as total_billed
+            ), components AS (
+                SELECT id AS charge_id, period,
+                    CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END AS type,
+                    CASE WHEN type = 'loan_payment' THEN capital_part ELSE amount END AS billed,
+                    CASE WHEN type = 'loan_payment' AND capital_part + interest_part > 0
+                        THEN capital_part / (capital_part + interest_part) ELSE 1 END AS share
                 FROM loan_data
-                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
-
                 UNION ALL
-
-                -- Interés condonado (interest_waived): esa cuota ya no factura interés, solo
-                -- capital -- no debe seguir apareciendo como "proyectado" para el socio.
-                SELECT
-                    'loan_interest' as type,
-                    SUM(CASE WHEN interest_waived THEN 0 ELSE interest_per_month END) as total_billed
-                FROM loan_data
-                WHERE type = 'loan_payment'
-            )
-            -- Se agrupa por type al final porque puede haber DOS filas 'loan_interest'
-            -- (una desde loan_payment históricos, otra desde cargos loan_interest nuevos
-            -- que ya vienen con su propio type) -- sin este GROUP BY, el código que arma
-            -- billedMap[row.type] = ... (más abajo) se queda solo con la última y pierde
-            -- la otra silenciosamente.
-            SELECT type, SUM(total_billed) as total_billed
-            FROM combined
-            GROUP BY type
-        `;
-
-        // Total collected BEFORE this month (so it's subtracted from billed_to_date)
-        const collectedPriorQuery = `
-            WITH loan_splits AS (
-                SELECT 
-                    va.id as va_id,
-                    va.amount as va_amount,
-                    va.fine_amount,
-                    c.type,
-                    l.amount as loan_amount,
-                    l.interest_rate,
-                    l.term_months,
-                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0 THEN 
-                        (l.amount::numeric / l.term_months) 
-                    ELSE 0 END as capital_per_month,
-                    CASE WHEN l.id IS NOT NULL THEN 
-                        (l.amount::numeric * l.interest_rate / 100) 
-                    ELSE 0 END as interest_per_month
+                SELECT id, period, 'loan_interest',
+                    CASE WHEN interest_waived THEN 0 ELSE interest_part END,
+                    CASE WHEN capital_part + interest_part > 0
+                        THEN interest_part / (capital_part + interest_part) ELSE 0 END
+                FROM loan_data WHERE type = 'loan_payment'
+            ), prior_applied AS (
+                SELECT va.charge_id, va.amount - COALESCE(va.fine_amount, 0) AS amount
                 FROM voucher_allocations va
-                JOIN vouchers v ON va.voucher_id = v.id
-                JOIN charges c ON va.charge_id = c.id
-                LEFT JOIN loans l ON c.type = 'loan_payment' 
-                    AND l.user_id = c.user_id 
-                    AND l.status IN ('active', 'approved', 'completed', 'paid')
-                    AND c.notes LIKE '%' || l.id::text || '%'
-                WHERE c.group_id = $1
-                  AND v.date < $2
-                  AND c.period <= $3
-            ),
-            combined AS (
-                SELECT
-                    CASE
-                        WHEN type = 'loan_payment' THEN 'loan_capital'
-                        ELSE type
-                    END as type,
-                    COALESCE(SUM(
-                        CASE WHEN type = 'loan_payment' AND (capital_per_month + interest_per_month) > 0 THEN
-                            (va_amount - COALESCE(fine_amount, 0)) * capital_per_month / (capital_per_month + interest_per_month)
-                        ELSE va_amount - COALESCE(fine_amount, 0) END
-                    ), 0) as total_collected_prior
-                FROM loan_splits
-                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
-
+                JOIN vouchers v ON v.id = va.voucher_id
+                JOIN loan_data c ON c.id = va.charge_id
+                WHERE v.date < $3
                 UNION ALL
-
-                SELECT
-                    'loan_interest' as type,
-                    COALESCE(SUM(
-                        CASE WHEN (capital_per_month + interest_per_month) > 0 THEN
-                            (va_amount - COALESCE(fine_amount, 0)) * interest_per_month / (capital_per_month + interest_per_month)
-                        ELSE 0 END
-                    ), 0) as total_collected_prior
-                FROM loan_splits
-                WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                -- Traspasos internos con fecha anterior a este mes: mismo neteo +/- que en
-                -- getGlobalCollections.
-                SELECT
-                    CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                    COALESCE(SUM(amount), 0) as total_collected_prior
-                FROM internal_transfers
-                WHERE group_id = $1 AND date < $2
-                GROUP BY CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END
-
-                UNION ALL
-
-                SELECT
-                    CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END as type,
-                    -COALESCE(SUM(amount), 0) as total_collected_prior
-                FROM internal_transfers
-                WHERE group_id = $1 AND date < $2
-                GROUP BY CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END
+                SELECT it.to_charge_id, it.amount - COALESCE(it.fine_amount, 0)
+                FROM internal_transfers it
+                JOIN loan_data c ON c.id = it.to_charge_id
+                WHERE it.group_id = $1 AND it.date < $3
+            ), prior_by_charge AS (
+                SELECT charge_id, SUM(amount) AS amount
+                FROM prior_applied GROUP BY charge_id
+            ), remaining AS (
+                SELECT c.type, c.period,
+                    GREATEST(0, c.billed - COALESCE(p.amount, 0) * c.share) AS amount
+                FROM components c
+                LEFT JOIN prior_by_charge p ON p.charge_id = c.charge_id
             )
-            SELECT type, SUM(total_collected_prior) as total_collected_prior
-            FROM combined
-            GROUP BY type
+            SELECT type,
+                COALESCE(SUM(amount) FILTER (WHERE period = $2), 0) AS current_expected,
+                COALESCE(SUM(amount) FILTER (WHERE period < $2), 0) AS overdue
+            FROM remaining GROUP BY type
         `;
 
-        // 2. Collected — based on VOUCHER DATE (what WAS actually collected in this month)
-        // This matches getMonthlyCollections exactly: filter by v.date range
+        // 2. Cobrado en caja según la fecha del comprobante, sin traspasos internos.
         const collectedQuery = `
             WITH loan_splits AS (
                 SELECT 
@@ -502,58 +371,95 @@ export class ChargesReportsService {
                     0 as total_fines
                 FROM loan_splits
                 WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                SELECT
-                    CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                    COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total_collected,
-                    COALESCE(SUM(fine_amount), 0) as total_fines
-                FROM internal_transfers
-                WHERE group_id = $1 AND date >= $2 AND date <= $3
-                GROUP BY CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END
-
-                UNION ALL
-
-                SELECT
-                    CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END as type,
-                    -COALESCE(SUM(amount), 0) as total_collected,
-                    0 as total_fines
-                FROM internal_transfers
-                WHERE group_id = $1 AND date >= $2 AND date <= $3
-                GROUP BY CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END
             )
             SELECT type, SUM(total_collected) as total_collected, SUM(total_fines) as total_fines
             FROM combined
             GROUP BY type
         `;
 
-        // 3. Global Cash Flow up to end of this month
-        // Inflows: Todos los pagos de vouchers, incluyendo adminFee (Gestión).
-        // Antes se excluía adminFee porque se consideraba un gasto operativo que no
-        // incrementa el capital del grupo; ahora el criterio cambia: la gestión cobrada
-        // sí entra a caja y debe reflejarse en el Capital Disponible.
-        // Traspasos internos (internal_transfers) también se suman completos -- esto
-        // captura los adminFee saldados mediante la mecánica de liquidación de miembros
-        // suspendidos (settleMemberSavings), que nunca generan un voucher sino solo
-        // un traspaso de tipo adminFee.
+        // La liquidación salda el cargo destino en la fecha del traspaso. Se informa
+        // aparte del efectivo: no se resta del aporte origen (ya cobrado en su fecha)
+        // ni se suma una segunda vez al Capital Disponible.
+        const settledQuery = `
+            WITH transfer_splits AS (
+                SELECT it.amount, it.fine_amount, c.type,
+                    CASE WHEN l.id IS NOT NULL AND l.term_months > 0
+                        THEN l.amount::numeric / l.term_months ELSE 0 END AS capital_part,
+                    CASE WHEN l.id IS NOT NULL
+                        THEN l.amount::numeric * l.interest_rate / 100 ELSE 0 END AS interest_part
+                FROM internal_transfers it
+                JOIN charges c ON c.id = it.to_charge_id AND c.group_id = $1
+                LEFT JOIN loans l ON c.type = 'loan_payment'
+                    AND l.user_id = c.user_id
+                    AND l.status IN ('active', 'approved', 'completed', 'paid')
+                    AND c.notes LIKE '%' || l.id::text || '%'
+                WHERE it.group_id = $1 AND it.date >= $2 AND it.date <= $3
+            ), combined AS (
+                SELECT CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END AS type,
+                    SUM(CASE WHEN type = 'loan_payment' AND capital_part + interest_part > 0
+                        THEN (amount - COALESCE(fine_amount, 0)) * capital_part / (capital_part + interest_part)
+                        ELSE amount - COALESCE(fine_amount, 0) END) AS total_settled,
+                    SUM(COALESCE(fine_amount, 0)) AS total_fines
+                FROM transfer_splits
+                GROUP BY CASE WHEN type = 'loan_payment' THEN 'loan_capital' ELSE type END
+                UNION ALL
+                SELECT 'loan_interest',
+                    SUM(CASE WHEN capital_part + interest_part > 0
+                        THEN (amount - COALESCE(fine_amount, 0)) * interest_part / (capital_part + interest_part)
+                        ELSE 0 END),
+                    0::numeric
+                FROM transfer_splits WHERE type = 'loan_payment'
+            )
+            SELECT type, SUM(total_settled) AS total_settled,
+                SUM(total_fines) AS total_fines
+            FROM combined GROUP BY type
+            HAVING COALESCE(SUM(total_settled), 0) <> 0
+                OR COALESCE(SUM(total_fines), 0) <> 0
+        `;
+
+        // Solo los comprobantes aportan dinero nuevo. Un traspaso interno salda una
+        // deuda con dinero ya ingresado; no puede aumentar ni reducir la caja.
         const globalCollectedQuery = `
-            SELECT (
-                (SELECT COALESCE(SUM(va.amount), 0)
-                 FROM voucher_allocations va
-                 JOIN vouchers v ON va.voucher_id = v.id
-                 JOIN charges c ON va.charge_id = c.id
-                 WHERE c.group_id = $1
-                   AND v.date <= $2)
-                + (SELECT COALESCE(SUM(amount), 0)
-                     FROM internal_transfers
-                   WHERE group_id = $1 AND date <= $2 AND to_type IS NOT NULL
-                  )
-                - (SELECT COALESCE(SUM(amount), 0)
-                     FROM internal_transfers
-                   WHERE group_id = $1 AND date <= $2 AND from_type IS NOT NULL
-                  )
-            ) as total_collected_all_time
+            SELECT
+                (SELECT COALESCE(SUM(amount), 0) FROM vouchers
+                 WHERE group_id = $1 AND date <= $2)
+                + (SELECT COALESCE(SUM(va.amount), 0)
+                   FROM voucher_allocations va
+                   JOIN vouchers v ON v.id = va.voucher_id
+                   JOIN charges c ON c.id = va.charge_id
+                   WHERE v.group_id IS NULL AND c.group_id = $1 AND v.date <= $2)
+                AS total_collected_all_time
+        `;
+
+        const internalTransfersSummaryQuery = `
+            SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
+            FROM internal_transfers
+            WHERE group_id = $1 AND date >= $2 AND date <= $3
+        `;
+
+        const cashReconciliationQuery = `
+            WITH per_voucher AS (
+                SELECT v.id, v.amount,
+                    COALESCE(SUM(va.amount), 0) AS assigned
+                FROM vouchers v
+                LEFT JOIN voucher_allocations va ON va.voucher_id = v.id
+                WHERE v.group_id = $1 AND v.date >= $2 AND v.date <= $3
+                GROUP BY v.id, v.amount
+                UNION ALL
+                -- Comprobantes históricos sin group_id: el cargo asignado identifica el grupo.
+                SELECT v.id, SUM(va.amount), SUM(va.amount)
+                FROM vouchers v
+                JOIN voucher_allocations va ON va.voucher_id = v.id
+                JOIN charges c ON c.id = va.charge_id
+                WHERE v.group_id IS NULL AND c.group_id = $1
+                  AND v.date >= $2 AND v.date <= $3
+                GROUP BY v.id
+            )
+            SELECT COUNT(*) AS voucher_count,
+                COALESCE(SUM(amount), 0) AS voucher_total,
+                COALESCE(SUM(assigned), 0) AS assigned_total,
+                COUNT(*) FILTER (WHERE ABS(amount - assigned) > 0.009) AS mismatched_count
+            FROM per_voucher
         `;
 
         // Outflows: All loans disbursed (ALL statuses — the money left regardless)
@@ -665,7 +571,7 @@ export class ChargesReportsService {
               AND l.status IN('approved', 'active', 'completed', 'paid')
         `;
 
-        // 5. Yearly breakdown — all collected per type for the YEAR of this month
+        // 5. Recaudación anual real, por fecha de comprobante (sin compensaciones).
         const yearStart = new Date(year, 0, 1);
         const yearEnd = new Date(year, 11, 31, 23, 59, 59, 999);
         const yearlyBreakdownQuery = `
@@ -717,26 +623,6 @@ export class ChargesReportsService {
                     0 as total_fines
                 FROM loan_splits
                 WHERE type = 'loan_payment'
-
-                UNION ALL
-
-                SELECT
-                    CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END as type,
-                    COALESCE(SUM(amount - COALESCE(fine_amount, 0)), 0) as total,
-                    COALESCE(SUM(fine_amount), 0) as total_fines
-                FROM internal_transfers
-                WHERE group_id = $1 AND date >= $2 AND date <= $3
-                GROUP BY CASE WHEN to_type = 'loan_payment' THEN 'loan_capital' ELSE to_type END
-
-                UNION ALL
-
-                SELECT
-                    CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END as type,
-                    -COALESCE(SUM(amount), 0) as total,
-                    0 as total_fines
-                FROM internal_transfers
-                WHERE group_id = $1 AND date >= $2 AND date <= $3
-                GROUP BY CASE WHEN from_type = 'loan_payment' THEN 'loan_capital' ELSE from_type END
             )
             SELECT type, SUM(total) as total, SUM(total_fines) as total_fines
             FROM combined
@@ -802,11 +688,12 @@ export class ChargesReportsService {
             GROUP BY target
         `;
 
-        const [billedRes, priorRes, collectedRes, globalCollRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, globalMovementsRes, monthlyInterestSimulationRes, yearlyInterestSimulationRes] = await Promise.all([
-            this.db.query(billedToDateQuery, [groupId, month]),
-            this.db.query(collectedPriorQuery, [groupId, startDate, month]),
+        const [expectedRes, collectedRes, globalCollRes, transferSummaryRes, cashReconciliationRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, globalMovementsRes, monthlyInterestSimulationRes, yearlyInterestSimulationRes, monthlySettledRes, yearlySettledRes] = await Promise.all([
+            this.db.query(monthlyExpectedQuery, [groupId, month, startDate]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
             this.db.query(globalCollectedQuery, [groupId, endDate]),
+            this.db.query(internalTransfersSummaryQuery, [groupId, startDate, endDate]),
+            this.db.query(cashReconciliationQuery, [groupId, startDate, endDate]),
             this.db.query(globalDisbursedQuery, [groupId, endDate]),
             this.db.query(monthlyDisbursedQuery, [groupId, startDate, endDate]),
             this.db.query(globalRemainingQuery, [groupId, endDate]),
@@ -817,7 +704,9 @@ export class ChargesReportsService {
             this.db.query(monthlyLiquidityPaymentsQuery, [groupId, month]),
             this.db.query(globalMovementsQuery, [groupId, endDate]),
             this.db.query(interestSimulationByTargetQuery, [groupId, startDate, endDate]),
-            this.db.query(interestSimulationByTargetQuery, [groupId, yearStart, yearEnd])
+            this.db.query(interestSimulationByTargetQuery, [groupId, yearStart, yearEnd]),
+            this.db.query(settledQuery, [groupId, startDate, endDate]),
+            this.db.query(settledQuery, [groupId, yearStart, yearEnd]),
         ]);
 
         const readSimulation = (rows: any[]) => rows.reduce((totals, row) => ({
@@ -827,20 +716,13 @@ export class ChargesReportsService {
         const monthlyInterestSimulation = readSimulation(monthlyInterestSimulationRes.rows);
         const yearlyInterestSimulation = readSimulation(yearlyInterestSimulationRes.rows);
 
-        // Build projected = billed_to_date - collected_prior (per type)
-        const billedMap: Record<string, number> = {};
-        for (const row of billedRes.rows) {
-            billedMap[row.type] = Number(row.total_billed || 0);
-        }
-        const priorMap: Record<string, number> = {};
-        for (const row of priorRes.rows) {
-            priorMap[row.type] = Number(row.total_collected_prior || 0);
-        }
-        // Compute projected for each type that has been billed
-        const allTypes = new Set([...Object.keys(billedMap), ...Object.keys(priorMap)]);
-        const projected = Array.from(allTypes).map(type => ({
-            type,
-            total_projected: String(Math.max(0, (billedMap[type] || 0) - (priorMap[type] || 0)))
+        const projected = expectedRes.rows.map(row => ({
+            type: row.type,
+            total_projected: String(row.current_expected || 0),
+        }));
+        const overdue = expectedRes.rows.map(row => ({
+            type: row.type,
+            total_overdue: String(row.overdue || 0),
         }));
 
         const collected = collectedRes.rows;
@@ -864,7 +746,19 @@ export class ChargesReportsService {
 
         return {
             projected,
+            overdue,
             collected,
+            settled: monthlySettledRes.rows,
+            internalTransfers: {
+                count: Number(transferSummaryRes.rows[0]?.count || 0),
+                total: Number(transferSummaryRes.rows[0]?.total || 0),
+            },
+            cashReconciliation: {
+                voucherCount: Number(cashReconciliationRes.rows[0]?.voucher_count || 0),
+                voucherTotal: Number(cashReconciliationRes.rows[0]?.voucher_total || 0),
+                assignedTotal: Number(cashReconciliationRes.rows[0]?.assigned_total || 0),
+                mismatchedCount: Number(cashReconciliationRes.rows[0]?.mismatched_count || 0),
+            },
             global: {
                 availableLiquidity,
                 physicalCash,
@@ -876,6 +770,7 @@ export class ChargesReportsService {
                 monthlyLiquidityNet,
             },
             yearlyBreakdown: yearlyRes.rows,
+            yearlySettled: yearlySettledRes.rows,
             yearlyBilled: yearlyBilledRes.rows,
             interestSimulation: { monthly: monthlyInterestSimulation, yearly: yearlyInterestSimulation },
         };
@@ -941,8 +836,8 @@ export class ChargesReportsService {
                 -- Traspasos internos (liquidación de ahorro) que saldaron directamente un
                 -- cargo loan_interest: 100% interés, sin partir (igual que
                 -- interest_charge_payments), restando la multa incluida en el traspaso
-                -- (fine_amount) -- esa parte no es interés generado, es una penalización
-                -- (ver el mismo criterio en getMonthlyMetrics/getGlobalCollections). Solo
+                -- (fine_amount) -- esa parte no es interés generado, es una penalización.
+                -- Es interés liquidado para distribución, NO ingreso nuevo de caja. Solo
                 -- cubre el tipo loan_interest ya propio (post "Valores Independientes") --
                 -- un loan_payment histórico combinado pagado vía traspaso es un caso
                 -- residual no cubierto aquí, igual que en el resto de este método.
