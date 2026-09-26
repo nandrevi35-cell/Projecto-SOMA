@@ -497,6 +497,18 @@ export class ChargesReportsService {
             WHERE group_id = $1 AND date <= $2
         `;
 
+        // Entregas de cierre: son salidas de caja, no restas de los cobros históricos.
+        // Una reversión restaura caja EN SU FECHA, sin borrar retrospectivamente
+        // la salida del mes en que ocurrió la entrega original.
+        const closeoutPayoutsQuery = `
+            SELECT COALESCE(SUM(amount) FILTER (WHERE paid_at <= $2), 0)
+                     - COALESCE(SUM(amount) FILTER (WHERE reversed_at <= $2), 0) AS all_time,
+                   COALESCE(SUM(amount) FILTER (WHERE paid_at >= $3 AND paid_at <= $2), 0)
+                     - COALESCE(SUM(amount) FILTER (WHERE reversed_at >= $3 AND reversed_at <= $2), 0) AS monthly
+            FROM annual_closeout_payouts
+            WHERE group_id = $1
+        `;
+
         // Movimientos de liquidez de ESTE mes (período de origen): un ingreso suma completo,
         // un egreso resta su monto completo desde que se registra (se reserva de inmediato).
         const monthlyLiquidityMovementsQuery = `
@@ -688,7 +700,7 @@ export class ChargesReportsService {
             GROUP BY target
         `;
 
-        const [expectedRes, collectedRes, globalCollRes, transferSummaryRes, cashReconciliationRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, globalMovementsRes, monthlyInterestSimulationRes, yearlyInterestSimulationRes, monthlySettledRes, yearlySettledRes] = await Promise.all([
+        const [expectedRes, collectedRes, globalCollRes, transferSummaryRes, cashReconciliationRes, globalDisbursedRes, monthlyDisbursedRes, globalRemainingRes, yearlyRes, yearlyBilledRes, totalInvestedRes, monthlyLiquidityRes, monthlyLiquidityPaymentsRes, globalMovementsRes, monthlyInterestSimulationRes, yearlyInterestSimulationRes, monthlySettledRes, yearlySettledRes, closeoutPayoutsRes] = await Promise.all([
             this.db.query(monthlyExpectedQuery, [groupId, month, startDate]),
             this.db.query(collectedQuery, [groupId, startDate, endDate]),
             this.db.query(globalCollectedQuery, [groupId, endDate]),
@@ -707,6 +719,7 @@ export class ChargesReportsService {
             this.db.query(interestSimulationByTargetQuery, [groupId, yearStart, yearEnd]),
             this.db.query(settledQuery, [groupId, startDate, endDate]),
             this.db.query(settledQuery, [groupId, yearStart, yearEnd]),
+            this.db.query(closeoutPayoutsQuery, [groupId, endDate, startDate]),
         ]);
 
         const readSimulation = (rows: any[]) => rows.reduce((totals, row) => ({
@@ -737,10 +750,12 @@ export class ChargesReportsService {
         const monthlyLiquidityPaid = Number(monthlyLiquidityPaymentsRes.rows[0].total_paid || 0);
         const monthlyLiquidityNet = monthlyLiquidityIn - monthlyLiquidityOut + monthlyLiquidityPaid;
         const movementsNet = Number(globalMovementsRes.rows[0].movements_net || 0);
+        const closeoutPayoutsAllTime = Number(closeoutPayoutsRes.rows[0]?.all_time || 0);
+        const closeoutPayoutsMonthly = Number(closeoutPayoutsRes.rows[0]?.monthly || 0);
         // Efectivo físico en caja = recaudado − prestado − invertido en actividades + neto de
         // movimientos no oficiales (in/out del modal de Reportes). Es el "capital disponible"
         // real para prestar o invertir hoy (no incluye lo que aún deben los socios).
-        const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested + movementsNet);
+        const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested + movementsNet - closeoutPayoutsAllTime);
         // Patrimonio total = efectivo + saldo pendiente de préstamos (dinero que retornará).
         const availableLiquidity = physicalCash + remainingBalance;
 
@@ -768,6 +783,8 @@ export class ChargesReportsService {
                 monthlyDisbursed,
                 remainingBalance,
                 monthlyLiquidityNet,
+                closeoutPayoutsAllTime,
+                closeoutPayoutsMonthly,
             },
             yearlyBreakdown: yearlyRes.rows,
             yearlySettled: yearlySettledRes.rows,

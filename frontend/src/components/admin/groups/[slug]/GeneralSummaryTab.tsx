@@ -36,6 +36,7 @@ interface MonthlyMetrics {
         monthlyDisbursed: number;
         remainingBalance: number;
         monthlyLiquidityNet: number;
+        closeoutPayoutsMonthly?: number;
     };
     yearlyBreakdown: { type: string; total: string; total_fines: string }[];
     yearlySettled: { type: string; total_settled: string; total_fines: string }[];
@@ -92,7 +93,11 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
             }
         };
         window.addEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
-        return () => window.removeEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
+        window.addEventListener('annual-closeout-payouts-changed', handleInterestSimulationChange);
+        return () => {
+            window.removeEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
+            window.removeEventListener('annual-closeout-payouts-changed', handleInterestSimulationChange);
+        };
     }, [groupId]);
 
     const computeMonthlyNet = (data: MonthlyMetrics) => {
@@ -103,7 +108,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
 
         const disbursed = data.global?.monthlyDisbursed || 0;
         const liquidityNet = data.global?.monthlyLiquidityNet || 0;
-        return totalCollectedLocal - disbursed + liquidityNet;
+        return totalCollectedLocal - disbursed + liquidityNet - (data.global?.closeoutPayoutsMonthly || 0);
     };
 
     // Arrastre: suma neta desde Enero hasta el mes anterior (mismo año)
@@ -135,7 +140,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
         return () => {
             cancelled = true;
         };
-    }, [groupId, selectedYear, selectedMonthIndex]);
+    }, [groupId, selectedYear, selectedMonthIndex, metricsRefreshKey]);
 
     const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -198,6 +203,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const monthlyDisbursed = metrics?.global.monthlyDisbursed || 0;
     const remainingBalance = metrics?.global.remainingBalance || 0;
     const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
+    const monthlyCloseoutPayouts = metrics?.global.closeoutPayoutsMonthly || 0;
 
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj + multasCongeladas.proj + otros.proj;
     const totalCashAssigned = cuotas.cash + agasajos.cash + capital.cash + interes.cash + gestion.cash + cashFines + otros.cash;
@@ -206,7 +212,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const cashReconciliation = metrics?.cashReconciliation;
     const monthlyCash = cashReconciliation?.voucherTotal ?? totalCashAssigned;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCoveredMonth / totalProjectedMonth) * 100, 100) : 0;
-    const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet;
+    const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet - monthlyCloseoutPayouts;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
     const CompactMetric = ({ icon: Icon, label, proj, coll, cash, settled, color, paidOff, paidOffAmount, onClick, simulation, showBreakdown = true }: {
@@ -318,7 +324,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                             {(isLoading || carryoverPrevMonth === null) ? '...' : fmt(availableCapital)}
                         </p>
                         <p className="text-[10px] font-medium text-slate-400 mt-1">
-                            Arrastre: {(carryoverPrevMonth === null) ? '...' : fmt(carryoverPrevMonth)} + (Ingresos {MONTH_NAMES[selectedDate.getMonth()]} − Admin − Préstamos − Movimientos del mes)
+                            Arrastre: {(carryoverPrevMonth === null) ? '...' : fmt(carryoverPrevMonth)} + (Ingresos {MONTH_NAMES[selectedDate.getMonth()]} − Admin − Préstamos − Movimientos − Devoluciones)
                         </p>
                         <div className="mt-3 flex items-center gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/card:opacity-100">
                             <span className="text-[9px] font-black text-emerald-400 uppercase tracking-widest">Ver detalle y ajustes</span>

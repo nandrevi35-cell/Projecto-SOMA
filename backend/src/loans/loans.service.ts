@@ -403,23 +403,31 @@ export class LoansService {
             WHERE group_id = $1
         `;
 
-        const [chargesRes, loansRes, investedRes, movementsRes] = await Promise.all([
+        const closeoutPayoutsQuery = `
+            SELECT COALESCE(SUM(amount), 0) AS total
+            FROM annual_closeout_payouts
+            WHERE group_id = $1 AND reversed_at IS NULL
+        `;
+
+        const [chargesRes, loansRes, investedRes, movementsRes, payoutsRes] = await Promise.all([
             this.db.query(chargesQuery, [groupId]),
             this.db.query(loansQuery, [groupId]),
             this.db.query(investedQuery, [groupId]),
-            this.db.query(movementsQuery, [groupId])
+            this.db.query(movementsQuery, [groupId]),
+            this.db.query(closeoutPayoutsQuery, [groupId]),
         ]);
 
         const totalCollected = Number(chargesRes.rows[0].total_collected || 0);
         const totalLent = Number(loansRes.rows[0].total_lent || 0);
         const totalInvested = Number(investedRes.rows[0].total_invested || 0);
         const movementsNet = Number(movementsRes.rows[0].movements_net || 0);
+        const totalPayouts = Number(payoutsRes.rows[0].total || 0);
 
         // Efectivo disponible en caja (physicalCash), misma fórmula que getMonthlyMetrics.
         return {
             totalPaid: totalCollected,
             totalApproved: totalLent,
-            availableLiquidity: Math.max(0, totalCollected - totalLent - totalInvested + movementsNet)
+            availableLiquidity: Math.max(0, totalCollected - totalLent - totalInvested + movementsNet - totalPayouts)
         };
     }
 

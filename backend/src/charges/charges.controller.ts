@@ -3,11 +3,12 @@ import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
 import { ChargesMigrationsService } from './charges-migrations.service';
 import { ChargesSuspensionService } from './charges-suspension.service';
+import { AnnualCloseoutService } from './annual-closeout.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, CreateInterestSimulationAdjustmentDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -16,6 +17,7 @@ export class ChargesController {
         private readonly reportsService: ChargesReportsService,
         private readonly migrationsService: ChargesMigrationsService,
         private readonly suspensionService: ChargesSuspensionService,
+        private readonly closeoutService: AnnualCloseoutService,
     ) { }
 
     @Public()
@@ -75,6 +77,36 @@ export class ChargesController {
     @Get('group/:groupId/distribution/:year')
     getInterestDistribution(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.reportsService.getInterestDistribution(groupId, Number(year));
+    }
+
+    @Roles('admin')
+    @Get('group/:groupId/closeout/:year')
+    getAnnualCloseout(@Param('groupId') groupId: string, @Param('year') year: string) {
+        return this.closeoutService.getPreview(groupId, Number(year));
+    }
+
+    @Roles('admin')
+    @Patch('group/:groupId/closeout/:year/agasajo')
+    setCloseoutAgasajo(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: SetCloseoutAgasajoDto, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.setAgasajoMode(groupId, Number(year), body.mode, body.userIds, actor.sub);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/closeout/:year/freeze')
+    freezeAnnualCloseout(@Param('groupId') groupId: string, @Param('year') year: string, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.freeze(groupId, Number(year), actor.sub);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/closeout/:year/payouts')
+    recordAnnualPayout(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: RecordCloseoutPayoutDto, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.recordPayout(groupId, Number(year), body, actor.sub);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/closeout/:year/payouts/:payoutId/reverse')
+    reverseAnnualPayout(@Param('groupId') groupId: string, @Param('year') year: string, @Param('payoutId') payoutId: string, @Body() body: ReverseCloseoutPayoutDto, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.reversePayout(groupId, Number(year), payoutId, body.reason, body.cashRestored, actor.sub);
     }
 
     @Roles('admin')
