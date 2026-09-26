@@ -16,6 +16,9 @@ export interface PhoneMatch {
     // podrían también estar cubiertos por este comprobante (decisión de asignación,
     // no de esta fase: acá solo se informa quién más podría estar involucrado).
     dependentUserIds: string[];
+    // Solo vínculos family_head_id reales. Compartir teléfono no autoriza inferir
+    // que el sobrante de un pago corresponde a esa otra persona.
+    formalDependentUserIds: string[];
     // Igual que dependentUserIds pero con el nombre -- lo necesita quien quiera cruzar
     // el texto del comprobante (caption/mensaje posterior) contra los nombres de los
     // dependientes, ver dependent-mention.ts.
@@ -83,6 +86,7 @@ export class PhoneResolutionService {
                 [primaryRow.group_id, primaryRow.user_id],
             );
             const dependents: DependentMatch[] = dependentsRes.rows.map((d: any) => ({ userId: d.user_id, firstName: d.first_name }));
+            const formalDependentUserIds = dependents.map((d) => d.userId);
 
             // Cubre también al resto de personas que comparten este teléfono en el
             // mismo grupo pero que la consulta anterior no capturó (ej. no apuntan
@@ -119,6 +123,7 @@ export class PhoneResolutionService {
                 lastName: primaryRow.second_name,
                 familyHeadId: primaryRow.family_head_id,
                 dependentUserIds: dependents.map((d) => d.userId),
+                formalDependentUserIds,
                 dependents,
             });
         }

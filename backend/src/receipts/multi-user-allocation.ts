@@ -1,4 +1,5 @@
-import { AllocationService, AllocationResult } from '../charges/allocation.service';
+import { AllocationService, AllocationResult, MultiUserAllocationResult } from '../charges/allocation.service';
+import type { PoolClient } from 'pg';
 import { roundCents } from '../charges/charges.service';
 import { DependentMatch } from './phone-resolution.service';
 import { findMentionedDependents } from './dependent-mention';
@@ -7,6 +8,45 @@ import { parsePaymentTextHints } from './payment-text-hints';
 export interface MultiUserAllocationOutcome {
     allocationResult: AllocationResult;
     candidateUserIds: string[];
+    typeFilterByUser?: Record<string, string[]>;
+    familyResidualDependentIds?: string[];
+}
+
+// Prioridad familiar explícita: primero se cubren TODOS los cargos vigentes del
+// remitente (nunca sus meses futuros); solo el excedente se intenta encajar en
+// cargos vigentes de dependientes formalmente vinculados. Si la porción familiar
+// admite varias distribuciones, no autoriza autoaplicación.
+export async function buildFamilyResidualAllocation(
+    allocation: AllocationService,
+    senderUserId: string,
+    dependentUserIds: string[],
+    groupId: string,
+    amount: number,
+    now: Date = new Date(),
+    client?: PoolClient,
+): Promise<MultiUserAllocationResult> {
+    const none = (): MultiUserAllocationResult => ({
+        allocations: [], leftoverAmount: roundCents(amount), fullyCoveredChargeIds: [],
+        partiallyCoveredChargeId: null, strategy: 'none',
+    });
+    if (dependentUserIds.length === 0) return none();
+    const own = await allocation.buildAllocation(senderUserId, groupId, amount, now, client);
+    if (own.leftoverAmount <= 0.005 || own.partiallyCoveredChargeId) return none();
+    const family = await allocation.buildAllocationForCandidates(
+        dependentUserIds, groupId, own.leftoverAmount, now, client,
+    );
+    if (family.strategy !== 'exact_match' || family.ambiguousExactMatch) return none();
+    return {
+        allocations: [
+            ...own.allocations.map((item) => ({ ...item, userId: senderUserId })),
+            ...family.allocations,
+        ],
+        leftoverAmount: 0,
+        fullyCoveredChargeIds: [...own.fullyCoveredChargeIds, ...family.fullyCoveredChargeIds],
+        partiallyCoveredChargeId: null,
+        strategy: 'exact_match',
+        ambiguousExactMatch: false,
+    };
 }
 
 // Se llama cuando el pago propio del remitente NO calzó exacto y tiene dependientes a
@@ -31,6 +71,8 @@ export async function resolveMultiUserAllocation(
     amount: number,
     dependents: DependentMatch[],
     contextText: string,
+    formalDependentUserIds: string[] = [],
+    ownAllocation?: AllocationResult,
 ): Promise<MultiUserAllocationOutcome> {
     const hints = parsePaymentTextHints(contextText, senderUserId, dependents);
 
@@ -66,12 +108,35 @@ export async function resolveMultiUserAllocation(
                 candidateUserIds, groupId, amount, new Date(), undefined, typeFilterByUser,
             );
             if (typeResult.strategy === 'exact_match') {
-                return { allocationResult: typeResult, candidateUserIds };
+                return { allocationResult: typeResult, candidateUserIds, typeFilterByUser };
             }
         }
     }
 
     const mentioned = findMentionedDependents(contextText, dependents);
+    // Sin una mención de otra persona y con un sobrante propio, la inferencia
+    // natural es saldo familiar actual, no anticipo personal. Solo vínculos
+    // formales; los teléfonos compartidos por sí solos no bastan.
+    if (mentioned.length === 0) {
+        if (formalDependentUserIds.length > 0) {
+            const familyResidual = await buildFamilyResidualAllocation(
+                allocation, senderUserId, formalDependentUserIds, groupId, amount,
+            );
+            if (familyResidual.strategy === 'exact_match') {
+                return {
+                    allocationResult: familyResidual,
+                    candidateUserIds: [senderUserId, ...formalDependentUserIds],
+                    familyResidualDependentIds: formalDependentUserIds,
+                };
+            }
+        }
+        // Si el excedente no encaja de forma única, o solo comparten teléfono,
+        // NO escoger otra combinación que sacrifique cargos vigentes del líder.
+        return {
+            allocationResult: ownAllocation ?? await allocation.buildAllocation(senderUserId, groupId, amount),
+            candidateUserIds: [senderUserId],
+        };
+    }
     const dependentUserIds = (mentioned.length > 0 ? mentioned : dependents).map((d) => d.userId);
     const candidateUserIds = [senderUserId, ...dependentUserIds];
     const fallbackResult = await allocation.buildAllocationForCandidates(candidateUserIds, groupId, amount);

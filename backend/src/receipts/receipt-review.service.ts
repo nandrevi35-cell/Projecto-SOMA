@@ -6,8 +6,11 @@ import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
 import { PhoneResolutionService } from './phone-resolution.service';
 import { getContextText } from './context-text';
 import { resolveMultiUserAllocation } from './multi-user-allocation';
+import { buildFamilyResidualAllocation } from './multi-user-allocation';
+import { roundCents } from '../charges/charges.service';
 import { looksLikeOwnDestination } from './payment-direction';
 import { diagnoseReceipt } from './receipt-diagnosis';
+import { resolveOwnTypeHint } from './single-user-intent';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -34,6 +37,7 @@ export interface PendingReceiptDetail {
         strategy: string;
         allocations: Array<{ chargeId: string; amount: number; fine: number }>;
         leftoverAmount: number;
+        familyBreakdown?: { leaderCurrent: number; familyCurrent: number; unassigned: number };
     };
 }
 
@@ -91,7 +95,7 @@ export class ReceiptReviewService {
     // la lista.
     async getPendingForMember(groupId: string, userId: string): Promise<PendingReceiptDetail[]> {
         const res = await this.db.query(
-            `SELECT d.raw_ocr_text, i.id AS intake_id, i.image_path
+            `SELECT d.raw_ocr_text, i.id AS intake_id, i.image_path, i.phone
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.matched_user_id = $2
@@ -116,9 +120,30 @@ export class ReceiptReviewService {
         // origin/destination name/account), y así se evita duplicar el almacenamiento.
         const parsed = parseReceiptText(row.raw_ocr_text || '');
 
-        const allocationResult = parsed.amount !== undefined
+        const ownAllocation = parsed.amount !== undefined
             ? await this.allocation.buildAllocation(userId, groupId, parsed.amount)
             : { strategy: 'none' as const, allocations: [], leftoverAmount: 0, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null };
+        let allocationResult = ownAllocation;
+        let familyBreakdown: PendingReceiptDetail['allocation']['familyBreakdown'];
+        if (parsed.amount !== undefined && ownAllocation.leftoverAmount > 0.005 && row.phone) {
+            const matches = await this.phoneResolution.findByPhone(row.phone);
+            const match = matches.find((item) => item.userId === userId && item.groupId === groupId);
+            const formalIds = match?.formalDependentUserIds || [];
+            if (formalIds.length > 0) {
+                const family = await buildFamilyResidualAllocation(
+                    this.allocation, userId, formalIds, groupId, parsed.amount,
+                );
+                if (family.strategy === 'exact_match') allocationResult = family;
+                // amount ya incluye la multa; sumarla otra vez inflaría el desglose.
+                const leaderCurrent = roundCents(ownAllocation.allocations.reduce((sum, item) => sum + item.amount, 0));
+                const familyCurrent = family.strategy === 'exact_match' ? roundCents(ownAllocation.leftoverAmount) : 0;
+                familyBreakdown = {
+                    leaderCurrent,
+                    familyCurrent,
+                    unassigned: roundCents(parsed.amount - leaderCurrent - familyCurrent),
+                };
+            }
+        }
 
         return {
             intakeId: row.intake_id,
@@ -137,6 +162,7 @@ export class ReceiptReviewService {
                 strategy: allocationResult.strategy,
                 allocations: allocationResult.allocations,
                 leftoverAmount: allocationResult.leftoverAmount,
+                ...(familyBreakdown ? { familyBreakdown } : {}),
             },
         };
     }
@@ -405,18 +431,32 @@ export class ReceiptReviewService {
         // orden de prioridad de las pistas de texto (caption o mensaje aparte).
         let allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount);
         let candidateUserIds = [userId];
+        let typeFilterByUser: Record<string, string[]> | undefined;
+        let familyResidualDependentIds: string[] | undefined;
+        const match = phoneMatches.find((m) => m.groupId === groupId);
+        const dependents = match?.dependents || [];
+        const needsContext = dependents.length > 0 || allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch;
+        const contextText = needsContext ? await getContextText(this.db, phone, receivedAt, caption) : '';
 
-        if (allocationResult.strategy !== 'exact_match') {
-            const match = phoneMatches.find((m) => m.groupId === groupId);
-            const dependents = match?.dependents || [];
+        if (allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch) {
+            const ownIntent = await resolveOwnTypeHint(this.allocation, userId, groupId, parsed.amount, contextText);
+            if (ownIntent) {
+                allocationResult = ownIntent.allocationResult;
+                typeFilterByUser = ownIntent.typeFilterByUser;
+            }
+        }
+
+        if (allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch) {
             if (dependents.length > 0) {
-                const contextText = await getContextText(this.db, phone, receivedAt, caption);
                 const outcome = await resolveMultiUserAllocation(
                     this.allocation, userId, groupId, parsed.amount, dependents, contextText,
+                    match?.formalDependentUserIds || [], allocationResult,
                 );
-                if (outcome.allocationResult.strategy === 'exact_match') {
+                if (outcome.allocationResult.strategy === 'exact_match' && !outcome.allocationResult.ambiguousExactMatch) {
                     allocationResult = outcome.allocationResult;
                     candidateUserIds = outcome.candidateUserIds;
+                    typeFilterByUser = outcome.typeFilterByUser;
+                    familyResidualDependentIds = outcome.familyResidualDependentIds;
                 }
             }
         }
@@ -425,6 +465,8 @@ export class ReceiptReviewService {
             intakeId,
             userId,
             candidateUserIds,
+            typeFilterByUser,
+            familyResidualDependentIds,
             groupId,
             amount: parsed.amount,
             transactionId: parsed.transactionId || undefined,

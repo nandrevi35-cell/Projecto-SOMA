@@ -16,6 +16,9 @@ export type AllocationStrategy = 'exact_match' | 'sequential_fill' | 'none';
 
 export interface AllocationResult {
     allocations: ChargeAllocation[];
+    // Una suma exacta puede cubrir distintos cargos. No se autoaplica cuando
+    // existen dos interpretaciones monetarias diferentes para el mismo importe.
+    ambiguousExactMatch?: boolean;
     // Sobra del comprobante que no alcanzó para cubrir ningún cargo más (ej. pagó de más,
     // o ya no tiene cargos pendientes en este grupo). Nunca se inventa a qué aplicarlo.
     leftoverAmount: number;
@@ -35,6 +38,7 @@ export interface MultiUserChargeAllocation extends ChargeAllocation {
 
 export interface MultiUserAllocationResult {
     allocations: MultiUserChargeAllocation[];
+    ambiguousExactMatch?: boolean;
     leftoverAmount: number;
     fullyCoveredChargeIds: string[];
     // Nunca deja un cargo en partial entre distintos usuarios (ver buildAllocationForCandidates).
@@ -121,21 +125,25 @@ export class AllocationService {
         // pagado exacto y dejándolo en partial, generando una multa espuria). Un pago
         // parcial nunca es preferible a uno exacto si existe la combinación.
         if (exactMatchCandidates.length > 0 && exactMatchCandidates.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH) {
-            const baseSubset = findBestExactSubset(exactMatchCandidates, targetCents, 'base');
-            if (baseSubset) {
+            const baseSearch = findBestExactSubset(exactMatchCandidates, targetCents, 'base');
+            if (baseSearch.best) {
+                const totalSearch = findBestExactSubset(exactMatchCandidates, targetCents, 'total');
+                const baseSubset = baseSearch.best;
                 const allocations = baseSubset.map((charge) => this.toFullyCoveredAllocation(charge, false));
                 return {
                     allocations,
+                    ambiguousExactMatch: hasDistinctExactAlternatives(baseSearch, totalSearch),
                     leftoverAmount: 0,
                     fullyCoveredChargeIds: baseSubset.map((c) => c.id),
                     partiallyCoveredChargeId: null,
                     strategy: 'exact_match',
                 };
             }
-            const totalSubset = findBestExactSubset(exactMatchCandidates, targetCents, 'total');
-            if (totalSubset) {
+            const totalSearch = findBestExactSubset(exactMatchCandidates, targetCents, 'total');
+            if (totalSearch.best) {
+                const totalSubset = totalSearch.best;
                 const allocations = totalSubset.map((charge) => this.toFullyCoveredAllocation(charge, true));
-                return { allocations, leftoverAmount: 0, fullyCoveredChargeIds: totalSubset.map((c) => c.id), partiallyCoveredChargeId: null, strategy: 'exact_match' };
+                return { allocations, ambiguousExactMatch: totalSearch.ambiguous, leftoverAmount: 0, fullyCoveredChargeIds: totalSubset.map((c) => c.id), partiallyCoveredChargeId: null, strategy: 'exact_match' };
             }
         }
 
@@ -221,15 +229,35 @@ export class AllocationService {
         const currentPeriodKey = ecuadorPeriodKey(now);
         const exactMatchCandidates = outstandingCharges.filter((c) => periodKeyOf(c.due_date) <= currentPeriodKey);
 
+        // Un líder puede pagar de una vez TODOS los cargos vigentes de muchos
+        // familiares. Aunque haya >20 cargos, esa suma es única si todos tienen
+        // base positiva y ninguna multa pendiente; no hace falta enumerar 2^n
+        // subconjuntos ni tocar meses futuros del líder.
+        if (exactMatchCandidates.length > MAX_CHARGES_FOR_EXACT_MATCH_SEARCH
+            && exactMatchCandidates.every((c) => c.baseOutstandingCents > 0 && c.fineOutstandingCents === 0)
+            && exactMatchCandidates.reduce((sum, c) => sum + c.baseOutstandingCents, 0) === targetCents) {
+            return {
+                allocations: exactMatchCandidates.map((c) => ({
+                    userId: c.userId, ...this.toFullyCoveredAllocation(c, false),
+                })),
+                leftoverAmount: 0,
+                fullyCoveredChargeIds: exactMatchCandidates.map((c) => c.id),
+                partiallyCoveredChargeId: null,
+                strategy: 'exact_match',
+                ambiguousExactMatch: false,
+            };
+        }
+
         if (
             targetCents > 0 &&
             exactMatchCandidates.length > 0 &&
             exactMatchCandidates.length <= MAX_CHARGES_FOR_EXACT_MATCH_SEARCH
         ) {
-            const baseSubset = findBestExactSubset(exactMatchCandidates, targetCents, 'base');
-            const exactSubset = baseSubset || findBestExactSubset(exactMatchCandidates, targetCents, 'total');
+            const baseSearch = findBestExactSubset(exactMatchCandidates, targetCents, 'base');
+            const totalSearch = findBestExactSubset(exactMatchCandidates, targetCents, 'total');
+            const exactSubset = baseSearch.best || totalSearch.best;
             if (exactSubset) {
-                const includeFine = !baseSubset;
+                const includeFine = !baseSearch.best;
                 // fine: 0 -- mismo motivo que toFullyCoveredAllocation: el objetivo de
                 // la búsqueda exacta es siempre la base sola, la multa nunca fue parte
                 // del comprobante aunque el cargo quede 'paid'.
@@ -239,6 +267,7 @@ export class AllocationService {
                 }));
                 return {
                     allocations,
+                    ambiguousExactMatch: hasDistinctExactAlternatives(baseSearch, totalSearch),
                     leftoverAmount: 0,
                     fullyCoveredChargeIds: exactSubset.map((c) => c.id),
                     partiallyCoveredChargeId: null,
@@ -270,7 +299,7 @@ export class AllocationService {
 
         for (const hint of hints) {
             const result = await this.buildAllocation(hint.userId, groupId, hint.amount, now, client);
-            if (result.strategy !== 'exact_match') {
+            if (result.strategy !== 'exact_match' || result.ambiguousExactMatch) {
                 return { allocations: [], leftoverAmount: roundCents(hints.reduce((s, h) => s + h.amount, 0)), fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' };
             }
             for (const a of result.allocations) {
@@ -333,22 +362,47 @@ export class AllocationService {
     }
 }
 
-// Backtracking simple sobre los cargos pendientes (ya ordenados por due_date ascendente)
-// buscando un subconjunto cuya suma en centavos sea exactamente el monto del
-// comprobante. Con pocos cargos pendientes (el caso normal) es prácticamente
-// instantáneo. Si hay más de una combinación posible, se prefiere la que: (1) cubre más
-// cargos ya vencidos (protege primero lo que ya genera o va a generar multa), (2) cubre
-// más cargos en total, (3) tiene la fecha de vencimiento promedio más antigua.
+// Busca subconjuntos que sumen exactamente el comprobante. La prioridad (vencidos,
+// cantidad, fecha) solo ordena la PROPUESTA visible; no convierte varias soluciones
+// distintas en una autorización para aplicar dinero sin aclaración del socio.
+interface ExactSubsetSearch {
+    best: OutstandingCharge[] | null;
+    ambiguous: boolean;
+    // Two distinct fingerprints suffice to prove ambiguity; no need to retain
+    // every subset, which can be combinatorial for repeated charge amounts.
+    fingerprints: string[];
+}
+
+function hasDistinctExactAlternatives(base: ExactSubsetSearch, total: ExactSubsetSearch): boolean {
+    return new Set([...base.fingerprints, ...total.fingerprints]).size > 1;
+}
+
+function compareExactSubsets(a: OutstandingCharge[], b: OutstandingCharge[]): number {
+    const overdueA = a.filter((c) => c.overdue).length;
+    const overdueB = b.filter((c) => c.overdue).length;
+    if (overdueA !== overdueB) return overdueB - overdueA;
+    if (a.length !== b.length) return b.length - a.length;
+    const avgDateA = a.reduce((sum, c) => sum + new Date(c.due_date).getTime(), 0) / a.length;
+    const avgDateB = b.reduce((sum, c) => sum + new Date(c.due_date).getTime(), 0) / b.length;
+    return avgDateA - avgDateB;
+}
+
 function findBestExactSubset(
     charges: OutstandingCharge[], targetCents: number, component: 'base' | 'total',
-): OutstandingCharge[] | null {
-    if (targetCents <= 0) return null;
+): ExactSubsetSearch {
+    if (targetCents <= 0) return { best: null, ambiguous: false, fingerprints: [] };
 
-    const solutions: OutstandingCharge[][] = [];
+    let best: OutstandingCharge[] | null = null;
+    const fingerprints = new Set<string>();
 
     function backtrack(index: number, remaining: number, current: OutstandingCharge[]) {
         if (remaining === 0 && current.length > 0) {
-            solutions.push([...current]);
+            if (!best || compareExactSubsets(current, best) < 0) best = [...current];
+            if (fingerprints.size < 2) {
+                fingerprints.add(current.map((charge) =>
+                    `${charge.id}:${component === 'total' ? charge.fineOutstandingCents : 0}`,
+                ).sort().join('|'));
+            }
             return;
         }
         if (index >= charges.length || remaining < 0) return;
@@ -364,19 +418,5 @@ function findBestExactSubset(
     }
 
     backtrack(0, targetCents, []);
-    if (solutions.length === 0) return null;
-
-    solutions.sort((a, b) => {
-        const overdueA = a.filter((c) => c.overdue).length;
-        const overdueB = b.filter((c) => c.overdue).length;
-        if (overdueA !== overdueB) return overdueB - overdueA;
-
-        if (a.length !== b.length) return b.length - a.length;
-
-        const avgDateA = a.reduce((sum, c) => sum + new Date(c.due_date).getTime(), 0) / a.length;
-        const avgDateB = b.reduce((sum, c) => sum + new Date(c.due_date).getTime(), 0) / b.length;
-        return avgDateA - avgDateB;
-    });
-
-    return solutions[0];
+    return { best, ambiguous: fingerprints.size > 1, fingerprints: [...fingerprints] };
 }

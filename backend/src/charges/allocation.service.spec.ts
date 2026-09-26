@@ -39,6 +39,19 @@ describe('AllocationService.buildAllocation', () => {
         expect(result.fullyCoveredChargeIds).toEqual(['charge-1']);
         expect(result.partiallyCoveredChargeId).toBeNull();
         expect(result.strategy).toBe('exact_match');
+        expect(result.ambiguousExactMatch).toBe(false);
+    });
+
+    it('marca como ambigua una suma exacta que podría pagar dos cargos distintos', async () => {
+        const db = makeDb([
+            charge({ id: 'cuota-julio', type: 'fee', amount: 20 }),
+            charge({ id: 'agasajo-julio', type: 'agasajo', amount: 20 }),
+        ]);
+        const result = await new AllocationService(db).buildAllocation('user-1', 'group-1', 20, NOW);
+
+        expect(result.strategy).toBe('exact_match');
+        expect(result.ambiguousExactMatch).toBe(true);
+        expect(result.allocations).toHaveLength(1); // propuesta visible, todavía no autorización para aplicarla
     });
 
     it('deja un cargo como parcialmente cubierto cuando el monto no alcanza y no hay combinación exacta', async () => {
@@ -326,6 +339,7 @@ describe('AllocationService.buildAllocationForCandidates', () => {
 
         expect(result.strategy).toBe('exact_match');
         expect(result.fullyCoveredChargeIds).toHaveLength(1);
+        expect(result.ambiguousExactMatch).toBe(true);
     });
 
     it('typeFilterByUser: restringe los cargos de un usuario al tipo mencionado en el texto (ej. "el préstamo es de Ismael")', async () => {
@@ -393,6 +407,18 @@ describe('AllocationService.buildAllocationFromExplicitAmounts', () => {
         });
         return { query } as any;
     }
+
+    it('no decide entre dos cargos del mismo socio solo porque se declaró su importe', async () => {
+        const db = makeDbFilteredByUser([
+            chargeFor('carolina', { id: 'cuota', type: 'fee', amount: 20 }),
+            chargeFor('carolina', { id: 'agasajo', type: 'agasajo', amount: 20 }),
+        ]);
+        const result = await new AllocationService(db).buildAllocationFromExplicitAmounts(
+            [{ userId: 'carolina', amount: 20 }], 'group-1', NOW,
+        );
+        expect(result.strategy).toBe('none');
+        expect(result.allocations).toEqual([]);
+    });
 
     it('si cada monto declarado calza exacto contra los cargos de esa persona, arma la asignación combinada', async () => {
         const db = makeDbFilteredByUser([

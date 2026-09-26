@@ -1,10 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { AutoApplyService } from './auto-apply.service';
 
-function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string }> = {}) {
+function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string; linkedUserIds: string[] }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
         if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
+        if (sql.includes('FROM group_members')) return Promise.resolve({ rows: (overrides.linkedUserIds ?? []).map((user_id) => ({ user_id })) });
         if (sql.includes('FROM vouchers') && sql.includes('transaction_id')) return Promise.resolve({ rows: overrides.duplicateVoucherId ? [{ id: overrides.duplicateVoucherId }] : [] });
         if (sql.includes('count(*)::int AS n FROM vouchers')) return Promise.resolve({ rows: [{ n: overrides.dailyCount ?? 0 }] });
         // Dedup de la alerta de duplicado (insertAdminAlert corre dentro de una transacción con lock).
@@ -142,6 +143,20 @@ describe('AutoApplyService.tryApply', () => {
 
         expect(result).toEqual({ applied: false, reason: 'strategy_not_exact_match' });
         expect(db.getClient).not.toHaveBeenCalled(); // ni siquiera abre transacción/lock
+    });
+
+    it('no aplica una suma exacta si existen dos destinos de cargos posibles', async () => {
+        const db = makeDb();
+        const charges = makeCharges();
+        const service = new AutoApplyService(db, makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+
+        const result = await service.tryApply(baseInput({
+            allocationResult: { ...baseInput().allocationResult, ambiguousExactMatch: true },
+        }));
+
+        expect(result).toEqual({ applied: false, reason: 'ambiguous_exact_match' });
+        expect(db.getClient).not.toHaveBeenCalled();
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
     });
 
     it('rechaza si no hay N° de comprobante', async () => {
@@ -329,6 +344,39 @@ describe('AutoApplyService.tryApply', () => {
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
     });
 
+    it('no sustituye silenciosamente los cargos elegidos si la relectura da otra suma exacta', async () => {
+        const db = makeDb();
+        const allocation = makeAllocation();
+        allocation.buildAllocation.mockResolvedValue({
+            ...baseInput().allocationResult,
+            allocations: [{ chargeId: 'charge-2', amount: 20, fine: 0 }],
+        });
+        const charges = makeCharges();
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+        expect(await service.tryApply(baseInput())).toEqual({ applied: false, reason: 'strategy_changed_on_recheck' });
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    });
+
+    it('revalida bajo lock el mismo filtro de concepto confirmado por el socio', async () => {
+        const db = makeDb();
+        const allocation = makeAllocation();
+        allocation.buildAllocationForCandidates.mockResolvedValue({
+            ...baseInput().allocationResult,
+            allocations: [{ chargeId: 'charge-1', userId: 'user-1', amount: 20, fine: 0 }],
+        });
+        const charges = makeCharges();
+        const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+        expect(await service.tryApply(baseInput({
+            typeFilterByUser: { 'user-1': ['fee'] },
+        }))).toEqual({ applied: true, voucherId: 'voucher-1' });
+        expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(
+            ['user-1'], 'group-1', 20, expect.any(Date), expect.anything(), { 'user-1': ['fee'] },
+        );
+        expect(allocation.buildAllocation).not.toHaveBeenCalled();
+    });
+
     it('si la relectura dentro del lock da un sequential_fill LIMPIO (leftover 0, sin cargo parcial), aplica igual que un exact_match', async () => {
         const db = makeDb();
         const allocation = makeAllocation('sequential_fill'); // makeAllocation ya deja leftover 0 y partiallyCoveredChargeId null por default
@@ -342,6 +390,59 @@ describe('AutoApplyService.tryApply', () => {
     });
 
     describe('comprobante que cubre a un dependiente además del remitente', () => {
+        it('revalida vínculo formal y desglose líder/familia bajo lock antes de aplicar', async () => {
+            const client = makeClient({ linkedUserIds: ['user-2'] });
+            const db = makeDb({ client });
+            const allocation = makeAllocation();
+            allocation.buildAllocation.mockResolvedValue({
+                allocations: [{ chargeId: 'charge-1', amount: 130, fine: 0 }],
+                leftoverAmount: 70, fullyCoveredChargeIds: ['charge-1'],
+                partiallyCoveredChargeId: null, strategy: 'sequential_fill',
+            });
+            allocation.buildAllocationForCandidates.mockResolvedValue({
+                allocations: [{ chargeId: 'charge-2', userId: 'user-2', amount: 70, fine: 0 }],
+                leftoverAmount: 0, fullyCoveredChargeIds: ['charge-2'],
+                partiallyCoveredChargeId: null, strategy: 'exact_match',
+            });
+            const charges = makeCharges();
+            const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+            const proposal = {
+                allocations: [
+                    { chargeId: 'charge-1', userId: 'user-1', amount: 130, fine: 0 },
+                    { chargeId: 'charge-2', userId: 'user-2', amount: 70, fine: 0 },
+                ],
+                leftoverAmount: 0, fullyCoveredChargeIds: ['charge-1', 'charge-2'],
+                partiallyCoveredChargeId: null, strategy: 'exact_match',
+            };
+
+            expect(await service.tryApply(baseInput({
+                amount: 200, candidateUserIds: ['user-1', 'user-2'],
+                familyResidualDependentIds: ['user-2'], allocationResult: proposal,
+            }))).toEqual({ applied: true, voucherId: 'voucher-1' });
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(
+                ['user-2'], 'group-1', 70, expect.any(Date), client,
+            );
+            expect(charges.applyVoucherWithClient).toHaveBeenCalledWith(client, expect.objectContaining({
+                charges: [{ id: 'charge-1', amount: 130, fine: 0 }, { id: 'charge-2', amount: 70, fine: 0 }],
+            }));
+        });
+
+        it('rechaza la propuesta si el dependiente dejó de estar formalmente vinculado', async () => {
+            const client = makeClient({ linkedUserIds: [] });
+            const db = makeDb({ client });
+            const allocation = makeAllocation();
+            const charges = makeCharges();
+            const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
+
+            const result = await service.tryApply(baseInput({
+                candidateUserIds: ['user-1', 'user-2'], familyResidualDependentIds: ['user-2'],
+            }));
+
+            expect(result).toEqual({ applied: false, reason: 'strategy_changed_on_recheck' });
+            expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+            expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        });
+
         it('toma el lock de cada candidato y releé con buildAllocationForCandidates dentro de la transacción', async () => {
             const db = makeDb();
             const allocation = makeAllocation();
@@ -350,11 +451,21 @@ describe('AutoApplyService.tryApply', () => {
             db.getClient = jest.fn().mockResolvedValue(client);
             const service = new AutoApplyService(db, allocation, charges, makeGroups(), makeNotificationQueue());
 
-            const result = await service.tryApply(baseInput({ candidateUserIds: ['user-1', 'user-2'], amount: 41 }));
+            const result = await service.tryApply(baseInput({
+                candidateUserIds: ['user-1', 'user-2'], amount: 41,
+                allocationResult: {
+                    allocations: [
+                        { chargeId: 'charge-1', userId: 'user-1', amount: 20.5, fine: 0 },
+                        { chargeId: 'charge-2', userId: 'user-2', amount: 20.5, fine: 0 },
+                    ],
+                    leftoverAmount: 0, fullyCoveredChargeIds: ['charge-1', 'charge-2'],
+                    partiallyCoveredChargeId: null, strategy: 'exact_match',
+                },
+            }));
 
             expect(result).toEqual({ applied: true, voucherId: 'voucher-1' });
             expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(
-                ['user-1', 'user-2'], 'group-1', 41, expect.any(Date), client,
+                ['user-1', 'user-2'], 'group-1', 41, expect.any(Date), client, undefined,
             );
             expect(allocation.buildAllocation).not.toHaveBeenCalled(); // el recheck usa la variante multi-usuario, no la de un solo usuario
             const lockCalls = client.query.mock.calls.filter(([sql]: [string]) => sql.includes('pg_advisory_xact_lock'));

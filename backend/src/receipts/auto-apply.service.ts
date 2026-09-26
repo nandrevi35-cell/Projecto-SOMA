@@ -6,9 +6,11 @@ import { GroupsService } from '../groups/groups.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildAdminReceiptAlertMessage } from '../messaging/message-catalog';
+import { buildFamilyResidualAllocation } from './multi-user-allocation';
 
 const REASON_LABELS: Record<string, string> = {
     strategy_not_exact_match: 'SOMA no pudo determinar una asignación inequívoca; el importe puede ser correcto',
+    ambiguous_exact_match: 'el importe coincide con más de una combinación de cargos; falta confirmar el destino',
     strategy_changed_on_recheck: 'los saldos cambiaron durante el proceso y la propuesta debe recalcularse',
     missing_transaction_id: 'SOMA no pudo identificar el N° de transacción; puede ser un formato no reconocido',
     missing_receipt_date: 'el sistema no pudo identificar la fecha impresa en el comprobante',
@@ -25,6 +27,12 @@ export interface AutoApplyInput {
     // [userId] -- se usa para releer la asignación con el MISMO criterio dentro del lock
     // (single-user vs. multi-user) y para tomar el advisory lock de cada uno.
     candidateUserIds?: string[];
+    // Filtro respaldado por una indicación explícita del socio; se debe aplicar
+    // tanto en la propuesta como en la relectura bajo lock.
+    typeFilterByUser?: Record<string, string[]>;
+    // Solo dependientes con family_head_id = userId; la relación se revalida
+    // transaccionalmente antes de escribir cualquier pago.
+    familyResidualDependentIds?: string[];
     groupId: string;
     amount: number;
     transactionId?: string;
@@ -61,11 +69,19 @@ const DATE_PROXIMITY_MONTHS = 1;
 // cargos completos entre julio y varios meses futuros, leftover $0.00) rechazado como
 // "no hay combinación exacta" cuando en realidad no había ninguna ambigüedad.
 function isUnambiguousMatch(result: AllocationResult): boolean {
+    if (result.ambiguousExactMatch) return false;
     if (result.strategy === 'exact_match') return true;
     return result.strategy === 'sequential_fill'
         && result.allocations.length > 0
         && result.partiallyCoveredChargeId === null
         && Math.abs(result.leftoverAmount) < 0.005;
+}
+
+function allocationFingerprint(result: AllocationResult): string {
+    return result.allocations
+        .map((a) => `${a.chargeId}:${Math.round(a.amount * 100)}:${Math.round(a.fine * 100)}`)
+        .sort()
+        .join('|');
 }
 
 // Autonomía real (Fase 8B): si un comprobante cumple TODOS los criterios concretos de
@@ -103,7 +119,7 @@ export class AutoApplyService {
         }
 
         if (!isUnambiguousMatch(input.allocationResult)) {
-            return this.reject(input, 'strategy_not_exact_match');
+            return this.reject(input, input.allocationResult.ambiguousExactMatch ? 'ambiguous_exact_match' : 'strategy_not_exact_match');
         }
         if (!input.receiptDate) {
             return this.reject(input, 'missing_receipt_date');
@@ -135,8 +151,22 @@ export class AutoApplyService {
             // comprobante casi simultáneo de cualquiera de ellos espera acá hasta que
             // este COMMIT/ROLLBACK, y recién ahí lee cargos ya actualizados. Sin esto,
             // ambos podrían decidir aplicar al mismo cargo con datos viejos.
-            for (const uid of candidateUserIds) {
+            for (const uid of [...new Set(candidateUserIds)].sort()) {
                 await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
+            }
+
+            if (input.familyResidualDependentIds?.length) {
+                const linked = await client.query(
+                    `SELECT user_id FROM group_members
+                     WHERE group_id = $1 AND family_head_id = $2
+                       AND user_id = ANY($3::uuid[])`,
+                    [input.groupId, input.userId, input.familyResidualDependentIds],
+                );
+                const expected = new Set(input.familyResidualDependentIds);
+                if (linked.rows.length !== expected.size || linked.rows.some((row: any) => !expected.has(row.user_id))) {
+                    await client.query('ROLLBACK');
+                    return this.reject(input, 'strategy_changed_on_recheck');
+                }
             }
 
             // La comprobación se repite con el lock tomado. Así, si dos mensajes con
@@ -167,15 +197,24 @@ export class AutoApplyService {
             // mientras tanto. Usa el mismo método (single vs. multi-usuario) que
             // produjo el exact_match original, para no rechazar de más un caso que
             // solo calzó al sumar los cargos de un dependiente.
-            const freshAllocation = candidateUserIds.length > 1
+            const freshAllocation = input.familyResidualDependentIds?.length
+                ? await buildFamilyResidualAllocation(
+                    this.allocation, input.userId, input.familyResidualDependentIds,
+                    input.groupId, input.amount, new Date(), client,
+                )
+                : candidateUserIds.length > 1 || input.typeFilterByUser
                 ? await this.allocation.buildAllocationForCandidates(
-                    candidateUserIds, input.groupId, input.amount, new Date(), client,
+                    candidateUserIds, input.groupId, input.amount, new Date(), client, input.typeFilterByUser,
                 )
                 : await this.allocation.buildAllocation(
                     input.userId, input.groupId, input.amount, new Date(), client,
                 );
 
             if (!isUnambiguousMatch(freshAllocation)) {
+                await client.query('ROLLBACK');
+                return this.reject(input, freshAllocation.ambiguousExactMatch ? 'ambiguous_exact_match' : 'strategy_changed_on_recheck');
+            }
+            if (allocationFingerprint(freshAllocation) !== allocationFingerprint(input.allocationResult)) {
                 await client.query('ROLLBACK');
                 return this.reject(input, 'strategy_changed_on_recheck');
             }
