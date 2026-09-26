@@ -25,7 +25,9 @@ type PayoutRow = {
   id: string;
   user_id: string;
   first_name: string | null;
+  middle_name: string | null;
   second_name: string | null;
+  second_last_name: string | null;
   amount: string;
   fee_amount: string;
   interest_amount: string;
@@ -169,7 +171,7 @@ export class AnnualCloseoutService {
         [groupId, year],
       ),
       this.db.query(
-        `SELECT p.*, u.first_name, u.second_name FROM annual_closeout_payouts p
+        `SELECT p.*, u.first_name, u.middle_name, u.second_name, u.second_last_name FROM annual_closeout_payouts p
          LEFT JOIN users u ON u.id = p.user_id
          WHERE p.group_id = $1 AND p.year = $2 ORDER BY p.paid_at DESC, p.created_at DESC`,
         [groupId, year],
@@ -230,7 +232,10 @@ export class AnnualCloseoutService {
       payouts: payoutRows.map((item) => ({
         id: item.id,
         userId: item.user_id,
-        fullName: [item.first_name, item.second_name].filter(Boolean).join(' '),
+        fullName: [
+          [item.second_name, item.second_last_name].filter(Boolean).join(' '),
+          [item.first_name, item.middle_name].filter(Boolean).join(' '),
+        ].filter(Boolean).join(' - '),
         amount: Number(item.amount),
         feeAmount: Number(item.fee_amount),
         interestAmount: Number(item.interest_amount),

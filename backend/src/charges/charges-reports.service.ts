@@ -800,11 +800,14 @@ export class ChargesReportsService {
         // 1. Get all group members with full name
         const membersQuery = `
             SELECT u.id, gm.status,
-                   TRIM(CONCAT(u.first_name, ' ', COALESCE(u.middle_name, ''), ' ', u.second_name, ' ', COALESCE(u.second_last_name, ''))) as full_name
+                   CONCAT_WS(' - ',
+                     NULLIF(TRIM(CONCAT_WS(' ', u.second_name, u.second_last_name)), ''),
+                     NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.middle_name)), '')
+                   ) as full_name
             FROM group_members gm
             JOIN users u ON gm.user_id = u.id
             WHERE gm.group_id = $1
-            ORDER BY u.first_name, u.second_name
+            ORDER BY u.second_name, u.second_last_name, u.first_name, u.middle_name
         `;
 
         // 2. Interest generated per member (from their loans — payments received during the year)

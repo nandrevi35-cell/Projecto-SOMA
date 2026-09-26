@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import AdminSidebar from "@/components/admin/Sidebar";
 import ConfirmationModal from "@/components/ui/ConfirmationModal";
+import SomaSelect from "@/components/ui/SomaSelect";
+import { formatMemberName } from "@/lib/memberName";
 import { toast } from "sonner";
 import { personalForecast } from "@/utils/personalForecast";
 
@@ -825,14 +827,7 @@ export default function PersonalDetailPage({
                     Economía personal
                   </p>
                   <h1 className="text-3xl font-black tracking-tight text-slate-800">
-                    {[
-                      data.profile.first_name,
-                      data.profile.middle_name,
-                      data.profile.last_name,
-                      data.profile.second_last_name,
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
+                    {formatMemberName(data.profile)}
                   </h1>
                   <p className="mt-2 text-sm text-slate-500">
                     Tu dinero, tus compromisos y tus cobros en un solo lugar.
@@ -892,21 +887,7 @@ export default function PersonalDetailPage({
                     subtitle="Los valores de los grupos se consultan en su reporte financiero."
                   />
                   <div className="flex flex-wrap gap-3 p-5">
-                    <select
-                      aria-label="Grupo para vincular"
-                      value={groupId}
-                      onChange={(e) => setGroupId(e.target.value)}
-                      className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800"
-                    >
-                      <option value="">Seleccionar grupo</option>
-                      {allGroups
-                        .filter((g) => !g.linked)
-                        .map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                    </select>
+                    <div className="min-w-0 flex-1"><SomaSelect label="Grupo para vincular" value={groupId} onChange={setGroupId} options={[{ value: '', label: 'Seleccionar grupo' }, ...allGroups.filter((g) => !g.linked).map((g) => ({ value: g.id, label: g.name }))]} /></div>
                     <button
                       onClick={linkGroup}
                       disabled={!groupId}
@@ -1682,18 +1663,7 @@ export default function PersonalDetailPage({
                       onChange={(e) => setSearch(e.target.value)}
                       className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white p-3 text-sm"
                     />
-                    <select
-                      aria-label="Tipo de movimiento"
-                      value={movementFilter}
-                      onChange={(e) => setMovementFilter(e.target.value)}
-                      className="rounded-xl border border-slate-200 bg-white p-3 text-sm"
-                    >
-                      <option value="all">Todos los movimientos</option>
-                      <option value="income">Ingresos</option>
-                      <option value="expense">Gastos</option>
-                      <option value="loan">Préstamos entregados</option>
-                      <option value="repayment">Abonos recibidos</option>
-                    </select>
+                    <SomaSelect label="Tipo de movimiento" value={movementFilter} onChange={setMovementFilter} options={[{ value: 'all', label: 'Todos los movimientos' }, { value: 'income', label: 'Ingresos' }, { value: 'expense', label: 'Gastos' }, { value: 'loan', label: 'Préstamos entregados' }, { value: 'repayment', label: 'Abonos recibidos' }]} />
                   </div>
                   {transactionRows(
                     data.transactions.filter(
@@ -1864,40 +1834,9 @@ export default function PersonalDetailPage({
             )}
             {(open === "obligation" || open === "recurrence") && (
               <>
-                <label className="mt-4 block text-sm font-semibold text-slate-700">
-                  Frecuencia
-                  <select
-                    value={frequency}
-                    onChange={(e) =>
-                      setFrequency(e.target.value as typeof frequency)
-                    }
-                    className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 shadow-sm outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
-                  >
-                    {open === "obligation" && (
-                      <option value="one_time">Una vez</option>
-                    )}
-                    <option value="weekly">Cada semana</option>
-                    <option value="monthly">Cada mes</option>
-                    <option value="yearly">Cada año</option>
-                  </select>
-                </label>
+                <div className="mt-4"><SomaSelect label="Frecuencia" value={frequency} onChange={(value) => setFrequency(value as typeof frequency)} options={[...(open === 'obligation' ? [{ value: 'one_time', label: 'Una vez' }] : []), { value: 'weekly', label: 'Cada semana' }, { value: 'monthly', label: 'Cada mes' }, { value: 'yearly', label: 'Cada año' }]} /></div>
                 {frequency === "one_time" ? null : frequency === "weekly" ? (
-                  <label className="mt-4 block text-sm font-semibold text-slate-700">
-                    Día de la semana
-                    <select
-                      value={dayOfWeek}
-                      onChange={(e) => setDayOfWeek(e.target.value)}
-                      className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 shadow-sm outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
-                    >
-                      <option value="1">Lunes</option>
-                      <option value="2">Martes</option>
-                      <option value="3">Miércoles</option>
-                      <option value="4">Jueves</option>
-                      <option value="5">Viernes</option>
-                      <option value="6">Sábado</option>
-                      <option value="0">Domingo</option>
-                    </select>
-                  </label>
+                  <div className="mt-4"><SomaSelect label="Día de la semana" value={dayOfWeek} onChange={setDayOfWeek} options={[{ value: '1', label: 'Lunes' }, { value: '2', label: 'Martes' }, { value: '3', label: 'Miércoles' }, { value: '4', label: 'Jueves' }, { value: '5', label: 'Viernes' }, { value: '6', label: 'Sábado' }, { value: '0', label: 'Domingo' }]} /></div>
                 ) : (
                   <label className="mt-4 block text-sm font-semibold text-slate-700">
                     Día del mes{" "}
@@ -1916,21 +1855,7 @@ export default function PersonalDetailPage({
               </>
             )}
             {open !== "loan" && (
-              <label className="mt-4 block text-sm font-semibold text-slate-700">
-                Categoría
-                <select
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 shadow-sm outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
-                >
-                  <option value="">Sin categoría</option>
-                  {categories.map((c) => (
-                    <option value={c.id} key={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="mt-4"><SomaSelect label="Categoría" value={categoryId} onChange={setCategoryId} options={[{ value: '', label: 'Sin categoría' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]} /></div>
             )}
             {open === "transaction" && (
               <label className="mt-4 block text-sm font-semibold text-slate-700">

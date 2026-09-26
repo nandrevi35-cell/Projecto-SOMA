@@ -9,6 +9,7 @@ import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import Toast, { ToastType } from '@/components/ui/Toast';
 import { useTime } from '@/context/TimeContext';
 import AdminSidebar from '@/components/admin/Sidebar';
+import { formatMemberName } from '@/lib/memberName';
 
 interface UserData {
     id: string;
@@ -281,7 +282,7 @@ function AdminPageContent() {
         setConfirmData({
             isOpen: true,
             title: '¿Eliminar Usuario Permanente?',
-            message: `Esta acción no se puede deshacer. Se eliminarán permanentemente todos los datos de ${user.first_name} ${user.last_name}, incluyendo su historial de pagos y cuentas bancarias.`,
+            message: `Esta acción no se puede deshacer. Se eliminarán permanentemente todos los datos de ${formatMemberName(user)}, incluyendo su historial de pagos y cuentas bancarias.`,
             type: 'error',
             action: async () => {
                 try {

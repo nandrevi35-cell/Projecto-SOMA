@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { X, UserPlus, Calendar, Check, Users } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { formatMemberName } from '@/lib/memberName';
 
 interface Member {
     id: string;
@@ -186,7 +187,7 @@ export default function GenerateFeesModal({ isOpen, onClose, members, onGenerate
                                             <div className="flex-1 min-w-0">
                                                 <div className="flex items-center justify-between gap-2">
                                                     <div className="font-bold text-sm text-slate-700 truncate">
-                                                        {member.first_name} {member.last_name}
+                                                        {formatMemberName(member)}
                                                     </div>
                                                     {(() => {
                                                         const status = getExistingStatus(member.id);

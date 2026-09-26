@@ -7,6 +7,7 @@ import CreateGroupModal from '@/components/admin/CreateGroupModal';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import AdminSidebar from '@/components/admin/Sidebar';
 import { useTime } from '@/context/TimeContext';
+import { formatMemberName } from '@/lib/memberName';
 
 const ICON_MAP: any = {
     PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck
@@ -126,7 +127,7 @@ export default function GroupsPage() {
                                                 </div>
                                                 <div className="flex -space-x-2">
                                                     {group.members.slice(0, 3).map((m, i) => (
-                                                        <div key={i} className="w-8 h-8 rounded-full border-2 border-white bg-slate-100 flex items-center justify-center text-[10px] font-bold text-slate-500" title={m.first_name}>
+                                                        <div key={i} className="w-8 h-8 rounded-full border-2 border-white bg-slate-100 flex items-center justify-center text-[10px] font-bold text-slate-500" title={formatMemberName(m)}>
                                                             {m.first_name[0]}{m.last_name[0]}
                                                         </div>
                                                     ))}

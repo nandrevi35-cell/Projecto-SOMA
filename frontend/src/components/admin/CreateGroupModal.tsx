@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Users, Check, Search, Loader2, PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck } from 'lucide-react';
+import { formatMemberName } from '@/lib/memberName';
 
 const ICONS = [
     { name: 'PiggyBank', icon: PiggyBank }, { name: 'Wallet', icon: Wallet }, { name: 'Vault', icon: Vault }, { name: 'Banknote', icon: Banknote },
@@ -213,7 +214,7 @@ export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateG
                                                             </div>
                                                             <div className="min-w-0">
                                                                 <p className={`break-words text-sm font-medium ${selectedUsers.has(user.id) ? 'text-emerald-900' : 'text-slate-700'}`}>
-                                                                    {user.first_name} {user.last_name}
+                                                                    {formatMemberName(user)}
                                                                 </p>
                                                                 <p className="text-[10px] text-slate-400">{user.cedula}</p>
                                                             </div>

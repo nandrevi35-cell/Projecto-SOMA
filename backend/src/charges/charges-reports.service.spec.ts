@@ -173,6 +173,9 @@ describe('ChargesReportsService interest simulation adjustments', () => {
         expect(result.current.distribution[0].status).toBe('suspended');
         expect(result.current.distribution[0].feeContributions).toBe(100);
         expect(result.current.distribution[0].agasajoContributions).toBe(20);
+        const [membersSql] = db.query.mock.calls[0];
+        expect(membersSql.indexOf('u.second_name')).toBeLessThan(membersSql.indexOf('u.first_name'));
+        expect(membersSql).toContain("CONCAT_WS(' - '");
         const [contributionSql] = db.query.mock.calls[5];
         expect(contributionSql).toContain("c.type IN ('fee', 'agasajo')");
         expect(contributionSql).toContain('va.amount - COALESCE(va.fine_amount, 0)');

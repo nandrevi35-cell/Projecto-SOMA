@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
+import { formatMemberName } from '@/lib/memberName';
 import FineExplanationModal from './FineExplanationModal';
 import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
@@ -190,7 +191,7 @@ export default function PagosTab({
     // Helpers
     const getMemberFullName = (member: Member | undefined) => {
         if (!member) return 'Desconocido';
-        return `${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+        return formatMemberName(member);
     };
 
     const getTypeLabel = (type: string) => {

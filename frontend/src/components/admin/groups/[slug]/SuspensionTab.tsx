@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { calculateFine, checkOverdue } from '@/utils/financialUtils';
+import { formatMemberName } from '@/lib/memberName';
 
 // Mismo redondeo a centavos que ChargesService.roundCents en backend -- evita que la
 // simulación en vivo del modal diverja del backend por arrastre de flotantes.
@@ -46,9 +47,7 @@ const ACTION_LABELS: Record<string, string> = {
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const displayName = (m: Member) =>
-    `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`
-        .replace(/\s+/g, ' ').trim().toLowerCase();
+const displayName = (m: Member) => formatMemberName(m).toLowerCase();
 
 // Mismo patrón plano que MemberPaymentPanel.tsx getFamilyInfo/getFamilyMembers:
 // jefe + dependientes directos, sin resolver cadenas de más de un nivel (no

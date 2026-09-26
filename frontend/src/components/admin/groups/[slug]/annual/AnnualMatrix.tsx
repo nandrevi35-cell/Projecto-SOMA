@@ -4,6 +4,8 @@ import { Fee } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, computeLoanSplit } from '@/utils/financialUtils';
 import { loanBorderColor } from './loanColor';
 import CellDetailPopover from './CellDetailPopover';
+import SomaSelect from '@/components/ui/SomaSelect';
+import { formatMemberName } from '@/lib/memberName';
 
 // Estado agregado de una celda (miembro × mes) para un conjunto de tipos de cargo.
 type CellStatus = 'paid' | 'partial' | 'pending' | 'overdue' | 'none';
@@ -172,7 +174,7 @@ export default function AnnualMatrix({
                 const totalPaid = cells.reduce((s, c) => s + c.paid, 0);
                 const totalPending = cells.reduce((s, c) => s + c.pending + c.fineLive, 0);
                 const totalFine = cells.reduce((s, c) => s + c.finePaid, 0);
-                const name = `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+                const name = formatMemberName(m);
                 return { id, first: m.first_name || '', last: m.last_name || '', name, cells, totalPaid, totalPending, totalFine };
             })
             .filter((r) => !q || r.name.toLowerCase().includes(q))
@@ -240,11 +242,7 @@ export default function AnnualMatrix({
 
             {/* En móvil se consulta un mes a la vez; la matriz anual queda para escritorio. */}
             <div className="space-y-3 md:hidden">
-                <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">Mes a consultar
-                    <select value={mobileMonth} onChange={event => setMobileMonth(Number(event.target.value))} className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base font-semibold text-slate-800">
-                        {MONTHS.map((month, index) => <option key={month} value={index}>{month} {year}</option>)}
-                    </select>
-                </label>
+                <SomaSelect label="Mes a consultar" value={String(mobileMonth)} onChange={value => setMobileMonth(Number(value))} options={MONTHS.map((month, index) => ({ value: String(index), label: `${month} ${year}` }))} />
                 <p className="text-xs text-slate-500">Recaudado en {MONTHS[mobileMonth]}: <strong className="text-emerald-700">${fmt(monthTotals[mobileMonth].paid)}</strong></p>
                 {rows.length === 0 && <p className="rounded-xl border border-slate-200 p-5 text-center text-sm text-slate-500">Sin miembros</p>}
                 {rows.map(row => {

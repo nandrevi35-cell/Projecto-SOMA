@@ -82,7 +82,7 @@ describe("gestión personal", () => {
   it("mantiene los pagos separados del registro de movimientos y muestra nombres completos", async () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
     expect(
-      await screen.findByText("Nixon José Andrade Velez"),
+      await screen.findByText("Andrade Velez - Nixon José"),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Confirmar pago" }));
     expect(screen.getByText(/se descontarán/)).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe("gestión personal", () => {
   });
   it("permite revisar abonos y filtrar pagos confirmados", async () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
-    await screen.findByText("Nixon José Andrade Velez");
+    await screen.findByText("Andrade Velez - Nixon José");
     fireEvent.click(screen.getByRole("button", { name: "Por cobrar" }));
     expect(screen.getByText("María López")).toBeInTheDocument();
     expect(screen.getByText("Sin recordatorio pendiente")).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("gestión personal", () => {
   });
   it("permite planificar recurrencias sin registrarlas como movimientos", async () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
-    await screen.findByText("Nixon José Andrade Velez");
+    await screen.findByText("Andrade Velez - Nixon José");
 
     fireEvent.click(screen.getByRole("button", { name: "Recurrentes" }));
     expect(
@@ -172,7 +172,7 @@ describe("gestión personal", () => {
       })),
     );
     render(<Page params={Promise.resolve({ userId: "u" })} />);
-    await screen.findByText("Nixon José Andrade Velez");
+    await screen.findByText("Andrade Velez - Nixon José");
     fireEvent.click(screen.getByRole("button", { name: "Recurrentes" }));
     fireEvent.click(screen.getByRole("button", { name: "Registrar ahora" }));
 
@@ -208,7 +208,7 @@ describe("gestión personal", () => {
       })),
     );
     render(<Page params={Promise.resolve({ userId: "u" })} />);
-    await screen.findByText("Nixon José Andrade Velez");
+    await screen.findByText("Andrade Velez - Nixon José");
     expect(screen.getByText("Presupuesto por categoría")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Presupuesto de Servicios")).toHaveValue(60));
     fireEvent.change(screen.getByLabelText("Presupuesto de Servicios"), {
@@ -257,7 +257,7 @@ describe("gestión personal", () => {
       })),
     );
     render(<Page params={Promise.resolve({ userId: "u" })} />);
-    await screen.findByText("Nixon José Andrade Velez");
+    await screen.findByText("Andrade Velez - Nixon José");
     fireEvent.click(screen.getByRole("button", { name: "Recurrentes" }));
 
     expect(screen.getByText("Historial de planificación")).toBeInTheDocument();

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTime } from '@/context/TimeContext';
+import { formatMemberName } from '@/lib/memberName';
 
 interface UserData {
     id: string;
@@ -195,8 +196,8 @@ export default function UserTable({ users, onApprove, onSuspend, onEdit, onDelet
                     {filteredAndSorted.map(user => (
                         <article key={user.id} className="p-4 sm:p-5">
                             <div className="flex items-start gap-3">
-                                <button aria-label={`Seleccionar a ${user.first_name} ${user.last_name}`} onClick={() => toggleSelect(user.id)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-emerald-700">{selected.has(user.id) ? <CheckSquare className="h-5 w-5" /> : <Square className="h-5 w-5" />}</button>
-                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{user.last_name} {user.second_last_name} {user.first_name} {user.middle_name}</h3><p className="mt-1 text-xs text-slate-500">Cédula {user.cedula} · {user.is_active ? 'Activo' : 'Pendiente'}</p></div>
+                                <button aria-label={`Seleccionar a ${formatMemberName(user)}`} onClick={() => toggleSelect(user.id)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-emerald-700">{selected.has(user.id) ? <CheckSquare className="h-5 w-5" /> : <Square className="h-5 w-5" />}</button>
+                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{formatMemberName(user)}</h3><p className="mt-1 text-xs text-slate-500">Cédula {user.cedula} · {user.is_active ? 'Activo' : 'Pendiente'}</p></div>
                             </div>
                             <div className="mt-3 space-y-1 pl-14 text-sm text-slate-600"><p className="break-all">{user.email}</p><p>{user.telefono || 'Sin teléfono'}</p>{user.group_names?.length ? <p className="break-words text-xs text-slate-500">Grupos: {user.group_names.join(', ')}</p> : null}</div>
                             <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
@@ -271,7 +272,7 @@ export default function UserTable({ users, onApprove, onSuspend, onEdit, onDelet
                                                     <div className="font-semibold text-slate-900">
                                                         {filteredAndSorted.length > 0 && (
                                                             <>
-                                                                {user.last_name} {user.second_last_name} {user.first_name} {user.middle_name}
+                                                                {formatMemberName(user)}
                                                             </>
                                                         )}
                                                     </div>

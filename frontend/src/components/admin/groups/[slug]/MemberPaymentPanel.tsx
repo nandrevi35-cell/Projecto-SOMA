@@ -9,6 +9,7 @@ import { r2, chargePendingMax, capAndOverflow, distributeVirtualAllocation } fro
 import ReceiptOCRModal from './ReceiptOCRModal';
 import ImageLightbox from '@/components/common/ImageLightbox';
 import DismissReceiptModal from './DismissReceiptModal';
+import { formatMemberName } from '@/lib/memberName';
 
 interface ExtractedReceiptData {
     transactionId: string;
@@ -306,12 +307,12 @@ export default function MemberPaymentPanel({
     // === Helpers ===
     const getMemberFullName = (member: Member | undefined) => {
         if (!member) return 'Desconocido';
-        return `${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+        return formatMemberName(member);
     };
 
     const getMemberShortName = (member: Member | undefined) => {
         if (!member) return '??';
-        return `${member.first_name || ''} ${member.last_name || ''}`.trim();
+        return formatMemberName(member);
     };
 
     const getMemberInitials = (member: Member | undefined) => {

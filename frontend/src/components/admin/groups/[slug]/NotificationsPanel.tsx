@@ -9,6 +9,7 @@ import {
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 import MessageCatalogModal from './MessageCatalogModal';
+import { formatMemberName } from '@/lib/memberName';
 
 interface NotificationsPanelProps {
     allMembers: Member[];
@@ -22,8 +23,7 @@ interface NotificationsPanelProps {
 
 // Nombre completo (apellidos primero, como en cédula): apellido, segundo apellido, nombre,
 // segundo nombre. Se usa para MOSTRAR (no solo nombre+apellido) y para buscar.
-const getMemberFullName = (m: Member) =>
-    `${m.last_name || ''} ${m.second_last_name || ''} ${m.first_name || ''} ${m.middle_name || ''}`.replace(/\s+/g, ' ').trim();
+const getMemberFullName = (m: Member) => formatMemberName(m);
 
 // Igual que en Préstamos/Aportes: nombre en minúsculas + clase `capitalize` para que se vea
 // en Formato Título sin importar cómo esté guardado en la base (mayúsculas, espacios extra).

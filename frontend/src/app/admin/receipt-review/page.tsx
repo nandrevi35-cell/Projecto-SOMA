@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import SomaSelect from "@/components/ui/SomaSelect";
 
 interface ProposedAllocation {
   chargeId: string;
@@ -195,6 +196,9 @@ function DiagnosisDetail({
   const [note, setNote] = useState(row.reviewed_note || "");
   const [saving, setSaving] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [confirmRetry, setConfirmRetry] = useState(false);
+  const retryCancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (confirmRetry) retryCancelRef.current?.focus(); }, [confirmRetry]);
   const [saveError, setSaveError] = useState("");
   const save = async () => {
     if (!cause) return;
@@ -218,12 +222,7 @@ function DiagnosisDetail({
     }
   };
   const retryOcr = async () => {
-    if (
-      !window.confirm(
-        "Se volverá a leer el comprobante. Si cumple todas las reglas, SOMA podría registrar el pago automáticamente. ¿Continuar?",
-      )
-    )
-      return;
+    setConfirmRetry(false);
     setRetrying(true);
     setSaveError("");
     try {
@@ -304,7 +303,7 @@ function DiagnosisDetail({
         !row.dismissed_at && (
           <button
             type="button"
-            onClick={retryOcr}
+            onClick={() => setConfirmRetry(true)}
             disabled={retrying}
             className="mt-4 min-h-11 rounded-lg border border-rose-300 bg-rose-50 px-4 text-xs font-bold text-rose-800 disabled:opacity-50"
           >
@@ -371,19 +370,7 @@ function DiagnosisDetail({
           </p>
         )}
         <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-          <select
-            aria-label="Causa verificada"
-            value={cause}
-            onChange={(event) => setCause(event.target.value)}
-            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
-          >
-            <option value="">Selecciona la causa verificada</option>
-            {REVIEW_CHOICES.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <SomaSelect label="Causa verificada" value={cause} onChange={setCause} options={[{ value: '', label: 'Selecciona la causa verificada' }, ...REVIEW_CHOICES.map(([value, label]) => ({ value, label }))]} />
           <button
             type="button"
             onClick={save}
@@ -407,6 +394,19 @@ function DiagnosisDetail({
           </p>
         )}
       </div>
+      {confirmRetry && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4" role="dialog" aria-modal="true" aria-labelledby="retry-ocr-title" onKeyDown={(event) => { if (event.key === 'Escape') setConfirmRetry(false); }}>
+          <div className="w-full max-w-md rounded-2xl border border-amber-100 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><RefreshCw size={20} aria-hidden="true" /></div>
+            <h3 id="retry-ocr-title" className="text-lg font-black text-slate-900">Reintentar lectura del comprobante</h3>
+            <p className="mt-2 text-sm leading-6 text-slate-600">SOMA volverá a leerlo. Si cumple todas las reglas, podría registrar el pago automáticamente. Verifica que este comprobante corresponda al caso antes de continuar.</p>
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button ref={retryCancelRef} type="button" onClick={() => setConfirmRetry(false)} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
+              <button type="button" onClick={() => void retryOcr()} className="min-h-11 rounded-xl bg-amber-600 px-4 text-sm font-bold text-white hover:bg-amber-700">Reintentar OCR</button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -514,7 +514,7 @@ export default function ReceiptReviewPage() {
     if (row.phone_match_count > 1)
       return `ambiguo (${row.phone_match_count} grupos)`;
     if (row.matched_first_name)
-      return `${row.matched_first_name} ${row.matched_last_name || ""}`.trim();
+      return [row.matched_last_name, row.matched_first_name].filter(Boolean).join(' - ');
     return "—";
   };
 

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { AlertTriangle, ArrowRight, BadgeDollarSign, CalendarDays, CheckCircle2, CircleDollarSign, Landmark, RefreshCw, TrendingUp, Users } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
+import { formatMemberName } from '@/lib/memberName';
 
 interface LoanSummaryViewProps {
     loans: any[];
@@ -71,7 +72,7 @@ export default function LoanSummaryView({ loans, fees, members, currentTime, onS
             const split = computeLoanSplit(loan);
             const member = members.find(item => item.id === loan.user_id || item.user_id === loan.user_id);
             const isSuspended = member?.status === 'suspended';
-            const memberName = `${member?.last_name || ''} ${member?.second_last_name || ''} ${member?.first_name || ''} ${member?.middle_name || ''}`.replace(/\s+/g, ' ').trim() || 'Miembro no disponible';
+            const memberName = member ? formatMemberName(member) || 'Miembro no disponible' : 'Miembro no disponible';
 
             let capitalPending = 0;
             let paidCapital = 0;

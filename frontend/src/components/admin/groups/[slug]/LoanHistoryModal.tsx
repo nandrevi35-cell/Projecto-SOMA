@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Banknote, XCircle, CheckCircle2, Clock, TrendingUp, RefreshCw, Trash2, Calendar, History as HistoryIcon } from 'lucide-react';
 import { computeLoanSplit } from '@/utils/financialUtils';
+import { formatMemberName } from '@/lib/memberName';
 
 interface LoanHistoryModalProps {
     isOpen: boolean;
@@ -79,7 +80,7 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                             <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
                                     <h4 className={`break-words text-sm font-bold ${isActive ? 'text-slate-900' : 'text-slate-500'}`}>
-                                        {member ? `${member.first_name} ${member.last_name}` : 'Desconocido'}
+                                        {member ? formatMemberName(member) : 'Desconocido'}
                                     </h4>
                                     <div className="flex items-center gap-2 mt-0.5">
                                         <Calendar className="w-3 h-3 text-slate-400" />
@@ -132,7 +133,7 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                                         </button>
                                     )}
                                     <button
-                                        onClick={() => onDelete({ id: loan.id, memberName: member ? `${member.first_name} ${member.last_name}` : 'Desconocido', amount })}
+                                        onClick={() => onDelete({ id: loan.id, memberName: member ? formatMemberName(member) : 'Desconocido', amount })}
                                         className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 transition-all hover:bg-rose-50 hover:text-rose-600"
                                         title="Eliminar"
                                         aria-label="Eliminar préstamo"

@@ -4,6 +4,7 @@ import { GroupDetails, Member } from '@/app/admin/groups/[slug]/types';
 import { ICON_MAP } from '@/app/admin/groups/[slug]/constants';
 import AssignFamilyHeadModal from './AssignFamilyHeadModal';
 import MemberEditModal from './MemberEditModal';
+import { formatMemberName } from '@/lib/memberName';
 
 interface OverviewTabProps {
     group: GroupDetails;
@@ -74,7 +75,7 @@ export default function OverviewTab({
                         <article key={member.id} className="p-4 sm:p-5">
                             <div className="flex min-w-0 items-start gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
-                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{`${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`.trim()}</h3><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula} · {member.is_active ? 'Activo' : 'En espera'}</p></div>
+                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{formatMemberName(member)}</h3><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula} · {member.is_active ? 'Activo' : 'En espera'}</p></div>
                             </div>
                             <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p>{member.family_head_id && <p className="sm:col-span-2">Familia: {member.family_head_name}</p>}</div>
                             <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
@@ -149,7 +150,7 @@ export default function OverviewTab({
                                                 </div>
                                                 <div>
                                                     <span className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors whitespace-nowrap block">
-                                                        {(`${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`).trim().toLowerCase().replace(/\b\w/g, s => s.toUpperCase())}
+                                                        {formatMemberName(member)}
                                                     </span>
                                                     <div className="flex flex-col gap-0.5">
                                                         <div className="text-xs font-medium text-slate-500 mt-0.5">
