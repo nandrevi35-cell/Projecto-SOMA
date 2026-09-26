@@ -66,17 +66,35 @@ describe('AnnualCloseoutService preview', () => {
         global: { physicalCash: 150, totalCollectedAllTime: 300 },
       }),
     } as any;
-    return { service: new AnnualCloseoutService(db, reports), db };
+    return { service: new AnnualCloseoutService(db, reports), db, reports };
   }
 
-  it('does not turn simulated interest into payable interest', async () => {
+  it('matches the annual collected-interest distribution, including adjustments', async () => {
     const preview = await makeService('none').service.getPreview('group', 2026);
-    expect(
-      preview.members.reduce((sum, member) => sum + member.interestRefund, 0),
-    ).toBe(100);
+    for (const member of report.current.distribution) {
+      expect(
+        preview.members.find((item) => item.userId === member.userId)
+          ?.interestRefund,
+      ).toBe(member.payout);
+    }
+    expect(preview.members.reduce((sum, member) => sum + member.interestRefund, 0)).toBe(150);
     expect(
       preview.members.find((member) => member.userId === 'a')?.agasajoRefund,
     ).toBe(0);
+  });
+
+  it('updates the draft when the distribution changes', async () => {
+    const { service, reports } = makeService('none');
+    const before = await service.getPreview('group', 2026);
+    const changed = calculateInterestDistribution(participants, 120, false);
+    reports.getInterestDistribution.mockResolvedValueOnce({
+      ...report,
+      current: changed,
+    });
+    const after = await service.getPreview('group', 2026);
+    expect(after.members.find((member) => member.userId === 'a')?.interestRefund)
+      .toBe(changed.distribution.find((member) => member.userId === 'a')?.payout);
+    expect(after.totals.entitlement).not.toBe(before.totals.entitlement);
   });
 
   it('returns agasajo only to explicitly selected members, including a suspended contributor when selected', async () => {

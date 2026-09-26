@@ -7,7 +7,6 @@ import {
 import { DatabaseService } from '../database.service';
 import type { PoolClient } from 'pg';
 import { ChargesReportsService } from './charges-reports.service';
-import { calculateInterestDistribution } from './interest-distribution-calculator';
 import {
   CloseoutMember,
   closeoutBalance,
@@ -106,29 +105,10 @@ export class AnnualCloseoutService {
       groupId,
       year,
     );
-    // La simulación no es un ingreso real. Se recalcula el mismo reparto del 65 %
-    // exclusivamente sobre el interés registrado, sin proyección pendiente.
-    const realFund = money(
-      distribution.current.distribution.reduce(
-        (sum, member) => sum + member.interestGenerated,
-        0,
-      ),
-    );
-    const realDistribution = calculateInterestDistribution(
-      distribution.current.distribution.map((member) => ({
-        userId: member.userId,
-        fullName: member.fullName,
-        status: member.status,
-        feeContributions: member.feeContributions,
-        agasajoContributions: member.agasajoContributions,
-        interestGenerated: member.interestGenerated,
-        interestPending: 0,
-        ahorro: member.ahorro,
-      })),
-      realFund,
-      false,
-    );
-    if (realDistribution.unallocatedInterest > 0.009) {
+    // En borrador, el importe debe coincidir exactamente con «Con lo cobrado»
+    // del reparto anual, incluidos sus ajustes de simulación. No usamos la
+    // proyección de interés pendiente ni recalculamos una segunda distribución.
+    if (distribution.current.unallocatedInterest > 0.009) {
       throw new ConflictException(
         'Hay interés sin asignar; no se puede preparar un cierre pagadero',
       );
@@ -156,7 +136,7 @@ export class AnnualCloseoutService {
       item[row.type] = money(Number(row.refundable));
       savingsByMember.set(row.user_id, item);
     }
-    return realDistribution.distribution.map((member) => {
+    return distribution.current.distribution.map((member) => {
       const amounts = savingsByMember.get(member.userId) || {
         fee: 0,
         agasajo: 0,
