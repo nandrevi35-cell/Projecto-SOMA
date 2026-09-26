@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
 
 export class BulkChargeItemDto {
     @IsUUID()
@@ -203,4 +203,45 @@ export class CreateInterestSimulationAdjustmentDto {
 
     @IsISO8601()
     effectiveDate: string;
+}
+
+export class SetCloseoutAgasajoDto {
+    @IsIn(['none', 'all', 'selected'])
+    mode: 'none' | 'all' | 'selected';
+
+    @IsArray()
+    @IsUUID('4', { each: true })
+    userIds: string[];
+}
+
+export class RecordCloseoutPayoutDto {
+    @IsUUID('4')
+    userId: string;
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0.01)
+    amount: number;
+
+    @IsISO8601()
+    paidAt: string;
+
+    @IsIn(['cash', 'transfer', 'other'])
+    method: 'cash' | 'transfer' | 'other';
+
+    @IsString()
+    reference: string;
+
+    @IsUUID('4')
+    idempotencyKey: string;
+
+    @IsBoolean()
+    debtReviewed: boolean;
+}
+
+export class ReverseCloseoutPayoutDto {
+    @IsString()
+    reason: string;
+
+    @IsBoolean()
+    cashRestored: boolean;
 }

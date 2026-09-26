@@ -3,12 +3,13 @@ import { LoansService } from './loans.service';
 const makeQueue = () => ({ enqueue: jest.fn() } as any);
 
 describe('LoansService.getLiquidity', () => {
-    function makeDb(vals: { collected: number; lent: number; invested: number; movements: number }) {
+    function makeDb(vals: { collected: number; lent: number; invested: number; movements: number; payouts?: number }) {
         const query = jest.fn((sql: string) => {
             if (sql.includes('total_collected')) return Promise.resolve({ rows: [{ total_collected: vals.collected }] });
             if (sql.includes('total_lent')) return Promise.resolve({ rows: [{ total_lent: vals.lent }] });
             if (sql.includes('total_invested')) return Promise.resolve({ rows: [{ total_invested: vals.invested }] });
             if (sql.includes('movements_net')) return Promise.resolve({ rows: [{ movements_net: vals.movements }] });
+            if (sql.includes('annual_closeout_payouts')) return Promise.resolve({ rows: [{ total: vals.payouts || 0 }] });
             throw new Error(`Unexpected query: ${sql}`);
         });
         return { query } as any;
@@ -26,6 +27,12 @@ describe('LoansService.getLiquidity', () => {
         const svc = new LoansService(makeDb({ collected: 100, lent: 600, invested: 0, movements: 0 }), makeQueue());
         const r = await svc.getLiquidity('g1');
         expect(r.availableLiquidity).toBe(0); // max(0, 100 - 600)
+    });
+
+    it('descuenta las entregas de cierre del dinero disponible para prestar', async () => {
+        const svc = new LoansService(makeDb({ collected: 1000, lent: 600, invested: 100, movements: 50, payouts: 80 }), makeQueue());
+        const r = await svc.getLiquidity('g1');
+        expect(r.availableLiquidity).toBe(270);
     });
 });
 

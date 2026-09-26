@@ -1,6 +1,7 @@
 import React from 'react';
 import GeneralSummaryTab from './GeneralSummaryTab';
 import InterestDistributionTab from './InterestDistributionTab';
+import AnnualCloseoutTab from './AnnualCloseoutTab';
 
 interface ReportsTabProps {
     groupId: string;
@@ -21,6 +22,8 @@ export default function ReportsTab({ groupId, loansEnabled }: ReportsTabProps) {
                     <InterestDistributionTab groupId={groupId} />
                 </>
             )}
+            <div className="max-w-7xl mx-auto border-t border-slate-200/80" />
+            <AnnualCloseoutTab groupId={groupId} />
         </div>
     );
 }

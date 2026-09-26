@@ -86,6 +86,7 @@ describe('ChargesReportsService.getMonthlyMetrics', () => {
             [4, [{ voucher_count: '21', voucher_total: '1705.49', assigned_total: '1705.49', mismatched_count: '0' }]],
             [16, [{ type: 'loan_interest', total_settled: '115', total_fines: '67.07' }]],
             [17, [{ type: 'loan_interest', total_settled: '115', total_fines: '67.07' }]],
+            [18, [{ all_time: '25', monthly: '25' }]],
         ]);
         let call = 0;
         const db = { query: jest.fn().mockImplementation(() => Promise.resolve({ rows: responses.get(call++) ?? [{ total: '0', movements_net: '0' }] })) } as any;
@@ -96,6 +97,9 @@ describe('ChargesReportsService.getMonthlyMetrics', () => {
         expect(result.settled).toEqual([{ type: 'loan_interest', total_settled: '115', total_fines: '67.07' }]);
         expect(result.yearlySettled).toEqual(result.settled);
         expect(result.global.totalCollectedAllTime).toBe(1705.49);
+        expect(result.global.physicalCash).toBe(1680.49);
+        expect(result.global.closeoutPayoutsMonthly).toBe(25);
+        expect(db.query.mock.calls[18][0]).toContain('reversed_at >= $3');
         const [settledSql, settledParams] = db.query.mock.calls[16];
         expect(settledSql).toContain('it.to_charge_id');
         expect(settledSql).toContain('it.date >= $2 AND it.date <= $3');
