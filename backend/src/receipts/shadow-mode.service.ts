@@ -16,6 +16,7 @@ import { ecuadorPeriodKey } from '../notifications/fine-utils';
 import { buildAdminReceiptAlertMessage } from '../messaging/message-catalog';
 import { diagnoseReceipt, ReceiptDiagnosis } from './receipt-diagnosis';
 import { looksLikeOwnDestination } from './payment-direction';
+import { resolveOwnTypeHint } from './single-user-intent';
 
 // Procesa OCR, identidad y asignación. Conserva la propuesta antes de intentar la
 // autoaplicación real; los casos que no califican permanecen para revisión humana.
@@ -153,21 +154,39 @@ export class ShadowModeService implements OnApplicationBootstrap {
             let allocationResult: AllocationResult =
                 await this.allocation.buildAllocation(matchedUserId, matchedGroupId, parsed.amount);
             let candidateUserIds = [matchedUserId];
+            let typeFilterByUser: Record<string, string[]> | undefined;
+            let familyResidualDependentIds: string[] | undefined;
+            const needsContext = dependents.length > 0 || allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch;
+            const contextText = needsContext
+                ? await getContextText(this.db, intake.phone, intake.received_at, intake.caption)
+                : '';
+
+            if (allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch) {
+                const ownIntent = await resolveOwnTypeHint(
+                    this.allocation, matchedUserId, matchedGroupId, parsed.amount, contextText,
+                );
+                if (ownIntent) {
+                    allocationResult = ownIntent.allocationResult;
+                    typeFilterByUser = ownIntent.typeFilterByUser;
+                }
+            }
 
             // Una mención explícita de un dependiente prevalece sobre un match propio:
             // antes el aporte futuro del jefe podía ganar solo porque coincidía primero.
             // Sin evidencia en el texto, solo se amplía a la familia si el pago propio
             // no calza, para no repartir dinero entre familiares a ciegas.
             if (dependents.length > 0) {
-                const contextText = await getContextText(this.db, intake.phone, intake.received_at, intake.caption);
                 const hasNamedDependent = findMentionedDependents(contextText, dependents).length > 0;
-                if (allocationResult.strategy !== 'exact_match' || hasNamedDependent) {
+                if (allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch || hasNamedDependent) {
                     const outcome = await resolveMultiUserAllocation(
                         this.allocation, matchedUserId, matchedGroupId, parsed.amount, dependents, contextText,
+                        matches[0].formalDependentUserIds || [], allocationResult,
                     );
-                    if (outcome.allocationResult.strategy === 'exact_match') {
+                    if (outcome.allocationResult.strategy === 'exact_match' && !outcome.allocationResult.ambiguousExactMatch) {
                         allocationResult = outcome.allocationResult;
                         candidateUserIds = outcome.candidateUserIds;
+                        typeFilterByUser = outcome.typeFilterByUser;
+                        familyResidualDependentIds = outcome.familyResidualDependentIds;
                     }
                 }
             }
@@ -201,6 +220,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 intakeId: intake.id,
                 userId: matchedUserId,
                 candidateUserIds,
+                typeFilterByUser,
+                familyResidualDependentIds,
                 groupId: matchedGroupId,
                 amount: parsed.amount,
                 transactionId: parsed.transactionId || undefined,

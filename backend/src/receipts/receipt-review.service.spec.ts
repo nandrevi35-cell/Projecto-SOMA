@@ -168,6 +168,28 @@ describe('ReceiptReviewService', () => {
             });
         });
 
+        it('muestra separado el pago actual del líder y el remanente familiar, sin anticipar cuotas', async () => {
+            const text200 = RECEIPT_TEXT.replace('$ 20,50', '$ 200,00');
+            const db = makeDb([{ raw_ocr_text: text200, intake_id: 'intake-familia', image_path: '/x.jpg', phone: '593999999999' }]);
+            const allocation = makeAllocation(
+                { strategy: 'sequential_fill', allocations: [{ chargeId: 'lider-hoy', amount: 130, fine: 0 }], leftoverAmount: 70, fullyCoveredChargeIds: ['lider-hoy'] },
+                { strategy: 'exact_match', allocations: [{ chargeId: 'familia-hoy', userId: 'hija', amount: 70, fine: 0 }], leftoverAmount: 0, fullyCoveredChargeIds: ['familia-hoy'] },
+            );
+            const phoneResolution = makePhoneResolution([{
+                userId: 'lider', groupId: 'group-1', formalDependentUserIds: ['hija'],
+            }]);
+            const service = new ReceiptReviewService(db, allocation, makeAutoApply(), phoneResolution);
+
+            const [receipt] = await service.getPendingForMember('group-1', 'lider');
+
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['hija'], 'group-1', 70, expect.any(Date), undefined);
+            expect(receipt.allocation.allocations).toEqual([
+                { chargeId: 'lider-hoy', amount: 130, fine: 0, userId: 'lider' },
+                { chargeId: 'familia-hoy', userId: 'hija', amount: 70, fine: 0 },
+            ]);
+            expect(receipt.allocation.familyBreakdown).toEqual({ leaderCurrent: 130, familyCurrent: 70, unassigned: 0 });
+        });
+
         it('no llama a buildAllocation si no se pudo extraer un monto del texto', async () => {
             const db = makeDb([
                 { raw_ocr_text: 'texto sin ningún monto reconocible', intake_id: 'intake-1', image_path: '/x.jpg' },
@@ -288,7 +310,7 @@ describe('ReceiptReviewService', () => {
             expect(result).toEqual({ applied: false, reason: 'no_amount_parsed' });
         });
 
-        it('si el pago propio no calza exacto y el remitente tiene un dependiente, reintenta sumando sus cargos (caso Carolina Vera + Ismael)', async () => {
+        it('si sobra dinero del líder, aplica el remanente a un dependiente formal (Carolina Vera + Ismael)', async () => {
             const RECEIPT_TEXT_41 = [
                 'BANCO PICHINCHA',
                 '¡Transferencia exitosa!',
@@ -302,28 +324,28 @@ describe('ReceiptReviewService', () => {
                 { matched_user_id: 'carolina', matched_group_id: 'group-1', raw_ocr_text: RECEIPT_TEXT_41, phone: '593999999999' },
             ]);
             const allocation = makeAllocation(
-                { strategy: 'sequential_fill', allocations: [], fullyCoveredChargeIds: [], partiallyCoveredChargeId: 'charge-1' },
+                { strategy: 'sequential_fill', allocations: [{ chargeId: 'carolina-aporte', amount: 20.5, fine: 0 }], leftoverAmount: 20.5, fullyCoveredChargeIds: ['carolina-aporte'], partiallyCoveredChargeId: null },
                 {
                     strategy: 'exact_match',
                     allocations: [
-                        { chargeId: 'carolina-aporte', userId: 'carolina', amount: 20.5, fine: 0 },
                         { chargeId: 'ismael-aporte', userId: 'ismael', amount: 20.5, fine: 0 },
                     ],
-                    fullyCoveredChargeIds: ['carolina-aporte', 'ismael-aporte'],
+                    fullyCoveredChargeIds: ['ismael-aporte'],
                 },
             );
             const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-nuevo' });
             const phoneResolution = makePhoneResolution([
-                { userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] },
+                { userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], formalDependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] },
             ]);
             const service = new ReceiptReviewService(db, allocation, autoApply, phoneResolution);
 
             const result = await service.retryAutoApply('intake-1');
 
             expect(phoneResolution.findByPhone).toHaveBeenCalledWith('593999999999');
-            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['ismael'], 'group-1', 20.5, expect.any(Date), undefined);
             expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
                 candidateUserIds: ['carolina', 'ismael'],
+                familyResidualDependentIds: ['ismael'],
                 allocationResult: expect.objectContaining({ strategy: 'exact_match' }),
             }));
             expect(result).toEqual({ applied: true, voucherId: 'voucher-nuevo' });

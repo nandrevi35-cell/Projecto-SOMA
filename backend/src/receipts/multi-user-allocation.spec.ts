@@ -9,6 +9,7 @@ function makeAllocation(overrides: Partial<{
     fallbackResult: any;
 }> = {}) {
     return {
+        buildAllocation: jest.fn().mockResolvedValue({ allocations: [], leftoverAmount: 41, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' }),
         buildAllocationFromExplicitAmounts: jest.fn().mockResolvedValue(
             overrides.explicitResult ?? { allocations: [], leftoverAmount: 0, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
         ),
@@ -77,14 +78,15 @@ describe('resolveMultiUserAllocation', () => {
         expect(outcome.candidateUserIds).toEqual(['carolina', 'ismael']);
     });
 
-    it('capa 3/4: sin pistas de monto ni tipo, cae al fallback ya existente (nombre mencionado o todos los dependientes)', async () => {
+    it('sin pistas ni vínculo familiar formal no infiere una combinación desde un teléfono compartido', async () => {
         const fallbackResult = { allocations: [], leftoverAmount: 0, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'exact_match' as const };
         const allocation = makeAllocation({ fallbackResult });
 
         const outcome = await resolveMultiUserAllocation(allocation, 'carolina', 'group-1', 41, [ismael, kevin], 'gracias');
 
-        expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael', 'kevin'], 'group-1', 41);
-        expect(outcome.allocationResult.strategy).toBe('exact_match');
+        expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
+        expect(outcome.candidateUserIds).toEqual(['carolina']);
+        expect(outcome.allocationResult.strategy).toBe('none');
     });
 
     it('capa 3: si el texto menciona a un dependiente por nombre sin tipo/monto, restringe el fallback a ese/esos', async () => {

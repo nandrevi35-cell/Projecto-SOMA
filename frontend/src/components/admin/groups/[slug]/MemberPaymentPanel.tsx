@@ -39,6 +39,7 @@ interface PendingReceiptDetail {
         strategy: string;
         allocations: Array<{ chargeId: string; amount: number; fine: number }>;
         leftoverAmount: number;
+        familyBreakdown?: { leaderCurrent: number; familyCurrent: number; unassigned: number };
     };
 }
 
@@ -124,6 +125,7 @@ export default function MemberPaymentPanel({
     const paymentBudget = receiptData?.amount ?? (Number.isFinite(parsedManualAmount) ? Math.max(0, parsedManualAmount) : 0);
     const activeReceiptColorIndex = pendingReceipts.findIndex(r => r.intakeId === activeIntakeId);
     const activeReceiptColor = activeReceiptColorIndex >= 0 ? RECEIPT_COLORS[activeReceiptColorIndex % RECEIPT_COLORS.length] : null;
+    const activeFamilyBreakdown = pendingReceipts.find(r => r.intakeId === activeIntakeId)?.allocation.familyBreakdown;
 
     // Aviso no bloqueante: la fecha impresa en el comprobante puede legítimamente
     // variar por unos días alrededor del corte de mes -- por eso solo se avisa cuando
@@ -851,6 +853,32 @@ export default function MemberPaymentPanel({
                             <AlertTriangle className="w-4 h-4 shrink-0" />
                             {receiptDateWarning}
                         </div>
+                    )}
+                    {selectedMemberId && activeFamilyBreakdown && (
+                        <section aria-label="Distribución familiar sugerida" className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+                            <div className="mb-3 flex items-start justify-between gap-3">
+                                <div>
+                                    <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">Propuesta familiar · cargos actuales</p>
+                                    <p className="mt-0.5 text-xs text-slate-600">El excedente no se adelanta a meses futuros del remitente.</p>
+                                </div>
+                                <Users className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                            </div>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                {([
+                                    ['Remitente hoy', activeFamilyBreakdown.leaderCurrent, 'text-slate-900'],
+                                    ['Familia hoy', activeFamilyBreakdown.familyCurrent, 'text-emerald-700'],
+                                    ['Sin asignar', activeFamilyBreakdown.unassigned, activeFamilyBreakdown.unassigned > 0 ? 'text-amber-700' : 'text-slate-500'],
+                                ] as const).map(([label, value, tone]) => (
+                                    <div key={label} className="flex items-baseline justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 sm:block">
+                                        <span className="text-[11px] font-bold text-slate-500">{label}</span>
+                                        <span className={`block font-black tabular-nums ${tone}`}>${value.toFixed(2)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                            {activeFamilyBreakdown.unassigned > 0 && (
+                                <p className="mt-2 text-xs font-semibold text-amber-800">La porción familiar no tiene una asignación única. Revisa los cargos antes de registrar el pago.</p>
+                            )}
+                        </section>
                     )}
                 </div>
 

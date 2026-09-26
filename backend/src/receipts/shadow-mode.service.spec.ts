@@ -88,6 +88,35 @@ function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult
 }
 
 describe('ShadowModeService.processIntake', () => {
+    it('usa una aclaración explícita de cuota para resolver un importe exacto ambiguo', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'Mi cuota de $20.50', received_at: new Date() }]);
+        const { ocr, phoneResolution, allocation } = makeCollaborators({
+            matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', dependents: [] }],
+            allocationResult: {
+                allocations: [{ chargeId: 'cuota-1', amount: 20.5, fine: 0 }],
+                leftoverAmount: 0, fullyCoveredChargeIds: ['cuota-1'], partiallyCoveredChargeId: null,
+                strategy: 'exact_match', ambiguousExactMatch: true,
+            },
+            multiAllocationResult: {
+                allocations: [{ chargeId: 'cuota-1', userId: 'user-1', amount: 20.5, fine: 0 }],
+                leftoverAmount: 0, fullyCoveredChargeIds: ['cuota-1'], partiallyCoveredChargeId: null,
+                strategy: 'exact_match', ambiguousExactMatch: false,
+            },
+        });
+        const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+
+        await service.processIntake('intake-1');
+
+        expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(
+            ['user-1'], 'group-1', 20.5, expect.any(Date), undefined, { 'user-1': ['fee'] },
+        );
+        expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
+            typeFilterByUser: { 'user-1': ['fee'] },
+            allocationResult: expect.objectContaining({ ambiguousExactMatch: false }),
+        }));
+    });
+
     it('conserva una captura no bancaria para revisión sin alertarla como pago', async () => {
         const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }]);
         const { ocr, phoneResolution, allocation } = makeCollaborators({
@@ -304,18 +333,17 @@ N. de comprobante
             expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ candidateUserIds: ['carolina', 'ismael'] }));
         });
 
-        it('si el pago propio NO calza exacto y hay dependientes, reintenta sumando sus cargos pendientes', async () => {
+        it('si sobran fondos del líder, busca el remanente en dependientes formales', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }]);
             const { ocr, phoneResolution, allocation } = makeCollaborators({
-                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] }],
-                allocationResult: { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' },
+                matches: [{ userId: 'carolina', groupId: 'group-1', firstName: 'Carolina', lastName: 'Vera', familyHeadId: null, dependentUserIds: ['ismael'], formalDependentUserIds: ['ismael'], dependents: [{ userId: 'ismael', firstName: 'Ismael' }] }],
+                allocationResult: { allocations: [{ chargeId: 'carolina-aporte', amount: 10, fine: 0 }], leftoverAmount: 10.5, fullyCoveredChargeIds: ['carolina-aporte'], partiallyCoveredChargeId: null, strategy: 'sequential_fill' },
                 multiAllocationResult: {
                     allocations: [
-                        { chargeId: 'carolina-aporte', userId: 'carolina', amount: 20.5, fine: 0 },
-                        { chargeId: 'ismael-aporte', userId: 'ismael', amount: 20.5, fine: 0 },
+                        { chargeId: 'ismael-aporte', userId: 'ismael', amount: 10.5, fine: 0 },
                     ],
                     leftoverAmount: 0,
-                    fullyCoveredChargeIds: ['carolina-aporte', 'ismael-aporte'],
+                    fullyCoveredChargeIds: ['ismael-aporte'],
                     partiallyCoveredChargeId: null,
                     strategy: 'exact_match',
                 },
@@ -325,9 +353,10 @@ N. de comprobante
 
             await service.processIntake('intake-1');
 
-            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5);
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['ismael'], 'group-1', 10.5, expect.any(Date), undefined);
             expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
                 candidateUserIds: ['carolina', 'ismael'],
+                familyResidualDependentIds: ['ismael'],
                 allocationResult: expect.objectContaining({ strategy: 'exact_match' }),
             }));
         });
@@ -376,7 +405,7 @@ N. de comprobante
             expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5);
         });
 
-        it('sin caption o sin mención de nadie, sigue sumando a TODOS los dependientes (comportamiento sin cambios)', async () => {
+        it('sin caption ni vínculo formal, no atribuye un sobrante a quienes solo comparten teléfono', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'gracias' }]);
             const { ocr, phoneResolution, allocation } = makeCollaborators({
                 matches: [{
@@ -391,7 +420,8 @@ N. de comprobante
 
             await service.processIntake('intake-1');
 
-            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael', 'kevin'], 'group-1', 20.5);
+            expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ candidateUserIds: ['carolina'] }));
         });
 
         it('si no hay caption pero SÍ un mensaje de texto suelto correlacionado que menciona a un dependiente, también restringe la búsqueda', async () => {

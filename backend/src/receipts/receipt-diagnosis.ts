@@ -59,6 +59,7 @@ export function diagnoseReceipt(
     bankDetected: !!parsed.bankName,
     phoneMatchCount,
     allocationStrategy: allocation?.strategy || null,
+    alternativeExactMatches: allocation?.ambiguousExactMatch || false,
     allocationCount: allocation?.allocations.length || 0,
     leftoverAmount: allocation?.leftoverAmount ?? null,
   };
@@ -180,6 +181,15 @@ export function diagnoseReceipt(
       'allocation_changed',
       'Los cargos cambiaron antes de confirmar',
       'Recalcular contra los saldos actuales; no usar la propuesta anterior.',
+      evidence,
+    );
+  }
+  if (autoApply?.reason === 'ambiguous_exact_match' || allocation?.ambiguousExactMatch) {
+    return diagnosis(
+      'allocation',
+      'ambiguous_exact_match',
+      'El importe coincide exactamente con más de una distribución de cargos',
+      'Preguntar al socio qué concepto y período quiso pagar antes de registrar.',
       evidence,
     );
   }

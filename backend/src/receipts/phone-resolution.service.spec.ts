@@ -57,6 +57,7 @@ describe('PhoneResolutionService.findByPhone', () => {
                 lastName: 'Andrade',
                 familyHeadId: null,
                 dependentUserIds: [],
+                formalDependentUserIds: [],
                 dependents: [],
             },
         ]);
@@ -72,6 +73,7 @@ describe('PhoneResolutionService.findByPhone', () => {
         const result = await service.findByPhone('593999999999');
 
         expect(result[0].dependentUserIds).toEqual(['dep-1', 'dep-2']);
+        expect(result[0].formalDependentUserIds).toEqual(['dep-1', 'dep-2']);
         expect(result[0].dependents).toEqual([
             { userId: 'dep-1', firstName: 'Ismael' },
             { userId: 'dep-2', firstName: 'Kevin' },
