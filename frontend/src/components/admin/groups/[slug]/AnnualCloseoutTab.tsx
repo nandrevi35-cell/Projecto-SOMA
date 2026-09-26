@@ -297,7 +297,9 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-slate-600">
             Lo que corresponde a cada socio y lo que realmente se le ha
-            entregado. Las simulaciones de interés nunca se pagan desde aquí.
+            entregado. Mientras sea borrador, el interés coincide con «Con lo
+            cobrado» del reparto anual, incluidos sus ajustes; no incluye el
+            interés pendiente de la proyección.
           </p>
         </div>
         <nav
@@ -530,8 +532,9 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
                 <div>
                   <h3 className="font-black text-slate-900">Saldo por socio</h3>
                   <p className="mt-1 text-xs text-slate-600">
-                    Cuotas reclamables + interés real asignado + agasajo
-                    autorizado − entregas.
+                    Cuotas reclamables + interés del reparto «Con lo cobrado» +
+                    agasajo autorizado − entregas. Al aprobar, estos importes
+                    quedan fijos para conservar el historial.
                   </p>
                 </div>
                 <input
