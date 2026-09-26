@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { X, Search, UserCheck, Users, UserPlus, ArrowRight, Trash2 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
+import { formatMemberName } from '@/lib/memberName';
 
 interface FamilyManagerModalProps {
     isOpen: boolean;
@@ -131,7 +132,7 @@ export default function FamilyManagerModal({
                                             {head.first_name[0]}{head.last_name[0]}
                                         </div>
                                         <div>
-                                            <div className="font-bold text-slate-800 text-sm">{(`${head.first_name} ${head.last_name}`).toLowerCase().replace(/\b\w/g, s => s.toUpperCase())}</div>
+                                            <div className="font-bold text-slate-800 text-sm">{formatMemberName(head)}</div>
                                             <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Representante</div>
                                         </div>
                                     </div>
@@ -165,7 +166,7 @@ export default function FamilyManagerModal({
                                                         <div className="w-6 h-6 rounded-full bg-slate-200 text-[10px] flex items-center justify-center font-bold text-slate-500">
                                                             {c.first_name[0]}{c.last_name[0]}
                                                         </div>
-                                                        <span className="truncate flex-1 font-medium text-slate-700">{(`${c.first_name} ${c.last_name}`).toLowerCase().replace(/\b\w/g, s => s.toUpperCase())}</span>
+                                                        <span className="truncate flex-1 font-medium text-slate-700">{formatMemberName(c)}</span>
                                                     </button>
                                                 ))}
                                                 {filteredCandidates.length === 0 && <div className="text-xs text-center text-slate-400 py-2">Sin resultados</div>}
@@ -215,7 +216,7 @@ export default function FamilyManagerModal({
                                             {dep.first_name[0]}{dep.last_name[0]}
                                         </div>
                                         <div>
-                                            <div className="font-bold text-slate-700 text-sm">{(`${dep.first_name} ${dep.last_name}`).toLowerCase().replace(/\b\w/g, s => s.toUpperCase())}</div>
+                                            <div className="font-bold text-slate-700 text-sm">{formatMemberName(dep)}</div>
                                             <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{dep.cedula}</div>
                                         </div>
                                     </div>
@@ -250,7 +251,7 @@ export default function FamilyManagerModal({
                                                 <div className="w-6 h-6 rounded-full bg-slate-200 text-[10px] flex items-center justify-center font-bold text-slate-500 group-hover:bg-emerald-100 group-hover:text-emerald-600 transition-colors">
                                                     {c.first_name[0]}{c.last_name[0]}
                                                 </div>
-                                                <span className="truncate flex-1 font-medium text-slate-700">{(`${c.first_name} ${c.last_name}`).toLowerCase().replace(/\b\w/g, s => s.toUpperCase())}</span>
+                                                <span className="truncate flex-1 font-medium text-slate-700">{formatMemberName(c)}</span>
                                                 <UserPlus className="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-500" />
                                             </button>
                                         ))}

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { PartyPopper, Search, Wallet, Calendar, Package, DollarSign, CheckCircle2, Ticket, ShoppingBag, XCircle, AlertTriangle } from 'lucide-react';
 import { ActivityAssignment, ExtraActivity } from './annual/activityTypes';
+import { formatMemberName } from '@/lib/memberName';
 
 // Extraído de ExtraActivityTab. Formulario de crear/editar una actividad extra:
 // configuración (nombre, unidad, plazo, día límite, inversión) + asignación masiva de
@@ -268,7 +269,7 @@ export default function CreateActivityModal({
                                                         <div className="flex items-center gap-4">
                                                             <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-black text-sm shadow-sm border-2 border-white shrink-0 ${getAvatarColor(member.first_name || '', member.last_name || '')}`}>{getMemberInitials(member)}</div>
                                                             <div className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors">
-                                                                {(`${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`).replace(/\s+/g, ' ').trim()}
+                                                                {formatMemberName(member)}
                                                             </div>
                                                         </div>
                                                     </td>

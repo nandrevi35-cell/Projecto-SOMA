@@ -3,6 +3,7 @@ import { X, Plus, Trash2, ArrowUpCircle, ArrowDownCircle, Info, Calculator, Layo
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
+import SomaSelect from '@/components/ui/SomaSelect';
 
 interface Movement {
     id: string;
@@ -466,14 +467,7 @@ export default function LiquidityDetailModal({
                                 </div>
                             </div>
                             <div className="md:col-span-2">
-                                <select
-                                    value={type}
-                                    onChange={e => setType(e.target.value as 'in' | 'out')}
-                                    className="w-full px-3 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all font-bold text-slate-700"
-                                >
-                                    <option value="out">Egreso</option>
-                                    <option value="in">Ingreso</option>
-                                </select>
+                                <SomaSelect label="Tipo de movimiento" value={type} onChange={value => setType(value as 'in' | 'out')} options={[{ value: 'out', label: 'Egreso' }, { value: 'in', label: 'Ingreso' }]} />
                             </div>
                             <div className="md:col-span-2">
                                 <button

@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Wallet,
 } from "lucide-react";
+import SomaSelect from "@/components/ui/SomaSelect";
 
 type AgasajoMode = "none" | "all" | "selected";
 type CloseoutMember = {
@@ -799,20 +800,16 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono"
               />
             </label>
-            <label className="block text-sm font-bold">
-              Método
-              <select
-                value={method}
-                onChange={(event) =>
-                  setMethod(event.target.value as typeof method)
-                }
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
-              >
-                <option value="transfer">Transferencia</option>
-                <option value="cash">Efectivo</option>
-                <option value="other">Otro</option>
-              </select>
-            </label>
+            <SomaSelect
+              label="Método"
+              value={method}
+              onChange={(value) => setMethod(value as typeof method)}
+              options={[
+                { value: "transfer", label: "Transferencia" },
+                { value: "cash", label: "Efectivo" },
+                { value: "other", label: "Otro" },
+              ]}
+            />
             <label className="block text-sm font-bold">
               Referencia o constancia
               <input

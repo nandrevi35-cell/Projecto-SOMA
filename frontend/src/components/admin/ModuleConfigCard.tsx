@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Settings, Save, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
+import SomaSelect from '@/components/ui/SomaSelect';
 
 interface ModuleConfigProps {
     moduleKey: string;
@@ -73,29 +74,16 @@ export default function ModuleConfigCard({ moduleKey, title, description, icon: 
                     <div className="pt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                         {schema.fields.map((field) => (
                             <div key={field.key} className="space-y-2">
-                                <label className="text-sm font-semibold text-slate-700">{field.label}</label>
                                 {field.type === 'select' ? (
-                                    <div className="relative">
-                                        <select
-                                            value={localConfig[field.key] || ''}
-                                            onChange={(e) => handleChange(field.key, e.target.value)}
-                                            className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 appearance-none"
-                                        >
-                                            <option value="" disabled>Seleccionar opción...</option>
-                                            {field.options?.map((opt) => (
-                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                            ))}
-                                        </select>
-                                        <ChevronDown className="absolute right-3 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
-                                    </div>
+                                    <SomaSelect label={field.label} value={String(localConfig[field.key] || '')} onChange={value => handleChange(field.key, value)} options={[{ value: '', label: 'Seleccionar opción...' }, ...(field.options || [])]} />
                                 ) : (
-                                    <input
+                                    <><label className="text-sm font-semibold text-slate-700">{field.label}</label><input
                                         type={field.type}
                                         value={localConfig[field.key] || ''}
                                         onChange={(e) => handleChange(field.key, e.target.value)}
                                         placeholder={field.placeholder}
                                         className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                                    />
+                                    /></>
                                 )}
                             </div>
                         ))}

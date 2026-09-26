@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Users, Check, Search, Loader2 } from 'lucide-react';
+import { formatMemberName } from '@/lib/memberName';
 
 interface User {
     id: string;
@@ -166,7 +167,7 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
                                                     </div>
                                                     <div className="min-w-0">
                                                         <p className={`break-words text-sm font-medium ${selectedUsers.has(user.id) ? 'text-emerald-900' : 'text-slate-700'}`}>
-                                                            {user.first_name} {user.last_name}
+                                                            {formatMemberName(user)}
                                                         </p>
                                                         <p className="text-[10px] text-slate-400">{user.cedula}</p>
                                                     </div>

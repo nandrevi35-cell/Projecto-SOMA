@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Banknote, Search, ChevronRight, XCircle, TrendingUp, Info, ArrowLeft, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
+import { formatMemberName } from '@/lib/memberName';
 
 interface LoanRequestModalProps {
     isOpen: boolean;
@@ -29,7 +30,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
 
     const getMemberShortName = (member: any) => {
         if (!member) return '??';
-        return `${member.first_name || ''} ${member.last_name || ''}`.trim();
+        return formatMemberName(member);
     };
 
     const filteredMembersForDropdown = useMemo(() => {
@@ -152,7 +153,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                             </div>
                                             <div className="flex-1 min-w-0">
                                                 <p className="text-base font-bold text-slate-700 group-hover:text-slate-900 transition-colors capitalize">
-                                                    {`${member.last_name || ''} ${member.second_last_name || ''} ${member.first_name || ''} ${member.middle_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase()}
+                                                    {formatMemberName(member)}
                                                 </p>
                                             </div>
                                             <div className="w-8 h-8 rounded-full flex items-center justify-center text-slate-300 group-hover:text-emerald-500 group-hover:bg-emerald-50 transition-all opacity-0 group-hover:opacity-100 translate-x-2 group-hover:translate-x-0">

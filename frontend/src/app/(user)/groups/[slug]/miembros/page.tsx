@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import { Users, ShieldCheck } from 'lucide-react';
+import { formatMemberName } from '@/lib/memberName';
 
 interface Member {
     id: string;
@@ -84,7 +85,7 @@ export default function UserGroupMembersPage() {
                                             {m.first_name[0]}{m.last_name[0]}
                                         </div>
                                         <span className="font-semibold text-slate-900 capitalize">
-                                            {`${m.last_name} ${m.second_last_name || ''} ${m.first_name} ${m.middle_name || ''}`.toLowerCase().trim()}
+                                            {formatMemberName(m).toLowerCase()}
                                         </span>
                                     </div>
                                 </td>
@@ -108,7 +109,7 @@ export default function UserGroupMembersPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                             <p className="font-semibold text-slate-900 text-sm capitalize">
-                                {`${m.last_name} ${m.second_last_name || ''} ${m.first_name} ${m.middle_name || ''}`.toLowerCase().trim()}
+                                {formatMemberName(m).toLowerCase()}
                             </p>
                             <div className="flex items-center gap-2 mt-1">
                                 {m.is_active
