@@ -10,8 +10,10 @@ import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 import MessageCatalogModal from './MessageCatalogModal';
 import { formatMemberName } from '@/lib/memberName';
+import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 
 interface NotificationsPanelProps {
+    mode?: 'center' | 'settings';
     cycleYear?: number;
     allMembers: Member[];
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
@@ -68,7 +70,7 @@ const currentPeriodKey = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function NotificationsPanel({ allMembers, onSetNotificationMode, onSetGroupAdmin, groupId, getAvatarColor, cycleYear }: NotificationsPanelProps) {
+export default function NotificationsPanel({ allMembers, onSetNotificationMode, onSetGroupAdmin, groupId, getAvatarColor, cycleYear, mode = 'center' }: NotificationsPanelProps) {
     const [automation, setAutomation] = useState<{
         enabled: boolean;
         day1_reminder_enabled: boolean;
@@ -102,6 +104,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
 
     const sendCandidates = useMemo(() => {
         return allMembers
+            .filter(m => m.status !== 'suspended')
             .map(m => ({
                 id: m.user_id || m.id,
                 name: displayMemberName(m),
@@ -113,6 +116,14 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
             .filter(m => matchesNameQuery(m.searchable, sendQuery))
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [allMembers, sendQuery, getAvatarColor]);
+
+    useEffect(() => {
+        const eligibleIds = new Set(allMembers.filter(m => m.status !== 'suspended').map(m => m.user_id || m.id));
+        setSendSelectedIds(previous => {
+            const next = new Set([...previous].filter(id => eligibleIds.has(id)));
+            return next.size === previous.size ? previous : next;
+        });
+    }, [allMembers]);
 
     const toggleSendId = (id: string) => {
         setSendSelectedIds(prev => {
@@ -185,6 +196,10 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
         }
     };
 
+    useEffect(() => {
+        if (mode === 'settings') fetchAutomation();
+    }, [groupId, mode]);
+
     const saveAutomation = async (patch: Partial<NonNullable<typeof automation>>) => {
         if (!groupId || !automation) return;
         const next = { ...automation, ...patch };
@@ -228,14 +243,16 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
     };
 
     useEffect(() => {
+        if (mode !== 'center') return;
         fetchQueueSize();
         const interval = setInterval(fetchQueueSize, 15000);
         return () => clearInterval(interval);
-    }, [groupId]);
+    }, [groupId, mode]);
 
     useEffect(() => {
+        if (mode !== 'center') return;
         fetchMonthLogs();
-    }, [groupId]);
+    }, [groupId, mode]);
 
     const openAutomation = () => {
         setShowAutomation(true);
@@ -325,14 +342,26 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
 
     return (
         <div className="space-y-6">
+            {mode === 'settings' ? (
+                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <h2 className="text-xl font-black text-slate-900">Avisos automáticos</h2>
+                        {automation && <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${automation.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{automation.enabled ? 'Activos' : 'Desactivados'}</span>}
+                    </div>
+                    <p className="mt-2 text-sm text-slate-600">Define los días de recordatorio y los avisos de multa. Los envíos manuales y su historial están en Caja → Avisos.</p>
+                    <button type="button" onClick={openAutomation} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800">
+                        <Zap className="h-4 w-4" /> Configurar automatización
+                    </button>
+                </div>
+            ) : <>
             {/* Header */}
             <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6 mb-2 w-full">
                 <div>
                     <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
                         <Bell className="w-8 h-8 text-emerald-600" />
-                        Centro de Notificaciones
+                        Avisos de pago
                     </h2>
-                    <p className="text-slate-500 font-medium mt-1">Recordatorios de pago y avisos de multa por WhatsApp.</p>
+                    <p className="text-slate-500 font-medium mt-1">Recordatorios de pago y avisos de multa por WhatsApp. Los socios suspendidos no aparecen en los envíos ordinarios.</p>
                 </div>
 
                 <div className="flex items-center gap-3 flex-wrap">
@@ -354,12 +383,6 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                         className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider shadow-sm transition-all active:scale-95"
                     >
                         <Users className="w-4 h-4 text-violet-600" /> Destinatarios
-                    </button>
-                    <button
-                        onClick={openAutomation}
-                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider shadow-sm transition-all active:scale-95"
-                    >
-                        <Zap className="w-4 h-4 text-emerald-600" /> Automatización
                     </button>
                     <button
                         onClick={requestRun}
@@ -472,6 +495,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                     )}
                 </div>
             </div>
+            </>}
 
             {showAutomation && (
                 <AutomationModal
@@ -998,14 +1022,15 @@ const NOTIFICATION_MODES: { value: 'own' | 'head_only' | 'both'; label: string; 
     { value: 'both', label: 'Ambos', hint: 'Jefe y dependiente reciben' },
 ];
 
-function RecipientsModal({ allMembers, onSetNotificationMode, onSetGroupAdmin, onClose, getAvatarColor }: {
+export function RecipientsModal({ allMembers, initialMember, onSetNotificationMode, onSetGroupAdmin, onClose, getAvatarColor }: {
     allMembers: Member[];
+    initialMember?: Member;
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     onClose: () => void;
     getAvatarColor: (first: string, last: string) => string;
 }) {
-    const [searchQuery, setSearchQuery] = useState('');
+    const [searchQuery, setSearchQuery] = useState(() => initialMember ? memberSearchable(initialMember).trim() : '');
     const [savingId, setSavingId] = useState<string | null>(null);
     const [savingAdminId, setSavingAdminId] = useState<string | null>(null);
 
@@ -1118,6 +1143,7 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onSetGroupAdmin, o
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <div className="font-bold text-slate-800 text-sm truncate capitalize">{fullName(head)}</div>
+                                        {head.status === 'suspended' && <MemberStatusBadge status={head.status} isActive={head.is_active} />}
                                         <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest flex items-center gap-1">
                                             <UserCheck className="w-3 h-3" /> {dependents.length > 0 ? 'Jefe de familia' : 'Independiente'}
                                         </div>
@@ -1138,6 +1164,7 @@ function RecipientsModal({ allMembers, onSetNotificationMode, onSetGroupAdmin, o
                                                             {dep.first_name?.[0]}{dep.last_name?.[0]}
                                                         </div>
                                                         <span className="text-[13px] font-semibold text-slate-700 truncate capitalize">{fullName(dep)}</span>
+                                                        {dep.status === 'suspended' && <MemberStatusBadge status={dep.status} isActive={dep.is_active} />}
                                                         {saving && <Loader2 className="w-3.5 h-3.5 text-slate-300 animate-spin shrink-0" />}
                                                     </div>
                                                     <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1 shrink-0">

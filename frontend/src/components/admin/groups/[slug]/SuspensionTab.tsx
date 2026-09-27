@@ -16,6 +16,7 @@ const roundCents = (n: number) => Math.round(n * 100) / 100;
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 
 interface SuspensionTabProps {
+    focusedMemberId?: string;
     groupId: string;
     members: Member[];
     fees: Fee[];
@@ -826,10 +827,10 @@ function PaySavingsModal({
 }
 
 export default function SuspensionTab({
-    groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction, handleSendClosureReport
+    focusedMemberId, groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction, handleSendClosureReport
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [selectedId, setSelectedId] = useState<string | null>(focusedMemberId || null);
     const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | null>(null);
     const [reason, setReason] = useState('');
     const [saving, setSaving] = useState(false);
@@ -864,7 +865,7 @@ export default function SuspensionTab({
         return sorted.filter(m => displayName(m).includes(q) || (m.cedula || '').includes(q));
     }, [members, search]);
 
-    const selectedMember = members.find(m => m.id === selectedId) || null;
+    const selectedMember = members.find(m => m.id === (focusedMemberId || selectedId)) || null;
     const summary = useMemberSuspensionSummary(selectedMember, fees, loans, groupConfig, closureDate);
     const familyMembers = useMemo(
         () => selectedMember ? getFamilyMembers(selectedMember.id, members) : [],
@@ -1036,19 +1037,20 @@ export default function SuspensionTab({
 
     return (
         <div className="animate-in fade-in duration-500 max-w-7xl mx-auto pb-8">
-            <div className="mb-6">
+            {focusedMemberId && <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Un socio suspendido no recibe cuotas nuevas ni avisos ordinarios. Si mantiene capital de préstamo pendiente, puede recibir un recordatorio semanal. Su historial se conserva.</p>}
+            {!focusedMemberId && <div className="mb-6">
                 <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
                     <UserMinus className="w-8 h-8 text-rose-600" />
                     Suspensión de Socios
                 </h2>
                 <p className="text-slate-500 font-medium mt-1">
-                    Revisa deudas y ahorros de un socio antes de suspenderlo. Un socio suspendido deja de recibir cuotas nuevas y notificaciones automáticas, sin perder su historial.
+                    Revisa deudas y ahorros antes de suspender. Un socio suspendido no recibe cuotas nuevas ni avisos ordinarios; si debe capital de préstamo, puede recibir un recordatorio semanal. Su historial se conserva.
                 </p>
-            </div>
+            </div>}
 
-            <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5">
+            <div className={focusedMemberId ? 'grid grid-cols-1 gap-5' : 'grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5'}>
                 {/* Member picker */}
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col max-h-[70vh]">
+                {!focusedMemberId && <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col max-h-[70vh]">
                     <div className="p-3 border-b border-slate-100 bg-slate-50">
                         <div className="relative">
                             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1084,7 +1086,7 @@ export default function SuspensionTab({
                             <p className="text-center text-sm text-slate-400 py-6">Sin resultados</p>
                         )}
                     </div>
-                </div>
+                </div>}
 
                 {/* Detail panel */}
                 {!selectedMember || !displaySummary ? (

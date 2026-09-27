@@ -15,8 +15,6 @@ import {
     LayoutDashboard,
     GripVertical,
     CreditCard,
-    Bell,
-    UserMinus,
     NotebookTabs,
     Menu,
     X
@@ -84,7 +82,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     // Navigation items order state
     // Aportes/Préstamos/Actividad-Extra dejaron de ser pestañas de nivel superior: ahora
     // se acceden como "Gestionar" desde el hub Caja (tab 'pagos'). Sus rutas siguen vivas.
-    const defaultOrder = ['miembros', 'configuracion', 'reportes', 'pagos', 'notificaciones', 'suspension'];
+    const defaultOrder = ['miembros', 'pagos', 'reportes', 'configuracion'];
     const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
 
     // Load saved order from localStorage
@@ -98,7 +96,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                     // Migración: "Resumen General" y "Distribución" se fusionaron en una
                     // sola entrada "Reportes". Se renombra resumen->reportes en su lugar y
                     // se descarta el id viejo distribucion para no dejarlo huérfano.
-                    const RETIRED_NAV_IDS = ['distribucion', 'aportes', 'prestamos', 'actividad-extra'];
+                    const RETIRED_NAV_IDS = ['distribucion', 'aportes', 'prestamos', 'actividad-extra', 'notificaciones', 'suspension'];
                     const migratedOrder = savedOrder
                         .map((id: string) => (id === 'resumen' ? 'reportes' : id))
                         .filter((id: string) => !RETIRED_NAV_IDS.includes(id));
@@ -228,8 +226,6 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                             'configuracion': { icon: Settings, label: 'Configuración', tab: 'config' },
                                             'reportes': { icon: LayoutDashboard, label: 'Reportes', tab: 'reportes', condition: enabledModules.length > 0 },
                                             'pagos': { icon: CreditCard, label: 'Caja', tab: 'pagos', condition: enabledModules.some(m => ['fees', 'adminFee', 'loans', 'extraActivity'].includes(m)) },
-                                            'notificaciones': { icon: Bell, label: 'Notificaciones', tab: 'notificaciones', condition: enabledModules.includes('fees') },
-                                            'suspension': { icon: UserMinus, label: 'Suspensión', tab: 'suspension', condition: enabledModules.length > 0 },
                                         };
 
                                         const item = navItems[itemId];
@@ -245,7 +241,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                                 id={itemId}
                                                 icon={item.icon}
                                                 label={item.label}
-                                                active={currentTab === item.tab}
+                                                active={currentTab === item.tab || (item.tab === 'pagos' && currentTab === 'notificaciones') || (item.tab === 'overview' && currentTab === 'suspension')}
                                                 collapsed={compact}
                                                 onClick={() => navigateTo(`/admin/groups/${currentSlug}?tab=${item.tab}`)}
                                             />

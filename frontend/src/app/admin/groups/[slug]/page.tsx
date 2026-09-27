@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { Banknote } from 'lucide-react';
+import { Banknote, ArrowLeft, Bell, CreditCard } from 'lucide-react';
 import AdminSidebar from '@/components/admin/Sidebar';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import AddMembersModal from '@/components/admin/AddMembersModal';
@@ -122,6 +122,42 @@ export default function GroupDetailPage() {
     if (!group) return <div>Group not found</div>;
 
     const enabledModules = group.modules_config ? Object.keys(group.modules_config).filter(k => group.modules_config[k].enabled) : [];
+    const focusedMemberId = searchParams.get('member');
+    const cashView = activeTab === 'notificaciones' || searchParams.get('view') === 'avisos' ? 'avisos' : 'cobros';
+    const showCash = activeTab === 'pagos' || activeTab === 'notificaciones';
+    const notificationsEnabled = enabledModules.includes('fees');
+    const groupPath = `/admin/groups/${params.slug}`;
+    const renderNotifications = (mode: 'center' | 'settings') => (
+        <NotificationsPanel
+            mode={mode}
+            cycleYear={group.cycle_year}
+            allMembers={group.members}
+            onSetNotificationMode={handleSetNotificationMode}
+            onSetGroupAdmin={handleSetGroupAdmin}
+            groupId={group.id}
+            getAvatarColor={getAvatarColor}
+        />
+    );
+    const renderSuspension = (memberId?: string) => (
+        <SuspensionTab
+            key={memberId || 'all-members'}
+            focusedMemberId={memberId}
+            groupId={group.id}
+            members={group.members}
+            fees={fees}
+            loans={loans}
+            groupConfig={groupConfig}
+            currentTime={currentTime}
+            getAvatarColor={getAvatarColor}
+            handleSetMemberSuspension={handleSetMemberSuspension}
+            handleDeletePendingFees={handleDeletePendingFees}
+            handleWaiveLoanInterest={handleWaiveLoanInterest}
+            handleConsolidateLoanCapital={handleConsolidateLoanCapital}
+            handleSettleMemberSavings={handleSettleMemberSavings}
+            handleUndoMemberAction={handleUndoMemberAction}
+            handleSendClosureReport={handleSendClosureReport}
+        />
+    );
 
     return (
         <div className="min-h-screen bg-[#f8fafc] flex font-sans">
@@ -133,7 +169,17 @@ export default function GroupDetailPage() {
                     <GroupHeader savingConfig={savingConfig} cycleYear={group.cycle_year} />
 
                     {/* Content */}
-                    {activeTab === 'overview' ? (
+                    {showCash && notificationsEnabled && <nav aria-label="Secciones de Caja" className="mb-6 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+                        <button type="button" onClick={() => router.push(`${groupPath}?tab=pagos`)} aria-current={cashView === 'cobros' ? 'page' : undefined} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold ${cashView === 'cobros' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}><CreditCard className="h-4 w-4" /> Cobros</button>
+                        <button type="button" onClick={() => router.push(`${groupPath}?tab=pagos&view=avisos`)} aria-current={cashView === 'avisos' ? 'page' : undefined} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold ${cashView === 'avisos' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}><Bell className="h-4 w-4" /> Avisos</button>
+                    </nav>}
+                    {activeTab === 'overview' && focusedMemberId ? (
+                        <div className="space-y-5">
+                            <button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a Miembros</button>
+                            <div><h1 className="text-2xl font-black text-slate-900">Estado y suspensión</h1><p className="text-sm text-slate-600">Revisa el estado, los compromisos y el historial de este socio.</p></div>
+                            {renderSuspension(focusedMemberId)}
+                        </div>
+                    ) : activeTab === 'overview' ? (
                         <OverviewTab
                             group={group}
                             setShowAddModal={setShowAddModal}
@@ -142,13 +188,20 @@ export default function GroupDetailPage() {
                             calculateAge={calculateAge}
                             onAssignFamilyHead={handleAssignFamilyHead}
                             onUpdateMember={handleUpdateMember}
+                            onManageMemberStatus={memberId => router.push(`${groupPath}?tab=overview&member=${encodeURIComponent(memberId)}`)}
+                            onSetNotificationMode={handleSetNotificationMode}
+                            onSetGroupAdmin={handleSetGroupAdmin}
+                            notificationsEnabled={notificationsEnabled}
                         />
                     ) : activeTab === 'config' ? (
+                        <div className="space-y-8">
                         <ConfigTab
                             groupConfig={groupConfig}
                             setSelectedModuleKey={setSelectedModuleKey}
                             setShowUnifiedConfig={setShowUnifiedConfig}
                         />
+                        {notificationsEnabled && renderNotifications('settings')}
+                        </div>
 
                     ) : activeTab === 'reportes' ? (
                         <ReportsTab
@@ -161,7 +214,7 @@ export default function GroupDetailPage() {
                             groupId={group.id}
                             cycleYear={group.cycle_year}
                         />
-                    ) : activeTab === 'pagos' ? (
+                    ) : showCash && cashView === 'cobros' ? (
                         <PagosTab
                             fees={fees}
                             members={sortedMembers as any}
@@ -201,32 +254,10 @@ export default function GroupDetailPage() {
                             groupId={group.id}
                             cycleYear={group.cycle_year}
                         />
-                    ) : activeTab === 'notificaciones' ? (
-                        <NotificationsPanel
-                            cycleYear={group.cycle_year}
-                            allMembers={group.members}
-                            onSetNotificationMode={handleSetNotificationMode}
-                            onSetGroupAdmin={handleSetGroupAdmin}
-                            groupId={group.id}
-                            getAvatarColor={getAvatarColor}
-                        />
+                    ) : showCash && cashView === 'avisos' ? (
+                        renderNotifications('center')
                     ) : activeTab === 'suspension' ? (
-                        <SuspensionTab
-                            groupId={group.id}
-                            members={group.members}
-                            fees={fees}
-                            loans={loans}
-                            groupConfig={groupConfig}
-                            currentTime={currentTime}
-                            getAvatarColor={getAvatarColor}
-                            handleSetMemberSuspension={handleSetMemberSuspension}
-                            handleDeletePendingFees={handleDeletePendingFees}
-                            handleWaiveLoanInterest={handleWaiveLoanInterest}
-                            handleConsolidateLoanCapital={handleConsolidateLoanCapital}
-                            handleSettleMemberSavings={handleSettleMemberSavings}
-                            handleUndoMemberAction={handleUndoMemberAction}
-                            handleSendClosureReport={handleSendClosureReport}
-                        />
+                        renderSuspension()
                     ) : null}
                 </div>
             </div>

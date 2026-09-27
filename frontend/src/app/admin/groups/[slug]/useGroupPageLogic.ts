@@ -10,6 +10,7 @@ export const useGroupPageLogic = () => {
     const router = useRouter();
     const searchParams = useSearchParams();
     const activeTab = searchParams.get('tab') || 'overview';
+    const focusedMemberId = searchParams.get('member');
     const { currentTime } = useTime();
     // OPTIMIZATION: Stable day key to avoid recalculations every second
     const stableDayKey = useMemo(() => {
@@ -116,7 +117,7 @@ export const useGroupPageLogic = () => {
             setFees(feesData.fees || []);
 
             // Now fetch specific tab data if needed
-            if ((activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension') && groupData.id) {
+            if ((activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension' || (activeTab === 'overview' && focusedMemberId)) && groupData.id) {
                 const loanRequests = [
                     fetch(`/api/admin/loans/group/${groupData.id}?t=${Date.now()}`).then(r => r.json()),
                     fetch(`/api/admin/loans/liquidity/${groupData.id}?t=${Date.now()}`).then(r => r.json())
@@ -134,7 +135,7 @@ export const useGroupPageLogic = () => {
         } finally {
             if (isInitial) setLoading(false);
         }
-    }, [params.slug, activeTab]);
+    }, [params.slug, activeTab, focusedMemberId]);
 
     useEffect(() => {
         fetchAllData(true);
@@ -143,11 +144,11 @@ export const useGroupPageLogic = () => {
     useEffect(() => {
         if (!loading) {
             // When tab changes, we might need to fetch extra data if not already cached
-            if (activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension') {
+            if (activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension' || (activeTab === 'overview' && focusedMemberId)) {
                 fetchAllData(false);
             }
         }
-    }, [activeTab]);
+    }, [activeTab, focusedMemberId]);
 
     // Compatible legacy fetchers (in case other components use them)
     const fetchGroupDetails = () => fetchAllData(false);

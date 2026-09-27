@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import OverviewTab from './OverviewTab';
 import type { GroupDetails, Member } from '@/app/admin/groups/[slug]/types';
 
 vi.mock('./AssignFamilyHeadModal', () => ({ default: () => null }));
 vi.mock('./MemberEditModal', () => ({ default: () => null }));
+vi.mock('./NotificationsPanel', () => ({ RecipientsModal: () => null }));
 
 describe('group participant status', () => {
   it('shows membership suspension even when the account is active', () => {
@@ -20,10 +22,30 @@ describe('group participant status', () => {
 
     render(<OverviewTab group={group} setShowAddModal={vi.fn()} setMemberToRemove={vi.fn()}
       getAvatarColor={() => 'bg-blue-500'} calculateAge={() => null}
-      onAssignFamilyHead={vi.fn()} onUpdateMember={vi.fn()} />);
+      onAssignFamilyHead={vi.fn()} onUpdateMember={vi.fn()}
+      onManageMemberStatus={vi.fn()} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
+      notificationsEnabled />);
 
     expect(screen.getByText('1 suspendido')).toBeInTheDocument();
     expect(screen.getAllByText('Suspendido')).toHaveLength(2);
     expect(screen.queryByText('Activo')).not.toBeInTheDocument();
+  });
+
+  it('can narrow the member list to suspended people', async () => {
+    const user = userEvent.setup();
+    const suspended = { id: 'suspended', first_name: 'Daniel', last_name: 'Caicedo', cedula: '1', email: 'a@example.com', created_at: '2026-01-01', status: 'suspended', is_active: true } as Member;
+    const active = { id: 'active', first_name: 'Ana', last_name: 'Vera', cedula: '2', email: 'b@example.com', created_at: '2026-01-01', status: 'active', is_active: true } as Member;
+    const group = { id: 'group-1', slug: 'group-1', name: 'Grupo', created_at: '2026-01-01', member_count: 2, members: [suspended, active], cycle_year: 2026 } as GroupDetails;
+
+    render(<OverviewTab group={group} setShowAddModal={vi.fn()} setMemberToRemove={vi.fn()}
+      getAvatarColor={() => 'bg-blue-500'} calculateAge={() => null}
+      onAssignFamilyHead={vi.fn()} onUpdateMember={vi.fn()}
+      onManageMemberStatus={vi.fn()} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
+      notificationsEnabled />);
+
+    expect(screen.getAllByText('Vera - Ana')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Ver suspendidos' }));
+    expect(screen.queryByText('Vera - Ana')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Caicedo - Daniel')).toHaveLength(2);
   });
 });
