@@ -179,9 +179,8 @@ export default function GroupDetailPage() {
 
                     {/* Content */}
                     {activeTab === 'overview' && profileMemberId ? (
-                        <div className="space-y-5">
-                            <button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a Miembros</button>
-                            {profileMember ? <MemberReportPanel key={profileMember.id} groupId={group.id} member={profileMember} /> : <p className="rounded-xl bg-white p-6 text-slate-600">Este socio no pertenece al grupo.</p>}
+                        <div>
+                            {profileMember ? <MemberReportPanel key={profileMember.id} groupId={group.id} member={profileMember} onBack={() => router.push(`${groupPath}?tab=overview`)} /> : <div className="rounded-xl bg-white p-6 text-slate-600"><p>Este socio no pertenece al grupo.</p><button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="mt-3 font-bold text-emerald-700 hover:underline">Volver a Miembros</button></div>}
                         </div>
                     ) : focusedMemberId && (activeTab === 'overview' || activeTab === 'reportes' || showCash) ? (
                         <div className="space-y-5">

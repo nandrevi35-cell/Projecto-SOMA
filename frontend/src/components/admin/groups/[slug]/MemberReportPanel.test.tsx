@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import MemberReportPanel from './MemberReportPanel';
 import type { Member } from '@/app/admin/groups/[slug]/types';
 
@@ -16,9 +17,13 @@ describe('member financial report', () => {
     }) }));
     const member = { id: 'm1', first_name: 'Daniel', last_name: 'Caicedo', cedula: '123', email: 'daniel@example.com', telefono: '0999999999', status: 'active', is_active: true, created_at: '2025-01-01', joined_at: '2026-01-18T00:00:00.000Z' } as Member;
     render(<MemberReportPanel groupId="g1" member={member} />);
-    expect((await screen.findAllByText(/Ref. REF-1/)).length).toBeGreaterThan(0);
-    expect(screen.getByText('18/01/2026')).toBeInTheDocument();
-    expect(screen.getAllByText(/27\/09\/2026 · Comprobante/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Saldado').length).toBeGreaterThan(0);
+    expect(await screen.findByText('Cuota de ahorro')).toBeInTheDocument();
+    expect(screen.getByText(/Desde 18\/01\/2026/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Cuota de ahorro'));
+    expect(screen.getByText(/27\/09\/2026 · Comprobante/)).toBeInTheDocument();
+    expect(screen.getByText(/Ref. REF-1/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Préstamos' }));
+    expect(screen.getByText('Préstamos realizados')).toBeInTheDocument();
+    expect(screen.getByText('Saldado')).toBeInTheDocument();
   });
 });
