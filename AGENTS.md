@@ -19,6 +19,10 @@ From `frontend/`, run `npm run lint`, `npm test` (Vitest), and `npm run build`. 
 
 Use TypeScript, two-space frontend indentation, and backend Prettier. Name components/classes in PascalCase (`MemberPaymentPanel.tsx`), functions in camelCase, and backend files in kebab-case (`receipt-review.service.ts`). Preserve Nest's controller/service/module/DTO layout. Reuse `backendFetch` for API proxies and validate DTOs.
 
+Display member names as `Apellidos - Nombres` in lists and reports. Use `frontend/src/lib/memberName.ts` for frontend labels; keep backend report and annual-closeout names in the same order. Do not change search or matching fields merely to alter presentation.
+
+Use the accessible `frontend/src/components/ui/SomaSelect.tsx` for dropdowns. Confirmation flows must use styled, explicit dialogs rather than browser `confirm`, `alert`, or `prompt`, especially before payment-related actions.
+
 ## Testing Guidelines
 
 Place Jest `*.spec.ts` beside backend code and Vitest `*.test.ts` beside frontend utilities. Cover payment allocation, fines, and interest distribution. Run affected packages' tests and build before a PR; report existing lint failures separately.
