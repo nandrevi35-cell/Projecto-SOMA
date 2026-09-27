@@ -1037,7 +1037,7 @@ export default function SuspensionTab({
 
     return (
         <div className="animate-in fade-in duration-500 max-w-7xl mx-auto pb-8">
-            {focusedMemberId && <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Un socio suspendido no recibe cuotas nuevas ni avisos ordinarios. Si mantiene capital de préstamo pendiente, puede recibir un recordatorio semanal. Su historial se conserva.</p>}
+            {focusedMemberId && selectedMember?.status === 'suspended' && <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Un socio suspendido no recibe cuotas nuevas ni avisos ordinarios. Si mantiene capital de préstamo pendiente, puede recibir un recordatorio semanal. Su historial se conserva.</p>}
             {!focusedMemberId && <div className="mb-6">
                 <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
                     <UserMinus className="w-8 h-8 text-rose-600" />

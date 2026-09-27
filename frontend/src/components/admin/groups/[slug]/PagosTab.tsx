@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
 import { formatMemberName } from '@/lib/memberName';
+import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import FineExplanationModal from './FineExplanationModal';
 import VoucherHistoryModal from './VoucherHistoryModal';
 import EventsModal from './EventsModal';
@@ -40,6 +41,7 @@ interface PagosTabProps {
     setFineExplanation: (exp: any) => void;
     // Roster crudo (group.members) para el modal de generar cuotas -- mismo shape que usa AportesTab.
     rosterMembers?: any[];
+    onOpenSuspensionDetails?: (memberId: string) => void;
     handleGenerateFees?: (data: any) => void;
     // Handlers/estado migrados desde AportesTab/LoansTab para los modales anuales.
     handleDeleteMonthlyCharges?: (months: string[]) => Promise<void>;
@@ -76,6 +78,7 @@ export default function PagosTab({
     getAvatarColor,
     setFineExplanation,
     rosterMembers,
+    onOpenSuspensionDetails,
     handleGenerateFees,
     handleDeleteMonthlyCharges,
     setShowUnifiedConfig,
@@ -372,6 +375,7 @@ export default function PagosTab({
         groups.sort((a, b) => a.memberName.localeCompare(b.memberName));
         return groups;
     }, [pendingRows, members, searchQuery, pendingReceipts]);
+    const suspendedIds = new Set((rosterMembers || []).filter(member => member.status === 'suspended').map(member => member.user_id || member.id));
 
     // Fetch monthly collections from voucher data (real payment dates)
     const selectedMonthString = `${selectedMonthDate.getFullYear()}-${String(selectedMonthDate.getMonth() + 1).padStart(2, '0')}`;
@@ -639,12 +643,13 @@ export default function PagosTab({
                 <div className="divide-y divide-slate-100 lg:hidden">
                     {groupedByMember.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Sin miembros en este grupo.</p>}
                     {groupedByMember.map(group => (
-                        <article key={group.memberId} className="p-4 sm:p-5">
+                        <article key={group.memberId} className={`p-4 sm:p-5 ${suspendedIds.has(group.memberId) ? 'bg-rose-50/50' : ''}`}>
                             <button onClick={() => setSelectedMemberId(group.memberId)} className="flex min-h-11 w-full items-center gap-3 text-left">
                                 <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(group.firstName, group.lastName)}`}>{group.firstName[0]}{group.lastName[0]}</span>
                                 <span className="min-w-0 flex-1 break-words font-bold text-slate-900">{group.memberName}</span>
                                 <span className="shrink-0 text-xs font-bold text-emerald-700">Cobrar →</span>
                             </button>
+                            {suspendedIds.has(group.memberId) && <div className="mt-2 flex flex-wrap items-center gap-2"><MemberStatusBadge status="suspended" />{onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(group.memberId)} className="rounded-lg px-2 py-1 text-xs font-bold text-rose-800 underline underline-offset-2 hover:bg-rose-100">Ver detalle de suspensión</button>}</div>}
                             {group.pendingReceipt && <p className="mt-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">Comprobante detectado{group.pendingReceipt.parsedAmount !== null ? ` · $${group.pendingReceipt.parsedAmount.toFixed(2)}` : ''}</p>}
                             {group.rows.length === 0 ? <p className="mt-3 text-sm font-semibold text-emerald-700">Todo pagado este mes</p> : <div className="mt-3 space-y-2">{group.rows.map(row => <div key={row.chargeId} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3"><div className="min-w-0"><p className="text-sm font-bold text-slate-700">{row.typeLabel}{row.isCarry ? ' · Acumulado' : ''}</p><p className={`mt-0.5 text-xs font-semibold ${row.daysOverdue > 0 || row.status === 'overdue' ? 'text-rose-700' : 'text-amber-700'}`}>{row.daysOverdue > 0 || row.status === 'overdue' ? 'Vencido' : row.status === 'partial' ? 'Parcial' : 'Pendiente'}</p></div><div className="shrink-0 text-right"><p className="font-mono text-base font-bold text-slate-900">${row.totalPending.toFixed(2)}</p>{row.fine > 0 && <p className="text-xs font-semibold text-rose-600">Incluye ${row.fine.toFixed(2)} de multa</p>}</div></div>)}</div>}
                         </article>
@@ -688,6 +693,7 @@ export default function PagosTab({
                                                     </div>
                                                 </div>
                                             </button>
+                                            {suspendedIds.has(group.memberId) && <div className="mt-2 ml-16 flex flex-wrap items-center gap-2"><MemberStatusBadge status="suspended" />{onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(group.memberId)} className="rounded-lg px-2 py-1 text-xs font-bold text-rose-800 underline underline-offset-2 hover:bg-rose-100">Ver detalle de suspensión</button>}</div>}
                                             {group.pendingReceipt && (
                                                 <div className="flex items-center gap-1 mt-1 ml-16 text-indigo-600 bg-indigo-50 border border-indigo-100 pl-2 pr-1 py-0.5 rounded-lg w-fit">
                                                     <MessageCircle className="w-3 h-3" />

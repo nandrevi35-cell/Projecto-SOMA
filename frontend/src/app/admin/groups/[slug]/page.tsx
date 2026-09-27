@@ -127,6 +127,10 @@ export default function GroupDetailPage() {
     const showCash = activeTab === 'pagos' || activeTab === 'notificaciones';
     const notificationsEnabled = enabledModules.includes('fees');
     const groupPath = `/admin/groups/${params.slug}`;
+    const detailTab = activeTab === 'notificaciones' ? 'pagos' : activeTab;
+    const detailReturnPath = `${groupPath}?tab=${detailTab}${cashView === 'avisos' && showCash ? '&view=avisos' : ''}`;
+    const openSuspensionDetails = (memberId: string) => router.push(`${detailReturnPath}&member=${encodeURIComponent(memberId)}`);
+    const detailReturnLabel = activeTab === 'reportes' ? 'Reportes' : showCash ? 'Caja' : 'Miembros';
     const renderNotifications = (mode: 'center' | 'settings') => (
         <NotificationsPanel
             mode={mode}
@@ -136,6 +140,7 @@ export default function GroupDetailPage() {
             onSetGroupAdmin={handleSetGroupAdmin}
             groupId={group.id}
             getAvatarColor={getAvatarColor}
+            onOpenSuspensionDetails={mode === 'center' ? openSuspensionDetails : undefined}
         />
     );
     const renderSuspension = (memberId?: string) => (
@@ -169,13 +174,13 @@ export default function GroupDetailPage() {
                     <GroupHeader savingConfig={savingConfig} cycleYear={group.cycle_year} />
 
                     {/* Content */}
-                    {showCash && notificationsEnabled && <nav aria-label="Secciones de Caja" className="mb-6 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+                    {showCash && notificationsEnabled && !focusedMemberId && <nav aria-label="Secciones de Caja" className="mb-6 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
                         <button type="button" onClick={() => router.push(`${groupPath}?tab=pagos`)} aria-current={cashView === 'cobros' ? 'page' : undefined} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold ${cashView === 'cobros' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}><CreditCard className="h-4 w-4" /> Cobros</button>
                         <button type="button" onClick={() => router.push(`${groupPath}?tab=pagos&view=avisos`)} aria-current={cashView === 'avisos' ? 'page' : undefined} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold ${cashView === 'avisos' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}><Bell className="h-4 w-4" /> Avisos</button>
                     </nav>}
-                    {activeTab === 'overview' && focusedMemberId ? (
+                    {focusedMemberId && (activeTab === 'overview' || activeTab === 'reportes' || showCash) ? (
                         <div className="space-y-5">
-                            <button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a Miembros</button>
+                            <button type="button" onClick={() => router.push(detailReturnPath)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a {detailReturnLabel}</button>
                             <div><h1 className="text-2xl font-black text-slate-900">Estado y suspensión</h1><p className="text-sm text-slate-600">Revisa el estado, los compromisos y el historial de este socio.</p></div>
                             {renderSuspension(focusedMemberId)}
                         </div>
@@ -208,6 +213,7 @@ export default function GroupDetailPage() {
                             groupId={group.id}
                             cycleYear={group.cycle_year}
                             loansEnabled={enabledModules.includes('loans')}
+                            onOpenSuspensionDetails={openSuspensionDetails}
                         />
                     ) : activeTab === 'summary' ? (
                         <GeneralSummaryTab
@@ -219,6 +225,7 @@ export default function GroupDetailPage() {
                             fees={fees}
                             members={sortedMembers as any}
                             rosterMembers={group.members}
+                            onOpenSuspensionDetails={openSuspensionDetails}
                             groupConfig={groupConfig}
                             groupName={group.name}
                             slug={group.slug}

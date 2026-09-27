@@ -22,6 +22,7 @@ interface NotificationsPanelProps {
     onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     groupId?: string;
     getAvatarColor: (first: string, last: string) => string;
+    onOpenSuspensionDetails?: (memberId: string) => void;
 }
 
 // Nombre completo (apellidos primero, como en cédula): apellido, segundo apellido, nombre,
@@ -70,7 +71,7 @@ const currentPeriodKey = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function NotificationsPanel({ allMembers, onSetNotificationMode, onSetGroupAdmin, groupId, getAvatarColor, cycleYear, mode = 'center' }: NotificationsPanelProps) {
+export default function NotificationsPanel({ allMembers, onSetNotificationMode, onSetGroupAdmin, groupId, getAvatarColor, cycleYear, mode = 'center', onOpenSuspensionDetails }: NotificationsPanelProps) {
     const [automation, setAutomation] = useState<{
         enabled: boolean;
         day1_reminder_enabled: boolean;
@@ -518,6 +519,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
                     onSetGroupAdmin={onSetGroupAdmin}
                     onClose={() => setShowRecipients(false)}
                     getAvatarColor={getAvatarColor}
+                    onOpenSuspensionDetails={onOpenSuspensionDetails}
                 />
             )}
 
@@ -1022,13 +1024,14 @@ const NOTIFICATION_MODES: { value: 'own' | 'head_only' | 'both'; label: string; 
     { value: 'both', label: 'Ambos', hint: 'Jefe y dependiente reciben' },
 ];
 
-export function RecipientsModal({ allMembers, initialMember, onSetNotificationMode, onSetGroupAdmin, onClose, getAvatarColor }: {
+export function RecipientsModal({ allMembers, initialMember, onSetNotificationMode, onSetGroupAdmin, onClose, getAvatarColor, onOpenSuspensionDetails }: {
     allMembers: Member[];
     initialMember?: Member;
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     onClose: () => void;
     getAvatarColor: (first: string, last: string) => string;
+    onOpenSuspensionDetails?: (memberId: string) => void;
 }) {
     const [searchQuery, setSearchQuery] = useState(() => initialMember ? memberSearchable(initialMember).trim() : '');
     const [savingId, setSavingId] = useState<string | null>(null);
@@ -1144,6 +1147,7 @@ export function RecipientsModal({ allMembers, initialMember, onSetNotificationMo
                                     <div className="min-w-0 flex-1">
                                         <div className="font-bold text-slate-800 text-sm truncate capitalize">{fullName(head)}</div>
                                         {head.status === 'suspended' && <MemberStatusBadge status={head.status} isActive={head.is_active} />}
+                                        {head.status === 'suspended' && onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(headId)} className="block rounded-lg py-1 text-left text-xs font-bold text-rose-800 underline underline-offset-2 hover:text-rose-950">Ver detalle de suspensión</button>}
                                         <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest flex items-center gap-1">
                                             <UserCheck className="w-3 h-3" /> {dependents.length > 0 ? 'Jefe de familia' : 'Independiente'}
                                         </div>
@@ -1165,6 +1169,7 @@ export function RecipientsModal({ allMembers, initialMember, onSetNotificationMo
                                                         </div>
                                                         <span className="text-[13px] font-semibold text-slate-700 truncate capitalize">{fullName(dep)}</span>
                                                         {dep.status === 'suspended' && <MemberStatusBadge status={dep.status} isActive={dep.is_active} />}
+                                                        {dep.status === 'suspended' && onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(depId)} className="rounded-lg py-1 text-xs font-bold text-rose-800 underline underline-offset-2 hover:text-rose-950">Ver detalle de suspensión</button>}
                                                         {saving && <Loader2 className="w-3.5 h-3.5 text-slate-300 animate-spin shrink-0" />}
                                                     </div>
                                                     <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1 shrink-0">
