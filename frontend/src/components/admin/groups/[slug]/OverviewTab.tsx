@@ -5,6 +5,7 @@ import { ICON_MAP } from '@/app/admin/groups/[slug]/constants';
 import AssignFamilyHeadModal from './AssignFamilyHeadModal';
 import MemberEditModal from './MemberEditModal';
 import { formatMemberName } from '@/lib/memberName';
+import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 
 interface OverviewTabProps {
     group: GroupDetails;
@@ -28,6 +29,7 @@ export default function OverviewTab({
     const IconComponent = ICON_MAP[group.icon || 'PiggyBank'] || PiggyBank;
     const [assigningMember, setAssigningMember] = useState<Member | null>(null);
     const [editingMember, setEditingMember] = useState<Member | null>(null);
+    const suspendedCount = group.members.filter(member => member.status === 'suspended').length;
 
     return (
         <>
@@ -45,12 +47,17 @@ export default function OverviewTab({
                         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500 sm:gap-4">
                             <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 rounded-full border border-slate-100">
                                 <Calendar className="w-4 h-4" />
-                                Createdo: {new Date(group.created_at).toLocaleDateString()}
+                                Creado: {new Date(group.created_at).toLocaleDateString()}
                             </div>
                             <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 rounded-full border border-slate-100">
                                 <Users className="w-4 h-4" />
                                 {group.member_count} Miembros
                             </div>
+                            {suspendedCount > 0 && (
+                                <div className="flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-bold text-rose-700">
+                                    {suspendedCount} suspendido{suspendedCount === 1 ? '' : 's'}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -72,10 +79,10 @@ export default function OverviewTab({
                 <div className="divide-y divide-slate-100 lg:hidden">
                     {group.members.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No hay miembros en este grupo aún.</p>}
                     {group.members.map(member => (
-                        <article key={member.id} className="p-4 sm:p-5">
+                        <article key={member.id} className={`border-l-4 p-4 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
                             <div className="flex min-w-0 items-start gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
-                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{formatMemberName(member)}</h3><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula} · {member.is_active ? 'Activo' : 'En espera'}</p></div>
+                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{formatMemberName(member)}</h3><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula}</p><div className="mt-2"><MemberStatusBadge status={member.status} isActive={member.is_active} /></div></div>
                             </div>
                             <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p>{member.family_head_id && <p className="sm:col-span-2">Familia: {member.family_head_name}</p>}</div>
                             <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
@@ -116,7 +123,7 @@ export default function OverviewTab({
                             <th className="py-5 px-6 text-[11px] font-black text-slate-400 uppercase tracking-widest text-center">
                                 <div className="flex items-center justify-center gap-2">
                                     <Activity className="w-3.5 h-3.5" />
-                                    Estado
+                                    Estado en grupo
                                 </div>
                             </th>
                             <th className="py-5 px-8 text-[11px] font-black text-slate-400 uppercase tracking-widest">
@@ -142,7 +149,7 @@ export default function OverviewTab({
                                     : 'N/A';
 
                                 return (
-                                    <tr key={member.id} className="hover:bg-slate-50 transition-colors group">
+                                    <tr key={member.id} className={`transition-colors group ${member.status === 'suspended' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50'}`}>
                                         <td className="py-6 px-6">
                                             <div className="flex items-center gap-4">
                                                 <div className={`w-12 h-12 rounded-2xl border-2 border-white flex items-center justify-center font-black text-sm shrink-0 shadow-sm ${getAvatarColor(member.first_name, member.last_name)} text-white`}>
@@ -181,19 +188,8 @@ export default function OverviewTab({
                                             <div className="text-sm font-bold text-slate-900">{member.email}</div>
                                             <div className="text-[10px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">{member.telefono || 'Sin teléfono'}</div>
                                         </td>
-                                        <td className="py-6 px-6">
-                                            <div className="flex flex-wrap gap-2 justify-center">
-                                                {member.is_active ?
-                                                    <div className="bg-emerald-50 text-emerald-700 border border-emerald-100 px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
-                                                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                                        Activo
-                                                    </div> :
-                                                    <div className="bg-amber-50 text-amber-700 border border-amber-100 px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
-                                                        <div className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                                        Espera
-                                                    </div>
-                                                }
-                                            </div>
+                                        <td className="py-6 px-6 text-center">
+                                            <MemberStatusBadge status={member.status} isActive={member.is_active} />
                                         </td>
                                         <td className="py-6 px-8 text-right">
                                             <div className="flex items-center justify-end gap-3">
@@ -245,4 +241,3 @@ export default function OverviewTab({
         </>
     );
 }
-

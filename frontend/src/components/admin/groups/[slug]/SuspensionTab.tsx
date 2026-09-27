@@ -2,12 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-    UserMinus, UserCheck, Search, ChevronRight, Wallet, Gift, Briefcase,
-    Landmark, Percent, AlertTriangle, PiggyBank, ShieldAlert, ArrowLeftRight, History, Undo2, CheckCircle2, X, MessageCircle
+    UserMinus, Search, ChevronRight, Wallet, Gift, Briefcase,
+    Landmark, Percent, AlertTriangle, PiggyBank, ArrowLeftRight, History, Undo2, CheckCircle2, X, MessageCircle
 } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { calculateFine, checkOverdue } from '@/utils/financialUtils';
 import { formatMemberName } from '@/lib/memberName';
+import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 
 // Mismo redondeo a centavos que ChargesService.roundCents en backend -- evita que la
 // simulación en vivo del modal diverja del backend por arrastre de flotantes.
@@ -1062,7 +1063,6 @@ export default function SuspensionTab({
                     </div>
                     <div className="flex-1 overflow-y-auto p-2 space-y-1">
                         {filteredMembers.map(m => {
-                            const suspended = m.status === 'suspended';
                             return (
                                 <button
                                     key={m.id}
@@ -1074,9 +1074,7 @@ export default function SuspensionTab({
                                     </div>
                                     <div className="flex-1 min-w-0">
                                         <p className="text-sm font-bold text-slate-700 capitalize truncate">{displayName(m)}</p>
-                                        {suspended && (
-                                            <span className="text-[10px] font-black uppercase tracking-widest text-rose-500">Suspendido</span>
-                                        )}
+                                        <MemberStatusBadge status={m.status} isActive={m.is_active} />
                                     </div>
                                     <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                                 </button>
@@ -1105,16 +1103,11 @@ export default function SuspensionTab({
                                 </div>
                                 <div>
                                     <p className="text-lg font-black text-slate-800 capitalize tracking-tight">{displayName(selectedMember)}</p>
-                                    {isSuspended ? (
-                                        <p className="text-xs font-bold text-rose-600 flex items-center gap-1.5 mt-0.5">
-                                            <ShieldAlert className="w-3.5 h-3.5" />
-                                            Suspendido {selectedMember.suspended_at ? `desde ${new Date(selectedMember.suspended_at).toLocaleDateString('es-ES')}` : ''}
+                                    <div className="mt-1"><MemberStatusBadge status={selectedMember.status} isActive={selectedMember.is_active} /></div>
+                                    {isSuspended && (selectedMember.suspended_at || selectedMember.suspended_reason) && (
+                                        <p className="mt-1 text-xs font-semibold text-rose-700">
+                                            {selectedMember.suspended_at ? `Desde ${new Date(selectedMember.suspended_at).toLocaleDateString('es-ES')}` : ''}
                                             {selectedMember.suspended_reason ? ` — ${selectedMember.suspended_reason}` : ''}
-                                        </p>
-                                    ) : (
-                                        <p className="text-xs font-bold text-emerald-600 flex items-center gap-1.5 mt-0.5">
-                                            <UserCheck className="w-3.5 h-3.5" />
-                                            Activo
                                         </p>
                                     )}
                                 </div>
