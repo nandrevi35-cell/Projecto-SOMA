@@ -8,6 +8,7 @@ import AddMembersModal from '@/components/admin/AddMembersModal';
 import ModuleConfigModal from '@/components/admin/ModuleConfigModal';
 import UnifiedConfigModal from '@/components/admin/UnifiedConfigModal'; // New Import
 import OverviewTab from '@/components/admin/groups/[slug]/OverviewTab';
+import MemberReportPanel from '@/components/admin/groups/[slug]/MemberReportPanel';
 import ConfigTab from '@/components/admin/groups/[slug]/ConfigTab';
 import GeneralSummaryTab from '@/components/admin/groups/[slug]/GeneralSummaryTab';
 import InterestDistributionTab from '@/components/admin/groups/[slug]/InterestDistributionTab';
@@ -131,6 +132,8 @@ export default function GroupDetailPage() {
 
     const enabledModules = group.modules_config ? Object.keys(group.modules_config).filter(k => group.modules_config[k].enabled) : [];
     const focusedMemberId = searchParams.get('member');
+    const profileMemberId = searchParams.get('profile');
+    const profileMember = group.members.find(member => member.id === profileMemberId);
     const showCash = activeTab === 'pagos' || activeTab === 'notificaciones';
     const notificationsEnabled = enabledModules.includes('fees');
     const groupPath = `/admin/groups/${params.slug}`;
@@ -175,7 +178,12 @@ export default function GroupDetailPage() {
                     <GroupHeader savingConfig={savingConfig} cycleYear={group.cycle_year} />
 
                     {/* Content */}
-                    {focusedMemberId && (activeTab === 'overview' || activeTab === 'reportes' || showCash) ? (
+                    {activeTab === 'overview' && profileMemberId ? (
+                        <div className="space-y-5">
+                            <button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a Miembros</button>
+                            {profileMember ? <MemberReportPanel key={profileMember.id} groupId={group.id} member={profileMember} /> : <p className="rounded-xl bg-white p-6 text-slate-600">Este socio no pertenece al grupo.</p>}
+                        </div>
+                    ) : focusedMemberId && (activeTab === 'overview' || activeTab === 'reportes' || showCash) ? (
                         <div className="space-y-5">
                             <button type="button" onClick={() => router.push(detailReturnPath)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a {detailReturnLabel}</button>
                             <div><h1 className="text-2xl font-black text-slate-900">Estado y suspensión</h1><p className="text-sm text-slate-600">Revisa el estado, los compromisos y el historial de este socio.</p></div>
@@ -191,6 +199,7 @@ export default function GroupDetailPage() {
                             onAssignFamilyHead={handleAssignFamilyHead}
                             onUpdateMember={handleUpdateMember}
                             onManageMemberStatus={memberId => router.push(`${groupPath}?tab=overview&member=${encodeURIComponent(memberId)}`)}
+                            onOpenMemberReport={memberId => router.push(`${groupPath}?tab=overview&profile=${encodeURIComponent(memberId)}`)}
                             onSetNotificationMode={handleSetNotificationMode}
                             onSetGroupAdmin={handleSetGroupAdmin}
                             notificationsEnabled={notificationsEnabled}

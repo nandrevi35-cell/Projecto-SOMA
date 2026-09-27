@@ -164,6 +164,7 @@ export class GroupsService {
                             'is_active', u.is_active,
                             'fecha_nacimiento', u.fecha_nacimiento,
                             'created_at', u.created_at,
+                            'joined_at', gm.joined_at,
                             'family_head_id', gm.family_head_id,
                             'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END,
                             'notification_mode', gm.notification_mode,

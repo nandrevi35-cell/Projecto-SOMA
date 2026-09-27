@@ -28,6 +28,7 @@ export interface Member {
     // Additional properties used in OverviewTab
     fecha_nacimiento?: string;
     created_at: string;
+    joined_at?: string;
     whatsapp_verified?: boolean;
     is_active?: boolean;
     email: string;
