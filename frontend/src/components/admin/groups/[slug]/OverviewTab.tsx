@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { PiggyBank, Calendar, Users, UserPlus, Trash2, Check, ShieldCheck, UserCog, CreditCard, Edit2, Phone, Activity, Settings } from 'lucide-react';
+import { PiggyBank, Calendar, Users, UserPlus, Trash2, ShieldCheck, UserCog, Edit2, Phone, Activity, Settings, UserMinus, Bell } from 'lucide-react';
 import { GroupDetails, Member } from '@/app/admin/groups/[slug]/types';
 import { ICON_MAP } from '@/app/admin/groups/[slug]/constants';
 import AssignFamilyHeadModal from './AssignFamilyHeadModal';
 import MemberEditModal from './MemberEditModal';
 import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
+import { RecipientsModal } from './NotificationsPanel';
 
 interface OverviewTabProps {
     group: GroupDetails;
@@ -15,6 +16,10 @@ interface OverviewTabProps {
     calculateAge: (dateString?: string) => number | null;
     onAssignFamilyHead: (memberId: string, headId: string | null) => Promise<any>;
     onUpdateMember: (userId: string, memberData: any) => Promise<void>;
+    onManageMemberStatus: (memberId: string) => void;
+    onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
+    onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
+    notificationsEnabled: boolean;
 }
 
 export default function OverviewTab({
@@ -24,12 +29,19 @@ export default function OverviewTab({
     getAvatarColor,
     calculateAge,
     onAssignFamilyHead,
-    onUpdateMember
+    onUpdateMember,
+    onManageMemberStatus,
+    onSetNotificationMode,
+    onSetGroupAdmin,
+    notificationsEnabled,
 }: OverviewTabProps) {
     const IconComponent = ICON_MAP[group.icon || 'PiggyBank'] || PiggyBank;
     const [assigningMember, setAssigningMember] = useState<Member | null>(null);
     const [editingMember, setEditingMember] = useState<Member | null>(null);
+    const [notificationMember, setNotificationMember] = useState<Member | null>(null);
+    const [showSuspendedOnly, setShowSuspendedOnly] = useState(false);
     const suspendedCount = group.members.filter(member => member.status === 'suspended').length;
+    const visibleMembers = showSuspendedOnly && suspendedCount > 0 ? group.members.filter(member => member.status === 'suspended') : group.members;
 
     return (
         <>
@@ -54,9 +66,9 @@ export default function OverviewTab({
                                 {group.member_count} Miembros
                             </div>
                             {suspendedCount > 0 && (
-                                <div className="flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-bold text-rose-700">
+                                <button type="button" onClick={() => setShowSuspendedOnly(value => !value)} aria-pressed={showSuspendedOnly} className="flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-bold text-rose-700 hover:bg-rose-100">
                                     {suspendedCount} suspendido{suspendedCount === 1 ? '' : 's'}
-                                </div>
+                                </button>
                             )}
                         </div>
                     </div>
@@ -74,11 +86,14 @@ export default function OverviewTab({
                 </div>
             </div>
 
-            <h2 className="text-2xl font-black text-slate-800 mb-6 px-1 tracking-tighter">Participantes</h2>
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 px-1">
+                <h2 className="text-2xl font-black text-slate-800 tracking-tighter">Participantes</h2>
+                {suspendedCount > 0 && <button type="button" onClick={() => setShowSuspendedOnly(value => !value)} aria-pressed={showSuspendedOnly} className={`rounded-xl px-3 py-2 text-sm font-bold ${showSuspendedOnly ? 'bg-rose-100 text-rose-800' : 'bg-white text-slate-600 hover:bg-rose-50'}`}>{showSuspendedOnly ? 'Mostrar todos' : 'Ver suspendidos'}</button>}
+            </div>
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="divide-y divide-slate-100 lg:hidden">
-                    {group.members.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No hay miembros en este grupo aún.</p>}
-                    {group.members.map(member => (
+                    {visibleMembers.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No hay miembros en este grupo aún.</p>}
+                    {visibleMembers.map(member => (
                         <article key={member.id} className={`border-l-4 p-4 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
                             <div className="flex min-w-0 items-start gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
@@ -88,6 +103,8 @@ export default function OverviewTab({
                             <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
                                 <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Editar</button>
                                 <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700">Familia</button>
+                                <button onClick={() => onManageMemberStatus(member.id)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Estado y suspensión</button>
+                                {notificationsEnabled && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-4 text-sm font-bold text-violet-700">Avisos</button>}
                                 <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Quitar</button>
                             </div>
                         </article>
@@ -135,14 +152,14 @@ export default function OverviewTab({
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                        {group.members.length === 0 ? (
+                        {visibleMembers.length === 0 ? (
                             <tr>
                                 <td colSpan={6} className="p-8 text-center text-slate-400">
                                     No hay miembros en este grupo aún.
                                 </td>
                             </tr>
                         ) : (
-                            group.members.map((member) => {
+                            visibleMembers.map((member) => {
                                 const age = calculateAge(member.fecha_nacimiento);
                                 const dob = member.fecha_nacimiento
                                     ? new Date(member.fecha_nacimiento).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -208,6 +225,22 @@ export default function OverviewTab({
                                                     <UserCog className="w-4.5 h-4.5" />
                                                 </button>
                                                 <button
+                                                    onClick={() => onManageMemberStatus(member.id)}
+                                                    className="p-2.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-all hover:scale-110 active:scale-90"
+                                                    title="Estado y suspensión"
+                                                    aria-label={`Estado y suspensión de ${formatMemberName(member)}`}
+                                                >
+                                                    <UserMinus className="w-4.5 h-4.5" />
+                                                </button>
+                                                {notificationsEnabled && <button
+                                                    onClick={() => setNotificationMember(member)}
+                                                    className="p-2.5 text-slate-400 hover:text-violet-700 hover:bg-violet-50 rounded-xl transition-all hover:scale-110 active:scale-90"
+                                                    title="Preferencias de avisos"
+                                                    aria-label={`Avisos de ${formatMemberName(member)}`}
+                                                >
+                                                    <Bell className="w-4.5 h-4.5" />
+                                                </button>}
+                                                <button
                                                     onClick={() => setMemberToRemove(member)}
                                                     className="p-2.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Eliminar del Grupo"
@@ -238,6 +271,14 @@ export default function OverviewTab({
                 member={editingMember}
                 onSave={onUpdateMember}
             />
+            {notificationMember && <RecipientsModal
+                allMembers={group.members}
+                initialMember={notificationMember}
+                onSetNotificationMode={onSetNotificationMode}
+                onSetGroupAdmin={onSetGroupAdmin}
+                onClose={() => setNotificationMember(null)}
+                getAvatarColor={getAvatarColor}
+            />}
         </>
     );
 }
