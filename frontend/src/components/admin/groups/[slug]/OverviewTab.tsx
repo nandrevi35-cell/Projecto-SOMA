@@ -278,6 +278,7 @@ export default function OverviewTab({
                 onSetGroupAdmin={onSetGroupAdmin}
                 onClose={() => setNotificationMember(null)}
                 getAvatarColor={getAvatarColor}
+                onOpenSuspensionDetails={onManageMemberStatus}
             />}
         </>
     );
