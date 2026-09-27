@@ -5,6 +5,7 @@ import ConceptModalShell from './annual/ConceptModalShell';
 import AnnualMatrix from './annual/AnnualMatrix';
 
 interface GestionAnnualModalProps {
+    cycleYear?: number;
     isOpen: boolean;
     onClose: () => void;
     members: any[];
@@ -20,7 +21,7 @@ const GESTION_TYPES = ['adminFee', 'admin_fee', 'Gestión'];
 
 // Gestión (adminFee) se genera junto con las cuotas -> aquí solo lectura anual + config.
 export default function GestionAnnualModal({
-    isOpen, onClose, members, fees, groupConfig, currentTime, getAvatarColor, onSelectMember, setShowUnifiedConfig,
+    isOpen, onClose, members, fees, groupConfig, currentTime, cycleYear, getAvatarColor, onSelectMember, setShowUnifiedConfig,
 }: GestionAnnualModalProps) {
     const actions = (
         <button
@@ -41,6 +42,7 @@ export default function GestionAnnualModal({
             actions={actions}
         >
             <AnnualMatrix
+                cycleYear={cycleYear}
                 members={members}
                 fees={fees}
                 chargeTypes={GESTION_TYPES}

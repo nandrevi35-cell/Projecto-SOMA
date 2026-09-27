@@ -24,6 +24,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         if (!groupRes.ok) return NextResponse.json({ error: 'Grupo no encontrado' }, { status: 404 });
         const group = await groupRes.json();
         const groupId = group.id;
+        if (!Array.isArray(memberIds) || !Array.isArray(months) || months.length === 0 ||
+            !months.every((month: unknown) => typeof month === 'string' &&
+                new RegExp(`^${group.cycle_year}-(0[1-9]|1[0-2])$`).test(month))) {
+            return NextResponse.json({ error: 'Solo se pueden generar cargos entre enero y diciembre del año del grupo.' }, { status: 400 });
+        }
 
         // PRIORITY FIX: Trust the Frontend's config first.
         // If the user sends a config in the request, they expect THAT config to be used for generation.

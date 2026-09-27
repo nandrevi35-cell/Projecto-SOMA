@@ -104,6 +104,14 @@ export const useGroupPageLogic = () => {
             const [groupData, feesData] = await Promise.all(requests);
 
             setGroup(groupData);
+            if (Number.isInteger(groupData.cycle_year)) {
+                const cycleMonth = currentTime.getFullYear() === groupData.cycle_year
+                    ? currentTime.getMonth()
+                    : currentTime.getFullYear() < groupData.cycle_year ? 0 : 11;
+                setSelectedMonthDate(previous => new Date(groupData.cycle_year, previous.getFullYear() === groupData.cycle_year ? previous.getMonth() : cycleMonth, 1));
+                setSelectedLoanMonthDate(previous => new Date(groupData.cycle_year, previous.getFullYear() === groupData.cycle_year ? previous.getMonth() : cycleMonth, 1));
+                setSelectedActivityMonthDate(previous => new Date(groupData.cycle_year, previous.getFullYear() === groupData.cycle_year ? previous.getMonth() : cycleMonth, 1));
+            }
             setGroupConfig(groupData.modules_config || {});
             setFees(feesData.fees || []);
 
@@ -1455,19 +1463,22 @@ export const useGroupPageLogic = () => {
 
     const navigateMonth = (direction: 'prev' | 'next') => {
         const newDate = new Date(selectedMonthDate);
-        newDate.setMonth(newDate.getMonth() + (direction === 'next' ? 1 : -1));
+        const cycleYear = group?.cycle_year ?? newDate.getFullYear();
+        newDate.setFullYear(cycleYear, Math.max(0, Math.min(11, newDate.getMonth() + (direction === 'next' ? 1 : -1))), 1);
         setSelectedMonthDate(newDate);
     };
 
     const navigateLoanMonth = (direction: 'prev' | 'next') => {
         const newDate = new Date(selectedLoanMonthDate);
-        newDate.setMonth(newDate.getMonth() + (direction === 'next' ? 1 : -1));
+        const cycleYear = group?.cycle_year ?? newDate.getFullYear();
+        newDate.setFullYear(cycleYear, Math.max(0, Math.min(11, newDate.getMonth() + (direction === 'next' ? 1 : -1))), 1);
         setSelectedLoanMonthDate(newDate);
     };
 
     const navigateActivityMonth = (direction: 'prev' | 'next') => {
         const newDate = new Date(selectedActivityMonthDate);
-        newDate.setMonth(newDate.getMonth() + (direction === 'next' ? 1 : -1));
+        const cycleYear = group?.cycle_year ?? newDate.getFullYear();
+        newDate.setFullYear(cycleYear, Math.max(0, Math.min(11, newDate.getMonth() + (direction === 'next' ? 1 : -1))), 1);
         setSelectedActivityMonthDate(newDate);
     };
 

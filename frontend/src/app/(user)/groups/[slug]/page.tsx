@@ -20,7 +20,7 @@ const ICON_MAP: any = { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2
 export default function UserGroupResumenPage() {
     const {
         loading, error, group, kpis, savingsStacked, composition,
-        years, year, setYear, matrix, loanViews, charges,
+        years, year, matrix, loanViews, charges,
     } = useMemberFinance();
 
     if (loading) return (
@@ -114,7 +114,7 @@ export default function UserGroupResumenPage() {
             <UpcomingTable charges={charges} limit={6} />
 
             {/* Matriz anual */}
-            {years.length > 0 && <AnnualMatrix rows={matrix} years={years} year={year} onYear={setYear} />}
+            {years.length > 0 && <AnnualMatrix rows={matrix} year={year} />}
 
             {charges.length === 0 && (
                 <div className="bg-white rounded-3xl border border-slate-100 shadow-sm py-16 text-center">

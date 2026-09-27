@@ -28,6 +28,7 @@ interface PagosTabProps {
     groupConfig: any;
     currentTime: Date;
     groupId?: string;
+    cycleYear?: number;
     slug?: string;
     groupName?: string;
     fetchFees?: () => void;
@@ -64,6 +65,7 @@ export default function PagosTab({
     groupConfig,
     currentTime,
     groupId,
+    cycleYear,
     slug,
     groupName,
     fetchFees,
@@ -601,7 +603,9 @@ export default function PagosTab({
                 <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
                     <button
                         onClick={() => navigateMonth('prev')}
-                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800"
+                        disabled={selectedMonthDate.getMonth() === 0}
+                        aria-label="Mes anterior"
+                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                     >
                         <ArrowLeft className="w-5 h-5" />
                     </button>
@@ -623,7 +627,9 @@ export default function PagosTab({
                         </button>
                         <button
                             onClick={() => navigateMonth('next')}
-                            className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800"
+                            disabled={selectedMonthDate.getMonth() === 11}
+                            aria-label="Mes siguiente"
+                            className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                         >
                             <ArrowLeft className="w-5 h-5 rotate-180" />
                         </button>
@@ -879,6 +885,7 @@ export default function PagosTab({
             {/* ─── Modales anuales por concepto ─── */}
             {handleGenerateFees && handleDeleteMonthlyCharges && setShowUnifiedConfig && rosterMembers && (
                 <AportesAnnualModal
+                    cycleYear={cycleYear}
                     isOpen={showAportesModal}
                     onClose={() => setShowAportesModal(false)}
                     members={members}
@@ -905,6 +912,7 @@ export default function PagosTab({
 
             {setShowUnifiedConfig && (
                 <GestionAnnualModal
+                    cycleYear={cycleYear}
                     isOpen={showGestionModal}
                     onClose={() => setShowGestionModal(false)}
                     members={members}
@@ -919,6 +927,7 @@ export default function PagosTab({
 
             {liquidity && handleLoanRequest && handleRestructureSuccess && handleDeleteLoan && setLoanToDelete && (
                 <PrestamosAnnualModal
+                    cycleYear={cycleYear}
                     isOpen={showPrestamosModal}
                     onClose={() => setShowPrestamosModal(false)}
                     members={rosterMembers || members}
@@ -939,6 +948,7 @@ export default function PagosTab({
 
             {groupId && slug && (
                 <ActividadAnnualModal
+                    cycleYear={cycleYear}
                     isOpen={showActividadModal}
                     onClose={() => setShowActividadModal(false)}
                     groupId={groupId}

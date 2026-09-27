@@ -14,7 +14,15 @@ const VOUCHER_HISTORY_GLOBAL_LIMIT = 300;
 export class ChargesReportsService {
     constructor(private db: DatabaseService) { }
 
+    async assertGroupCycle(groupId: string, year: number) {
+        const result = await this.db.query('SELECT cycle_year FROM savings_groups WHERE id = $1', [groupId]);
+        if (!result.rows.length || Number(result.rows[0].cycle_year) !== year) {
+            throw new BadRequestException('El año solicitado no pertenece al ciclo del grupo');
+        }
+    }
+
     async getInterestSimulationAdjustments(groupId: string, year?: number) {
+        if (year !== undefined) await this.assertGroupCycle(groupId, year);
         const params: (string | Date)[] = [groupId];
         let dateFilter = '';
         if (year) {
@@ -38,6 +46,8 @@ export class ChargesReportsService {
         if (!data.description.trim()) {
             throw new BadRequestException('Describe el motivo del ajuste');
         }
+        const year = Number(data.effectiveDate.slice(0, 4));
+        await this.assertGroupCycle(groupId, year);
         const result = await this.db.query(
             `INSERT INTO interest_simulation_adjustments (group_id, target, amount, description, effective_date, created_by)
              VALUES ($1, $2, $3, $4, $5, $6)
@@ -794,6 +804,7 @@ export class ChargesReportsService {
     }
 
     async getInterestDistribution(groupId: string, year: number) {
+        await this.assertGroupCycle(groupId, year);
         const yearStart = new Date(year, 0, 1);
         const yearEnd = new Date(year, 11, 31, 23, 59, 59, 999);
 

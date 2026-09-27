@@ -53,6 +53,11 @@ export class AnnualCloseoutService {
       throw new BadRequestException('Año inválido');
   }
 
+  private async assertGroupCycle(groupId: string, year: number) {
+    this.assertYear(year);
+    await this.reports.assertGroupCycle(groupId, year);
+  }
+
   private async lock(client: PoolClient, groupId: string, year: number) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
       `annual-closeout:${groupId}:${year}`,
@@ -165,7 +170,7 @@ export class AnnualCloseoutService {
   }
 
   async getPreview(groupId: string, year: number) {
-    this.assertYear(year);
+    await this.assertGroupCycle(groupId, year);
     const [setting, selections, payouts] = await Promise.all([
       this.db.query(
         'SELECT * FROM annual_closeouts WHERE group_id = $1 AND year = $2',
@@ -261,7 +266,7 @@ export class AnnualCloseoutService {
     userIds: string[],
     actor: string,
   ) {
-    this.assertYear(year);
+    await this.assertGroupCycle(groupId, year);
     if (!['none', 'all', 'selected'].includes(mode))
       throw new BadRequestException('Modo de agasajo inválido');
     const uniqueIds = [...new Set(userIds)];
@@ -315,7 +320,7 @@ export class AnnualCloseoutService {
   }
 
   async freeze(groupId: string, year: number, actor: string) {
-    this.assertYear(year);
+    await this.assertGroupCycle(groupId, year);
     const groupDate = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Guayaquil',
       year: 'numeric',
@@ -408,7 +413,7 @@ export class AnnualCloseoutService {
     },
     actor: string,
   ) {
-    this.assertYear(year);
+    await this.assertGroupCycle(groupId, year);
     if (
       !Number.isFinite(body.amount) ||
       cents(body.amount) <= 0 ||
@@ -536,7 +541,7 @@ export class AnnualCloseoutService {
     cashRestored: boolean,
     actor: string,
   ) {
-    this.assertYear(year);
+    await this.assertGroupCycle(groupId, year);
     if (!reason.trim())
       throw new BadRequestException('Indica el motivo de la reversión');
     if (cashRestored !== true)

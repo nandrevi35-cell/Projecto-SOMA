@@ -9,12 +9,13 @@ import AnnualCloseoutTab from './AnnualCloseoutTab';
 
 interface ReportsTabProps {
   groupId: string;
+  cycleYear: number;
   loansEnabled: boolean;
 }
 
 type AnnualView = 'distribution' | 'closeout' | null;
 
-export default function ReportsTab({ groupId, loansEnabled }: ReportsTabProps) {
+export default function ReportsTab({ groupId, cycleYear, loansEnabled }: ReportsTabProps) {
   const [annualView, setAnnualView] = useState<AnnualView>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -94,7 +95,7 @@ export default function ReportsTab({ groupId, loansEnabled }: ReportsTabProps) {
         </div>
       </div>
 
-      <GeneralSummaryTab groupId={groupId} />
+      <GeneralSummaryTab groupId={groupId} cycleYear={cycleYear} />
 
       {annualView && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[90] flex items-stretch justify-center bg-slate-950/70 sm:p-4 lg:p-6" onMouseDown={(event) => {
@@ -129,9 +130,9 @@ export default function ReportsTab({ groupId, loansEnabled }: ReportsTabProps) {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-7 lg:px-8">
               {annualView === 'distribution' ? (
-                <InterestDistributionTab groupId={groupId} />
+                <InterestDistributionTab groupId={groupId} cycleYear={cycleYear} />
               ) : (
-                <AnnualCloseoutTab groupId={groupId} />
+                <AnnualCloseoutTab groupId={groupId} cycleYear={cycleYear} />
               )}
             </div>
           </div>

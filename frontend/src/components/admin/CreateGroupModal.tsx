@@ -26,6 +26,7 @@ interface CreateGroupModalProps {
 export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateGroupModalProps) {
     const [step, setStep] = useState(1);
     const [name, setName] = useState('');
+    const [cycleYear, setCycleYear] = useState(() => new Date().getFullYear());
     const [selectedIcon, setSelectedIcon] = useState('PiggyBank');
     const [availableUsers, setAvailableUsers] = useState<User[]>([]);
     const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set());
@@ -37,6 +38,7 @@ export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateG
         if (isOpen) {
             setStep(1);
             setName('');
+            setCycleYear(new Date().getFullYear());
             setSelectedUsers(new Set());
             fetchUsers();
         }
@@ -62,7 +64,7 @@ export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateG
     };
 
     const handleSubmit = async () => {
-        if (!name) return;
+        if (!name || !Number.isInteger(cycleYear) || cycleYear < 2000 || cycleYear > 2100) return;
         setSubmitting(true);
         try {
             const res = await fetch('/api/admin/groups', {
@@ -70,6 +72,7 @@ export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateG
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     name,
+                    cycleYear,
                     icon: selectedIcon,
                     members: Array.from(selectedUsers)
                 })
@@ -143,6 +146,17 @@ export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateG
                                         value={name}
                                         onChange={(e) => setName(e.target.value)}
                                     />
+                                </div>
+
+                                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                                    <label htmlFor="group-cycle-year" className="block text-sm font-bold text-emerald-950">Año del ciclo</label>
+                                    <p className="mt-1 text-xs text-emerald-800">El grupo comienza en enero y termina en diciembre del mismo año.</p>
+                                    <div className="mt-3 flex items-center gap-3">
+                                        <span className="text-sm font-semibold text-emerald-900">Enero</span>
+                                        <input id="group-cycle-year" type="number" min={2000} max={2100} value={cycleYear} onChange={event => setCycleYear(Number(event.target.value))} className="w-24 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-center font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500" />
+                                        <span className="text-emerald-600">→</span>
+                                        <span className="text-sm font-semibold text-emerald-900">Diciembre {cycleYear}</span>
+                                    </div>
                                 </div>
 
                                 <div>
@@ -236,7 +250,7 @@ export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateG
                             </button>
                             <button
                                 onClick={handleSubmit}
-                                disabled={!name || submitting}
+                                disabled={!name || !Number.isInteger(cycleYear) || cycleYear < 2000 || cycleYear > 2100 || submitting}
                                 className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 font-bold text-white shadow-lg shadow-emerald-900/20 hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none sm:px-6"
                             >
                                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}

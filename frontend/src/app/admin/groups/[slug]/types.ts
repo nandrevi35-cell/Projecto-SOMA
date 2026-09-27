@@ -55,6 +55,7 @@ export interface Member {
 
 export interface GroupDetails {
     id: string;
+    cycle_year: number;
     name: string;
     icon?: string;
     slug: string;

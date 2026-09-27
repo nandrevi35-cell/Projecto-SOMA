@@ -3,7 +3,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useTime } from '@/context/TimeContext';
 import {
     RawCharge, enrichAll, computeKpis, savingsSeries, savingsSeriesStacked,
-    pendingComposition, conceptBreakdown, buildMatrix, availableYears, buildLoanViews,
+    pendingComposition, conceptBreakdown, buildMatrix, buildLoanViews,
 } from '@/lib/memberFinance';
 
 // Hook único del panel de usuario dentro de un grupo. Reúne cargos + préstamos +
@@ -54,21 +54,20 @@ export function useMemberFinance() {
     const savingsStacked = useMemo(() => savingsSeriesStacked(charges), [charges]);
     const composition = useMemo(() => pendingComposition(charges), [charges]);
     const breakdown = useMemo(() => conceptBreakdown(charges), [charges]);
-    const years = useMemo(() => availableYears(charges), [charges]);
+    const years = useMemo(() => group?.cycle_year ? [Number(group.cycle_year)] : [], [group]);
     const matrix = useMemo(() => buildMatrix(charges, year), [charges, year]);
     const loanViews = useMemo(() => buildLoanViews(loans, charges), [loans, charges]);
 
     useEffect(() => {
-        // Encaja el año seleccionado dentro de los disponibles si el actual no tiene datos.
-        if (years.length && !years.includes(year)) setYear(years[0]);
-    }, [years]); // eslint-disable-line react-hooks/exhaustive-deps
+        if (years.length) setYear(years[0]);
+    }, [years]);
 
     return {
         slug: params.slug as string,
         loading, error,
         group, groupConfig, currentTime,
         charges, kpis, savings, savingsStacked, composition, breakdown,
-        years, year, setYear, matrix,
+        years, year, matrix,
         loanViews,
     };
 }

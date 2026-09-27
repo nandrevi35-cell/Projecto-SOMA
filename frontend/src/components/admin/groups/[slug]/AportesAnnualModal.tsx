@@ -8,6 +8,7 @@ import DeleteFeesModal from '@/components/admin/DeleteFeesModal';
 import EditDueDateModal from './EditDueDateModal';
 
 interface AportesAnnualModalProps {
+    cycleYear?: number;
     isOpen: boolean;
     onClose: () => void;
     members: any[];
@@ -39,7 +40,7 @@ const APORTES_TYPES = ['fee', 'Cuota', 'agasajo', 'Agasajo', 'fine'];
 
 export default function AportesAnnualModal(props: AportesAnnualModalProps) {
     const {
-        isOpen, onClose, members, rosterMembers, fees, groupConfig, groupName, currentTime,
+        isOpen, onClose, members, rosterMembers, fees, groupConfig, groupName, currentTime, cycleYear,
         getAvatarColor, onSelectMember, handleGenerateFees, handleDeleteMonthlyCharges, setShowUnifiedConfig,
         newDueDate, setNewDueDate, selectedDueDateTypes, setSelectedDueDateTypes, updatingDueDate,
         handleUpdateDueDate, showEditDueDateModal, setShowEditDueDateModal,
@@ -92,6 +93,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
                 actions={actions}
             >
                 <AnnualMatrix
+                    cycleYear={cycleYear}
                     members={members}
                     fees={fees}
                     chargeTypes={APORTES_TYPES}
@@ -105,6 +107,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
 
             {showGenerate && (
                 <GenerateFeesModal
+                    cycleYear={cycleYear}
                     key="generate-fees-aportes-modal"
                     isOpen={showGenerate}
                     onClose={() => setShowGenerate(false)}

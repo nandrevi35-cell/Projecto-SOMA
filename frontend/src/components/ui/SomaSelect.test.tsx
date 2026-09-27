@@ -18,7 +18,7 @@ describe('SomaSelect', () => {
 
     await user.click(screen.getByRole('button', { name: /Regla del 65 %/i }));
     expect(screen.getByRole('listbox', { name: 'Regla del 65 %' })).toBeInTheDocument();
-    await user.click(screen.getByRole('option', { name: 'Cumple', exact: true }));
+    await user.click(screen.getByRole('option', { name: /^Cumple$/ }));
     expect(onChange).toHaveBeenCalledWith('qualifies');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });

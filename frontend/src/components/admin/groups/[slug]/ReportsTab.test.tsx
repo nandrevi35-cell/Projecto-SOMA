@@ -17,7 +17,7 @@ vi.mock('./AnnualCloseoutTab', () => ({
 describe('ReportsTab annual dialogs', () => {
   it('keeps annual reports collapsed until opened and closes with Escape', async () => {
     const user = userEvent.setup();
-    render(<ReportsTab groupId="group-1" loansEnabled />);
+    render(<ReportsTab groupId="group-1" cycleYear={2026} loansEnabled />);
     expect(screen.getByText('Resumen mensual')).toBeInTheDocument();
     expect(screen.queryByText('Contenido del reparto')).not.toBeInTheDocument();
 
@@ -33,7 +33,7 @@ describe('ReportsTab annual dialogs', () => {
   });
 
   it('hides the interest distribution when loans are disabled', () => {
-    render(<ReportsTab groupId="group-1" loansEnabled={false} />);
+    render(<ReportsTab groupId="group-1" cycleYear={2026} loansEnabled={false} />);
     expect(screen.queryByRole('button', { name: /repartición anual/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /cierre anual/i })).toBeInTheDocument();
   });

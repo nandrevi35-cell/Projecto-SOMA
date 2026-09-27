@@ -1,7 +1,7 @@
 "use client";
 
 import { MatrixRow, MONTHS_INITIAL, fmtMoney, fmtMoney2, LiveStatus } from '@/lib/memberFinance';
-import { CalendarRange, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarRange } from 'lucide-react';
 
 // Matriz anual concepto × mes (Ene–Dic). Cada celda = estado del concepto ese mes.
 // Estado por color reforzado por texto en la leyenda (no solo color).
@@ -15,14 +15,10 @@ const STATUS_STYLE: Record<LiveStatus | 'none', { bg: string; text: string; labe
 
 interface Props {
     rows: MatrixRow[];
-    years: number[];
     year: number;
-    onYear: (y: number) => void;
 }
 
-export default function AnnualMatrix({ rows, years, year, onYear }: Props) {
-    const idx = years.indexOf(year);
-    const go = (d: number) => { const ni = idx + d; if (ni >= 0 && ni < years.length) onYear(years[ni]); };
+export default function AnnualMatrix({ rows, year }: Props) {
 
     return (
         <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
@@ -34,15 +30,7 @@ export default function AnnualMatrix({ rows, years, year, onYear }: Props) {
                     <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-0.5">Estado de cada aporte mes a mes</p>
                 </div>
                 <div className="flex items-center gap-1 bg-slate-50 rounded-xl border border-slate-200 p-1">
-                    <button onClick={() => go(1)} disabled={idx >= years.length - 1}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-white disabled:opacity-30 disabled:cursor-not-allowed transition">
-                        <ChevronLeft className="w-4 h-4" />
-                    </button>
                     <span className="font-black text-slate-900 text-sm w-12 text-center tabular-nums">{year}</span>
-                    <button onClick={() => go(-1)} disabled={idx <= 0}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-white disabled:opacity-30 disabled:cursor-not-allowed transition">
-                        <ChevronRight className="w-4 h-4" />
-                    </button>
                 </div>
             </div>
 
