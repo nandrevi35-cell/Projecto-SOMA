@@ -22,15 +22,14 @@ describe('group notices', () => {
     expect(screen.queryByText('villa - kevin')).not.toBeInTheDocument();
   });
 
-  it('excludes suspended members from ordinary manual notice selection', () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
-    render(<NotificationsPanel allMembers={[head, suspended]}
-      onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
-      groupId="group-1" getAvatarColor={() => 'bg-blue-100'} />);
+  it('keeps automatic notice settings without showing the removed manual panel', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: true }) }));
+    render(<NotificationsPanel groupId="group-1" cycleYear={2026} />);
 
-    expect(screen.getByText('vera - ana')).toBeInTheDocument();
-    expect(screen.queryByText('villa - kevin')).not.toBeInTheDocument();
-    expect(screen.getByText(/socios suspendidos no aparecen/i)).toBeInTheDocument();
+    expect(screen.getByText('Avisos automáticos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configurar automatización' })).toBeInTheDocument();
+    expect(screen.queryByText('Avisos de pago')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /enviar \(/i })).not.toBeInTheDocument();
   });
 
   it('opens the same suspension detail from notice recipients', async () => {

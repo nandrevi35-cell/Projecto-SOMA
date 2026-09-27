@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { Banknote, ArrowLeft, Bell, CreditCard } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import AdminSidebar from '@/components/admin/Sidebar';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import AddMembersModal from '@/components/admin/AddMembersModal';
@@ -108,6 +108,14 @@ export default function GroupDetailPage() {
         params
     } = useGroupPageLogic();
 
+    // Los enlaces antiguos a Avisos llevan a Caja sin dejar una vista vacía.
+    const legacyAvisosLink = activeTab === 'notificaciones' || searchParams.get('view') === 'avisos';
+    const legacyMemberId = searchParams.get('member');
+    React.useEffect(() => {
+        if (!legacyAvisosLink) return;
+        router.replace(`/admin/groups/${params.slug}?tab=pagos${legacyMemberId ? `&member=${encodeURIComponent(legacyMemberId)}` : ''}`);
+    }, [legacyAvisosLink, legacyMemberId, params.slug, router]);
+
     if (loading) {
         return (
             <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center">
@@ -123,24 +131,17 @@ export default function GroupDetailPage() {
 
     const enabledModules = group.modules_config ? Object.keys(group.modules_config).filter(k => group.modules_config[k].enabled) : [];
     const focusedMemberId = searchParams.get('member');
-    const cashView = activeTab === 'notificaciones' || searchParams.get('view') === 'avisos' ? 'avisos' : 'cobros';
     const showCash = activeTab === 'pagos' || activeTab === 'notificaciones';
     const notificationsEnabled = enabledModules.includes('fees');
     const groupPath = `/admin/groups/${params.slug}`;
     const detailTab = activeTab === 'notificaciones' ? 'pagos' : activeTab;
-    const detailReturnPath = `${groupPath}?tab=${detailTab}${cashView === 'avisos' && showCash ? '&view=avisos' : ''}`;
+    const detailReturnPath = `${groupPath}?tab=${detailTab}`;
     const openSuspensionDetails = (memberId: string) => router.push(`${detailReturnPath}&member=${encodeURIComponent(memberId)}`);
     const detailReturnLabel = activeTab === 'reportes' ? 'Reportes' : showCash ? 'Caja' : 'Miembros';
-    const renderNotifications = (mode: 'center' | 'settings') => (
+    const renderNotificationSettings = () => (
         <NotificationsPanel
-            mode={mode}
             cycleYear={group.cycle_year}
-            allMembers={group.members}
-            onSetNotificationMode={handleSetNotificationMode}
-            onSetGroupAdmin={handleSetGroupAdmin}
             groupId={group.id}
-            getAvatarColor={getAvatarColor}
-            onOpenSuspensionDetails={mode === 'center' ? openSuspensionDetails : undefined}
         />
     );
     const renderSuspension = (memberId?: string) => (
@@ -174,10 +175,6 @@ export default function GroupDetailPage() {
                     <GroupHeader savingConfig={savingConfig} cycleYear={group.cycle_year} />
 
                     {/* Content */}
-                    {showCash && notificationsEnabled && !focusedMemberId && <nav aria-label="Secciones de Caja" className="mb-6 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-                        <button type="button" onClick={() => router.push(`${groupPath}?tab=pagos`)} aria-current={cashView === 'cobros' ? 'page' : undefined} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold ${cashView === 'cobros' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}><CreditCard className="h-4 w-4" /> Cobros</button>
-                        <button type="button" onClick={() => router.push(`${groupPath}?tab=pagos&view=avisos`)} aria-current={cashView === 'avisos' ? 'page' : undefined} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold ${cashView === 'avisos' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}><Bell className="h-4 w-4" /> Avisos</button>
-                    </nav>}
                     {focusedMemberId && (activeTab === 'overview' || activeTab === 'reportes' || showCash) ? (
                         <div className="space-y-5">
                             <button type="button" onClick={() => router.push(detailReturnPath)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a {detailReturnLabel}</button>
@@ -205,7 +202,7 @@ export default function GroupDetailPage() {
                             setSelectedModuleKey={setSelectedModuleKey}
                             setShowUnifiedConfig={setShowUnifiedConfig}
                         />
-                        {notificationsEnabled && renderNotifications('settings')}
+                        {notificationsEnabled && renderNotificationSettings()}
                         </div>
 
                     ) : activeTab === 'reportes' ? (
@@ -220,7 +217,7 @@ export default function GroupDetailPage() {
                             groupId={group.id}
                             cycleYear={group.cycle_year}
                         />
-                    ) : showCash && cashView === 'cobros' ? (
+                    ) : showCash ? (
                         <PagosTab
                             fees={fees}
                             members={sortedMembers as any}
@@ -261,8 +258,6 @@ export default function GroupDetailPage() {
                             groupId={group.id}
                             cycleYear={group.cycle_year}
                         />
-                    ) : showCash && cashView === 'avisos' ? (
-                        renderNotifications('center')
                     ) : activeTab === 'suspension' ? (
                         renderSuspension()
                     ) : null}
