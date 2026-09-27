@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import { Users, ShieldCheck } from 'lucide-react';
+import { Users } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
+import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 
 interface Member {
     id: string;
@@ -12,6 +13,7 @@ interface Member {
     last_name: string;
     second_last_name?: string;
     is_active?: boolean;
+    status?: string;
     created_at: string;
 }
 
@@ -72,13 +74,13 @@ export default function UserGroupMembersPage() {
                     <thead className="bg-slate-50 border-b border-slate-200">
                         <tr>
                             <th className="p-4 text-sm font-semibold text-slate-600">Usuario</th>
-                            <th className="p-4 text-sm font-semibold text-slate-600">Estado</th>
+                            <th className="p-4 text-sm font-semibold text-slate-600">Estado en grupo</th>
                             <th className="p-4 text-sm font-semibold text-slate-600">Desde</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {group.members.map((m) => (
-                            <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                            <tr key={m.id} className={`transition-colors ${m.status === 'suspended' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50'}`}>
                                 <td className="p-4">
                                     <div className="flex items-center gap-3">
                                         <div className={`w-10 h-10 rounded-full border flex items-center justify-center font-bold text-sm shrink-0 shadow-sm ${getAvatarColor(m.first_name, m.last_name)}`}>
@@ -90,9 +92,7 @@ export default function UserGroupMembersPage() {
                                     </div>
                                 </td>
                                 <td className="p-4">
-                                    {m.is_active
-                                        ? <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full text-[11px] font-bold">Activo</span>
-                                        : <span className="bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1"><ShieldCheck className="w-3 h-3" /> Pendiente</span>}
+                                    <MemberStatusBadge status={m.status} isActive={m.is_active} />
                                 </td>
                                 <td className="p-4 text-sm text-slate-500">{new Date(m.created_at).toLocaleDateString()}</td>
                             </tr>
@@ -103,7 +103,7 @@ export default function UserGroupMembersPage() {
 
             <div className="md:hidden space-y-3">
                 {group.members.map((m) => (
-                    <div key={m.id} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-center gap-3">
+                    <div key={m.id} className={`rounded-xl border p-4 shadow-sm flex items-center gap-3 ${m.status === 'suspended' ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-white'}`}>
                         <div className={`w-10 h-10 rounded-full border flex items-center justify-center font-bold text-sm shrink-0 shadow-sm ${getAvatarColor(m.first_name, m.last_name)}`}>
                             {m.first_name[0]}{m.last_name[0]}
                         </div>
@@ -112,9 +112,7 @@ export default function UserGroupMembersPage() {
                                 {formatMemberName(m).toLowerCase()}
                             </p>
                             <div className="flex items-center gap-2 mt-1">
-                                {m.is_active
-                                    ? <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-bold">Activo</span>
-                                    : <span className="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full text-[10px] font-bold">Pendiente</span>}
+                                <MemberStatusBadge status={m.status} isActive={m.is_active} />
                                 <span className="text-xs text-slate-400">{new Date(m.created_at).toLocaleDateString()}</span>
                             </div>
                         </div>
