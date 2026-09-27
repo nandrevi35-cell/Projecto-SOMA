@@ -8,7 +8,7 @@ const participants = [
     status: 'active',
     feeContributions: 100,
     agasajoContributions: 20,
-    interestGenerated: 40,
+    interestGenerated: 100,
     interestPending: 0,
     ahorro: 100,
   },
@@ -78,6 +78,13 @@ describe('AnnualCloseoutService preview', () => {
       ).toBe(member.payout);
     }
     expect(preview.members.reduce((sum, member) => sum + member.interestRefund, 0)).toBe(150);
+    const suspended = preview.members.find((member) => member.userId === 'b')!;
+    const active = preview.members.find((member) => member.userId === 'a')!;
+    expect(suspended.suspensionWithheld).toBeGreaterThan(0);
+    expect(active.suspensionRedistribution).toBe(suspended.suspensionWithheld);
+    expect(suspended.interestRefund).toBe(
+      Math.round((suspended.interestBeforeSuspension! / 2) * 100) / 100,
+    );
     expect(
       preview.members.find((member) => member.userId === 'a')?.agasajoRefund,
     ).toBe(0);
@@ -95,6 +102,24 @@ describe('AnnualCloseoutService preview', () => {
     expect(after.members.find((member) => member.userId === 'a')?.interestRefund)
       .toBe(changed.distribution.find((member) => member.userId === 'a')?.payout);
     expect(after.totals.entitlement).not.toBe(before.totals.entitlement);
+  });
+
+  it('blocks a payable preview when suspended interest has no eligible active recipient', async () => {
+    const { service, reports } = makeService('none');
+    reports.getInterestDistribution.mockResolvedValueOnce({
+      ...report,
+      current: calculateInterestDistribution(
+        [
+          { ...participants[0], interestGenerated: 0 },
+          participants[1],
+        ],
+        150,
+        false,
+      ),
+    });
+    await expect(service.getPreview('group', 2026)).rejects.toThrow(
+      'No hay socios activos que cumplan el 65 %',
+    );
   });
 
   it('returns agasajo only to explicitly selected members, including a suspended contributor when selected', async () => {

@@ -21,6 +21,9 @@ type CloseoutMember = {
   status: string;
   feeRefund: number;
   interestRefund: number;
+  interestBeforeSuspension?: number;
+  suspensionWithheld?: number;
+  suspensionRedistribution?: number;
   agasajoRefund: number;
   agasajoEligible: number;
   entitlement: number;
@@ -555,6 +558,11 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
                   revisión explícita.
                 </p>
               )}
+              {data.members.some((member) => (member.suspensionWithheld || 0) > 0) && (
+                <p className="border-b border-amber-100 bg-amber-50 px-5 py-2 text-xs font-semibold text-amber-950">
+                  El interés de cada socio suspendido se redujo al 50 % antes de calcular esta entrega. La mitad retenida se asignó a socios activos que cumplen el 65 %; cuotas y agasajo no se reducen por esta regla.
+                </p>
+              )}
               <div className="overflow-x-auto">
                 <table className="min-w-[850px] w-full text-left text-sm">
                   <thead className="bg-slate-50 text-[11px] font-black uppercase tracking-wider text-slate-500">
@@ -578,7 +586,7 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
                         <td className="p-3 pl-5 font-semibold text-slate-900">
                           {member.fullName}
                           <span className="block text-[11px] font-normal text-slate-500">
-                            {member.status}
+                            {member.status === "suspended" ? "Suspendido" : member.status === "active" ? "Activo" : member.status}
                           </span>
                         </td>
                         <td className="p-3 text-right font-mono tabular-nums">
@@ -586,6 +594,16 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
                         </td>
                         <td className="p-3 text-right font-mono tabular-nums">
                           {money(member.interestRefund)}
+                          {member.status === "suspended" && member.suspensionWithheld !== undefined && (
+                            <span className="mt-1 block font-sans text-[11px] font-semibold text-amber-800">
+                              50 % aplicado · −{money(member.suspensionWithheld)}
+                            </span>
+                          )}
+                          {(member.suspensionRedistribution || 0) > 0 && (
+                            <span className="mt-1 block font-sans text-[11px] font-semibold text-emerald-700">
+                              +{money(member.suspensionRedistribution!)} de suspendidos
+                            </span>
+                          )}
                         </td>
                         <td className="p-3 text-right font-mono tabular-nums">
                           {money(member.agasajoRefund)}
@@ -771,6 +789,11 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
               Al confirmar, el importe saldrá del efectivo disponible del grupo.
               No uses este registro para simular.
             </p>
+            {payoutMember.status === "suspended" && payoutMember.suspensionWithheld !== undefined && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                Interés antes de suspensión: <strong>{money(payoutMember.interestBeforeSuspension || 0)}</strong> · Retenido por la regla del 50 %: <strong>{money(payoutMember.suspensionWithheld)}</strong> · Interés a entregar: <strong>{money(payoutMember.interestRefund)}</strong>.
+              </p>
+            )}
             {payoutMember.outstandingDebt > 0.009 && (
               <label className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">
                 <input

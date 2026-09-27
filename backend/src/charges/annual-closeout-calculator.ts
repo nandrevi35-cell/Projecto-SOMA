@@ -4,6 +4,9 @@ export interface CloseoutMember {
   status: string;
   feeRefund: number;
   interestRefund: number;
+  interestBeforeSuspension?: number;
+  suspensionWithheld?: number;
+  suspensionRedistribution?: number;
   agasajoRefund: number;
   agasajoEligible?: number;
   outstandingDebt?: number;
