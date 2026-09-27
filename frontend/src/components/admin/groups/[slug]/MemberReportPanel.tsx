@@ -150,11 +150,14 @@ export default function MemberReportPanel({ groupId, member, onBack }: { groupId
         {loading ? <div className="rounded-2xl border border-slate-200 bg-white p-8 text-slate-600">Cargando historial del socio…</div> : error ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-rose-700">No se pudo cargar el historial. Actualiza la página para intentarlo de nuevo.</div> : <>
             <section aria-labelledby="member-summary-title" className="space-y-4">
                 <div><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Vista general</p><h2 id="member-summary-title" className="mt-1 text-2xl font-black tracking-tight text-slate-900">Su actividad en el grupo</h2></div>
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <StatCard icon={CheckCircle2} label="Obligaciones cubiertas" value={money(appliedTotal)} detail="Aplicado a los cargos del socio" tone="green" />
+                <div className="grid gap-3 sm:grid-cols-3">
+                    <StatCard icon={CheckCircle2} label="Aplicado a cargos" value={money(appliedTotal)} detail="Cuotas y demás obligaciones cubiertas" tone="green" />
                     <StatCard icon={AlertCircle} label="Por cubrir" value={money(pendingTotal)} detail="Saldo pendiente en cargos registrados" tone="amber" />
-                    <StatCard icon={Wallet} label="Comprobantes" value={money(summary.cash)} detail="Asignado a este socio" tone="navy" />
                     <StatCard icon={Landmark} label="Préstamos" value={`${summary.loansActive} abiertos · ${summary.loansCompleted} saldados`} detail={`${report.loans.length} registrados en total`} tone="blue" />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-5 py-4">
+                    <div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700"><Wallet className="h-4 w-4" aria-hidden="true" /></span><div><h3 className="text-sm font-black text-slate-900">De dónde salieron los abonos</h3><p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-600">Los comprobantes muestran el origen del dinero asignado a este socio; el total aplicado arriba muestra cómo se cubrieron sus cargos. Pueden coincidir porque son dos vistas de los mismos pagos, no dinero adicional. Las compensaciones internas tampoco son ingresos nuevos.</p></div></div>
+                    <div className="flex flex-wrap gap-x-6 gap-y-2 pl-12 text-xs sm:pl-0"><span className="text-slate-600">Comprobantes asignados <strong className="ml-1 text-sm text-slate-900">{money(summary.cash)}</strong></span><span className="text-slate-600">Compensaciones internas <strong className="ml-1 text-sm text-slate-900">{money(summary.internalTransfers)}</strong></span></div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                     {(['fee', 'agasajo', 'admin', 'loan', 'fine'] as ReportConcept[]).map(key => {
@@ -172,7 +175,7 @@ export default function MemberReportPanel({ groupId, member, onBack }: { groupId
                         </button>;
                     })}
                 </div>
-                <p className="text-xs leading-relaxed text-slate-500">Los importes aplicados proceden de los cargos. Los comprobantes y las compensaciones internas se muestran por separado para no contar dos veces el dinero. Las multas registradas incluyen cargos de multa y multas ya aplicadas junto a otros cargos.</p>
+                <p className="text-xs leading-relaxed text-slate-500">Los importes aplicados proceden de los cargos. Las multas registradas incluyen cargos de multa y multas ya aplicadas junto a otros cargos.</p>
             </section>
 
             <section id="member-report-detail" aria-label="Detalle del socio" className="scroll-mt-6 overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-sm">
@@ -217,7 +220,6 @@ export default function MemberReportPanel({ groupId, member, onBack }: { groupId
                     <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">Las multas aún no registradas como cargo o aplicación no aparecen en esta ficha. Una compensación interna no equivale a dinero nuevo recibido.</p>
                 </div>}
             </section>
-            {summary.internalTransfers > 0 && <div className="flex items-start gap-3 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-sky-900"><ArrowDownRight className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><p><strong>{money(summary.internalTransfers)} en compensaciones internas.</strong> Estos movimientos liquidan cargos, pero no aumentan el dinero recibido por comprobantes.</p></div>}
         </>}
     </div>;
 }
