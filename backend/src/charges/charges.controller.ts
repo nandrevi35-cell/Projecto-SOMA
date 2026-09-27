@@ -62,6 +62,12 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @Get('group/:groupId/member/:userId/report')
+    getMemberReport(@Param('groupId') groupId: string, @Param('userId') userId: string) {
+        return this.reportsService.getMemberReport(groupId, userId);
+    }
+
+    @Roles('admin')
     @Get('group/:groupId/collections/:month')
     getMonthlyCollections(@Param('groupId') groupId: string, @Param('month') month: string) {
         return this.reportsService.getMonthlyCollections(groupId, month);

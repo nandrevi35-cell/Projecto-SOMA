@@ -1134,4 +1134,42 @@ export class ChargesReportsService {
         );
         return result.rows;
     }
+
+    /** Historial individual de solo lectura. Las fechas de cobro salen del comprobante,
+     * no del vencimiento ni de updated_at del cargo. Los traspasos internos se separan
+     * para no contarlos como un nuevo ingreso de caja. */
+    async getMemberReport(groupId: string, userId: string) {
+        const params = [groupId, userId];
+        const [charges, payments, transfers, loans] = await Promise.all([
+            this.db.query(
+                `SELECT id, type, amount, paid_amount, fine_amount, status, period,
+                        due_date, paid_at, created_at, notes, loan_id, interest_waived
+                 FROM charges WHERE group_id = $1 AND user_id = $2
+                 ORDER BY due_date DESC, created_at DESC`, params),
+            this.db.query(
+                `SELECT va.id, va.charge_id, va.amount, COALESCE(va.fine_amount, 0) AS fine_amount,
+                        v.id AS voucher_id, v.date AS paid_at, v.transaction_id, v.bank_name
+                 FROM voucher_allocations va
+                 JOIN charges c ON c.id = va.charge_id
+                 JOIN vouchers v ON v.id = va.voucher_id
+                 WHERE c.group_id = $1 AND c.user_id = $2
+                 ORDER BY v.date DESC, v.created_at DESC, va.id DESC`, params),
+            this.db.query(
+                `SELECT it.id, it.to_charge_id AS charge_id, it.amount,
+                        COALESCE(it.fine_amount, 0) AS fine_amount, it.date AS applied_at
+                 FROM internal_transfers it
+                 JOIN charges c ON c.id = it.to_charge_id
+                 WHERE c.group_id = $1 AND c.user_id = $2
+                 ORDER BY it.date DESC, it.created_at DESC`, params),
+            this.db.query(
+                `SELECT l.id, l.amount, l.original_amount, l.interest_rate, l.term_months,
+                        l.status, l.created_at, l.notes,
+                        CASE WHEN EXISTS (SELECT 1 FROM charges c WHERE c.loan_id = l.id)
+                              AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.loan_id = l.id AND c.status <> 'paid')
+                             THEN 'paid' ELSE l.status END AS effective_status
+                 FROM loans l WHERE l.group_id = $1 AND l.user_id = $2
+                 ORDER BY l.created_at DESC`, params),
+        ]);
+        return { charges: charges.rows, payments: payments.rows, transfers: transfers.rows, loans: loans.rows };
+    }
 }

@@ -17,6 +17,7 @@ interface OverviewTabProps {
     onAssignFamilyHead: (memberId: string, headId: string | null) => Promise<any>;
     onUpdateMember: (userId: string, memberData: any) => Promise<void>;
     onManageMemberStatus: (memberId: string) => void;
+    onOpenMemberReport: (memberId: string) => void;
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     notificationsEnabled: boolean;
@@ -31,6 +32,7 @@ export default function OverviewTab({
     onAssignFamilyHead,
     onUpdateMember,
     onManageMemberStatus,
+    onOpenMemberReport,
     onSetNotificationMode,
     onSetGroupAdmin,
     notificationsEnabled,
@@ -97,7 +99,7 @@ export default function OverviewTab({
                         <article key={member.id} className={`border-l-4 p-4 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
                             <div className="flex min-w-0 items-start gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
-                                <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{formatMemberName(member)}</h3><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula}</p><div className="mt-2"><MemberStatusBadge status={member.status} isActive={member.is_active} /></div></div>
+                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="break-words text-left font-bold text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula}</p><div className="mt-2"><MemberStatusBadge status={member.status} isActive={member.is_active} /></div></div>
                             </div>
                             <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p>{member.family_head_id && <p className="sm:col-span-2">Familia: {member.family_head_name}</p>}</div>
                             <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
@@ -173,12 +175,12 @@ export default function OverviewTab({
                                                     {member.first_name[0]}{member.last_name[0]}
                                                 </div>
                                                 <div>
-                                                    <span className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors whitespace-nowrap block">
+                                                    <button type="button" onClick={() => onOpenMemberReport(member.id)} className="block whitespace-nowrap text-left font-bold text-slate-900 transition-colors hover:text-emerald-700 hover:underline">
                                                         {formatMemberName(member)}
-                                                    </span>
+                                                    </button>
                                                     <div className="flex flex-col gap-0.5">
                                                         <div className="text-xs font-medium text-slate-500 mt-0.5">
-                                                            Unido: {new Date(member.created_at).toLocaleDateString()}
+                                                            Unido: {member.joined_at ? member.joined_at.slice(0, 10).split('-').reverse().join('/') : 'Sin fecha'}
                                                         </div>
                                                         {member.family_head_id && (
                                                             <div className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded w-fit flex items-center gap-1 border border-slate-200 mt-0.5">

@@ -23,7 +23,7 @@ describe('group participant status', () => {
     render(<OverviewTab group={group} setShowAddModal={vi.fn()} setMemberToRemove={vi.fn()}
       getAvatarColor={() => 'bg-blue-500'} calculateAge={() => null}
       onAssignFamilyHead={vi.fn()} onUpdateMember={vi.fn()}
-      onManageMemberStatus={vi.fn()} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
+      onManageMemberStatus={vi.fn()} onOpenMemberReport={vi.fn()} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
       notificationsEnabled />);
 
     expect(screen.getByText('1 suspendido')).toBeInTheDocument();
@@ -40,12 +40,25 @@ describe('group participant status', () => {
     render(<OverviewTab group={group} setShowAddModal={vi.fn()} setMemberToRemove={vi.fn()}
       getAvatarColor={() => 'bg-blue-500'} calculateAge={() => null}
       onAssignFamilyHead={vi.fn()} onUpdateMember={vi.fn()}
-      onManageMemberStatus={vi.fn()} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
+      onManageMemberStatus={vi.fn()} onOpenMemberReport={vi.fn()} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
       notificationsEnabled />);
 
     expect(screen.getAllByText('Vera - Ana')).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'Ver suspendidos' }));
     expect(screen.queryByText('Vera - Ana')).not.toBeInTheDocument();
     expect(screen.getAllByText('Caicedo - Daniel')).toHaveLength(2);
+  });
+
+  it('opens the member report when the name is selected', async () => {
+    const onOpenMemberReport = vi.fn();
+    const member = { id: 'member-1', first_name: 'Daniel', last_name: 'Caicedo', cedula: '1', email: 'a@example.com', created_at: '2026-01-01', status: 'active', is_active: true } as Member;
+    const group = { id: 'group-1', slug: 'group-1', name: 'Grupo', created_at: '2026-01-01', member_count: 1, members: [member], cycle_year: 2026 } as GroupDetails;
+    render(<OverviewTab group={group} setShowAddModal={vi.fn()} setMemberToRemove={vi.fn()}
+      getAvatarColor={() => 'bg-blue-500'} calculateAge={() => null}
+      onAssignFamilyHead={vi.fn()} onUpdateMember={vi.fn()}
+      onManageMemberStatus={vi.fn()} onOpenMemberReport={onOpenMemberReport} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
+      notificationsEnabled />);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Caicedo - Daniel' })[0]);
+    expect(onOpenMemberReport).toHaveBeenCalledWith('member-1');
   });
 });
