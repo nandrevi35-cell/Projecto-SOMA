@@ -114,15 +114,19 @@ export function calculateInterestDistribution(
     (sum, amount) => sum + amount,
     0,
   );
+  const qualifierBase = qualifiers.reduce(
+    (sum, member) => sum + cents(member.attributedInterest),
+    0,
+  );
+  const surplus = totalInterestCents - qualifierBase - proposedTotal;
   let calculationMode:
     'standard' | 'proportional-fallback' | 'no-contributions' = 'standard';
 
   if (totalFee + totalAgasajo === 0) {
     calculationMode = 'no-contributions';
-  } else if (!qualifiers.length || proposedTotal > totalInterestCents) {
-    // The statutory branch cannot consume more than the fund or leave it unassigned.
-    // In this exceptional case the already-computed contribution shares are the
-    // only balanced, non-negative allocation. Show this explicitly in the UI.
+  } else if (!qualifiers.length || surplus < 0) {
+    // Do not take away a qualifying member's contribution-based share to fund
+    // another payout. Fall back to proportional shares if there is no surplus.
     calculationMode = 'proportional-fallback';
     distribution.forEach((member) => {
       member.payout = member.attributedInterest;
@@ -132,14 +136,15 @@ export function calculateInterestDistribution(
       member.payout = money(proposedNonQualifierPayouts[index]);
       member.bonus = money(bonus);
     });
-    const remaining = totalInterestCents - proposedTotal;
-    const qualifierShares = allocate(
-      remaining,
+    const qualifierExtras = allocate(
+      surplus,
       qualifiers.map(() => 1),
       qualifiers.map((member) => member.userId),
     );
     qualifiers.forEach((member, index) => {
-      member.payout = money(qualifierShares[index]);
+      member.payout = money(
+        cents(member.attributedInterest) + qualifierExtras[index],
+      );
     });
   }
 

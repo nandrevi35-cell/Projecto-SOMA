@@ -60,6 +60,58 @@ describe('annual interest distribution', () => {
     expect(a.payout).toBe(170);
   });
 
+  it('preserves each qualifying contribution share and splits only the surplus equally', () => {
+    const result = calculateInterestDistribution(
+      [
+        participant('fees-only', 100, 0, 70),
+        participant('fees-and-agasajo', 100, 100, 140),
+        participant('does-not-qualify', 100, 0),
+      ],
+      400,
+      false,
+    );
+    const feesOnly = result.distribution.find(
+      (member) => member.userId === 'fees-only',
+    )!;
+    const both = result.distribution.find(
+      (member) => member.userId === 'fees-and-agasajo',
+    )!;
+    const nonQualifier = result.distribution.find(
+      (member) => member.userId === 'does-not-qualify',
+    )!;
+    expect(result.calculationMode).toBe('standard');
+    expect(feesOnly.attributedInterest).toBe(100);
+    expect(both.attributedInterest).toBe(200);
+    expect(feesOnly.reachesThreshold).toBe(true);
+    expect(both.reachesThreshold).toBe(true);
+    expect(nonQualifier.payout).toBe(13.33);
+    expect(both.payout).toBeGreaterThan(feesOnly.payout);
+    expect(
+      Math.abs(
+        Math.round((feesOnly.payout - feesOnly.attributedInterest) * 100) -
+          Math.round((both.payout - both.attributedInterest) * 100),
+      ),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.round(
+        result.distribution.reduce((sum, member) => sum + member.payout, 0) *
+          100,
+      ),
+    ).toBe(40000);
+  });
+
+  it('does not subsidize non-qualifiers by reducing qualifying contribution shares', () => {
+    const result = calculateInterestDistribution(
+      [participant('qualifies', 99, 0, 129), participant('small-share', 1, 0)],
+      200,
+      false,
+    );
+    expect(result.calculationMode).toBe('proportional-fallback');
+    expect(result.distribution.map((member) => member.payout)).toEqual([
+      198, 2,
+    ]);
+  });
+
   it('keeps suspended and settled members in the historical contribution base', () => {
     const result = calculateInterestDistribution(
       [
