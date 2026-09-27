@@ -35,6 +35,10 @@ Automation lives in `backend/src/receipts/` and uses `charges/allocation.service
 
 The calculation lives in `backend/src/charges/interest-distribution-calculator.ts` and the UI in `frontend/src/components/admin/groups/[slug]/InterestDistributionTab.tsx`. Split interest between cuotas and agasajo by historical contributions, then attribute shares to contributors. Apply the 65% threshold to each member's *attributed interest*. Include suspended/settled members' historical contributions. Simulation adjustments affect interest and projections, never cash or available capital. Preserve cent-level reconciliation. Cover changes in `interest-distribution-calculator.spec.ts` and `interestDistributionView.test.ts`.
 
+## Savings-Group Cycle
+
+Each group has one calendar-year cycle: January through December of `savings_groups.cycle_year`. Read it from group metadata; do not infer the cycle from today's date or add year-switching controls to group reports. Regular fees, agasajo, and admin charges must use a period within that year; loan installments may mature later. Keep existing charges and payments untouched when changing cycle behavior. Migration `1787400000000_group-cycle-year.ts` adds and backfills the column; review ambiguous historical groups before applying it in production.
+
 ## Commits, Pull Requests, and Safety
 
 Use Conventional Commit subjects such as `fix(charges): correct fine allocation`. Keep commits focused. PRs should explain behavior, migration/configuration impact, issues, and include UI screenshots. Never commit secrets; use `backend/.env.example` for configuration shape. Keep unrelated demo pages off the SOMA domain. Deployments follow `dev`; apply production migrations separately with `npm run migrate:up:prod` inside backend.

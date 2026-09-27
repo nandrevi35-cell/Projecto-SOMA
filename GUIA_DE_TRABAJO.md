@@ -70,6 +70,8 @@ npm run migrate:up:prod
 ```
 Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Ya **no** hace falta el viejo workaround de aplicar el SQL a mano por `psql` + `INSERT` manual en `pgmigrations` (la tabla quedó reconciliada: las 28 migraciones están registradas).
 
+**Ciclo anual (commit `83a6274`):** la migración `1787400000000_group-cycle-year.ts` añade `savings_groups.cycle_year`; cada grupo va de enero a diciembre de ese mismo año. No modifica cargos, comprobantes ni pagos. Antes de aplicarla en producción, comprueba que exista un respaldo reciente y revisa los grupos históricos: toma el año del nombre, o el único año de sus aportes, o el año de creación si no hay aportes. Si un grupo sin año en el nombre tiene aportes de varios años, la migración se detiene para evitar asignarle un ciclo incorrecto. Tras `npm run migrate:up:prod`, verifica `cycle_year` en los grupos y la nueva entrada en `pgmigrations`; no des por completado el despliegue solo porque el push haya terminado.
+
 Para conectarte directamente a `SOMAdb` en producción, usa la terminal del contenedor desde el panel de Dokploy (sección de la base de datos → Terminal), o por SSH:
 
 ```bash
@@ -105,4 +107,4 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-08-03 — healthcheck de deploy con gating `start-first`+`rollback` sobre `/health` (un deploy roto ya no tira el servicio), endpoint `/health` real con chequeo de DB, `helmet` + CORS configurable, índices en columnas calientes (`vouchers(transaction_id)`, `voucher_allocations`, `charges(loan_id/user_id)`), y endurecimiento del pipeline de recibos (dedup de alertas duplicadas, auto-descarte de comprobantes duplicados, auto-recuperación de intakes atascados, consola de salud). Antes (2026-07-28): Node 20 pineado (fix de sharp), CI en GitHub Actions, backups diarios + monitor + limpieza de Docker automatizados, rate-limiting de login, y `npm run migrate:up:prod`.
+**Última actualización:** 2026-09-27 — documentado el ciclo enero–diciembre por grupo y la migración `cycle_year`. Antes (2026-08-03): healthcheck de deploy con gating `start-first`+`rollback` sobre `/health`, endurecimiento del pipeline de recibos y `npm run migrate:up:prod`.
