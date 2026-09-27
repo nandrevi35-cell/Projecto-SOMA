@@ -19,6 +19,9 @@ describe('member financial report', () => {
     render(<MemberReportPanel groupId="g1" member={member} />);
     expect(await screen.findByText('Cuota de ahorro')).toBeInTheDocument();
     expect(screen.getByText(/Desde 18\/01\/2026/)).toBeInTheDocument();
+    expect(screen.getByText('Aplicado a cargos')).toBeInTheDocument();
+    expect(screen.getByText(/Comprobantes asignados/)).toBeInTheDocument();
+    expect(screen.queryByText('Comprobantes')).not.toBeInTheDocument();
     await userEvent.click(screen.getByText('Cuota de ahorro'));
     expect(screen.getByText(/27\/09\/2026 · Comprobante/)).toBeInTheDocument();
     expect(screen.getByText(/Ref. REF-1/)).toBeInTheDocument();
