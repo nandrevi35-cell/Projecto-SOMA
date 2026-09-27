@@ -25,8 +25,11 @@ export class GroupsService {
             .replace(/-+$/, '');         // Trim - from end
     }
 
-    async createGroup(name: string, memberIds: string[], icon?: string) {
+    async createGroup(name: string, memberIds: string[], icon?: string, cycleYear?: number) {
         if (!name) throw new BadRequestException('El nombre del grupo es obligatorio');
+        if (cycleYear === undefined || !Number.isInteger(cycleYear) || cycleYear < 2000 || cycleYear > 2100) {
+            throw new BadRequestException('El año del ciclo debe estar entre 2000 y 2100');
+        }
 
         try {
             console.log(`SERVICE createGroup - Name: ${name}, Icon: ${icon}, Members: ${memberIds?.length}`);
@@ -44,8 +47,8 @@ export class GroupsService {
 
             // 1. Create Group
             const groupRes = await this.db.query(
-                'INSERT INTO savings_groups (name, icon, slug) VALUES ($1, $2, $3) RETURNING *',
-                [name, icon || 'PiggyBank', slug]
+                'INSERT INTO savings_groups (name, icon, slug, cycle_year) VALUES ($1, $2, $3, $4) RETURNING *',
+                [name, icon || 'PiggyBank', slug, cycleYear]
             );
             const group = groupRes.rows[0];
             console.log('Group created:', group.id, 'Slug:', group.slug);
@@ -108,6 +111,7 @@ export class GroupsService {
                 g.icon,
                 g.slug,
                 g.created_at,
+                g.cycle_year,
                 COALESCE(
                     json_agg(
                         json_build_object(
@@ -143,6 +147,7 @@ export class GroupsService {
                 g.slug,
                 g.slug,
                 g.created_at,
+                g.cycle_year,
                 g.modules_config,
                 COALESCE(
                     json_agg(
@@ -194,6 +199,7 @@ export class GroupsService {
                 g.icon,
                 g.slug,
                 g.created_at,
+                g.cycle_year,
                 g.modules_config,
                 COALESCE(
                     json_agg(
@@ -262,6 +268,7 @@ export class GroupsService {
                 g.icon, 
                 g.slug,
                 g.created_at,
+                g.cycle_year,
                 (SELECT COUNT(*) FROM group_members WHERE group_id = g.id)::int as member_count
             FROM savings_groups g
             JOIN group_members gm ON g.id = gm.group_id
@@ -442,6 +449,9 @@ export class GroupsService {
     }
 
     async generateFees(slugOrId: string, data: { year: number, months: string[], members: string[], baseAmount: number, adminFee: number, agasajoAmount: number, dueDateDay: number }) {
+        const group = await this.getGroup(slugOrId);
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        if (data.year !== group.cycle_year) throw new BadRequestException('Los cargos deben pertenecer al año del ciclo del grupo');
         let groupId = slugOrId;
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
         if (!isUuid) {

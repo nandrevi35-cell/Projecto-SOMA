@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Search, Users } from 'lucide-react';
+import { Search, Users } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, computeLoanSplit } from '@/utils/financialUtils';
 import { loanBorderColor } from './loanColor';
@@ -22,6 +22,7 @@ interface CellData {
 }
 
 interface AnnualMatrixProps {
+    cycleYear?: number;
     members: any[];              // roster (group.members)
     fees: Fee[];                 // todos los cargos de todos los periodos
     chargeTypes: string[];       // tipos que incluye esta matriz
@@ -61,8 +62,9 @@ export default function AnnualMatrix({
     onSelectMember,
     conceptLabel = 'Concepto',
     loanColoring = false,
+    cycleYear,
 }: AnnualMatrixProps) {
-    const [year, setYear] = useState<number>(currentTime.getFullYear());
+    const year = cycleYear ?? currentTime.getFullYear();
     const [search, setSearch] = useState('');
     const [mobileMonth, setMobileMonth] = useState(currentTime.getMonth());
     // Celda seleccionada -> popover de detalle (Fase 2).
@@ -212,13 +214,7 @@ export default function AnnualMatrix({
             {/* Controls: año + búsqueda */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl">
-                    <button onClick={() => setYear((y) => y - 1)} className="p-2 rounded-xl hover:bg-white text-slate-500 hover:text-slate-800 transition-all" title="Año anterior">
-                        <ChevronLeft className="w-4 h-4" />
-                    </button>
                     <span className="px-3 text-sm font-black text-slate-800 tabular-nums">{year}</span>
-                    <button onClick={() => setYear((y) => y + 1)} className="p-2 rounded-xl hover:bg-white text-slate-500 hover:text-slate-800 transition-all" title="Año siguiente">
-                        <ChevronRight className="w-4 h-4" />
-                    </button>
                 </div>
 
                 <div className="flex items-center gap-3">

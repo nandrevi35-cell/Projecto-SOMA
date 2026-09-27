@@ -18,7 +18,7 @@ export class GroupsController {
     @Roles('admin')
     @Post()
     createGroup(@Body() body: CreateGroupDto) {
-        return this.groupsService.createGroup(body.name, body.members, body.icon);
+        return this.groupsService.createGroup(body.name, body.members, body.icon, body.cycleYear);
     }
 
     @Roles('admin')

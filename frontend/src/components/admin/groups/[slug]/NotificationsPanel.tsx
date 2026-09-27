@@ -12,6 +12,7 @@ import MessageCatalogModal from './MessageCatalogModal';
 import { formatMemberName } from '@/lib/memberName';
 
 interface NotificationsPanelProps {
+    cycleYear?: number;
     allMembers: Member[];
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     // Fase 8C: marca/desmarca a un miembro como administrador del grupo (recibe las
@@ -67,7 +68,7 @@ const currentPeriodKey = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function NotificationsPanel({ allMembers, onSetNotificationMode, onSetGroupAdmin, groupId, getAvatarColor }: NotificationsPanelProps) {
+export default function NotificationsPanel({ allMembers, onSetNotificationMode, onSetGroupAdmin, groupId, getAvatarColor, cycleYear }: NotificationsPanelProps) {
     const [automation, setAutomation] = useState<{
         enabled: boolean;
         day1_reminder_enabled: boolean;
@@ -88,6 +89,9 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
     const [showRecipients, setShowRecipients] = useState(false);
     const [showCatalog, setShowCatalog] = useState(false);
     const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date());
+    useEffect(() => {
+        if (cycleYear) setPreviewMonth(previous => new Date(cycleYear, previous.getFullYear() === cycleYear ? previous.getMonth() : 0, 1));
+    }, [cycleYear]);
     const [logsByUser, setLogsByUser] = useState<Record<string, LogRow[]>>({});
     const [detailUser, setDetailUser] = useState<{ id: string; name: string; avatarColor: string } | null>(null);
     const [confirm, setConfirm] = useState<null | { title: string; message: string; confirmLabel: string; tone: 'emerald' | 'amber'; onConfirm: () => void }>(null);
@@ -471,6 +475,7 @@ export default function NotificationsPanel({ allMembers, onSetNotificationMode, 
 
             {showAutomation && (
                 <AutomationModal
+                    cycleYear={cycleYear}
                     automation={automation}
                     loading={loadingAutomation}
                     saving={savingAutomation}
@@ -694,6 +699,7 @@ interface AutomationState {
 }
 
 interface AutomationModalProps {
+    cycleYear?: number;
     automation: AutomationState | null;
     loading: boolean;
     saving: boolean;
@@ -723,7 +729,7 @@ function Switch({ checked, onClick, tone = 'emerald' }: { checked: boolean; onCl
 
 function AutomationModal({
     automation, loading, saving,
-    previewMonth, setPreviewMonth, computeMonthSchedule,
+    previewMonth, setPreviewMonth, computeMonthSchedule, cycleYear,
     onSave, onClose,
 }: AutomationModalProps) {
     const enabled = !!automation?.enabled;
@@ -774,7 +780,7 @@ function AutomationModal({
         plain: 'bg-white text-slate-300 border-slate-100',
     };
 
-    const shiftMonth = (delta: number) => setPreviewMonth(new Date(year, month0 + delta, 1));
+    const shiftMonth = (delta: number) => setPreviewMonth(new Date(cycleYear ?? year, Math.max(0, Math.min(11, month0 + delta)), 1));
 
     return (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
@@ -901,14 +907,14 @@ function AutomationModal({
                         {/* PREVIEW CALENDARIO */}
                         <div className="p-6 bg-slate-50/70 border-t md:border-t-0 md:border-l border-slate-100">
                             <div className="flex items-center justify-between mb-4">
-                                <button onClick={() => shiftMonth(-1)} className="w-8 h-8 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-400 hover:text-slate-700 hover:border-slate-300 transition-all" aria-label="Mes anterior">
+                                <button onClick={() => shiftMonth(-1)} disabled={month0 === 0} className="w-8 h-8 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-400 hover:text-slate-700 hover:border-slate-300 transition-all disabled:opacity-30" aria-label="Mes anterior">
                                     <ChevronLeft className="w-5 h-5" />
                                 </button>
                                 <div className="text-center">
                                     <p className="text-sm font-black text-slate-800 tracking-tight">{MESES_LARGOS[month0]} {year}</p>
                                     <p className="text-[10px] font-semibold text-slate-400">{lastDay} días</p>
                                 </div>
-                                <button onClick={() => shiftMonth(1)} className="w-8 h-8 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-400 hover:text-slate-700 hover:border-slate-300 transition-all" aria-label="Mes siguiente">
+                                <button onClick={() => shiftMonth(1)} disabled={month0 === 11} className="w-8 h-8 rounded-lg border border-slate-200 bg-white grid place-items-center text-slate-400 hover:text-slate-700 hover:border-slate-300 transition-all disabled:opacity-30" aria-label="Mes siguiente">
                                     <ChevronRight className="w-5 h-5" />
                                 </button>
                             </div>

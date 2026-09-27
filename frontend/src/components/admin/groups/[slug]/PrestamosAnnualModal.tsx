@@ -10,6 +10,7 @@ import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import LoanSummaryView from './LoanSummaryView';
 
 interface PrestamosAnnualModalProps {
+    cycleYear?: number;
     isOpen: boolean;
     onClose: () => void;
     members: any[];
@@ -31,7 +32,7 @@ interface PrestamosAnnualModalProps {
 const LOAN_TYPES = ['loan_capital', 'loan_interest', 'loan_payment'];
 
 export default function PrestamosAnnualModal({
-    isOpen, onClose, members, fees, loans, liquidity, groupConfig, currentTime,
+    isOpen, onClose, members, fees, loans, liquidity, groupConfig, currentTime, cycleYear,
     getAvatarColor, onSelectMember, handleLoanRequest, handleRestructureSuccess,
     loanToDelete, setLoanToDelete, handleDeleteLoan,
 }: PrestamosAnnualModalProps) {
@@ -86,6 +87,7 @@ export default function PrestamosAnnualModal({
                     />
                 ) : (
                     <AnnualMatrix
+                        cycleYear={cycleYear}
                         members={members}
                         fees={fees}
                         chargeTypes={LOAN_TYPES}

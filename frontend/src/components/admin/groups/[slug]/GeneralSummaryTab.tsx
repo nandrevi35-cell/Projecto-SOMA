@@ -5,6 +5,7 @@ import InterestAdjustmentsModal from './InterestAdjustmentsModal';
 
 interface GeneralSummaryTabProps {
     groupId?: string;
+    cycleYear?: number;
 }
 
 const MONTH_NAMES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -44,8 +45,9 @@ interface MonthlyMetrics {
     interestSimulation?: { monthly: { collected: number; planned: number }; yearly: { collected: number; planned: number } };
 }
 
-export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
-    const [selectedDate, setSelectedDate] = useState(() => new Date());
+export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummaryTabProps) {
+    const year = cycleYear ?? new Date().getFullYear();
+    const [selectedDate, setSelectedDate] = useState(() => new Date(year, year === new Date().getFullYear() ? new Date().getMonth() : year < new Date().getFullYear() ? 11 : 0, 1));
     const [metrics, setMetrics] = useState<MonthlyMetrics | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [carryoverPrevMonth, setCarryoverPrevMonth] = useState<number | null>(null);
@@ -56,10 +58,14 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
     const navigateMonth = (dir: 'prev' | 'next') => {
         setSelectedDate(prev => {
             const d = new Date(prev);
-            d.setMonth(d.getMonth() + (dir === 'prev' ? -1 : 1));
+            d.setMonth(Math.max(0, Math.min(11, d.getMonth() + (dir === 'prev' ? -1 : 1))));
             return d;
         });
     };
+
+    useEffect(() => {
+        setSelectedDate(previous => new Date(year, previous.getFullYear() === year ? previous.getMonth() : year < new Date().getFullYear() ? 11 : 0, 1));
+    }, [year]);
 
     const selectedYear = selectedDate.getFullYear();
     const selectedMonthIndex = selectedDate.getMonth();
@@ -351,7 +357,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
             {/* SECTION 2: Monthly Performance */}
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-                    <button onClick={() => navigateMonth('prev')} className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200">
+                    <button onClick={() => navigateMonth('prev')} disabled={selectedMonthIndex === 0} className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200 disabled:opacity-30">
                         <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="flex items-center gap-3">
@@ -360,7 +366,7 @@ export default function GeneralSummaryTab({ groupId }: GeneralSummaryTabProps) {
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">|</span>
                         <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:inline">Proyectado vs Real</span>
                     </div>
-                    <button onClick={() => navigateMonth('next')} className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200">
+                    <button onClick={() => navigateMonth('next')} disabled={selectedMonthIndex === 11} className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200 disabled:opacity-30">
                         <ArrowRight className="w-4 h-4" />
                     </button>
                 </div>

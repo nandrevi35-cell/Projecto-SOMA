@@ -9,6 +9,7 @@ import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { ActivityAssignment, ExtraActivity } from './annual/activityTypes';
 
 interface ActividadAnnualModalProps {
+    cycleYear?: number;
     isOpen: boolean;
     onClose: () => void;
     groupId: string;
@@ -26,7 +27,7 @@ interface ActividadAnnualModalProps {
 const ACTIVIDAD_TYPES = ['extra_activity'];
 
 export default function ActividadAnnualModal({
-    isOpen, onClose, groupId, slug, members, fees, groupConfig, currentTime, getAvatarColor, onSelectMember, onDataChanged,
+    isOpen, onClose, groupId, slug, members, fees, groupConfig, currentTime, cycleYear, getAvatarColor, onSelectMember, onDataChanged,
 }: ActividadAnnualModalProps) {
     const [activities, setActivities] = useState<ExtraActivity[]>([]);
     const [capitalDisponible, setCapitalDisponible] = useState(0);
@@ -150,6 +151,7 @@ export default function ActividadAnnualModal({
                 actions={actions}
             >
                 <AnnualMatrix
+                    cycleYear={cycleYear}
                     members={members}
                     fees={fees}
                     chargeTypes={ACTIVIDAD_TYPES}

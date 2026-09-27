@@ -1,22 +1,27 @@
 import React from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, CalendarRange } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 interface GroupHeaderProps {
     savingConfig: boolean;
+    cycleYear: number;
 }
 
-export default function GroupHeader({ savingConfig }: GroupHeaderProps) {
+export default function GroupHeader({ savingConfig, cycleYear }: GroupHeaderProps) {
     const router = useRouter();
 
     return (
-        <div className="flex items-center justify-between mb-6">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <button
                 onClick={() => router.back()}
                 className="flex items-center gap-2 text-slate-500 hover:text-slate-900 transition-colors font-medium"
             >
                 <ArrowLeft className="w-5 h-5" /> Volver a Grupos
             </button>
+            <span className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">
+                <CalendarRange className="h-4 w-4" aria-hidden="true" />
+                Inicio: enero {cycleYear} · Fin: diciembre {cycleYear}
+            </span>
             {savingConfig && (
                 <span className="text-xs font-bold text-emerald-600 bg-emerald-100 px-3 py-1 rounded-full animate-pulse">
                     Guardando cambios...

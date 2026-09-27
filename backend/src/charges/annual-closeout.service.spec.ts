@@ -61,6 +61,7 @@ describe('AnnualCloseoutService preview', () => {
       }),
     } as any;
     const reports = {
+      assertGroupCycle: jest.fn().mockResolvedValue(undefined),
       getInterestDistribution: jest.fn().mockResolvedValue(report),
       getMonthlyMetrics: jest.fn().mockResolvedValue({
         global: { physicalCash: 150, totalCollectedAllTime: 300 },
@@ -218,6 +219,7 @@ describe('AnnualCloseoutService payout safeguards', () => {
       }),
     } as any;
     const reports = {
+      assertGroupCycle: jest.fn().mockResolvedValue(undefined),
       getMonthlyMetrics: jest.fn().mockResolvedValue({
         global: { physicalCash: cash, totalCollectedAllTime: 500 },
       }),
@@ -304,7 +306,7 @@ describe('AnnualCloseoutService agasajo selection', () => {
       release: jest.fn(),
     };
     const db = { getClient: jest.fn().mockResolvedValue(client) } as any;
-    const service = new AnnualCloseoutService(db, {} as any);
+    const service = new AnnualCloseoutService(db, { assertGroupCycle: jest.fn().mockResolvedValue(undefined) } as any);
     jest
       .spyOn(service, 'getPreview')
       .mockResolvedValue({ status: 'draft' } as any);
@@ -334,7 +336,7 @@ describe('AnnualCloseoutService approval gate', () => {
   it('cannot freeze a December closeout during September', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-09-26T17:00:00Z'));
     try {
-      const service = new AnnualCloseoutService({} as any, {} as any);
+      const service = new AnnualCloseoutService({} as any, { assertGroupCycle: jest.fn().mockResolvedValue(undefined) } as any);
       await expect(service.freeze('group', 2026, 'admin')).rejects.toThrow('diciembre');
     } finally {
       jest.useRealTimers();

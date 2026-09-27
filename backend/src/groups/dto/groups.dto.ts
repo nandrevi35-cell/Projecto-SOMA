@@ -1,9 +1,14 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 
 export class CreateGroupDto {
     @IsString()
     name: string;
+
+    @IsInt()
+    @Min(2000)
+    @Max(2100)
+    cycleYear: number;
 
     @IsArray()
     @IsUUID('all', { each: true })

@@ -13,6 +13,7 @@ interface Member {
 }
 
 interface GenerateFeesModalProps {
+    cycleYear?: number;
     isOpen: boolean;
     onClose: () => void;
     members: Member[];
@@ -22,7 +23,7 @@ interface GenerateFeesModalProps {
     currentDate?: Date;
 }
 
-export default function GenerateFeesModal({ isOpen, onClose, members, onGenerate, frequency, existingCharges = [], currentDate }: GenerateFeesModalProps) {
+export default function GenerateFeesModal({ isOpen, onClose, members, onGenerate, frequency, existingCharges = [], currentDate, cycleYear }: GenerateFeesModalProps) {
     const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set());
     const [selectedMonths, setSelectedMonths] = useState<Set<string>>(new Set());
     const [selectAllMembers, setSelectAllMembers] = useState(false);
@@ -58,26 +59,19 @@ export default function GenerateFeesModal({ isOpen, onClose, members, onGenerate
         };
     };
 
-    // Generate months for selection (start from currentDate or now)
+    // El ciclo siempre abarca enero–diciembre; nunca se ofrecen meses del año siguiente.
     const availableMonths = useMemo(() => {
         const months = [];
         const now = currentDate ? new Date(currentDate) : new Date();
-        const currentYear = now.getFullYear();
-        const currentMonth = now.getMonth();
-
-        // Generate current month + next 11 months? 
-        // OR if simulating past, maybe we want to see THAT past month and forward?
-        // User said "estoy simulando estar en enero... no le puedo asignar". 
-        // So we should start from the simulated date.
-
+        const currentYear = cycleYear ?? now.getFullYear();
         for (let i = 0; i < 12; i++) {
-            const date = new Date(currentYear, currentMonth + i, 1);
+            const date = new Date(currentYear, i, 1);
             const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
             const label = date.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
             months.push({ key, label: label.charAt(0).toUpperCase() + label.slice(1) });
         }
         return months;
-    }, [currentDate]);
+    }, [currentDate, cycleYear]);
 
     const toggleMember = (id: string) => {
         const newSet = new Set(selectedMembers);

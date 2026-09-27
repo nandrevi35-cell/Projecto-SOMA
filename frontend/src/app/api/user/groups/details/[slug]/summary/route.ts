@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
         const loans = loansRes.ok ? await loansRes.json() : [];
 
         return NextResponse.json({
-            group: { id: group.id, name: group.name, icon: group.icon, slug: group.slug, created_at: group.created_at, member_count: group.member_count },
+            group: { id: group.id, name: group.name, icon: group.icon, slug: group.slug, cycle_year: group.cycle_year, created_at: group.created_at, member_count: group.member_count },
             fees,
             loans,
             groupConfig: group.modules_config || {},

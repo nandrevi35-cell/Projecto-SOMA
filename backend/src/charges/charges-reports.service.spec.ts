@@ -124,15 +124,24 @@ describe('ChargesReportsService cash-only collections', () => {
 });
 
 describe('ChargesReportsService interest simulation adjustments', () => {
+    it('rejects a distribution request outside the group cycle', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rows: [{ cycle_year: 2026 }] }) } as any;
+        const service = new ChargesReportsService(db);
+        await expect(service.getInterestDistribution('group-1', 2027)).rejects.toThrow('ciclo del grupo');
+        expect(db.query).toHaveBeenCalledTimes(1);
+    });
+
     it('stores a simulation adjustment without touching vouchers or liquidity', async () => {
-        const db = { query: jest.fn().mockResolvedValue({ rows: [{ id: 'adjustment-1' }] }) } as any;
+        const db = { query: jest.fn()
+            .mockResolvedValueOnce({ rows: [{ cycle_year: 2026 }] })
+            .mockResolvedValueOnce({ rows: [{ id: 'adjustment-1' }] }) } as any;
         const service = new ChargesReportsService(db);
 
         await expect(service.createInterestSimulationAdjustment('group-1', {
             target: 'planned', amount: -25.5, description: 'Escenario conservador', effectiveDate: '2026-09-01',
         }, 'admin')).resolves.toEqual({ id: 'adjustment-1' });
 
-        const [sql, params] = db.query.mock.calls[0];
+        const [sql, params] = db.query.mock.calls[1];
         expect(sql).toContain('INSERT INTO interest_simulation_adjustments');
         expect(sql).not.toContain('liquidity_movements');
         expect(params).toEqual(['group-1', 'planned', -25.5, 'Escenario conservador', '2026-09-01', 'admin']);
@@ -150,6 +159,7 @@ describe('ChargesReportsService interest simulation adjustments', () => {
     it('keeps pending interest unchanged when collected and planned receive equal adjustments', async () => {
         const db = {
             query: jest.fn()
+                .mockResolvedValueOnce({ rows: [{ cycle_year: 2026 }] })
                 .mockResolvedValueOnce({ rows: [{ id: 'member-1', full_name: 'Socio Uno', status: 'suspended' }] })
                 .mockResolvedValueOnce({ rows: [{ user_id: 'member-1', interest_generated: '1204.04' }] })
                 .mockResolvedValueOnce({ rows: [{ user_id: 'member-1', pending_interest: '440' }] })
@@ -173,10 +183,10 @@ describe('ChargesReportsService interest simulation adjustments', () => {
         expect(result.current.distribution[0].status).toBe('suspended');
         expect(result.current.distribution[0].feeContributions).toBe(100);
         expect(result.current.distribution[0].agasajoContributions).toBe(20);
-        const [membersSql] = db.query.mock.calls[0];
+        const [membersSql] = db.query.mock.calls[1];
         expect(membersSql.indexOf('u.second_name')).toBeLessThan(membersSql.indexOf('u.first_name'));
         expect(membersSql).toContain("CONCAT_WS(' - '");
-        const [contributionSql] = db.query.mock.calls[5];
+        const [contributionSql] = db.query.mock.calls[6];
         expect(contributionSql).toContain("c.type IN ('fee', 'agasajo')");
         expect(contributionSql).toContain('va.amount - COALESCE(va.fine_amount, 0)');
         expect(contributionSql).not.toContain('internal_transfers');

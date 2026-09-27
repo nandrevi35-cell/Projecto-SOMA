@@ -4,8 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownRight,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Gift,
   History,
   LockKeyhole,
@@ -86,8 +84,8 @@ async function responseOrError(response: Response | Promise<Response>) {
   return body;
 }
 
-export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
-  const [year, setYear] = useState(() => new Date().getFullYear());
+export default function AnnualCloseoutTab({ groupId, cycleYear }: { groupId: string; cycleYear?: number }) {
+  const year = cycleYear ?? new Date().getFullYear();
   const [data, setData] = useState<Closeout | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -306,28 +304,7 @@ export default function AnnualCloseoutTab({ groupId }: { groupId: string }) {
             interés pendiente de la proyección.
           </p>
         </div>
-        <nav
-          aria-label="Año del cierre"
-          className="flex w-fit items-center rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
-        >
-          <button
-            aria-label="Año anterior"
-            onClick={() => setYear((value) => value - 1)}
-            className="rounded-lg p-2 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
-          >
-            <ChevronLeft size={17} />
-          </button>
-          <span className="min-w-20 text-center font-mono text-sm font-bold">
-            {year}
-          </span>
-          <button
-            aria-label="Año siguiente"
-            onClick={() => setYear((value) => value + 1)}
-            className="rounded-lg p-2 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
-          >
-            <ChevronRight size={17} />
-          </button>
-        </nav>
+        <span className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 font-mono text-sm font-bold text-amber-950">Ene–Dic {year}</span>
       </header>
 
       {error && (

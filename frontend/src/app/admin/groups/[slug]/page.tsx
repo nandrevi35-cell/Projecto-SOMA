@@ -130,7 +130,7 @@ export default function GroupDetailPage() {
             <div className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
                 <div className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
 
-                    <GroupHeader savingConfig={savingConfig} />
+                    <GroupHeader savingConfig={savingConfig} cycleYear={group.cycle_year} />
 
                     {/* Content */}
                     {activeTab === 'overview' ? (
@@ -153,11 +153,13 @@ export default function GroupDetailPage() {
                     ) : activeTab === 'reportes' ? (
                         <ReportsTab
                             groupId={group.id}
+                            cycleYear={group.cycle_year}
                             loansEnabled={enabledModules.includes('loans')}
                         />
                     ) : activeTab === 'summary' ? (
                         <GeneralSummaryTab
                             groupId={group.id}
+                            cycleYear={group.cycle_year}
                         />
                     ) : activeTab === 'pagos' ? (
                         <PagosTab
@@ -169,6 +171,7 @@ export default function GroupDetailPage() {
                             slug={group.slug}
                             currentTime={currentTime}
                             groupId={group.id}
+                            cycleYear={group.cycle_year}
                             fetchFees={fetchFees}
                             loans={loans}
                             liquidity={liquidity}
@@ -196,9 +199,11 @@ export default function GroupDetailPage() {
                     ) : activeTab === 'distribucion' ? (
                         <InterestDistributionTab
                             groupId={group.id}
+                            cycleYear={group.cycle_year}
                         />
                     ) : activeTab === 'notificaciones' ? (
                         <NotificationsPanel
+                            cycleYear={group.cycle_year}
                             allMembers={group.members}
                             onSetNotificationMode={handleSetNotificationMode}
                             onSetGroupAdmin={handleSetGroupAdmin}

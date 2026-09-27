@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CheckCircle2, ChevronDown, Info, Settings2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronDown, Info, Settings2 } from 'lucide-react';
 import InterestAdjustmentsModal from './InterestAdjustmentsModal';
 import SomaSelect from '@/components/ui/SomaSelect';
 import { filterAndSortInterestMembers, interestVariation, type InterestSortKey, type MembershipFilter, type QualificationFilter, type SortDirection } from '@/lib/interestDistributionView';
@@ -21,8 +21,8 @@ interface Report { year: number; totalMembers: number; totalInterestCollected: n
 const fmt = (n: number) => `$${n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pct = (n: number) => `${n.toLocaleString('es-EC', { maximumFractionDigits: 2 })} %`;
 
-export default function InterestDistributionTab({ groupId }: { groupId?: string }) {
-    const [year, setYear] = useState(() => new Date().getFullYear());
+export default function InterestDistributionTab({ groupId, cycleYear }: { groupId?: string; cycleYear?: number }) {
+    const year = cycleYear ?? new Date().getFullYear();
     const [report, setReport] = useState<Report | null>(null);
     const [loading, setLoading] = useState(true);
     const [mode, setMode] = useState<'current' | 'future'>('current');
@@ -71,7 +71,6 @@ export default function InterestDistributionTab({ groupId }: { groupId?: string 
     const visibleMembers = useMemo(() => scenario ? filterAndSortInterestMembers(scenario.distribution, qualification, membership, sortKey, sortDirection) : [], [scenario, qualification, membership, sortKey, sortDirection]);
     const totalContributions = scenario ? scenario.totalFeeContributions + scenario.totalAgasajoContributions : 0;
     const feeRatio = scenario && totalContributions ? scenario.totalFeeContributions / totalContributions * 100 : 0;
-    const changeYear = (next: number) => { setLoading(true); setExpanded(null); setYear(next); };
     const changeSort = (next: InterestSortKey) => {
         if (sortKey === next) setSortDirection(direction => direction === 'asc' ? 'desc' : 'asc');
         else { setSortKey(next); setSortDirection(next === 'fullName' || next === 'reachesThreshold' ? 'asc' : 'desc'); }
@@ -85,7 +84,7 @@ export default function InterestDistributionTab({ groupId }: { groupId?: string 
     return <section className="mx-auto max-w-7xl space-y-5 pb-10 text-slate-800">
         <header className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
             <div><p className="text-[11px] font-black uppercase tracking-[0.23em] text-emerald-700">Libro mayor · {year}</p><h2 className="mt-2 text-3xl font-black tracking-tight">Repartición anual de intereses</h2><p className="mt-1 text-sm text-slate-500">De dónde proviene el fondo, a quién corresponde y cómo se aplica el 65 %.</p></div>
-            <nav aria-label="Seleccionar año" className="flex w-fit items-center rounded-xl border border-slate-200 bg-white p-1 shadow-sm"><button aria-label="Año anterior" onClick={() => changeYear(year - 1)} className="rounded-lg p-2 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-emerald-600"><ArrowLeft size={16} /></button><span className="min-w-20 text-center font-mono text-sm font-bold">{year}</span><button aria-label="Año siguiente" onClick={() => changeYear(year + 1)} className="rounded-lg p-2 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-emerald-600"><ArrowRight size={16} /></button></nav>
+            <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 font-mono text-sm font-bold text-emerald-900">Ene–Dic {year}</span>
         </header>
 
         {loading ? <div role="status" className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">Calculando reparto…</div>

@@ -69,7 +69,9 @@ export default function EventsTab({ groupId, selectedMonthDate, navigateMonth, r
                 <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
                     <button
                         onClick={() => navigateMonth('prev')}
-                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800"
+                        disabled={selectedMonthDate.getMonth() === 0}
+                        aria-label="Mes anterior"
+                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                     >
                         <ArrowLeft className="w-5 h-5" />
                     </button>
@@ -79,7 +81,9 @@ export default function EventsTab({ groupId, selectedMonthDate, navigateMonth, r
                     </h3>
                     <button
                         onClick={() => navigateMonth('next')}
-                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800"
+                        disabled={selectedMonthDate.getMonth() === 11}
+                        aria-label="Mes siguiente"
+                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                     >
                         <ArrowLeft className="w-5 h-5 rotate-180" />
                     </button>

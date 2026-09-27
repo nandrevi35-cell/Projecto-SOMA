@@ -50,6 +50,18 @@ export class ChargesService {
     async createBulkCharges(charges: any[]) {
         if (!charges.length) return { created: 0, charges: [] };
 
+        // Solo los aportes regulares pertenecen necesariamente al ciclo; los
+        // cronogramas de préstamos pueden vencer después de diciembre.
+        const recurring = charges.filter(c => ['fee', 'Cuota', 'agasajo', 'Agasajo', 'adminFee', 'admin_fee'].includes(c.type || 'fee'));
+        for (const groupId of new Set(recurring.map(c => c.group_id))) {
+            const group = await this.db.query('SELECT cycle_year FROM savings_groups WHERE id = $1', [groupId]);
+            const cycleYear = Number(group.rows[0]?.cycle_year);
+            if (!Number.isInteger(cycleYear) || recurring.some(c => c.group_id === groupId &&
+                !new RegExp(`^${cycleYear}-(0[1-9]|1[0-2])$`).test(String(c.period)))) {
+                throw new BadRequestException('Los aportes deben pertenecer al año del ciclo del grupo');
+            }
+        }
+
         const client = await this.db.getClient();
         try {
 
