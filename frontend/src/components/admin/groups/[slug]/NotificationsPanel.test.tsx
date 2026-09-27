@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import NotificationsPanel, { RecipientsModal } from './NotificationsPanel';
 import type { Member } from '@/app/admin/groups/[slug]/types';
 
@@ -30,5 +31,16 @@ describe('group notices', () => {
     expect(screen.getByText('vera - ana')).toBeInTheDocument();
     expect(screen.queryByText('villa - kevin')).not.toBeInTheDocument();
     expect(screen.getByText(/socios suspendidos no aparecen/i)).toBeInTheDocument();
+  });
+
+  it('opens the same suspension detail from notice recipients', async () => {
+    const openDetails = vi.fn();
+    render(<RecipientsModal allMembers={[head, suspended]}
+      onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()} onClose={vi.fn()}
+      onOpenSuspensionDetails={openDetails} getAvatarColor={() => 'bg-blue-100'} />);
+
+    expect(screen.getByText('Suspendido')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver detalle de suspensión' }));
+    expect(openDetails).toHaveBeenCalledWith('suspended');
   });
 });

@@ -11,11 +11,12 @@ interface ReportsTabProps {
   groupId: string;
   cycleYear: number;
   loansEnabled: boolean;
+  onOpenSuspensionDetails?: (memberId: string) => void;
 }
 
 type AnnualView = 'distribution' | 'closeout' | null;
 
-export default function ReportsTab({ groupId, cycleYear, loansEnabled }: ReportsTabProps) {
+export default function ReportsTab({ groupId, cycleYear, loansEnabled, onOpenSuspensionDetails }: ReportsTabProps) {
   const [annualView, setAnnualView] = useState<AnnualView>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -130,9 +131,9 @@ export default function ReportsTab({ groupId, cycleYear, loansEnabled }: Reports
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-7 lg:px-8">
               {annualView === 'distribution' ? (
-                <InterestDistributionTab groupId={groupId} cycleYear={cycleYear} />
+                <InterestDistributionTab groupId={groupId} cycleYear={cycleYear} onOpenSuspensionDetails={onOpenSuspensionDetails} />
               ) : (
-                <AnnualCloseoutTab groupId={groupId} cycleYear={cycleYear} />
+                <AnnualCloseoutTab groupId={groupId} cycleYear={cycleYear} onOpenSuspensionDetails={onOpenSuspensionDetails} />
               )}
             </div>
           </div>

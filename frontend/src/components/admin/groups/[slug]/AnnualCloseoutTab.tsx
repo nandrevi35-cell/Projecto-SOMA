@@ -84,7 +84,7 @@ async function responseOrError(response: Response | Promise<Response>) {
   return body;
 }
 
-export default function AnnualCloseoutTab({ groupId, cycleYear }: { groupId: string; cycleYear?: number }) {
+export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspensionDetails }: { groupId: string; cycleYear?: number; onOpenSuspensionDetails?: (memberId: string) => void }) {
   const year = cycleYear ?? new Date().getFullYear();
   const [data, setData] = useState<Closeout | null>(null);
   const [loading, setLoading] = useState(true);
@@ -558,13 +558,14 @@ export default function AnnualCloseoutTab({ groupId, cycleYear }: { groupId: str
                     {filtered.map((member) => (
                       <tr
                         key={member.userId}
-                        className="border-t border-slate-100 hover:bg-slate-50/70"
+                        className={`border-t border-slate-100 ${member.status === 'suspended' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50/70'}`}
                       >
                         <td className="p-3 pl-5 font-semibold text-slate-900">
                           {member.fullName}
-                          <span className="block text-[11px] font-normal text-slate-500">
+                          <span className={`block text-[11px] ${member.status === 'suspended' ? 'font-bold text-rose-700' : 'font-normal text-slate-500'}`}>
                             {member.status === "suspended" ? "Suspendido" : member.status === "active" ? "Activo" : member.status}
                           </span>
+                          {member.status === 'suspended' && onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(member.userId)} className="mt-1 rounded-lg px-2 py-1 text-xs font-bold text-rose-800 underline underline-offset-2 hover:bg-rose-100">Ver detalle de suspensión</button>}
                         </td>
                         <td className="p-3 text-right font-mono tabular-nums">
                           {money(member.feeRefund)}
