@@ -100,6 +100,9 @@ export function calculateInterestDistribution(
       reachesThreshold,
       bonus: 0,
       payout: 0,
+      interestBeforeSuspension: 0,
+      suspensionWithheld: 0,
+      suspensionRedistribution: 0,
     };
   });
 
@@ -148,6 +151,37 @@ export function calculateInterestDistribution(
     });
   }
 
+  let suspensionWithheldCents = 0;
+  distribution.forEach((member) => {
+    member.interestBeforeSuspension = member.payout;
+    if (member.status !== 'suspended') return;
+    const originalCents = cents(member.payout);
+    const payableCents = Math.round(originalCents / 2);
+    const withheldCents = originalCents - payableCents;
+    member.payout = money(payableCents);
+    member.suspensionWithheld = money(withheldCents);
+    suspensionWithheldCents += withheldCents;
+  });
+
+  const activeQualifiers = distribution.filter(
+    (member) => member.status === 'active' && member.reachesThreshold,
+  );
+  const suspensionExtras = allocate(
+    suspensionWithheldCents,
+    activeQualifiers.map(() => 1),
+    activeQualifiers.map((member) => member.userId),
+  );
+  activeQualifiers.forEach((member, index) => {
+    member.suspensionRedistribution = money(suspensionExtras[index]);
+    member.payout = money(cents(member.payout) + suspensionExtras[index]);
+  });
+  const suspensionRedistributedCents = suspensionExtras.reduce(
+    (sum, amount) => sum + amount,
+    0,
+  );
+  const suspensionUnallocatedCents =
+    suspensionWithheldCents - suspensionRedistributedCents;
+
   return {
     totalInterest: money(totalInterestCents),
     feeFund: money(feeFund),
@@ -156,9 +190,14 @@ export function calculateInterestDistribution(
     totalAgasajoContributions: money(totalAgasajo),
     baseShare: money(Math.round(baseShare)),
     bonus: money(bonus),
+    suspensionWithheld: money(suspensionWithheldCents),
+    suspensionRedistributed: money(suspensionRedistributedCents),
+    suspensionUnallocated: money(suspensionUnallocatedCents),
     calculationMode,
-    unallocatedInterest:
-      calculationMode === 'no-contributions' ? money(totalInterestCents) : 0,
+    unallocatedInterest: money(
+      (calculationMode === 'no-contributions' ? totalInterestCents : 0) +
+        suspensionUnallocatedCents,
+    ),
     distribution: distribution.sort(
       (a, b) =>
         b.attributedInterest - a.attributedInterest ||

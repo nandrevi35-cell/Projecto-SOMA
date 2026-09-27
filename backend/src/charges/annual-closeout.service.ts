@@ -112,7 +112,9 @@ export class AnnualCloseoutService {
     // proyección de interés pendiente ni recalculamos una segunda distribución.
     if (distribution.current.unallocatedInterest > 0.009) {
       throw new ConflictException(
-        'Hay interés sin asignar; no se puede preparar un cierre pagadero',
+        distribution.current.suspensionUnallocated > 0.009
+          ? 'No hay socios activos que cumplan el 65 % para recibir el interés retenido a suspendidos; no se puede preparar un cierre pagadero'
+          : 'Hay interés sin asignar; no se puede preparar un cierre pagadero',
       );
     }
 
@@ -149,6 +151,9 @@ export class AnnualCloseoutService {
         status: member.status,
         feeRefund: amounts.fee,
         interestRefund: member.payout,
+        interestBeforeSuspension: member.interestBeforeSuspension,
+        suspensionWithheld: member.suspensionWithheld,
+        suspensionRedistribution: member.suspensionRedistribution,
         agasajoRefund:
           mode === 'all' ||
           (mode === 'selected' && selectedIds.has(member.userId))
@@ -357,6 +362,9 @@ export class AnnualCloseoutService {
                 status,
                 feeRefund,
                 interestRefund,
+                interestBeforeSuspension,
+                suspensionWithheld,
+                suspensionRedistribution,
                 agasajoRefund,
                 agasajoEligible,
               }) => ({
@@ -365,6 +373,9 @@ export class AnnualCloseoutService {
                 status,
                 feeRefund,
                 interestRefund,
+                interestBeforeSuspension,
+                suspensionWithheld,
+                suspensionRedistribution,
                 agasajoRefund,
                 agasajoEligible,
               }),

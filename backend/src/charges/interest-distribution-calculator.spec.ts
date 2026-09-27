@@ -129,6 +129,87 @@ describe('annual interest distribution', () => {
     expect(result.totalAgasajoContributions).toBe(40);
   });
 
+  it('halves suspended interest after the normal rule and shares the withheld half only with active qualifiers', () => {
+    const result = calculateInterestDistribution(
+      [
+        participant('active-qualifier', 100, 0, 70),
+        participant('suspended-qualifier', 100, 100, 140, 'suspended'),
+        participant('active-non-qualifier', 100, 0),
+      ],
+      400,
+      false,
+    );
+    const active = result.distribution.find(
+      (member) => member.userId === 'active-qualifier',
+    )!;
+    const suspended = result.distribution.find(
+      (member) => member.userId === 'suspended-qualifier',
+    )!;
+    const nonQualifier = result.distribution.find(
+      (member) => member.userId === 'active-non-qualifier',
+    )!;
+    expect(suspended.attributedInterest).toBe(200);
+    expect(suspended.interestBeforeSuspension).toBeGreaterThan(0);
+    expect(suspended.payout).toBe(
+      Math.round((suspended.interestBeforeSuspension / 2) * 100) / 100,
+    );
+    expect(suspended.suspensionWithheld).toBeGreaterThan(0);
+    expect(active.suspensionRedistribution).toBe(suspended.suspensionWithheld);
+    expect(nonQualifier.suspensionRedistribution).toBe(0);
+    expect(result.suspensionUnallocated).toBe(0);
+    expect(
+      Math.round(
+        result.distribution.reduce((sum, member) => sum + member.payout, 0) *
+          100,
+      ),
+    ).toBe(40000);
+  });
+
+  it('leaves suspended interest unallocated when no active member meets the 65% rule', () => {
+    const result = calculateInterestDistribution(
+      [
+        participant('suspended-qualifier', 100, 0, 70, 'suspended'),
+        participant('active-non-qualifier', 100, 0),
+      ],
+      200,
+      false,
+    );
+    expect(result.suspensionWithheld).toBeGreaterThan(0);
+    expect(result.suspensionRedistributed).toBe(0);
+    expect(result.suspensionUnallocated).toBe(result.unallocatedInterest);
+    expect(
+      Math.round(
+        (result.distribution.reduce((sum, member) => sum + member.payout, 0) +
+          result.unallocatedInterest) *
+          100,
+      ),
+    ).toBe(20000);
+  });
+
+  it('splits a suspended non-qualifier’s retained interest equally among active qualifiers', () => {
+    const result = calculateInterestDistribution(
+      [
+        participant('active-a', 100, 0, 70),
+        participant('active-b', 100, 0, 70),
+        participant('suspended', 100, 0, 20, 'suspended'),
+        participant('active-non-qualifier', 100, 0),
+      ],
+      400,
+      false,
+    );
+    const byId = new Map(
+      result.distribution.map((member) => [member.userId, member]),
+    );
+    expect(byId.get('suspended')?.interestBeforeSuspension).toBe(30);
+    expect(byId.get('suspended')?.payout).toBe(15);
+    expect(byId.get('suspended')?.suspensionWithheld).toBe(15);
+    expect(byId.get('active-a')?.suspensionRedistribution).toBe(7.5);
+    expect(byId.get('active-b')?.suspensionRedistribution).toBe(7.5);
+    expect(byId.get('active-non-qualifier')?.suspensionRedistribution).toBe(0);
+    expect(result.suspensionRedistributed).toBe(15);
+    expect(result.unallocatedInterest).toBe(0);
+  });
+
   it('uses projected pending borrower interest only for the projected threshold', () => {
     const members = [participant('a', 100, 0, 0), participant('b', 100, 0, 0)];
     members[0].interestPending = 100;
