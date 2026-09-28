@@ -7,7 +7,9 @@ import {
   Gift,
   History,
   LockKeyhole,
+  Paperclip,
   RotateCcw,
+  Send,
   Wallet,
 } from "lucide-react";
 import SomaSelect from "@/components/ui/SomaSelect";
@@ -29,6 +31,7 @@ type CloseoutMember = {
   remaining: number;
   overpaid: number;
   outstandingDebt: number;
+  phone: string | null;
   paymentStatus: "none" | "pending" | "partial" | "paid";
 };
 type Payout = {
@@ -44,6 +47,15 @@ type Payout = {
   reference: string;
   reversedAt: string | null;
   reversalReason: string | null;
+  proofId: string | null;
+  notificationStatus: "queued" | "sent" | "failed" | null;
+  notificationError: string | null;
+  notificationSentAt: string | null;
+  notificationMessage: string | null;
+  notificationAttempts: number;
+  attempts: { id: string; phone: string; status: "queued" | "sent" | "failed"; error: string | null; createdAt: string; completedAt: string | null }[];
+  correctionStatus: "queued" | "sent" | "failed" | null;
+  correctionError: string | null;
 };
 type Closeout = {
   year: number;
@@ -84,6 +96,15 @@ async function responseOrError(response: Response | Promise<Response>) {
   return body;
 }
 
+async function fileBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(binary);
+}
+
 export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspensionDetails }: { groupId: string; cycleYear?: number; onOpenSuspensionDetails?: (memberId: string) => void }) {
   const year = cycleYear ?? new Date().getFullYear();
   const [data, setData] = useState<Closeout | null>(null);
@@ -101,15 +122,21 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
     "transfer",
   );
   const [reference, setReference] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState("");
+  const [messagePreview, setMessagePreview] = useState("");
+  const [messageBreakdown, setMessageBreakdown] = useState<{ fee: number; interest: number; agasajo: number; remainingAfter: number } | null>(null);
   const [reversing, setReversing] = useState<Payout | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const [cashRestored, setCashRestored] = useState(false);
   const [confirmFreeze, setConfirmFreeze] = useState(false);
 
   const baseUrl = `/api/admin/charges/group/${groupId}/closeout/${year}`;
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const next: Closeout = await responseOrError(
         await fetch(baseUrl, { cache: "no-store" }),
@@ -118,12 +145,12 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
       setMode(next.mode);
       setSelected(next.selectedUserIds);
     } catch (cause) {
-      setData(null);
-      setError(
-        cause instanceof Error ? cause.message : "No se pudo cargar el cierre",
-      );
+      if (!silent) {
+        setData(null);
+        setError(cause instanceof Error ? cause.message : "No se pudo cargar el cierre");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [baseUrl]);
 
@@ -131,11 +158,23 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
     void load();
   }, [load]);
   useEffect(() => {
+    if (!data?.payouts.some((payout) => payout.notificationStatus === "queued" || payout.correctionStatus === "queued")) return;
+    const timer = window.setInterval(() => void load(true), 15000);
+    return () => window.clearInterval(timer);
+  }, [data?.payouts, load]);
+  useEffect(() => {
     setCashRestored(false);
   }, [reversing?.id]);
   useEffect(() => {
     setDebtReviewed(false);
   }, [payoutMember?.userId]);
+  useEffect(() => {
+    setMessagePreview("");
+    setMessageBreakdown(null);
+  }, [payoutMember?.userId, amount, reference, method]);
+  useEffect(() => () => {
+    if (proofPreviewUrl) URL.revokeObjectURL(proofPreviewUrl);
+  }, [proofPreviewUrl]);
   useEffect(() => {
     const refresh = () => {
       void load();
@@ -218,17 +257,35 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
       parsed <= 0 ||
       parsed > payoutMember.remaining ||
       !reference.trim() ||
+      (method === "transfer" && !proofFile) ||
       (payoutMember.outstandingDebt > 0.009 && !debtReviewed)
     ) {
       setError(
-        "Indica un importe dentro del saldo y una referencia de entrega.",
+        "Revisa el importe, la referencia y el comprobante de transferencia.",
       );
       return;
     }
     const result = await run(
-      () =>
-        responseOrError(
-          fetch(`${baseUrl}/payouts`, {
+      async () => {
+        let proofId: string | undefined;
+        if (method === "transfer" && proofFile) {
+          if (proofFile.size > 5 * 1024 * 1024 || proofFile.size === 0 ||
+              !["image/jpeg", "image/png", "application/pdf"].includes(proofFile.type)) {
+            throw new Error("Adjunta un JPG, PNG o PDF de hasta 5 MB.");
+          }
+          const uploaded = await responseOrError(fetch(`${baseUrl}/proofs`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId: payoutMember.userId,
+              fileName: proofFile.name,
+              mimeType: proofFile.type,
+              contentBase64: await fileBase64(proofFile),
+            }),
+          }));
+          proofId = uploaded.id;
+        }
+        return responseOrError(fetch(`${baseUrl}/payouts`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -239,9 +296,10 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
               paidAt: new Date().toISOString(),
               idempotencyKey: payoutKey,
               debtReviewed,
+              proofId,
             }),
-          }),
-        ),
+          }));
+      },
       "Entrega registrada",
     );
     if (result) {
@@ -249,7 +307,39 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
       setPayoutKey("");
       setAmount("");
       setReference("");
+      setProofFile(null);
+      setProofPreviewUrl("");
       setDebtReviewed(false);
+    }
+  };
+
+  const retryNotification = (payout: Payout) =>
+    run(
+      () => responseOrError(fetch(`${baseUrl}/payouts/${payout.id}/retry-notification`, { method: "POST" })),
+      "Aviso en cola",
+    );
+
+  const previewMessage = async () => {
+    if (!payoutMember) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await responseOrError(fetch(`${baseUrl}/payouts/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: payoutMember.userId,
+          amount: Number(amount.replace(",", ".")),
+          paidAt: new Date().toISOString(), method, reference,
+          idempotencyKey: payoutKey, debtReviewed,
+        }),
+      }));
+      setMessagePreview(result.message);
+      setMessageBreakdown({ ...result.breakdown, remainingAfter: result.remainingAfter });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo preparar el mensaje");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -479,7 +569,11 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 <p className="flex items-center gap-2 text-sm font-black text-slate-900">
                   <LockKeyhole size={16} />
                   {data.status === "frozen"
-                    ? "Cierre aprobado"
+                    ? data.totals.remaining <= 0.009
+                      ? "Liquidado"
+                      : data.totals.paid > 0
+                        ? "Entregas en curso"
+                        : "Cierre aprobado"
                     : "Vista previa, aún no pagadera"}
                 </p>
                 <p className="mt-1 text-xs text-slate-600">
@@ -600,11 +694,13 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                                 setPayoutKey(crypto.randomUUID());
                                 setAmount(member.remaining.toFixed(2));
                                 setReference("");
+                                setProofFile(null);
+                                setProofPreviewUrl("");
                                 setError("");
                               }}
                               className="mt-1 text-xs font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
                             >
-                              Registrar entrega
+                              Preparar entrega
                             </button>
                           )}
                         </td>
@@ -655,7 +751,48 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                             Revertido: {payout.reversalReason}
                           </p>
                         )}
+                        {payout.correctionStatus && (
+                          <p className={`text-xs font-bold ${payout.correctionStatus === "sent" ? "text-emerald-700" : payout.correctionStatus === "failed" ? "text-rose-700" : "text-amber-700"}`}>
+                            Corrección al socio: {payout.correctionStatus === "sent" ? "enviada" : payout.correctionStatus === "failed" ? "fallida" : "pendiente"}{payout.correctionError && ` · ${payout.correctionError}`}
+                          </p>
+                        )}
+                        {payout.notificationStatus && (
+                          <p className={`mt-1 text-xs font-bold ${payout.notificationStatus === "sent" ? "text-emerald-700" : payout.notificationStatus === "failed" ? "text-rose-700" : "text-amber-700"}`}>
+                            {payout.notificationStatus === "sent" ? "Aviso enviado por WhatsApp" : payout.notificationStatus === "failed" ? `Aviso fallido${payout.notificationError ? `: ${payout.notificationError}` : ""}` : "Aviso pendiente de envío"}
+                            {payout.notificationSentAt && ` · ${new Date(payout.notificationSentAt).toLocaleString("es-EC")}`}
+                            {payout.notificationAttempts > 0 && ` · ${payout.notificationAttempts} ${payout.notificationAttempts === 1 ? "intento" : "intentos"}`}
+                          </p>
+                        )}
+                        {payout.notificationMessage && (
+                          <details className="mt-1 text-xs text-slate-700">
+                            <summary className="cursor-pointer font-bold text-emerald-800">Ver mensaje registrado</summary>
+                            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 font-sans leading-relaxed">{payout.notificationMessage}</pre>
+                          </details>
+                        )}
+                        {payout.attempts?.length > 0 && (
+                          <details className="mt-1 text-xs text-slate-700">
+                            <summary className="cursor-pointer font-bold text-slate-700">Historial de envíos</summary>
+                            <ol className="mt-2 space-y-1 border-l-2 border-slate-200 pl-3">
+                              {payout.attempts.map((attempt) => (
+                                <li key={attempt.id}>
+                                  {new Date(attempt.createdAt).toLocaleString("es-EC")} · {attempt.phone} · {attempt.status === "sent" ? "Enviado" : attempt.status === "queued" ? "En cola" : "Fallido"}{attempt.error && ` · ${attempt.error}`}
+                                </li>
+                              ))}
+                            </ol>
+                          </details>
+                        )}
                       </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                      {payout.proofId && (
+                        <a href={`${baseUrl}/payouts/${payout.id}/proof`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs font-bold text-sky-700 hover:underline">
+                          <Paperclip size={13} /> Ver comprobante
+                        </a>
+                      )}
+                      {!payout.reversedAt && payout.notificationStatus === "failed" && (
+                        <button type="button" disabled={saving} onClick={() => void retryNotification(payout)} className="flex items-center gap-1 text-xs font-bold text-amber-800 hover:underline disabled:opacity-50">
+                          <Send size={13} /> Reintentar aviso
+                        </button>
+                      )}
                       {!payout.reversedAt && (
                         <button
                           type="button"
@@ -670,6 +807,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                           Revertir con motivo
                         </button>
                       )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -744,11 +882,11 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
               event.preventDefault();
               void record();
             }}
-            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
           >
             <div>
               <h3 id="payout-title" className="text-xl font-black">
-                Registrar entrega
+                Confirmar entrega
               </h3>
               <p className="mt-1 text-sm text-slate-600">
                 {payoutMember.fullName} · saldo {money(payoutMember.remaining)}
@@ -812,6 +950,32 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
               />
             </label>
+            {method === "transfer" && (
+              <label className="block rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-950">
+                Comprobante de transferencia · JPG, PNG o PDF · máximo 5 MB
+                <input type="file" required accept="image/jpeg,image/png,application/pdf" onChange={(event) => {
+                  const file = event.target.files?.[0] || null;
+                  setProofFile(file);
+                  setProofPreviewUrl(file ? URL.createObjectURL(file) : "");
+                }} className="mt-2 block w-full text-xs" />
+                {proofFile && <span className="mt-1 block font-normal">{proofFile.name}</span>}
+                {proofPreviewUrl && proofFile && <object data={proofPreviewUrl} type={proofFile.type} aria-label="Vista previa del comprobante" className="mt-2 h-40 w-full rounded-lg border border-emerald-200 bg-white" />}
+              </label>
+            )}
+            {method === "transfer" && (
+              <p className={`rounded-lg p-3 text-xs font-semibold ${payoutMember.phone ? "bg-slate-50 text-slate-700" : "bg-rose-50 text-rose-800"}`}>
+                {payoutMember.phone ? `WhatsApp del socio: ${payoutMember.phone}` : "El socio no tiene teléfono. La entrega quedará registrada, pero el aviso fallará hasta que se actualice su contacto y se reintente."}
+              </p>
+            )}
+            {method === "transfer" && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                <p className="font-bold text-slate-900">Aviso al socio</p>
+                <p className="mt-1">Se adjuntará este comprobante. El historial mostrará si el aviso se envió o falló.</p>
+                <button type="button" disabled={saving || !reference.trim() || !Number(amount)} onClick={() => void previewMessage()} className="mt-2 font-bold text-emerald-700 underline disabled:opacity-40">Vista previa del mensaje</button>
+                {messagePreview && <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 font-sans text-xs leading-relaxed text-slate-800">{messagePreview}</pre>}
+                {messageBreakdown && <p className="mt-2 font-semibold">Esta entrega: cuotas {money(messageBreakdown.fee)} · interés {money(messageBreakdown.interest)} · agasajo {money(messageBreakdown.agasajo)}. Restará {money(messageBreakdown.remainingAfter)}.</p>}
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-xs font-bold text-rose-700">
                 {error}
@@ -830,7 +994,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 disabled={saving}
                 className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
               >
-                Confirmar entrega
+                {method === "transfer" ? "Registrar y avisar" : "Confirmar entrega"}
               </button>
             </div>
           </form>

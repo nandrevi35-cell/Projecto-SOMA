@@ -2,11 +2,16 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import type { PoolClient } from 'pg';
+import { createHash } from 'node:crypto';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ChargesReportsService } from './charges-reports.service';
+import { buildAnnualCloseoutMessage } from './annual-closeout-message';
 import {
   CloseoutMember,
   closeoutBalance,
@@ -18,7 +23,11 @@ type PayoutMethod = 'cash' | 'transfer' | 'other';
 type SettingRow = {
   status: 'draft' | 'frozen';
   agasajo_mode: AgasajoMode;
-  snapshot: { members: CloseoutMember[] } | null;
+  snapshot: {
+    version?: number;
+    groupName?: string;
+    members: CloseoutMember[];
+  } | null;
   frozen_at: Date | null;
 };
 type PayoutRow = {
@@ -37,15 +46,25 @@ type PayoutRow = {
   reference: string;
   reversed_at: Date | null;
   reversal_reason: string | null;
+  proof_id?: string | null;
+  notification_status?: 'queued' | 'sent' | 'failed' | null;
+  notification_error?: string | null;
+  notification_sent_at?: Date | null;
+  notification_message?: string | null;
+  notification_attempts?: number | null;
+  correction_status?: string | null;
+  correction_error?: string | null;
 };
 const cents = (value: number) => Math.round(value * 100);
 const money = (value: number) => Math.round(value * 100) / 100;
 
 @Injectable()
 export class AnnualCloseoutService {
+  private readonly logger = new Logger(AnnualCloseoutService.name);
   constructor(
     private readonly db: DatabaseService,
     private readonly reports: ChargesReportsService,
+    @Optional() private readonly notifications?: NotificationQueueService,
   ) {}
 
   private assertYear(year: number) {
@@ -156,6 +175,7 @@ export class AnnualCloseoutService {
         status: member.status,
         feeRefund: amounts.fee,
         interestRefund: member.payout,
+        interestGenerated: member.interestGenerated,
         interestBeforeSuspension: member.interestBeforeSuspension,
         suspensionWithheld: member.suspensionWithheld,
         suspensionRedistribution: member.suspensionRedistribution,
@@ -171,7 +191,7 @@ export class AnnualCloseoutService {
 
   async getPreview(groupId: string, year: number) {
     await this.assertGroupCycle(groupId, year);
-    const [setting, selections, payouts] = await Promise.all([
+    const [setting, selections, payouts, attempts] = await Promise.all([
       this.db.query(
         'SELECT * FROM annual_closeouts WHERE group_id = $1 AND year = $2',
         [groupId, year],
@@ -181,9 +201,27 @@ export class AnnualCloseoutService {
         [groupId, year],
       ),
       this.db.query(
-        `SELECT p.*, u.first_name, u.middle_name, u.second_name, u.second_last_name FROM annual_closeout_payouts p
+        `SELECT p.*, u.first_name, u.middle_name, u.second_name, u.second_last_name,
+                proof.id AS proof_id, notice.status AS notification_status,
+                notice.error AS notification_error, notice.sent_at AS notification_sent_at
+                , notice.message AS notification_message
+                , (SELECT COUNT(*)::int FROM annual_closeout_delivery_attempts attempt WHERE attempt.payout_id = p.id) AS notification_attempts
+                , correction.status AS correction_status, correction.error AS correction_error
+         FROM annual_closeout_payouts p
          LEFT JOIN users u ON u.id = p.user_id
+         LEFT JOIN annual_closeout_payout_proofs proof ON proof.payout_id = p.id
+         LEFT JOIN notification_logs notice ON notice.closeout_payout_id = p.id
+         LEFT JOIN notification_logs correction ON correction.closeout_reversal_payout_id = p.id
          WHERE p.group_id = $1 AND p.year = $2 ORDER BY p.paid_at DESC, p.created_at DESC`,
+        [groupId, year],
+      ),
+      this.db.query(
+        `SELECT attempt.id, attempt.payout_id, attempt.phone, attempt.status,
+                attempt.error, attempt.created_at, attempt.completed_at
+         FROM annual_closeout_delivery_attempts attempt
+         JOIN annual_closeout_payouts payout ON payout.id = attempt.payout_id
+         WHERE payout.group_id = $1 AND payout.year = $2
+         ORDER BY attempt.created_at DESC`,
         [groupId, year],
       ),
     ]);
@@ -197,6 +235,15 @@ export class AnnualCloseoutService {
         ? row.snapshot?.members || []
         : await this.draftMembers(groupId, year, mode, selectedIds);
     const payoutRows = payouts.rows as PayoutRow[];
+    const attemptRows = attempts.rows as {
+      id: string;
+      payout_id: string;
+      phone: string;
+      status: string;
+      error: string | null;
+      created_at: Date;
+      completed_at: Date | null;
+    }[];
     const activePayouts = payoutRows.filter((item) => !item.reversed_at);
     const paidByMember = new Map<string, number>();
     for (const item of activePayouts) {
@@ -214,13 +261,24 @@ export class AnnualCloseoutService {
     const totalPaid = money(
       activePayouts.reduce((sum, item) => sum + Number(item.amount), 0),
     );
-    const [cash, debts] = await Promise.all([
+    const [cash, debts, contacts] = await Promise.all([
       this.cashState(groupId),
       this.outstandingDebts(groupId, year),
+      this.db.query(
+        'SELECT id, telefono FROM users WHERE id = ANY($1::uuid[])',
+        [members.map((member) => member.userId)],
+      ),
     ]);
+    const phones = new Map<string, string>(
+      (contacts.rows as { id: string; telefono: string }[]).map((contact) => [
+        contact.id,
+        contact.telefono,
+      ]),
+    );
     const membersWithDebt = members.map((member) => ({
       ...member,
       outstandingDebt: debts.get(member.userId) || 0,
+      phone: phones.get(member.userId) || null,
     }));
     return {
       groupId,
@@ -229,6 +287,7 @@ export class AnnualCloseoutService {
       mode,
       selectedUserIds: [...selectedIds],
       frozenAt: row?.frozen_at || null,
+      groupName: row?.snapshot?.groupName || null,
       cashAvailable: cash.available,
       collectedAllTime: cash.collected,
       totals: {
@@ -245,7 +304,9 @@ export class AnnualCloseoutService {
         fullName: [
           [item.second_name, item.second_last_name].filter(Boolean).join(' '),
           [item.first_name, item.middle_name].filter(Boolean).join(' '),
-        ].filter(Boolean).join(' - '),
+        ]
+          .filter(Boolean)
+          .join(' - '),
         amount: Number(item.amount),
         feeAmount: Number(item.fee_amount),
         interestAmount: Number(item.interest_amount),
@@ -255,6 +316,24 @@ export class AnnualCloseoutService {
         reference: item.reference,
         reversedAt: item.reversed_at,
         reversalReason: item.reversal_reason,
+        proofId: item.proof_id || null,
+        notificationStatus: item.notification_status || null,
+        notificationError: item.notification_error || null,
+        notificationSentAt: item.notification_sent_at || null,
+        notificationMessage: item.notification_message || null,
+        notificationAttempts: Number(item.notification_attempts || 0),
+        correctionStatus: item.correction_status || null,
+        correctionError: item.correction_error || null,
+        attempts: attemptRows
+          .filter((attempt) => attempt.payout_id === item.id)
+          .map((attempt) => ({
+            id: attempt.id,
+            phone: attempt.phone,
+            status: attempt.status,
+            error: attempt.error,
+            createdAt: attempt.created_at,
+            completedAt: attempt.completed_at,
+          })),
       })),
     };
   }
@@ -350,6 +429,58 @@ export class AnnualCloseoutService {
       const preview = await this.getPreview(groupId, year);
       if (!preview.members.length)
         throw new ConflictException('El grupo no tiene socios para cerrar');
+      const loans = await this.db.query(
+        `SELECT user_id, COUNT(*)::int AS loan_count,
+                COALESCE(SUM(original_amount), 0) AS capital
+         FROM loans WHERE group_id = $1 AND status IN ('active', 'approved', 'paid')
+           AND created_at >= $2 AND created_at < $3
+         GROUP BY user_id`,
+        [groupId, `${year}-01-01`, `${year + 1}-01-01`],
+      );
+      const group = await this.db.query(
+        'SELECT name FROM savings_groups WHERE id = $1',
+        [groupId],
+      );
+      const fines = await this.db.query(
+        `SELECT user_id,
+                COALESCE(SUM(CASE WHEN type = 'fine' THEN amount ELSE COALESCE(fine_amount, 0) END), 0) AS registered,
+                COALESCE(SUM(CASE WHEN type = 'fine' THEN LEAST(amount, COALESCE(paid_amount, 0)) ELSE COALESCE(fine_amount, 0) END), 0) AS paid
+         FROM charges WHERE group_id = $1 AND period >= $2 AND period <= $3
+         GROUP BY user_id`,
+        [groupId, `${year}-01`, `${year}-12`],
+      );
+      const finesByMember = new Map<
+        string,
+        { finesRegistered: number; finesPaid: number }
+      >(
+        (
+          fines.rows as { user_id: string; registered: string; paid: string }[]
+        ).map((fine) => [
+          fine.user_id,
+          {
+            finesRegistered: money(Number(fine.registered)),
+            finesPaid: money(Number(fine.paid)),
+          },
+        ]),
+      );
+      const loansByMember = new Map<
+        string,
+        { loanCount: number; loanCapitalDisbursed: number }
+      >(
+        (
+          loans.rows as {
+            user_id: string;
+            loan_count: number;
+            capital: string;
+          }[]
+        ).map((loan) => [
+          loan.user_id,
+          {
+            loanCount: Number(loan.loan_count),
+            loanCapitalDisbursed: money(Number(loan.capital)),
+          },
+        ]),
+      );
       await client.query(
         `INSERT INTO annual_closeouts (group_id, year, agasajo_mode, status, snapshot, frozen_at, frozen_by)
          VALUES ($1, $2, $3, 'frozen', $4::jsonb, NOW(), $5)
@@ -360,6 +491,8 @@ export class AnnualCloseoutService {
           year,
           preview.mode,
           JSON.stringify({
+            version: 2,
+            groupName: group.rows[0]?.name || 'Grupo de ahorro',
             members: preview.members.map(
               ({
                 userId,
@@ -367,22 +500,32 @@ export class AnnualCloseoutService {
                 status,
                 feeRefund,
                 interestRefund,
+                interestGenerated,
                 interestBeforeSuspension,
                 suspensionWithheld,
                 suspensionRedistribution,
                 agasajoRefund,
                 agasajoEligible,
+                outstandingDebt,
               }) => ({
                 userId,
                 fullName,
                 status,
                 feeRefund,
                 interestRefund,
+                interestGenerated,
+                loanCount: loansByMember.get(userId)?.loanCount || 0,
+                loanCapitalDisbursed:
+                  loansByMember.get(userId)?.loanCapitalDisbursed || 0,
+                finesRegistered:
+                  finesByMember.get(userId)?.finesRegistered || 0,
+                finesPaid: finesByMember.get(userId)?.finesPaid || 0,
                 interestBeforeSuspension,
                 suspensionWithheld,
                 suspensionRedistribution,
                 agasajoRefund,
                 agasajoEligible,
+                outstandingDebt,
               }),
             ),
           }),
@@ -410,6 +553,7 @@ export class AnnualCloseoutService {
       reference: string;
       idempotencyKey: string;
       debtReviewed: boolean;
+      proofId?: string;
     },
     actor: string,
   ) {
@@ -440,8 +584,12 @@ export class AnnualCloseoutService {
         await client.query('COMMIT');
         return { id: duplicate.rows[0].id, duplicate: true };
       }
+      if (body.method === 'transfer' && !body.proofId)
+        throw new BadRequestException(
+          'Adjunta el comprobante de la transferencia',
+        );
       const closeout = await client.query<{
-        snapshot: { members: CloseoutMember[] };
+        snapshot: { groupName?: string; members: CloseoutMember[] };
         frozen_at: Date;
       }>(
         'SELECT snapshot, frozen_at FROM annual_closeouts WHERE group_id = $1 AND year = $2 AND status = $3',
@@ -459,6 +607,26 @@ export class AnnualCloseoutService {
         );
       if (!member)
         throw new NotFoundException('Socio no incluido en el cierre aprobado');
+      let proof:
+        | {
+            id: string;
+            content: Buffer;
+            mime_type: 'image/jpeg' | 'image/png' | 'application/pdf';
+            file_name: string;
+          }
+        | undefined;
+      if (body.proofId) {
+        const proofResult = await client.query(
+          `SELECT id, content, mime_type, file_name FROM annual_closeout_payout_proofs
+           WHERE id = $1 AND group_id = $2 AND year = $3 AND user_id = $4 AND payout_id IS NULL FOR UPDATE`,
+          [body.proofId, groupId, year, body.userId],
+        );
+        proof = proofResult.rows[0];
+        if (!proof)
+          throw new BadRequestException(
+            'El comprobante no pertenece a esta entrega o ya fue utilizado',
+          );
+      }
       const previous = await client.query<{
         amount: string;
         fee: string;
@@ -523,8 +691,399 @@ export class AnnualCloseoutService {
           actor,
         ],
       );
+      if (proof) {
+        await client.query(
+          'UPDATE annual_closeout_payout_proofs SET payout_id = $2 WHERE id = $1',
+          [proof.id, inserted.rows[0].id],
+        );
+      }
+      let notification: {
+        id: string;
+        phone: string;
+        message: string;
+        payoutId: string;
+        attemptId: string;
+      } | null = null;
+      if (body.method === 'transfer' && proof) {
+        const contact = await client.query<{
+          phone: string | null;
+          group_name: string;
+        }>(
+          `SELECT u.telefono AS phone, g.name AS group_name FROM users u
+           JOIN savings_groups g ON g.id = $2 WHERE u.id = $1`,
+          [body.userId, groupId],
+        );
+        const paidTotal = money(Number(paid.amount) + body.amount);
+        const message = buildAnnualCloseoutMessage({
+          groupName:
+            closeout.rows[0].snapshot.groupName ||
+            contact.rows[0]?.group_name ||
+            'Grupo de ahorro',
+          year,
+          member,
+          groupMembers: closeout.rows[0].snapshot.members,
+          amount: money(body.amount),
+          feeAmount: split.fee,
+          interestAmount: split.interest,
+          agasajoAmount: split.agasajo,
+          paidTotal,
+          paidAt,
+          reference: body.reference.trim(),
+          approvedAt: closeout.rows[0].frozen_at,
+        });
+        const phone = contact.rows[0]?.phone || '';
+        const notice = await client.query<{ id: string }>(
+          `INSERT INTO notification_logs
+           (group_id, user_id, member_name, phone, category, subtype, message, status, error, closeout_payout_id)
+           VALUES ($1, $2, $3, $4, 'custom', 'annual_closeout_payout', $5, $6, $7, $8) RETURNING id`,
+          [
+            groupId,
+            body.userId,
+            member.fullName,
+            phone,
+            message,
+            phone ? 'queued' : 'failed',
+            phone ? null : 'El socio no tiene teléfono registrado',
+            inserted.rows[0].id,
+          ],
+        );
+        if (phone) {
+          const attempt = await client.query<{ id: string }>(
+            `INSERT INTO annual_closeout_delivery_attempts (payout_id, phone, status)
+             VALUES ($1, $2, 'queued') RETURNING id`,
+            [inserted.rows[0].id, phone],
+          );
+          notification = {
+            id: notice.rows[0].id,
+            phone,
+            message,
+            payoutId: inserted.rows[0].id,
+            attemptId: attempt.rows[0].id,
+          };
+        }
+      }
       await client.query('COMMIT');
+      if (notification && proof)
+        this.enqueuePayoutNotification(notification, proof);
       return { id: inserted.rows[0].id, duplicate: false };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async previewPayoutMessage(
+    groupId: string,
+    year: number,
+    body: {
+      userId: string;
+      amount: number;
+      paidAt: string;
+      reference: string;
+    },
+  ) {
+    const closeout = await this.getPreview(groupId, year);
+    if (closeout.status !== 'frozen')
+      throw new ConflictException('Aprueba primero el cierre anual');
+    const member = closeout.members.find((item) => item.userId === body.userId);
+    if (!member)
+      throw new NotFoundException('Socio no incluido en el cierre aprobado');
+    if (
+      !Number.isFinite(body.amount) ||
+      cents(body.amount) <= 0 ||
+      Math.abs(body.amount * 100 - cents(body.amount)) > 0.001 ||
+      cents(body.amount) > cents(member.remaining)
+    )
+      throw new BadRequestException('Importe fuera del saldo del socio');
+    if (!body.reference?.trim())
+      throw new BadRequestException('Indica una referencia de entrega');
+    const paidAt = new Date(body.paidAt);
+    if (Number.isNaN(paidAt.getTime()))
+      throw new BadRequestException('Fecha de entrega inválida');
+    const previous = closeout.payouts.filter(
+      (item) => item.userId === body.userId && !item.reversedAt,
+    );
+    const split = splitCloseoutPayment(
+      member,
+      {
+        fee: previous.reduce((sum, item) => sum + item.feeAmount, 0),
+        interest: previous.reduce((sum, item) => sum + item.interestAmount, 0),
+        agasajo: previous.reduce((sum, item) => sum + item.agasajoAmount, 0),
+      },
+      body.amount,
+    );
+    const group = await this.db.query(
+      'SELECT name FROM savings_groups WHERE id = $1',
+      [groupId],
+    );
+    return {
+      message: buildAnnualCloseoutMessage({
+        groupName:
+          closeout.groupName || group.rows[0]?.name || 'Grupo de ahorro',
+        year,
+        member,
+        groupMembers: closeout.members,
+        amount: body.amount,
+        feeAmount: split.fee,
+        interestAmount: split.interest,
+        agasajoAmount: split.agasajo,
+        paidTotal: money(member.paid + body.amount),
+        paidAt,
+        reference: body.reference.trim(),
+        approvedAt: closeout.frozenAt ? new Date(closeout.frozenAt) : undefined,
+      }),
+      breakdown: split,
+      remainingAfter: money(member.remaining - body.amount),
+    };
+  }
+
+  async uploadProof(
+    groupId: string,
+    year: number,
+    body: {
+      userId: string;
+      fileName: string;
+      mimeType: 'image/jpeg' | 'image/png' | 'application/pdf';
+      contentBase64: string;
+    },
+    actor: string,
+  ) {
+    await this.assertGroupCycle(groupId, year);
+    const closeout = await this.db.query(
+      `SELECT snapshot FROM annual_closeouts WHERE group_id = $1 AND year = $2 AND status = 'frozen'`,
+      [groupId, year],
+    );
+    if (!closeout.rows.length)
+      throw new ConflictException('Aprueba primero el cierre anual');
+    if (
+      !closeout.rows[0].snapshot.members.some(
+        (member: CloseoutMember) => member.userId === body.userId,
+      )
+    )
+      throw new NotFoundException('Socio no incluido en el cierre aprobado');
+    if (
+      !body.contentBase64 ||
+      body.contentBase64.length > 7_000_000 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(body.contentBase64) ||
+      body.contentBase64.length % 4 !== 0
+    )
+      throw new BadRequestException('Archivo inválido o demasiado grande');
+    const content = Buffer.from(body.contentBase64, 'base64');
+    if (!content.length || content.length > 5 * 1024 * 1024)
+      throw new BadRequestException('El comprobante debe pesar hasta 5 MB');
+    const valid =
+      body.mimeType === 'application/pdf'
+        ? content.subarray(0, 5).toString() === '%PDF-'
+        : body.mimeType === 'image/png'
+          ? content
+              .subarray(0, 8)
+              .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+          : content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff;
+    if (!valid)
+      throw new BadRequestException(
+        'El contenido no corresponde al tipo de archivo',
+      );
+    const name =
+      body.fileName
+        .trim()
+        .replace(/[\\/\r\n\x00-\x1f]/g, '_')
+        .slice(0, 180) || 'comprobante';
+    await this.db.query(
+      `DELETE FROM annual_closeout_payout_proofs WHERE payout_id IS NULL AND created_at < NOW() - INTERVAL '7 days'`,
+    );
+    const result = await this.db.query(
+      `INSERT INTO annual_closeout_payout_proofs
+       (group_id, year, user_id, file_name, mime_type, file_size, sha256, content, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [
+        groupId,
+        year,
+        body.userId,
+        name,
+        body.mimeType,
+        content.length,
+        createHash('sha256').update(content).digest('hex'),
+        content,
+        actor,
+      ],
+    );
+    return { id: result.rows[0].id, fileName: name, size: content.length };
+  }
+
+  async getPayoutProof(groupId: string, year: number, payoutId: string) {
+    await this.assertGroupCycle(groupId, year);
+    const proof = await this.db.query(
+      `SELECT proof.content, proof.mime_type, proof.file_name
+       FROM annual_closeout_payout_proofs proof
+       JOIN annual_closeout_payouts payout ON payout.id = proof.payout_id
+       WHERE payout.group_id = $1 AND payout.year = $2 AND payout.id = $3`,
+      [groupId, year, payoutId],
+    );
+    if (!proof.rows.length)
+      throw new NotFoundException('Comprobante no encontrado');
+    return proof.rows[0] as {
+      content: Buffer;
+      mime_type: string;
+      file_name: string;
+    };
+  }
+
+  private enqueuePayoutNotification(
+    notice: {
+      id: string;
+      phone: string;
+      message: string;
+      payoutId: string;
+      attemptId: string;
+    },
+    proof: {
+      content: Buffer;
+      mime_type: 'image/jpeg' | 'image/png' | 'application/pdf';
+      file_name: string;
+    },
+  ) {
+    this.notifications?.enqueueMedia(
+      notice.phone,
+      notice.message,
+      {
+        content: proof.content,
+        mimeType: proof.mime_type,
+        fileName: proof.file_name,
+      },
+      async (success, error) => {
+        await this.db.query(
+          `UPDATE notification_logs SET status = $1, error = $2,
+         sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END WHERE id = $3`,
+          [success ? 'sent' : 'failed', error || null, notice.id, success],
+        );
+        await this.db.query(
+          `UPDATE annual_closeout_delivery_attempts SET status = $1, error = $2, completed_at = NOW() WHERE id = $3`,
+          [success ? 'sent' : 'failed', error || null, notice.attemptId],
+        );
+        if (success) {
+          try {
+            await this.correctPayoutReversedDuringSend(notice.payoutId);
+          } catch (cause) {
+            this.logger.error(
+              `No se pudo crear la corrección de la entrega ${notice.payoutId}`,
+              cause as Error,
+            );
+          }
+        }
+      },
+      {
+        priority: 'high',
+        shouldSend: async () => {
+          const result = await this.db.query(
+            `SELECT 1 FROM annual_closeout_payouts WHERE id = $1 AND reversed_at IS NULL`,
+            [notice.payoutId],
+          );
+          return result.rows.length > 0;
+        },
+      },
+    );
+  }
+
+  private async correctPayoutReversedDuringSend(payoutId: string) {
+    const result = await this.db.query(
+      `SELECT payout.group_id, payout.year, notice.phone, payout.amount,
+              payout.reference, payout.reversal_reason,
+              CONCAT_WS(' ', u.second_name, u.second_last_name) || ' - ' || CONCAT_WS(' ', u.first_name, u.middle_name) AS full_name,
+              g.name AS group_name
+       FROM annual_closeout_payouts payout
+       JOIN notification_logs notice ON notice.closeout_payout_id = payout.id
+       JOIN savings_groups g ON g.id = payout.group_id
+       JOIN users u ON u.id = payout.user_id
+       WHERE payout.id = $1 AND payout.reversed_at IS NOT NULL`,
+      [payoutId],
+    );
+    const payout = result.rows[0];
+    if (!payout?.phone) return;
+    const amount = `$${money(Number(payout.amount)).toFixed(2).replace('.', ',')}`;
+    const message = `*Corrección de cierre anual ${payout.year} · ${payout.group_name}*\n${payout.full_name}: la entrega de ${amount} (ref. ${payout.reference}) fue revertida. Motivo: ${payout.reversal_reason}. Esta entrega ya no cuenta como dinero recibido. Consulta con la administración el saldo actualizado.`;
+    const inserted = await this.db.query(
+      `INSERT INTO notification_logs (group_id, phone, category, subtype, message, status, closeout_reversal_payout_id)
+       VALUES ($1, $2, 'custom', 'annual_closeout_reversal', $3, 'queued', $4)
+       ON CONFLICT (closeout_reversal_payout_id) DO NOTHING RETURNING id`,
+      [payout.group_id, payout.phone, message, payoutId],
+    );
+    if (!inserted.rows.length) return;
+    this.notifications?.enqueue(
+      payout.phone,
+      message,
+      async (success, error) => {
+        await this.db.query(
+          `UPDATE notification_logs SET status = $1, error = $2,
+           sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END WHERE id = $3`,
+          [
+            success ? 'sent' : 'failed',
+            error || null,
+            inserted.rows[0].id,
+            success,
+          ],
+        );
+      },
+      { priority: 'high' },
+    );
+  }
+
+  async retryPayoutNotification(
+    groupId: string,
+    year: number,
+    payoutId: string,
+  ) {
+    await this.assertGroupCycle(groupId, year);
+    const client = await this.db.getClient();
+    try {
+      await client.query('BEGIN');
+      await this.lock(client, groupId, year);
+      const result = await client.query<{
+        id: string;
+        phone: string;
+        current_phone: string | null;
+        message: string;
+        content: Buffer;
+        mime_type: 'image/jpeg' | 'image/png' | 'application/pdf';
+        file_name: string;
+      }>(
+        `SELECT notice.id, notice.phone, users.telefono AS current_phone, notice.message, proof.content, proof.mime_type, proof.file_name
+         FROM notification_logs notice
+         JOIN annual_closeout_payouts payout ON payout.id = notice.closeout_payout_id
+         JOIN users ON users.id = payout.user_id
+         JOIN annual_closeout_payout_proofs proof ON proof.payout_id = payout.id
+         WHERE payout.group_id = $1 AND payout.year = $2 AND payout.id = $3
+           AND payout.reversed_at IS NULL AND notice.status = 'failed' FOR UPDATE OF notice`,
+        [groupId, year, payoutId],
+      );
+      const notice = result.rows[0];
+      if (!notice)
+        throw new ConflictException(
+          'No existe un aviso fallido para reintentar',
+        );
+      if (!notice.current_phone)
+        throw new ConflictException('Registra un teléfono antes de reintentar');
+      await client.query(
+        `UPDATE notification_logs SET status = 'queued', phone = $2, error = NULL, created_at = NOW() WHERE id = $1`,
+        [notice.id, notice.current_phone],
+      );
+      const attempt = await client.query<{ id: string }>(
+        `INSERT INTO annual_closeout_delivery_attempts (payout_id, phone, status)
+         VALUES ($1, $2, 'queued') RETURNING id`,
+        [payoutId, notice.current_phone],
+      );
+      await client.query('COMMIT');
+      this.enqueuePayoutNotification(
+        {
+          ...notice,
+          phone: notice.current_phone,
+          payoutId,
+          attemptId: attempt.rows[0].id,
+        },
+        notice,
+      );
+      return { id: payoutId, notificationStatus: 'queued' };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -559,7 +1118,70 @@ export class AnnualCloseoutService {
       );
       if (!result.rows.length)
         throw new NotFoundException('Entrega no encontrada o ya revertida');
+      const original = await client.query<{
+        status: string;
+        phone: string;
+        amount: string;
+        reference: string;
+        full_name: string;
+        group_name: string;
+      }>(
+        `SELECT notice.status, notice.phone, payout.amount, payout.reference,
+                CONCAT_WS(' ', u.second_name, u.second_last_name) || ' - ' || CONCAT_WS(' ', u.first_name, u.middle_name) AS full_name,
+                g.name AS group_name
+         FROM annual_closeout_payouts payout
+         JOIN savings_groups g ON g.id = payout.group_id
+         JOIN users u ON u.id = payout.user_id
+         LEFT JOIN notification_logs notice ON notice.closeout_payout_id = payout.id
+         WHERE payout.id = $1`,
+        [payoutId],
+      );
+      const notice = original.rows[0];
+      if (notice?.status === 'queued') {
+        await client.query(
+          `UPDATE notification_logs SET status = 'failed', error = 'Entrega revertida antes del envío'
+           WHERE closeout_payout_id = $1 AND status = 'queued'`,
+          [payoutId],
+        );
+        await client.query(
+          `UPDATE annual_closeout_delivery_attempts
+           SET status = 'failed', error = 'Entrega revertida antes del envío', completed_at = NOW()
+           WHERE payout_id = $1 AND status = 'queued'`,
+          [payoutId],
+        );
+      }
+      let correction: { id: string; phone: string; message: string } | null =
+        null;
+      if (notice?.status === 'sent' && notice.phone) {
+        const amountText = `$${money(Number(notice.amount)).toFixed(2).replace('.', ',')}`;
+        const message = `*Corrección de cierre anual ${year} · ${notice.group_name}*\n${notice.full_name}: la entrega de ${amountText} (ref. ${notice.reference}) fue revertida. Motivo: ${reason.trim()}. Esta entrega ya no cuenta como dinero recibido. Consulta con la administración el saldo actualizado.`;
+        const log = await client.query<{ id: string }>(
+          `INSERT INTO notification_logs (group_id, phone, category, subtype, message, status, closeout_reversal_payout_id)
+           VALUES ($1, $2, 'custom', 'annual_closeout_reversal', $3, 'queued', $4) RETURNING id`,
+          [groupId, notice.phone, message, payoutId],
+        );
+        correction = { id: log.rows[0].id, phone: notice.phone, message };
+      }
       await client.query('COMMIT');
+      if (correction) {
+        this.notifications?.enqueue(
+          correction.phone,
+          correction.message,
+          async (success, error) => {
+            await this.db.query(
+              `UPDATE notification_logs SET status = $1, error = $2,
+             sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END WHERE id = $3`,
+              [
+                success ? 'sent' : 'failed',
+                error || null,
+                correction!.id,
+                success,
+              ],
+            );
+          },
+          { priority: 'high' },
+        );
+      }
       return { id: payoutId, reversed: true };
     } catch (error) {
       await client.query('ROLLBACK');

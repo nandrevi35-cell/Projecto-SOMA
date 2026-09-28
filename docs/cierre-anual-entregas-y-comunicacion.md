@@ -1,6 +1,12 @@
 # Cierre anual: entregas con comprobante y comunicación al socio
 
-## Estado actual
+## Implementación
+
+El flujo nuevo está implementado en `AnnualCloseoutService` y `AnnualCloseoutTab`. Las transferencias nuevas exigen comprobante JPG/PNG/PDF de hasta 5 MB, almacenado de forma privada en PostgreSQL y enlazado atómicamente a la entrega. La pantalla permite revisar el archivo y el mensaje, consultar ambos en el historial, ver el estado e intentos del aviso y reintentar un fallo sin registrar otra salida. Una reversión posterior a un aviso enviado genera una corrección separada. Efectivo y otros métodos mantienen su historial anterior sin exigir archivos; los registros previos no se reescriben.
+
+La migración `1787500000000_closeout-payout-proofs.ts` es aditiva y debe aplicarse en producción con `npm run migrate:up:prod` antes de desplegar el código de aplicación que consulta las tablas nuevas. El despliegue de la migración y el de la aplicación son pasos separados. La aceptación de Evolution API se presenta como envío, no como lectura del socio. El primer envío real con comprobante requiere comprobar el archivo y el texto recibidos en un caso controlado.
+
+## Punto de partida antes de esta implementación
 
 - El cierre de `savings_groups.cycle_year` se puede previsualizar, aprobar desde diciembre y congelar por socio. Una entrega descuenta el saldo y el efectivo disponible; admite parcialidades, referencia, método, clave de idempotencia y reversión auditada.
 - La referencia de entrega es texto. No existe archivo de comprobante asociado a `annual_closeout_payouts` ni mensaje de WhatsApp asociado a la entrega.

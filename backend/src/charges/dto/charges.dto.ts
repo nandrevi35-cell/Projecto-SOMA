@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class BulkChargeItemDto {
     @IsUUID()
@@ -234,8 +234,28 @@ export class RecordCloseoutPayoutDto {
     @IsUUID('4')
     idempotencyKey: string;
 
+    @IsOptional()
+    @IsUUID('4')
+    proofId?: string;
+
     @IsBoolean()
     debtReviewed: boolean;
+}
+
+export class UploadCloseoutProofDto {
+    @IsUUID('4')
+    userId: string;
+
+    @IsString()
+    @MaxLength(180)
+    fileName: string;
+
+    @IsIn(['image/jpeg', 'image/png', 'application/pdf'])
+    mimeType: 'image/jpeg' | 'image/png' | 'application/pdf';
+
+    @IsString()
+    @MaxLength(7000000)
+    contentBase64: string;
 }
 
 export class ReverseCloseoutPayoutDto {
