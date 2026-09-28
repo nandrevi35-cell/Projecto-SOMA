@@ -5,6 +5,7 @@ import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { MemberReportData, ReportCharge, ReportConcept, conceptForReport, summarizeMemberReport } from '@/lib/memberReport';
 import MemberFineDetailModal, { FineSelection } from './MemberFineDetailModal';
+import { chargeName, legacyFineOrigin, periodName } from '@/lib/fineHistory';
 
 const money = (value: number | string | null | undefined) => new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(Number(value) || 0);
 const date = (value: string | null | undefined) => {
@@ -48,7 +49,7 @@ function StatCard({ icon: Icon, label, value, detail, tone }: { icon: LucideIcon
     </div>;
 }
 
-export default function MemberReportPanel({ groupId, member, onBack }: { groupId: string; member: Member; onBack?: () => void }) {
+export default function MemberReportPanel({ groupId, member, groupConfig, onBack }: { groupId: string; member: Member; groupConfig?: Record<string, unknown> | null; onBack?: () => void }) {
     const [report, setReport] = useState<MemberReportData>(emptyReport);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(false);
@@ -178,7 +179,7 @@ export default function MemberReportPanel({ groupId, member, onBack }: { groupId
                         </button>;
                     })}
                 </div>
-                <p className="text-xs leading-relaxed text-slate-500">Los importes aplicados proceden de los cargos. Las multas registradas incluyen cargos de multa y multas ya aplicadas junto a otros cargos.</p>
+                <p className="text-xs leading-relaxed text-slate-500">Los importes aplicados proceden de los cargos. El total de multas reúne las cobradas con su obligación y las que se pagaron después.</p>
             </section>
 
             <section id="member-report-detail" aria-label="Detalle del socio" className="scroll-mt-6 overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-sm">
@@ -213,17 +214,19 @@ export default function MemberReportPanel({ groupId, member, onBack }: { groupId
                     {summary.concepts.loan.count > 0 && <button type="button" onClick={() => openSection('movements', 'loan')} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800 hover:bg-emerald-100"><ReceiptText className="h-4 w-4" aria-hidden="true" /> Ver cuotas y abonos de préstamos</button>}
                 </div>}
                 {view === 'fines' && <div id="member-report-panel-fines" role="tabpanel" aria-labelledby="member-report-tab-fines" className="space-y-5 p-5 sm:p-7">
-                    <div><h3 className="font-black text-slate-900">Historial de multas</h3><p className="text-sm text-slate-500">Una multa independiente se registra como cargo propio. Una multa incluida en otro cargo se cobró junto con una cuota o un interés. Toca cualquier multa para ver sus fechas, origen y comprobante.</p></div>
-                    <div className="grid gap-3 sm:grid-cols-3"><StatCard icon={Scale} label="Registradas" value={money(summary.finesRegistered)} detail="Cargos y multas aplicadas" tone="navy" /><StatCard icon={CheckCircle2} label="Aplicadas" value={money(summary.finesPaid)} detail="Pago o compensación registrada" tone="green" /><StatCard icon={AlertCircle} label="Pendientes" value={money(summary.concepts.fine.pending)} detail="En cargos de multa independientes" tone="amber" /></div>
-                    <div><h4 className="mb-3 text-sm font-black text-slate-800">Multas como cargo propio</h4><div className="space-y-2">{fineCharges.map(charge => {
+                    <div><h3 className="font-black text-slate-900">Multas por atraso</h3><p className="text-sm text-slate-500">Todas las multas provienen de una obligación. Algunas se pagaron con la cuota; otras quedaron por cobrar cuando se saldó la cuota principal.</p></div>
+                    <div className="grid gap-3 sm:grid-cols-3"><StatCard icon={Scale} label="Multas generadas" value={money(summary.finesRegistered)} detail="Total registrado por atrasos" tone="navy" /><StatCard icon={CheckCircle2} label="Multas pagadas" value={money(summary.finesPaid)} detail="Pago o compensación registrada" tone="green" /><StatCard icon={AlertCircle} label="Por pagar" value={money(summary.concepts.fine.pending)} detail="Multas separadas de su cuota" tone="amber" /></div>
+                    <div><h4 className="mb-3 text-sm font-black text-slate-800">Multas separadas al saldar la cuota</h4><div className="space-y-2">{fineCharges.map(charge => {
                         const pending = Math.max(0, Number(charge.amount) - Number(charge.paid_amount || 0));
+                        const sourceType = charge.source_type || legacyFineOrigin(charge.notes)?.type;
+                        const sourcePeriod = charge.source_period || legacyFineOrigin(charge.notes)?.period;
                         return <button key={charge.id} type="button" onClick={() => setSelectedFine({ kind: 'charge', charge, payments: paymentsByCharge.get(charge.id) || [], transfers: transfersByCharge.get(charge.id) || [] })} className="flex w-full items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-colors hover:border-rose-300 hover:bg-rose-50/30 focus-visible:outline-2 focus-visible:outline-rose-600">
                             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600"><Scale className="h-5 w-5" aria-hidden="true" /></span>
-                            <span className="min-w-0 flex-1"><span className="block font-bold text-slate-900">Multa · <span className="font-black">{money(charge.amount)}</span></span><span className="mt-0.5 block text-xs text-slate-500">{charge.period ? `${charge.period} · ` : ''}Vence {date(charge.due_date)}</span></span>
+                            <span className="min-w-0 flex-1"><span className="block font-bold text-slate-900">{sourceType ? `Multa por ${chargeName(sourceType).toLowerCase()}` : 'Multa por atraso'} · <span className="font-black">{money(charge.amount)}</span></span><span className="mt-0.5 block text-xs text-slate-500">{sourcePeriod ? `${periodName(sourcePeriod)} · ` : ''}Registrada {date(charge.created_at)}</span></span>
                             <span className={`shrink-0 text-xs font-bold ${pending > 0.005 ? 'text-amber-700' : 'text-emerald-700'}`}>{pending > 0.005 ? `${money(pending)} pendiente` : 'Saldado'}</span><ChevronDown className="h-4 w-4 -rotate-90 text-slate-400" aria-hidden="true" />
                         </button>;
-                    })}{fineCharges.length === 0 && <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No hay cargos de multa independientes.</p>}</div></div>
-                    {(attachedFines.length > 0 || transferredFines.length > 0) && <div><h4 className="mb-3 text-sm font-black text-slate-800">Multas cobradas dentro de otro cargo</h4><div className="space-y-2">
+                    })}{fineCharges.length === 0 && <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No hay multas separadas de su cuota.</p>}</div></div>
+                    {(attachedFines.length > 0 || transferredFines.length > 0) && <div><h4 className="mb-3 text-sm font-black text-slate-800">Multas pagadas con su obligación</h4><div className="space-y-2">
                         {attachedFines.map(payment => {
                             const charge = report.charges.find(item => item.id === payment.charge_id);
                             return <button key={payment.id} type="button" onClick={() => setSelectedFine({ kind: 'payment', payment, charge })} className="flex w-full flex-wrap items-center gap-3 rounded-xl border border-emerald-100 bg-emerald-50/50 px-4 py-3 text-left text-sm hover:border-emerald-300 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-600"><Banknote className="h-4 w-4 text-emerald-700" aria-hidden="true" /><span className="font-black text-slate-900">{money(payment.fine_amount)}</span><span className="flex-1 text-slate-600">{date(payment.paid_at)} · Comprobante · {chargeLabels[charge?.type || ''] || 'Cargo'}{payment.transaction_id ? ` · Ref. ${payment.transaction_id}` : ''}</span><ChevronDown className="h-4 w-4 -rotate-90 text-slate-400" aria-hidden="true" /></button>;
@@ -234,6 +237,6 @@ export default function MemberReportPanel({ groupId, member, onBack }: { groupId
                 </div>}
             </section>
         </>}
-        <MemberFineDetailModal selection={selectedFine} memberName={formatMemberName(member)} onClose={() => setSelectedFine(null)} />
+        <MemberFineDetailModal selection={selectedFine} memberName={formatMemberName(member)} loans={report.loans} groupConfig={groupConfig} onClose={() => setSelectedFine(null)} />
     </div>;
 }

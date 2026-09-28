@@ -33,7 +33,7 @@ describe('member financial report', () => {
   it('opens historical details for standalone and attached fines without recomputing their amounts', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
       charges: [
-        { id: 'fine-1', type: 'fine', amount: '6.50', paid_amount: '6.50', fine_amount: '0', status: 'paid', period: '2026-08', due_date: '2026-08-24', paid_at: '2026-09-03', created_at: '2026-08-25', notes: 'Multa registrada', loan_id: null },
+        { id: 'fine-1', type: 'fine', amount: '6.50', paid_amount: '6.50', fine_amount: '0', status: 'paid', period: '2026-08', due_date: '2026-08-24', paid_at: '2026-09-03', created_at: '2026-08-25', notes: 'Multa congelada', loan_id: null, source_charge_id: 'interest-1', source_type: 'loan_interest', source_period: '2026-08', source_amount: '10', source_due_date: '2026-08-17', source_notes: 'Interés 3/4 - Préstamo ddb8e87d-00b3-4bdc-8222-a9118ac609c0' },
         { id: 'fee-1', type: 'fee', amount: '20', paid_amount: '25.50', fine_amount: '5.50', status: 'paid', period: '2026-05', due_date: '2026-05-15', paid_at: '2026-05-22', created_at: '2026-05-01', notes: null, loan_id: null },
       ],
       payments: [
@@ -43,25 +43,29 @@ describe('member financial report', () => {
       transfers: [], loans: [],
     }) }));
     const member = { id: 'm1', first_name: 'Daniel', last_name: 'Caicedo', status: 'active', is_active: true } as Member;
-    render(<MemberReportPanel groupId="g1" member={member} />);
+    render(<MemberReportPanel groupId="g1" member={member} groupConfig={{ fees: { fineType: 'fixed', fineAmount: 5.5 }, loans: { fineType: 'fixed', fineAmount: 6.5 } }} />);
     await screen.findByText('Cuota de ahorro');
     await userEvent.click(screen.getByRole('tab', { name: 'Multas' }));
 
-    const standalone = screen.getByRole('button', { name: /Multa · \$6,50/ });
-    expect(standalone.textContent).toMatch(/^Multa · \$6,50/);
+    const standalone = screen.getByRole('button', { name: /Multa por interés de préstamo · \$6,50/ });
+    expect(standalone.textContent).toMatch(/^Multa por interés de préstamo · \$6,50/);
     await userEvent.click(standalone);
-    expect(screen.getByRole('dialog', { name: 'Detalle de multa' })).toBeInTheDocument();
-    expect(screen.getByText('Cargo de multa independiente')).toBeInTheDocument();
-    expect(screen.getByText(/Ref. FINE-1/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Interés de préstamo' })).toBeInTheDocument();
+    expect(screen.getByText('Cuota 3 de 4 del préstamo')).toBeInTheDocument();
+    expect(screen.queryByText(/ddb8e87d/)).not.toBeInTheDocument();
+    expect(screen.getByText('7 días')).toBeInTheDocument();
+    expect(screen.getByText('Monto fijo configurado: $6,50 = $6,50')).toBeInTheDocument();
+    expect(screen.getByText(/Referencia FINE-1/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ver comprobante' }));
     expect(screen.getByAltText('Comprobante completo')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar comprobante' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar detalle de multa' }));
 
     await userEvent.click(screen.getByRole('button', { name: /\$5,50.*Comprobante.*Cuota de ahorro/ }));
-    expect(screen.getByText('Multa incluida en otro cargo')).toBeInTheDocument();
+    expect(screen.getByText('7 días')).toBeInTheDocument();
+    expect(screen.getByText('Monto fijo configurado: $5,50 = $5,50')).toBeInTheDocument();
     expect(screen.getByText('Banco Dos')).toBeInTheDocument();
-    expect(screen.getByText('FEE-1')).toBeInTheDocument();
+    expect(screen.getByText('Referencia FEE-1')).toBeInTheDocument();
     expect(screen.queryByText('25/05/2026')).not.toBeInTheDocument();
     expect(screen.getByText('22/05/2026')).toBeInTheDocument();
   });

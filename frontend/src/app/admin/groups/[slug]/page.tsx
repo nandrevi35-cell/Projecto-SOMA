@@ -180,7 +180,7 @@ export default function GroupDetailPage() {
                     {/* Content */}
                     {activeTab === 'overview' && profileMemberId ? (
                         <div>
-                            {profileMember ? <MemberReportPanel key={profileMember.id} groupId={group.id} member={profileMember} onBack={() => router.push(`${groupPath}?tab=overview`)} /> : <div className="rounded-xl bg-white p-6 text-slate-600"><p>Este socio no pertenece al grupo.</p><button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="mt-3 font-bold text-emerald-700 hover:underline">Volver a Miembros</button></div>}
+                            {profileMember ? <MemberReportPanel key={profileMember.id} groupId={group.id} member={profileMember} groupConfig={group.modules_config} onBack={() => router.push(`${groupPath}?tab=overview`)} /> : <div className="rounded-xl bg-white p-6 text-slate-600"><p>Este socio no pertenece al grupo.</p><button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="mt-3 font-bold text-emerald-700 hover:underline">Volver a Miembros</button></div>}
                         </div>
                     ) : focusedMemberId && (activeTab === 'overview' || activeTab === 'reportes' || showCash) ? (
                         <div className="space-y-5">
