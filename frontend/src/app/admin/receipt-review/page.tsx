@@ -286,16 +286,10 @@ function DiagnosisDetail({
               </strong>
             </span>
           </div>
-          <p className="mt-3 text-xs text-slate-500">
-            Estos son datos observados por SOMA. Un campo no detectado no
-            demuestra que falte en la imagen.
-          </p>
+          <p className="mt-3 text-xs text-slate-500">La lectura puede omitir datos visibles en la imagen.</p>
         </>
       ) : (
-        <p className="mt-2 text-sm text-slate-600">
-          Este caso se procesó antes de incorporar el diagnóstico. No se
-          atribuye retrospectivamente un error al comprobante.
-        </p>
+        <p className="mt-2 text-sm text-slate-600">Diagnóstico no disponible para este comprobante.</p>
       )}
       {diagnosis?.code === "ocr_service_failure" &&
         !row.processed_at &&
@@ -360,10 +354,7 @@ function DiagnosisDetail({
       )}
       <div className="mt-5 border-t border-slate-100 pt-4">
         <p className="text-xs font-bold text-slate-800">Conclusión humana</p>
-        <p className="mt-1 text-xs text-slate-500">
-          Clasifica la causa tras comparar imagen, OCR y cargos. Esto no
-          registra ni revierte pagos.
-        </p>
+        <p className="mt-1 text-xs text-slate-500">Solo clasifica el caso; no modifica pagos.</p>
         {row.reviewed_at && (
           <p className="mt-2 text-xs text-emerald-700">
             Última revisión: {formatReceiptReceivedAt(row.reviewed_at)}

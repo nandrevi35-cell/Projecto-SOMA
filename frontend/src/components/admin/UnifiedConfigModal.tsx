@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Save, Settings2, BellRing, ShieldCheck, ChevronRight, Calculator, TrendingUp } from 'lucide-react';
+import { X, Save, Settings2, BellRing, ShieldCheck, ChevronRight, Calculator } from 'lucide-react';
 import { MODULES } from '@/app/admin/groups/[slug]/constants';
 import CustomSelect from '@/components/ui/CustomSelect';
 
@@ -397,14 +397,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                                 </div>
                             </div>
 
-                            <div className="mt-6 pt-4 border-t border-slate-800">
-                                <div className="flex gap-3 items-start opacity-60 hover:opacity-100 transition-opacity">
-                                    <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                                    <p className="text-[11px] text-slate-300 leading-relaxed font-medium">
-                                        Esta simulación muestra cómo crecería la multa si el usuario no paga a tiempo. Los cargos reales se aplican automáticamente cada noche.
-                                    </p>
-                                </div>
-                            </div>
+                            <p className="mt-5 border-t border-slate-800 pt-3 text-xs font-semibold text-slate-300">Proyección · No registra cargos</p>
                         </div>
                     </div>
                 )}

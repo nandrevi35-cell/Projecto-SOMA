@@ -54,7 +54,7 @@ export default function RegistroPage() {
                     </h2>
 
                     <p className="text-emerald-50 text-lg leading-relaxed mb-10 font-light opacity-90">
-                        La herramienta definitiva para formalizar tu caja de ahorro. Transparencia total, seguridad bancaria y cero confusiones.
+                        Consulta tus aportes, pagos y préstamos en un solo lugar.
                     </p>
 
                     {/* Security Badge */}
@@ -63,8 +63,8 @@ export default function RegistroPage() {
                             <Shield className="w-5 h-5 text-emerald-600" strokeWidth={2} />
                         </div>
                         <div className="text-left">
-                            <strong className="block text-white text-sm font-bold">Datos 100% Seguros</strong>
-                            <span className="text-emerald-100 text-xs opacity-80">Encriptación de grado bancario.</span>
+                            <strong className="block text-white text-sm font-bold">Tu información en SOMA</strong>
+                            <span className="text-emerald-100 text-xs opacity-80">Acceso con tu cuenta personal.</span>
                         </div>
                     </div>
                 </motion.div>

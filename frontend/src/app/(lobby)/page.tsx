@@ -173,7 +173,7 @@ export default function SomaLanding() {
           >
             <div className="inline-flex items-center gap-2 bg-emerald-100 border border-emerald-200 text-emerald-800 px-4 py-1.5 rounded-full text-sm font-semibold mb-8">
               <Shield className="w-4 h-4 fill-emerald-600" />
-              <span>Seguridad y Transparencia Total</span>
+              <span>Grupos de ahorro</span>
             </div>
 
             <h1 className="text-5xl md:text-6xl lg:text-7xl font-bold text-slate-900 leading-[1.1] mb-6 tracking-tight">
@@ -182,7 +182,7 @@ export default function SomaLanding() {
             </h1>
 
             <p className="text-xl text-slate-600 mb-8 leading-relaxed max-w-lg">
-              SOMA automatiza el trabajo sucio: recordatorios de pago, emisión de recibos y balances en tiempo real. Tú lideras, nosotros organizamos.
+              Cuotas, préstamos, comprobantes y saldos de tu grupo en un solo lugar.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-4">
@@ -228,46 +228,45 @@ export default function SomaLanding() {
       <section id="caracteristicas" className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-6">
           <div className="text-center max-w-3xl mx-auto mb-20">
-            <h2 className="text-3xl md:text-5xl font-bold text-slate-900 mb-6">Un sistema operativo completo para tu comunidad</h2>
-            <p className="text-lg text-slate-600">Dejamos atrás las hojas de cálculo confusas. SOMA te da herramientas profesionales simplificadas.</p>
+            <h2 className="text-3xl md:text-5xl font-bold text-slate-900 mb-6">Gestión del grupo</h2>
           </div>
 
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
             <FeatureCard
               delay={0.1}
               icon={<Shield />}
-              title="Libros Contables Inmutables"
-              description="Cada transacción genera un hash único. Imposible de alterar, garantizando transparencia absoluta entre miembros."
+              title="Movimientos y saldos"
+              description="Consulta aportes, cargos y pagos por socio."
             />
             <FeatureCard
               delay={0.2}
               icon={<Clock />}
-              title="Piloto Automático"
-              description="Configura las reglas una vez. SOMA cobra, recuerda y actualiza saldos sin que muevas un dedo."
+              title="Reglas y avisos"
+              description="Configura cuotas, vencimientos y recordatorios."
             />
             <FeatureCard
               delay={0.3}
               icon={<MessageCircle />}
-              title="Bot de WhatsApp Integrado"
-              description="Los miembros consultan su saldo o suben comprobantes enviando un mensaje. Sin instalar apps extra."
+              title="Comprobantes por WhatsApp"
+              description="Recibe comprobantes y revisa su asignación."
             />
             <FeatureCard
               delay={0.4}
               icon={<BarChart3 />}
-              title="Auditoría Visual"
-              description="Gráficas claras de quién pagó, quién debe y cuánto dinero hay en caja. Exportable a PDF en un clic."
+              title="Reportes"
+              description="Revisa pagos, pendientes y movimientos del grupo."
             />
             <FeatureCard
               delay={0.5}
               icon={<Lock />}
-              title="Permisos Granulares"
-              description="Define quién puede ver qué. Tesoreros, secretarios y auditores tienen su propio panel de acceso."
+              title="Administración"
+              description="Gestiona miembros, préstamos y estado del grupo."
             />
             <FeatureCard
               delay={0.6}
               icon={<Smartphone />}
               title="Registro de Pagos"
-              description="Los miembros reportan sus pagos subiendo comprobantes o la administración los registra manualmente. Todo se sincroniza automáticamente."
+              description="Registra pagos y consulta sus comprobantes."
             />
           </div>
         </div>
@@ -295,13 +294,13 @@ export default function SomaLanding() {
               },
               {
                 title: "Registro de Miembros",
-                desc: "Facilítanos la lista. Nosotros registramos a cada integrante y verificamos sus números correctamente.",
+                desc: "Agrega a los integrantes del grupo.",
                 icon: <Users />,
                 visual: <MockInviteCard />
               },
               {
                 title: "Autogestión",
-                desc: "SOMA inicia el ciclo de cobros y notificaciones automáticamente.",
+                desc: "Configura las cuotas y los avisos del grupo.",
                 icon: <Zap />,
                 visual: <MockBotAction />
               }
@@ -345,9 +344,9 @@ export default function SomaLanding() {
           <h2 className="text-3xl font-bold text-slate-900 text-center mb-12">Preguntas Frecuentes</h2>
           <div className="space-y-4">
             {[
-              { q: "¿Es seguro guardar la información financiera?", a: "Absolutamente. Usamos estándares de seguridad bancaria y lo más importante: nunca tocamos el dinero real, solo gestionamos la información contable." },
-              { q: "¿Necesito instalar una app?", a: "No. SOMA funciona 100% en la nube y se integra con WhatsApp. Accesible desde cualquier navegador." },
-              { q: "¿Qué pasa si un miembro no tiene smartphone?", a: "Los administradores pueden registrar pagos manualmente y el sistema envía confirmaciones por SMS automáticos." }
+              { q: "¿SOMA guarda el dinero?", a: "No. SOMA registra movimientos y saldos; el grupo administra sus fondos." },
+              { q: "¿Necesito instalar una app?", a: "No. Puedes acceder desde el navegador." },
+              { q: "¿Se pueden registrar pagos manualmente?", a: "Sí. La administración puede registrar pagos y sus comprobantes." }
             ].map((faq, i) => (
               <div key={i} className="border border-slate-200 rounded-xl p-6 hover:border-emerald-500 transition-colors">
                 <h4 className="font-bold text-slate-900 mb-2">{faq.q}</h4>

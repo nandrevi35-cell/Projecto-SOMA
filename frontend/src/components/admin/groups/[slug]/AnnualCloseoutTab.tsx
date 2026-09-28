@@ -374,10 +374,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
 
             {data.totals.remaining > data.cashAvailable + 0.009 && (
               <p className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
-                El pendiente por entregar supera el efectivo disponible en{" "}
-                {money(data.totals.remaining - data.cashAvailable)}. Esto puede
-                cambiar cuando se recuperen préstamos; no se permitirá registrar
-                entregas sin caja suficiente.
+                Efectivo insuficiente para entregas: faltan {money(data.totals.remaining - data.cashAvailable)}.
               </p>
             )}
 
@@ -512,11 +509,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
               <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h3 className="font-black text-slate-900">Saldo por socio</h3>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Cuotas reclamables + interés del reparto «Con lo cobrado» +
-                    agasajo autorizado − entregas. Al aprobar, estos importes
-                    quedan fijos para conservar el historial.
-                  </p>
+                  <p className="mt-1 text-xs text-slate-600">Cuotas + interés cobrado + agasajo autorizado − entregas</p>
                 </div>
                 <input
                   aria-label="Buscar socio"
@@ -530,14 +523,12 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 (member) => member.outstandingDebt > 0.009,
               ) && (
                 <p className="border-b border-amber-100 bg-amber-50 px-5 py-2 text-xs font-semibold text-amber-950">
-                  Hay socios con obligaciones pendientes. Estos saldos no se
-                  descuentan automáticamente; antes de cada entrega se solicita
-                  revisión explícita.
+                  Hay socios con deudas pendientes. Revísalas antes de entregar.
                 </p>
               )}
               {data.members.some((member) => (member.suspensionWithheld || 0) > 0) && (
                 <p className="border-b border-amber-100 bg-amber-50 px-5 py-2 text-xs font-semibold text-amber-950">
-                  El interés de cada socio suspendido se redujo al 50 % antes de calcular esta entrega. La mitad retenida se asignó a socios activos que cumplen el 65 %; cuotas y agasajo no se reducen por esta regla.
+                  Suspendidos: 50 % del interés asignado; la mitad retenida va a activos elegibles. Cuotas y agasajo sin reducción.
                 </p>
               )}
               <div className="overflow-x-auto">
