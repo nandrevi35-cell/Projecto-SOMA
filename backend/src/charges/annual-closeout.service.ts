@@ -729,7 +729,6 @@ export class AnnualCloseoutService {
           paidTotal,
           paidAt,
           reference: body.reference.trim(),
-          approvedAt: closeout.rows[0].frozen_at,
         });
         const phone = contact.rows[0]?.phone || '';
         const notice = await client.query<{ id: string }>(
@@ -866,7 +865,6 @@ export class AnnualCloseoutService {
         paidTotal: money(member.paid + body.amount),
         paidAt,
         reference: body.reference.trim(),
-        approvedAt: closeout.frozenAt ? new Date(closeout.frozenAt) : undefined,
         isDraft: closeout.status === 'draft',
       }),
       breakdown: split,
