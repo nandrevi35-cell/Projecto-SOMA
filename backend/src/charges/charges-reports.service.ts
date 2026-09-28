@@ -1148,7 +1148,9 @@ export class ChargesReportsService {
                  ORDER BY due_date DESC, created_at DESC`, params),
             this.db.query(
                 `SELECT va.id, va.charge_id, va.amount, COALESCE(va.fine_amount, 0) AS fine_amount,
-                        v.id AS voucher_id, v.date AS paid_at, v.transaction_id, v.bank_name
+                        v.id AS voucher_id, v.date AS paid_at, v.transaction_id, v.bank_name,
+                        v.amount AS voucher_amount, v.url AS voucher_url,
+                        v.origin_name, v.destination_name
                  FROM voucher_allocations va
                  JOIN charges c ON c.id = va.charge_id
                  JOIN vouchers v ON v.id = va.voucher_id
