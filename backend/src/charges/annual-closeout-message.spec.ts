@@ -67,7 +67,7 @@ describe('annual closeout member message', () => {
       paidAt: new Date('2026-12-20T18:00:00Z'),
       reference: 'TR-1',
     });
-    expect(message).toContain('Cuotas de ahorro acumuladas: $200,00');
+    expect(message).toContain('Cuotas de ahorro por devolver: $200,00');
     expect(message).toContain('Préstamos otorgados: 1 · $100,00');
     expect(message).toContain('Préstamos recibidos: 1 · $100,00');
     expect(message).toContain('Multas pagadas: $6,50');
@@ -142,6 +142,6 @@ describe('annual closeout member message', () => {
       reference: 'EJEMPLO',
       isDraft: true,
     });
-    expect(message).toContain('Cuotas de ahorro acumuladas: $4.140,00');
+    expect(message).toContain('Cuotas de ahorro por devolver: $4.140,00');
   });
 });
