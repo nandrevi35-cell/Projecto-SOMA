@@ -72,7 +72,9 @@ export class WhatsAppService {
             const data = await res.json();
             const records = data?.messages?.records || [];
             return records.some((r: any) => {
-                const msgText = r?.message?.conversation;
+                const msgText = r?.message?.conversation
+                    || r?.message?.imageMessage?.caption
+                    || r?.message?.documentMessage?.caption;
                 const ts = Number(r?.messageTimestamp) * 1000; // Evolution usa epoch en segundos
                 return msgText === text && ts >= sinceTimestampMs;
             });
@@ -119,6 +121,35 @@ export class WhatsAppService {
             return true;
         } catch (error) {
             this.logger.error(`Failed to send WhatsApp: ${error}`);
+            return false;
+        }
+    }
+
+    async sendMedia(number: string, caption: string, media: { content: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'application/pdf'; fileName: string }): Promise<boolean> {
+        const cleanNumber = this.formatNumber(number);
+        if (!cleanNumber) return false;
+        try {
+            const response = await fetch(`${this.apiUrl}/message/sendMedia/${this.instanceName}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'apikey': this.apiKey },
+                body: JSON.stringify({
+                    number: cleanNumber,
+                    mediatype: media.mimeType === 'application/pdf' ? 'document' : 'image',
+                    mimetype: media.mimeType,
+                    caption,
+                    media: media.content.toString('base64'),
+                    fileName: media.fileName,
+                    filename: media.fileName,
+                    delay: this.typingDelayMs(caption),
+                }),
+            });
+            if (!response.ok) {
+                this.logger.error(`Evolution API media error: ${response.status} - ${await response.text()}`);
+                return false;
+            }
+            return true;
+        } catch (error) {
+            this.logger.error('Failed to send WhatsApp media', error as Error);
             return false;
         }
     }

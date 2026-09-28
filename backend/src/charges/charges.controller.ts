@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenException, StreamableFile, Header } from '@nestjs/common';
 import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
 import { ChargesMigrationsService } from './charges-migrations.service';
@@ -8,7 +8,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -104,9 +104,38 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @Post('group/:groupId/closeout/:year/payouts/preview')
+    previewAnnualPayoutMessage(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: RecordCloseoutPayoutDto) {
+        return this.closeoutService.previewPayoutMessage(groupId, Number(year), body);
+    }
+
+    @Roles('admin')
     @Post('group/:groupId/closeout/:year/payouts')
     recordAnnualPayout(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: RecordCloseoutPayoutDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.recordPayout(groupId, Number(year), body, actor.sub);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/closeout/:year/proofs')
+    uploadAnnualPayoutProof(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: UploadCloseoutProofDto, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.uploadProof(groupId, Number(year), body, actor.sub);
+    }
+
+    @Roles('admin')
+    @Header('Cache-Control', 'private, no-store')
+    @Get('group/:groupId/closeout/:year/payouts/:payoutId/proof')
+    async getAnnualPayoutProof(@Param('groupId') groupId: string, @Param('year') year: string, @Param('payoutId') payoutId: string) {
+        const proof = await this.closeoutService.getPayoutProof(groupId, Number(year), payoutId);
+        return new StreamableFile(proof.content, {
+            type: proof.mime_type,
+            disposition: `inline; filename="${proof.file_name.replace(/[^\x20-\x7E]|["\\]/g, '_')}"`,
+        });
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/closeout/:year/payouts/:payoutId/retry-notification')
+    retryAnnualPayoutNotification(@Param('groupId') groupId: string, @Param('year') year: string, @Param('payoutId') payoutId: string) {
+        return this.closeoutService.retryPayoutNotification(groupId, Number(year), payoutId);
     }
 
     @Roles('admin')

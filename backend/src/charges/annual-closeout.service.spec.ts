@@ -39,6 +39,8 @@ describe('AnnualCloseoutService preview', () => {
       query: jest.fn((sql: string) => {
         if (sql.includes('AS outstanding'))
           return Promise.resolve({ rows: [] });
+        if (sql.includes('SELECT id, telefono FROM users'))
+          return Promise.resolve({ rows: [] });
         if (sql.includes('FROM annual_closeouts'))
           return Promise.resolve({
             rows: [{ status: 'draft', agasajo_mode: mode }],
@@ -48,6 +50,8 @@ describe('AnnualCloseoutService preview', () => {
             rows: selected.map((user_id) => ({ user_id })),
           });
         if (sql.includes('FROM annual_closeout_payouts'))
+          return Promise.resolve({ rows: [] });
+        if (sql.includes('FROM annual_closeout_delivery_attempts'))
           return Promise.resolve({ rows: [] });
         if (sql.includes('FROM charges c'))
           return Promise.resolve({
@@ -78,7 +82,9 @@ describe('AnnualCloseoutService preview', () => {
           ?.interestRefund,
       ).toBe(member.payout);
     }
-    expect(preview.members.reduce((sum, member) => sum + member.interestRefund, 0)).toBe(150);
+    expect(
+      preview.members.reduce((sum, member) => sum + member.interestRefund, 0),
+    ).toBe(150);
     const suspended = preview.members.find((member) => member.userId === 'b')!;
     const active = preview.members.find((member) => member.userId === 'a')!;
     expect(suspended.suspensionWithheld).toBeGreaterThan(0);
@@ -100,8 +106,11 @@ describe('AnnualCloseoutService preview', () => {
       current: changed,
     });
     const after = await service.getPreview('group', 2026);
-    expect(after.members.find((member) => member.userId === 'a')?.interestRefund)
-      .toBe(changed.distribution.find((member) => member.userId === 'a')?.payout);
+    expect(
+      after.members.find((member) => member.userId === 'a')?.interestRefund,
+    ).toBe(
+      changed.distribution.find((member) => member.userId === 'a')?.payout,
+    );
     expect(after.totals.entitlement).not.toBe(before.totals.entitlement);
   });
 
@@ -110,10 +119,7 @@ describe('AnnualCloseoutService preview', () => {
     reports.getInterestDistribution.mockResolvedValueOnce({
       ...report,
       current: calculateInterestDistribution(
-        [
-          { ...participants[0], interestGenerated: 0 },
-          participants[1],
-        ],
+        [{ ...participants[0], interestGenerated: 0 }, participants[1]],
         150,
         false,
       ),
@@ -208,6 +214,27 @@ describe('AnnualCloseoutService payout safeguards', () => {
           });
         if (sql.includes('INSERT INTO annual_closeout_payouts'))
           return Promise.resolve({ rows: [{ id: 'new-id' }] });
+        if (sql.includes('FROM annual_closeout_payout_proofs'))
+          return Promise.resolve({
+            rows: [
+              {
+                id: 'proof-1',
+                content: Buffer.from('%PDF-test'),
+                mime_type: 'application/pdf',
+                file_name: 'transfer.pdf',
+              },
+            ],
+          });
+        if (sql.includes('UPDATE annual_closeout_payout_proofs'))
+          return Promise.resolve({ rows: [] });
+        if (sql.includes('AS group_name FROM users'))
+          return Promise.resolve({
+            rows: [{ phone: '0990000001', group_name: 'Grupo SOMA' }],
+          });
+        if (sql.includes('INSERT INTO notification_logs'))
+          return Promise.resolve({ rows: [{ id: 'notice-1' }] });
+        if (sql.includes('INSERT INTO annual_closeout_delivery_attempts'))
+          return Promise.resolve({ rows: [{ id: 'attempt-1' }] });
         throw new Error(`Unexpected query: ${sql}`);
       }),
       release: jest.fn(),
@@ -231,7 +258,7 @@ describe('AnnualCloseoutService payout safeguards', () => {
     userId: 'member-1',
     amount: 30,
     paidAt: '2026-12-10T12:00:00Z',
-    method: 'transfer' as const,
+    method: 'cash' as const,
     reference: 'TR-1',
     idempotencyKey: 'key-1',
     debtReviewed: false,
@@ -291,6 +318,36 @@ describe('AnnualCloseoutService payout safeguards', () => {
       ),
     ).toBe(false);
   });
+
+  it('requires a proof for transfer and links it to the payout and one durable notice', async () => {
+    const { service, client } = makePayoutService(100);
+    await expect(
+      service.recordPayout(
+        'group',
+        2026,
+        { ...payout, method: 'transfer' },
+        'admin',
+      ),
+    ).rejects.toThrow('comprobante');
+    await expect(
+      service.recordPayout(
+        'group',
+        2026,
+        { ...payout, method: 'transfer', proofId: 'proof-1' },
+        'admin',
+      ),
+    ).resolves.toMatchObject({ id: 'new-id', duplicate: false });
+    expect(
+      client.query.mock.calls.some(([sql]: [string]) =>
+        sql.includes('UPDATE annual_closeout_payout_proofs'),
+      ),
+    ).toBe(true);
+    expect(
+      client.query.mock.calls.some(([sql]: [string]) =>
+        sql.includes('INSERT INTO notification_logs'),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('AnnualCloseoutService agasajo selection', () => {
@@ -306,7 +363,9 @@ describe('AnnualCloseoutService agasajo selection', () => {
       release: jest.fn(),
     };
     const db = { getClient: jest.fn().mockResolvedValue(client) } as any;
-    const service = new AnnualCloseoutService(db, { assertGroupCycle: jest.fn().mockResolvedValue(undefined) } as any);
+    const service = new AnnualCloseoutService(db, {
+      assertGroupCycle: jest.fn().mockResolvedValue(undefined),
+    } as any);
     jest
       .spyOn(service, 'getPreview')
       .mockResolvedValue({ status: 'draft' } as any);
@@ -332,12 +391,94 @@ describe('AnnualCloseoutService agasajo selection', () => {
   });
 });
 
+describe('AnnualCloseoutService delivery proof and notification', () => {
+  const reports = {
+    assertGroupCycle: jest.fn().mockResolvedValue(undefined),
+  } as any;
+
+  it('rejects a file whose content does not match its MIME type before storing it', async () => {
+    const db = {
+      query: jest
+        .fn()
+        .mockResolvedValue({
+          rows: [{ snapshot: { members: [{ userId: 'member-1' }] } }],
+        }),
+    } as any;
+    const service = new AnnualCloseoutService(db, reports);
+    await expect(
+      service.uploadProof(
+        'group',
+        2026,
+        {
+          userId: 'member-1',
+          fileName: 'fake.pdf',
+          mimeType: 'application/pdf',
+          contentBase64: Buffer.from('not a PDF').toString('base64'),
+        },
+        'admin',
+      ),
+    ).rejects.toThrow('tipo de archivo');
+    expect(db.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed message without inserting another payout', async () => {
+    const client = {
+      query: jest.fn((sql: string) => {
+        if (sql.includes('FROM notification_logs notice'))
+          return Promise.resolve({
+            rows: [
+              {
+                id: 'notice-1',
+                phone: 'old',
+                current_phone: '0990000001',
+                message: 'Resumen',
+                content: Buffer.from('%PDF-test'),
+                mime_type: 'application/pdf',
+                file_name: 'transfer.pdf',
+              },
+            ],
+          });
+        if (sql.includes('INSERT INTO annual_closeout_delivery_attempts'))
+          return Promise.resolve({ rows: [{ id: 'attempt-2' }] });
+        return Promise.resolve({ rows: [] });
+      }),
+      release: jest.fn(),
+    };
+    const db = {
+      getClient: jest.fn().mockResolvedValue(client),
+      query: jest.fn(),
+    } as any;
+    const notifications = { enqueueMedia: jest.fn() } as any;
+    const service = new AnnualCloseoutService(db, reports, notifications);
+    await expect(
+      service.retryPayoutNotification('group', 2026, 'payout-1'),
+    ).resolves.toMatchObject({ notificationStatus: 'queued' });
+    expect(
+      client.query.mock.calls.some(([sql]: [string]) =>
+        sql.includes('INSERT INTO annual_closeout_payouts'),
+      ),
+    ).toBe(false);
+    expect(notifications.enqueueMedia).toHaveBeenCalledWith(
+      '0990000001',
+      'Resumen',
+      expect.objectContaining({ fileName: 'transfer.pdf' }),
+      expect.any(Function),
+      expect.any(Object),
+    );
+  });
+});
+
 describe('AnnualCloseoutService approval gate', () => {
   it('cannot freeze a December closeout during September', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-09-26T17:00:00Z'));
     try {
-      const service = new AnnualCloseoutService({} as any, { assertGroupCycle: jest.fn().mockResolvedValue(undefined) } as any);
-      await expect(service.freeze('group', 2026, 'admin')).rejects.toThrow('diciembre');
+      const service = new AnnualCloseoutService(
+        {} as any,
+        { assertGroupCycle: jest.fn().mockResolvedValue(undefined) } as any,
+      );
+      await expect(service.freeze('group', 2026, 'admin')).rejects.toThrow(
+        'diciembre',
+      );
     } finally {
       jest.useRealTimers();
     }
