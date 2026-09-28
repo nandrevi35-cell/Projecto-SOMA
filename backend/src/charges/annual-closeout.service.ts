@@ -890,9 +890,6 @@ export class AnnualCloseoutService {
         .trim()
         .replace(/[\\/\r\n\x00-\x1f]/g, '_')
         .slice(0, 180) || 'comprobante';
-    await this.db.query(
-      `DELETE FROM annual_closeout_payout_proofs WHERE payout_id IS NULL AND created_at < NOW() - INTERVAL '7 days'`,
-    );
     const result = await this.db.query(
       `INSERT INTO annual_closeout_payout_proofs
        (group_id, year, user_id, file_name, mime_type, file_size, sha256, content, uploaded_by)

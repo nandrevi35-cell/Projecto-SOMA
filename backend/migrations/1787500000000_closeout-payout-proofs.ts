@@ -37,19 +37,6 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
   `);
 }
 
-export async function down(pgm: MigrationBuilder): Promise<void> {
-  pgm.sql(`
-    DO $$ BEGIN
-      IF EXISTS (SELECT 1 FROM annual_closeout_payout_proofs WHERE payout_id IS NOT NULL)
-         OR EXISTS (SELECT 1 FROM notification_logs WHERE closeout_payout_id IS NOT NULL)
-         OR EXISTS (SELECT 1 FROM notification_logs WHERE closeout_reversal_payout_id IS NOT NULL)
-         OR EXISTS (SELECT 1 FROM annual_closeout_delivery_attempts) THEN
-        RAISE EXCEPTION 'No se puede retirar la migración: existen entregas con comprobante o aviso';
-      END IF;
-    END $$;
-    ALTER TABLE notification_logs DROP COLUMN IF EXISTS closeout_payout_id;
-    ALTER TABLE notification_logs DROP COLUMN IF EXISTS closeout_reversal_payout_id;
-    DROP TABLE IF EXISTS annual_closeout_delivery_attempts;
-    DROP TABLE IF EXISTS annual_closeout_payout_proofs;
-  `);
+export async function down(_pgm: MigrationBuilder): Promise<void> {
+  throw new Error('Esta migración conserva los comprobantes y no admite borrado automático');
 }
