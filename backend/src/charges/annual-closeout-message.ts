@@ -15,7 +15,13 @@ type PayoutMessage = {
   isDraft?: boolean;
 };
 
-const format = (amount: number) => `$${amount.toFixed(2).replace('.', ',')}`;
+const currency = new Intl.NumberFormat('es-EC', {
+  style: 'currency',
+  currency: 'USD',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const format = (amount: number) => currency.format(amount);
 const hasAmount = (amount?: number) => Math.abs(amount || 0) >= 0.005;
 
 export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
