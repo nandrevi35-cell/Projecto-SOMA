@@ -1142,14 +1142,20 @@ export class ChargesReportsService {
         const params = [groupId, userId];
         const [charges, payments, transfers, loans] = await Promise.all([
             this.db.query(
-                `SELECT id, type, amount, paid_amount, fine_amount, status, period,
-                        due_date, paid_at, created_at, notes, loan_id, interest_waived
-                 FROM charges WHERE group_id = $1 AND user_id = $2
-                 ORDER BY due_date DESC, created_at DESC`, params),
+                `SELECT c.id, c.type, c.amount, c.paid_amount, c.fine_amount, c.status, c.period,
+                        c.due_date, c.paid_at, c.created_at, c.notes, c.loan_id, c.interest_waived,
+                        c.source_charge_id, source.type AS source_type, source.period AS source_period,
+                        source.amount AS source_amount, source.due_date AS source_due_date,
+                        source.paid_at AS source_paid_at, source.notes AS source_notes,
+                        source.loan_id AS source_loan_id
+                 FROM charges c LEFT JOIN charges source ON source.id = c.source_charge_id
+                 WHERE c.group_id = $1 AND c.user_id = $2
+                 ORDER BY c.due_date DESC, c.created_at DESC`, params),
             this.db.query(
                 `SELECT va.id, va.charge_id, va.amount, COALESCE(va.fine_amount, 0) AS fine_amount,
                         v.id AS voucher_id, v.date AS paid_at, v.transaction_id, v.bank_name,
                         v.amount AS voucher_amount, v.url AS voucher_url,
+                        (SELECT i.id FROM whatsapp_receipt_intakes i WHERE i.voucher_id = v.id ORDER BY i.received_at DESC LIMIT 1) AS intake_id,
                         v.origin_name, v.destination_name
                  FROM voucher_allocations va
                  JOIN charges c ON c.id = va.charge_id

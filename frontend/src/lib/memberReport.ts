@@ -11,6 +11,14 @@ export interface ReportCharge {
   created_at: string | null;
   notes: string | null;
   loan_id: string | null;
+  source_charge_id?: string | null;
+  source_type?: string | null;
+  source_period?: string | null;
+  source_amount?: string | number | null;
+  source_due_date?: string | null;
+  source_paid_at?: string | null;
+  source_notes?: string | null;
+  source_loan_id?: string | null;
 }
 
 export interface ReportPayment {
@@ -24,6 +32,7 @@ export interface ReportPayment {
   bank_name: string | null;
   voucher_amount?: string | number | null;
   voucher_url?: string | null;
+  intake_id?: string | null;
   origin_name?: string | null;
   destination_name?: string | null;
 }

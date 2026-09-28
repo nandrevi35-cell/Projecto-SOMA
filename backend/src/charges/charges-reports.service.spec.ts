@@ -29,9 +29,12 @@ describe('ChargesReportsService.getMemberReport', () => {
         const paymentSql = db.query.mock.calls[1][0];
         expect(paymentSql).toContain('v.amount AS voucher_amount');
         expect(paymentSql).toContain('v.url AS voucher_url');
+        expect(paymentSql).toContain('i.voucher_id = v.id');
         expect(paymentSql).toContain('v.transaction_id');
         expect(paymentSql).toContain('v.bank_name');
         expect(paymentSql).toContain('c.group_id = $1 AND c.user_id = $2');
+        const chargeSql = db.query.mock.calls[0][0];
+        expect(chargeSql).toContain('source.id = c.source_charge_id');
     });
 });
 
