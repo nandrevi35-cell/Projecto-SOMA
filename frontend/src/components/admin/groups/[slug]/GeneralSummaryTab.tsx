@@ -391,7 +391,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
                                 <span className="text-lg font-black text-emerald-700 tracking-tighter ml-1">{fmt(totalCoveredMonth)}</span>
                             </div>
                         </div>
-                        <p className="-mt-2 mb-4 text-xs text-slate-600">Entró por comprobantes {fmt(monthlyCash)} · Se liquidó con ahorro previo {fmt(totalSettled)}. Solo los comprobantes aumentan la caja.</p>
+                        <p className="-mt-2 mb-4 text-xs text-slate-600">Comprobantes {fmt(monthlyCash)} · Ahorro previo {fmt(totalSettled)}</p>
                         <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
                             <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} cash={cuotas.cash} settled={cuotas.settled} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />
                             <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} cash={capital.cash} settled={capital.settled} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />
@@ -496,7 +496,6 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
                                 {yMultasSettled > 0.009 && <p className="mt-2 text-[10px] text-rose-700">Comprobantes {fmt(yMultasCash)} · Liquidaciones {fmt(yMultasSettled)}</p>}
                             </div>
                         </div>
-                        <p className="px-4 pb-3 text-xs text-slate-600">Incluye cargos saldados con ahorro previo; esas liquidaciones no son nuevas entradas de caja.</p>
                     </div>
                 );
             })()}

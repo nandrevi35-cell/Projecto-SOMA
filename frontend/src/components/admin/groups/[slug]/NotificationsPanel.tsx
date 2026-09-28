@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Clock, Loader2, Search, Shield, ShieldCheck, UserCheck, Users, X, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Loader2, Search, Shield, UserCheck, Users, X, Zap } from 'lucide-react';
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 import { formatMemberName } from '@/lib/memberName';
@@ -94,7 +94,6 @@ export default function NotificationsPanel({ groupId, cycleYear }: { groupId?: s
                 <h2 className="text-xl font-black text-slate-900">Avisos automáticos</h2>
                 {automation && <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${automation.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{automation.enabled ? 'Activos' : 'Desactivados'}</span>}
             </div>
-            <p className="mt-2 text-sm text-slate-600">Define los días de recordatorio y los avisos de multa enviados automáticamente.</p>
             <button type="button" onClick={() => setShowAutomation(true)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800">
                 <Zap className="h-4 w-4" /> Configurar automatización
             </button>
@@ -311,20 +310,6 @@ function AutomationModal({
                                         >+</button>
                                     </div>
                                 </div>
-                            </div>
-
-                            {/* Protocolo de envío natural (rellena y explica el comportamiento anti-baneo) */}
-                            <div className="mt-auto rounded-2xl border border-slate-200 bg-gradient-to-b from-white to-slate-50 p-4">
-                                <div className="flex items-center gap-2 mb-2.5">
-                                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                                    <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Envío natural</h3>
-                                </div>
-                                <ul className="space-y-1.5 text-[11.5px] text-slate-500 leading-snug">
-                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Pausas aleatorias de 20–90s entre cada mensaje.</li>
-                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Simula &ldquo;escribiendo…&rdquo; antes de enviar.</li>
-                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Texto variado en cada envío, nunca idéntico.</li>
-                                    <li className="flex gap-2"><span className="text-emerald-500 font-black">·</span> Tope diario y pausa automática si algo falla.</li>
-                                </ul>
                             </div>
 
                         </div>

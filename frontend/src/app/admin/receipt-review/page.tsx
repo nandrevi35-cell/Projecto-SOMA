@@ -399,7 +399,7 @@ function DiagnosisDetail({
           <div className="w-full max-w-md rounded-2xl border border-amber-100 bg-white p-6 shadow-2xl">
             <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><RefreshCw size={20} aria-hidden="true" /></div>
             <h3 id="retry-ocr-title" className="text-lg font-black text-slate-900">Reintentar lectura del comprobante</h3>
-            <p className="mt-2 text-sm leading-6 text-slate-600">SOMA volverá a leerlo. Si cumple todas las reglas, podría registrar el pago automáticamente. Verifica que este comprobante corresponda al caso antes de continuar.</p>
+            <p className="mt-2 text-sm text-slate-600">El reintento puede registrar el pago automáticamente. Comprueba que sea el comprobante correcto.</p>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button ref={retryCancelRef} type="button" onClick={() => setConfirmRetry(false)} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
               <button type="button" onClick={() => void retryOcr()} className="min-h-11 rounded-xl bg-amber-600 px-4 text-sm font-bold text-white hover:bg-amber-700">Reintentar OCR</button>
@@ -531,10 +531,6 @@ export default function ReceiptReviewPage() {
           <h1 className="text-2xl font-bold text-slate-800">
             Centro de evidencias · comprobantes
           </h1>
-          <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-            Separa problemas del documento, límites del sistema y asignaciones
-            que requieren criterio humano.
-          </p>
         </div>
         <button
           onClick={load}
@@ -562,23 +558,12 @@ export default function ReceiptReviewPage() {
           ))}
         </div>
       )}
-      {health && (
-        <p className="text-xs text-slate-400 mb-6 -mt-3">
-          Número grande: últimos 7 días · pequeño: últimas 24h.
-        </p>
-      )}
 
       {calibration && calibration.resolved > 0 && (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 mb-6">
           <h2 className="text-sm font-semibold text-slate-700 mb-1">
             Calibración de la autonomía · últimos {calibration.windowDays} días
           </h2>
-          <p className="text-xs text-slate-500 mb-4 max-w-3xl">
-            Cuánto trabajo ahorra el registro automático y qué tan confiable es.
-            La <span className="font-medium">exactitud</span> compara, en los
-            pagos que resolviste manualmente, la propuesta del sistema frente a
-            lo que finalmente asignaste.
-          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="rounded-xl bg-slate-50 px-4 py-3">
               <div className="text-xs text-slate-500">Cobertura</div>

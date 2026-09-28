@@ -147,7 +147,7 @@ describe("gestión personal", () => {
       amount: 35,
     });
     expect(
-      screen.getByText(/Registra el movimiento real cuando ocurra/),
+      screen.getByText('Valores repetitivos previstos'),
     ).toBeInTheDocument();
   });
   it("prellena un movimiento real desde una proyección sin registrarlo automáticamente", async () => {

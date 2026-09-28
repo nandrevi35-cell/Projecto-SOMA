@@ -1011,7 +1011,7 @@ export default function PersonalDetailPage({
                     {monthNavigation}
                     <SectionTitle
                       title="Panorama proyectado"
-                      subtitle="Calculado a partir de tus reglas recurrentes y compromisos con vencimiento en este mes. Es una guía: no registra ni modifica dinero."
+                      subtitle="Ingresos y gastos previstos para el mes"
                     />
                     <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
                       <Card
@@ -1085,7 +1085,7 @@ export default function PersonalDetailPage({
                   <section className={panel}>
                     <SectionTitle
                       title="Presupuesto por categoría"
-                      subtitle="Define un límite para este mes y compáralo con los gastos confirmados. Es una meta de control; no modifica el saldo."
+                      subtitle="Límites del mes y gastos confirmados"
                       extra={
                         <span className="text-sm font-bold text-slate-700">
                           {money.format(categorizedExpense)} / {totalBudget ? money.format(totalBudget) : "Sin presupuesto"}
@@ -1299,7 +1299,7 @@ export default function PersonalDetailPage({
                 <section className={panel}>
                   <SectionTitle
                     title="Recurrentes y compromisos"
-                    subtitle="Aquí programas pagos, sueldos y otros valores repetitivos. El saldo cambia solo al confirmar el movimiento real."
+                    subtitle="Pagos, ingresos y compromisos recurrentes"
                     extra={
                       <button
                         onClick={() => begin("obligation")}
@@ -1349,11 +1349,6 @@ export default function PersonalDetailPage({
                         : obligations,
                     )
                   )}
-                  <p className="border-t border-slate-100 p-4 text-xs text-slate-500">
-                    El total incluye el próximo vencimiento registrado de cada
-                    obligación; las siguientes repeticiones aún no están
-                    incluidas.
-                  </p>
                 </section>
               )}
               {tab === "loans" && (
@@ -1524,7 +1519,7 @@ export default function PersonalDetailPage({
                 <section className={panel}>
                   <SectionTitle
                     title="Proyecciones de ingresos y gastos"
-                    subtitle="Úsalas para anticipar valores repetitivos. Registra el movimiento real cuando ocurra."
+                    subtitle="Valores repetitivos previstos"
                     extra={
                       <button
                         onClick={() => begin("recurrence")}
@@ -1594,16 +1589,13 @@ export default function PersonalDetailPage({
                       ))}
                     </div>
                   ) : (
-                    <Empty text="No hay recurrencias planificadas. Puedes registrar una sin afectar el saldo." />
+                    <Empty text="No hay recurrencias planificadas" />
                   )}
                   <div className="border-t border-slate-100">
                     <div className="p-5">
                       <h3 className="font-bold text-slate-800">
                         Historial de planificación
                       </h3>
-                      <p className="mt-1 text-sm text-slate-500">
-                        Creaciones y desactivaciones conservadas para auditoría.
-                      </p>
                     </div>
                     {data.recurrence_history.length ? (
                       <div className="divide-y divide-slate-100">

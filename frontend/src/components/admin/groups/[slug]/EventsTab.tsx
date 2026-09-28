@@ -61,9 +61,6 @@ export default function EventsTab({ groupId, selectedMonthDate, navigateMonth, r
                     Eventos
                 </h2>
             </div>
-            <p className="text-slate-500 font-medium -mt-4">
-                Actividad del sistema de pagos: qué se registró, qué quedó pendiente de revisión, y qué se descartó -- de solo lectura, no cambia nada de lo ya registrado.
-            </p>
 
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">

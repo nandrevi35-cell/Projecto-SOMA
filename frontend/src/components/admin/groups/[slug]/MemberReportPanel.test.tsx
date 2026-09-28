@@ -55,6 +55,9 @@ describe('member financial report', () => {
     expect(screen.queryByText(/ddb8e87d/)).not.toBeInTheDocument();
     expect(screen.getByText('7 días')).toBeInTheDocument();
     expect(screen.getByText('Monto fijo configurado: $6,50 = $6,50')).toBeInTheDocument();
+    expect(screen.getByText('Origen parcial')).toBeInTheDocument();
+    expect(screen.getByText('Estimado · regla actual')).toBeInTheDocument();
+    expect(screen.queryByText(/El sistema anterior no guardó/)).not.toBeInTheDocument();
     expect(screen.getByText(/Referencia FINE-1/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ver comprobante' }));
     expect(screen.getByAltText('Comprobante completo')).toBeInTheDocument();
