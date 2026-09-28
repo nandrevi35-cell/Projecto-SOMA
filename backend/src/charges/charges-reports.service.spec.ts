@@ -21,6 +21,20 @@ describe('ChargesReportsService.getVouchersByGroup', () => {
     });
 });
 
+describe('ChargesReportsService.getMemberReport', () => {
+    it('includes the original voucher evidence for historical fine details without modifying balances', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
+        const result = await new ChargesReportsService(db).getMemberReport('group-1', 'member-1');
+        expect(result).toEqual({ charges: [], payments: [], transfers: [], loans: [] });
+        const paymentSql = db.query.mock.calls[1][0];
+        expect(paymentSql).toContain('v.amount AS voucher_amount');
+        expect(paymentSql).toContain('v.url AS voucher_url');
+        expect(paymentSql).toContain('v.transaction_id');
+        expect(paymentSql).toContain('v.bank_name');
+        expect(paymentSql).toContain('c.group_id = $1 AND c.user_id = $2');
+    });
+});
+
 describe('ChargesReportsService.getMonthlyMetrics', () => {
     it('keeps this month, earlier debt and cash receipts separate for every category', async () => {
         const rows = [

@@ -22,6 +22,10 @@ export interface ReportPayment {
   paid_at: string;
   transaction_id: string | null;
   bank_name: string | null;
+  voucher_amount?: string | number | null;
+  voucher_url?: string | null;
+  origin_name?: string | null;
+  destination_name?: string | null;
 }
 
 export interface ReportTransfer {
