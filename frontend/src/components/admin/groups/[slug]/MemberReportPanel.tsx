@@ -237,6 +237,6 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                 </div>}
             </section>
         </>}
-        <MemberFineDetailModal selection={selectedFine} memberName={formatMemberName(member)} loans={report.loans} groupConfig={groupConfig} onClose={() => setSelectedFine(null)} />
+        <MemberFineDetailModal selection={selectedFine} memberName={formatMemberName(member)} loans={report.loans} allPayments={report.payments} groupConfig={groupConfig} onClose={() => setSelectedFine(null)} />
     </div>;
 }

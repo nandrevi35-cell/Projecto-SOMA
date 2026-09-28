@@ -793,6 +793,7 @@ export class ChargesService {
         if (new Set(dto.charges.map((charge) => charge.id)).size !== dto.charges.length) {
             throw new BadRequestException('Un mismo cargo no puede aparecer más de una vez en el pago.');
         }
+        const fineAssessments: Record<string, Record<string, unknown>> = {};
         for (const item of dto.charges) {
             const amount = Number(item.amount);
             const fine = Number(item.fine || 0);
@@ -934,9 +935,10 @@ export class ChargesService {
             const previousBasePaid = roundCents(Math.max(0, previouslyPaid - previouslyPaidFine));
             const pendingBase = roundCents(Math.max(0, totalToPay - previousBasePaid));
             const basePayment = roundCents(paymentAmount - paymentFine);
-            const liveFineBeforePayment = dto.groupId
+            const fineAssessment = dto.groupId
                 ? await this.computeLiveFineForCharge(client, charge, dto.groupId, voucherDate)
-                : 0;
+                : null;
+            const liveFineBeforePayment = fineAssessment?.outstanding || 0;
 
             if (basePayment > pendingBase + 0.001) {
                 throw new BadRequestException(
@@ -995,7 +997,26 @@ export class ChargesService {
                         client, charge, dto.groupId, item.id, outstandingFine, voucherDate,
                     );
                 }
+                if (fineAssessment && (paymentFine > 0 || outstandingFine > 0)) {
+                    fineAssessments[item.id] = { ...fineAssessment, paidNow: paymentFine, frozenNow: outstandingFine };
+                }
+            } else if (fineAssessment && paymentFine > 0) {
+                fineAssessments[item.id] = { ...fineAssessment, paidNow: paymentFine, frozenNow: 0 };
             }
+        }
+
+        // Persistir la operación exacta utilizada en este pago, sin alterar cargos,
+        // asignaciones ni importes. notes ya admite metadatos JSON de regularización.
+        if (Object.keys(fineAssessments).length > 0) {
+            let metadata: Record<string, unknown> = {};
+            try {
+                const parsed = JSON.parse(voucherNotes || '{}');
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) metadata = parsed;
+                else if (voucherNotes) metadata = { originalNote: voucherNotes };
+            } catch {
+                if (voucherNotes) metadata = { originalNote: voucherNotes };
+            }
+            await client.query('UPDATE vouchers SET notes = $1 WHERE id = $2', [JSON.stringify({ ...metadata, fineAssessments }), voucherId]);
         }
 
         if (dto.intakeId) {
@@ -1154,9 +1175,9 @@ export class ChargesService {
     // momento, no el del servidor cuando se ejecuta la lógica.
     private async computeLiveFineForCharge(
         client: PoolClient, charge: any, groupId: string, asOf: Date,
-    ): Promise<number> {
+    ): Promise<{ base: number; days: number; fineType: string; rule: Record<string, unknown>; calculatedTotal: number; alreadyPaid: number; outstanding: number; sourceType: string; sourceAmount: number; sourceDueDate: string; sourcePeriod: string | null; asOf: string; frozenPeriod: string } | null> {
         const chargeLike = { type: charge.type, status: 'partial', due_date: charge.due_date };
-        if (!checkOverdue(chargeLike, asOf)) return 0;
+        if (!checkOverdue(chargeLike, asOf)) return null;
 
         const groupRes = await client.query(
             'SELECT modules_config FROM savings_groups WHERE id = $1',
@@ -1164,7 +1185,7 @@ export class ChargesService {
         );
         const groupConfig = groupRes.rows[0]?.modules_config || {};
         const fineConfig = getFineConfig(charge.type, groupConfig);
-        if ((fineConfig.fineType || 'none') === 'none') return 0;
+        if ((fineConfig.fineType || 'none') === 'none') return null;
 
         let loan: { amount: number | string; interest_rate: number | string } | null = null;
         if (charge.type === 'loan_payment' && charge.loan_id) {
@@ -1182,7 +1203,14 @@ export class ChargesService {
         const days = calculateDaysOverdue(new Date(charge.due_date), asOf);
         const liveFine = calculateFineFromDays(base, days, fineConfig);
         const alreadyPaidFine = roundCents(Number(charge.fine_amount || 0));
-        return roundCents(Math.max(0, liveFine - alreadyPaidFine));
+        return {
+            base: roundCents(base), days, fineType: fineConfig.fineType || 'none',
+            rule: { ...fineConfig }, calculatedTotal: roundCents(liveFine), alreadyPaid: alreadyPaidFine,
+            outstanding: roundCents(Math.max(0, liveFine - alreadyPaidFine)),
+            sourceType: charge.type, sourceAmount: Number(charge.amount),
+            sourceDueDate: new Date(charge.due_date).toISOString(), sourcePeriod: charge.period || null,
+            asOf: asOf.toISOString(), frozenPeriod: ecuadorPeriodKey(asOf),
+        };
     }
 
     // Crea (o acumula) un cargo type='fine' que representa la multa congelada al momento

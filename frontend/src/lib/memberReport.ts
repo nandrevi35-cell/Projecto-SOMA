@@ -30,6 +30,7 @@ export interface ReportPayment {
   paid_at: string;
   transaction_id: string | null;
   bank_name: string | null;
+  voucher_notes?: string | null;
   voucher_amount?: string | number | null;
   voucher_url?: string | null;
   intake_id?: string | null;

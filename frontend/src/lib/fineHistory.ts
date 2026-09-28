@@ -1,5 +1,5 @@
 import { calculateFineFromDays, getFineConfig } from '@/utils/financialUtils';
-import type { ReportCharge, ReportLoan } from './memberReport';
+import type { ReportCharge, ReportLoan, ReportPayment } from './memberReport';
 
 const money = (value: number) => new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(value);
 
@@ -40,6 +40,46 @@ export function readableChargeNote(note: string | null | undefined): string | nu
 export function legacyFineOrigin(note: string | null | undefined): { type: string; period: string | null } | null {
   const match = /Multa congelada al pagar cargo vencido\s*\(([a-z_]+),\s*(\d{4}-\d{2})?\)/i.exec(note || '');
   return match ? { type: match[1], period: match[2] || null } : null;
+}
+
+export interface StoredFineAssessment {
+  base: number;
+  days: number;
+  fineType: string;
+  rule: Record<string, unknown>;
+  calculatedTotal: number;
+  alreadyPaid: number;
+  outstanding: number;
+  paidNow: number;
+  frozenNow: number;
+  sourceType: string;
+  sourceAmount: number;
+  sourceDueDate: string;
+  sourcePeriod: string | null;
+  asOf: string;
+  frozenPeriod?: string;
+}
+
+export function storedFineAssessment(payment: ReportPayment): StoredFineAssessment | null {
+  try {
+    const raw = JSON.parse(payment.voucher_notes || '{}')?.fineAssessments?.[payment.charge_id];
+    if (!raw || typeof raw !== 'object' || !['fixed', 'percentage_fixed', 'daily_simple', 'step_cumulative'].includes(raw.fineType) || !raw.rule || typeof raw.rule !== 'object' || !Number.isFinite(Number(raw.base)) || !Number.isFinite(Number(raw.days)) || !Number.isFinite(Number(raw.calculatedTotal)) || !Number.isFinite(Number(raw.paidNow)) || !Number.isFinite(Number(raw.frozenNow)) || typeof raw.sourceType !== 'string' || typeof raw.asOf !== 'string') return null;
+    return raw as StoredFineAssessment;
+  } catch {
+    return null;
+  }
+}
+
+export function storedFineRule(audit: StoredFineAssessment): string | null {
+  const rate = (value: unknown) => `${Number(value || 0)} %`;
+  const config = audit.rule || {};
+  switch (audit.fineType) {
+    case 'fixed': return `Monto fijo: ${money(Number(config.fineAmount || 0))}`;
+    case 'percentage_fixed': return `${money(audit.base)} × ${rate(config.finePercentage)}`;
+    case 'daily_simple': return `${money(audit.base)} × ${rate(config.fineDailyPercentage)} diario × ${audit.days} días`;
+    case 'step_cumulative': return `${money(audit.base)} × ${rate(config.fineInitialPercentage)} inicial + ${money(audit.base)} × ${rate(config.fineDailyPercentageStep)} diario × ${Math.max(0, audit.days - 1)} días`;
+    default: return null;
+  }
 }
 
 export function currentFineReconstruction({

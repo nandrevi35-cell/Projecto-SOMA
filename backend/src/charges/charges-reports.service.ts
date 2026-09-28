@@ -1153,7 +1153,7 @@ export class ChargesReportsService {
                  ORDER BY c.due_date DESC, c.created_at DESC`, params),
             this.db.query(
                 `SELECT va.id, va.charge_id, va.amount, COALESCE(va.fine_amount, 0) AS fine_amount,
-                        v.id AS voucher_id, v.date AS paid_at, v.transaction_id, v.bank_name,
+                        v.id AS voucher_id, v.date AS paid_at, v.transaction_id, v.bank_name, v.notes AS voucher_notes,
                         v.amount AS voucher_amount, v.url AS voucher_url,
                         (SELECT i.id FROM whatsapp_receipt_intakes i WHERE i.voucher_id = v.id ORDER BY i.received_at DESC LIMIT 1) AS intake_id,
                         v.origin_name, v.destination_name

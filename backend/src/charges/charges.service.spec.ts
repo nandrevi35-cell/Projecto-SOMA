@@ -1,7 +1,7 @@
 import { ChargesService } from './charges.service';
 import { ChargesSuspensionService } from './charges-suspension.service';
 
-function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; duplicateVoucherRows: any[] }> = {}) {
+function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; duplicateVoucherRows: any[]; modulesConfig: any }> = {}) {
     const intakeRows = overrides.intakeRows ?? [];
     // Campos completos que ahora necesita applyVoucherWithClient para el cálculo de multa.
     const chargeRows = overrides.chargeRows ?? [{
@@ -38,13 +38,19 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
         if (sql.includes('UPDATE charges')) {
             return Promise.resolve({ rows: [] });
         }
+        if (sql.includes('UPDATE vouchers SET notes')) {
+            return Promise.resolve({ rows: [] });
+        }
+        if (sql.includes('INSERT INTO charges')) {
+            return Promise.resolve({ rows: [] });
+        }
         if (sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id')) {
             return Promise.resolve({ rows: [] });
         }
         // computeLiveFineForCharge: la cuota por defecto no está vencida (due_date = hoy)
         // así que nunca llega a pedir modules_config; si llegara, devuelve sin multa configurada.
         if (sql.includes('modules_config FROM savings_groups')) {
-            return Promise.resolve({ rows: [{ modules_config: {} }] });
+            return Promise.resolve({ rows: [{ modules_config: overrides.modulesConfig ?? {} }] });
         }
         throw new Error(`Unexpected query: ${sql}`);
     });
@@ -79,6 +85,63 @@ function baseDto(overrides: Record<string, any> = {}) {
 }
 
 describe('ChargesService.processBatchPayment', () => {
+    it('conserva el cálculo exacto de la multa y la nota sin cambiar el dinero asignado', async () => {
+        const client = makeClient({
+            chargeRows: [{
+                group_id: 'group-1', amount: '10.00', paid_amount: '0', fine_amount: '0',
+                type: 'fee', loan_id: null, due_date: '2026-05-15T12:00:00.000Z',
+                period: '2026-05', user_id: 'user-1',
+            }],
+            modulesConfig: { fees: { fineType: 'step_cumulative', fineInitialPercentage: 5, fineDailyPercentageStep: 10 } },
+        });
+        const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+        await service.processBatchPayment(baseDto({
+            charges: [{ id: 'charge-1', amount: 16.5, fine: 6.5 }],
+            paidAt: '2026-05-22T12:00:00.000Z', notes: 'Pago verificado',
+        }));
+
+        const allocation = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_allocations')) as any[];
+        expect(allocation[1].slice(2)).toEqual([16.5, 6.5]);
+        const noteUpdate = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE vouchers SET notes')) as any[];
+        const metadata = JSON.parse(noteUpdate[1][0]);
+        expect(metadata.originalNote).toBe('Pago verificado');
+        expect(metadata.fineAssessments['charge-1']).toMatchObject({
+            base: 10, days: 7, fineType: 'step_cumulative', calculatedTotal: 6.5,
+            alreadyPaid: 0, paidNow: 6.5, frozenNow: 0, sourceType: 'fee',
+            sourcePeriod: '2026-05', frozenPeriod: '2026-05',
+        });
+    });
+
+    it('conserva el importe congelado de una multa no pagada sin sumarlo al comprobante', async () => {
+        const client = makeClient({
+            chargeRows: [{
+                group_id: 'group-1', amount: '10.00', paid_amount: '0', fine_amount: '0',
+                type: 'fee', loan_id: null, due_date: '2026-05-15T12:00:00.000Z',
+                period: '2026-05', user_id: 'user-1',
+            }],
+            modulesConfig: { fees: { fineType: 'step_cumulative', fineInitialPercentage: 5, fineDailyPercentageStep: 10 } },
+        });
+        const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
+
+        await service.processBatchPayment(baseDto({
+            charges: [{ id: 'charge-1', amount: 10, fine: 0 }],
+            paidAt: '2026-05-22T12:00:00.000Z', notes: JSON.stringify({ method: 'auto_apply' }),
+        }));
+
+        const allocation = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO voucher_allocations')) as any[];
+        expect(allocation[1].slice(2)).toEqual([10, 0]);
+        const frozen = client.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO charges')) as any[];
+        expect(frozen[1][2]).toBe(6.5);
+        const noteUpdate = client.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE vouchers SET notes')) as any[];
+        const metadata = JSON.parse(noteUpdate[1][0]);
+        expect(metadata.method).toBe('auto_apply');
+        expect(metadata.fineAssessments['charge-1']).toMatchObject({
+            base: 10, days: 7, calculatedTotal: 6.5, paidNow: 0,
+            frozenNow: 6.5, frozenPeriod: '2026-05',
+        });
+    });
+
     it('sin intakeId, guarda el voucher con los valores por defecto de siempre (comportamiento sin cambios)', async () => {
         const client = makeClient();
         const service = new ChargesService(makeDb(client), makeNotificationQueue(), makeHumanization());
