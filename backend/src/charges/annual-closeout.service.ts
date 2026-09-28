@@ -785,11 +785,9 @@ export class AnnualCloseoutService {
     },
   ) {
     const closeout = await this.getPreview(groupId, year);
-    if (closeout.status !== 'frozen')
-      throw new ConflictException('Aprueba primero el cierre anual');
     const member = closeout.members.find((item) => item.userId === body.userId);
     if (!member)
-      throw new NotFoundException('Socio no incluido en el cierre aprobado');
+      throw new NotFoundException('Socio no incluido en el cierre anual');
     if (
       !Number.isFinite(body.amount) ||
       cents(body.amount) <= 0 ||
@@ -818,13 +816,49 @@ export class AnnualCloseoutService {
       'SELECT name FROM savings_groups WHERE id = $1',
       [groupId],
     );
+    let messageMembers = closeout.members;
+    if (closeout.status === 'draft') {
+      const [loans, fines] = await Promise.all([
+        this.db.query(
+          `SELECT user_id, COUNT(*)::int AS loan_count,
+                  COALESCE(SUM(original_amount), 0) AS capital
+           FROM loans WHERE group_id = $1 AND status IN ('active', 'approved', 'paid')
+             AND created_at >= $2 AND created_at < $3
+           GROUP BY user_id`,
+          [groupId, `${year}-01-01`, `${year + 1}-01-01`],
+        ),
+        this.db.query(
+          `SELECT user_id,
+                  COALESCE(SUM(CASE WHEN type = 'fine' THEN amount ELSE COALESCE(fine_amount, 0) END), 0) AS registered,
+                  COALESCE(SUM(CASE WHEN type = 'fine' THEN LEAST(amount, COALESCE(paid_amount, 0)) ELSE COALESCE(fine_amount, 0) END), 0) AS paid
+           FROM charges WHERE group_id = $1 AND period >= $2 AND period <= $3
+           GROUP BY user_id`,
+          [groupId, `${year}-01`, `${year}-12`],
+        ),
+      ]);
+      const loansByMember = new Map(
+        (loans.rows as { user_id: string; loan_count: number; capital: string }[])
+          .map((loan) => [loan.user_id, loan]),
+      );
+      const finesByMember = new Map(
+        (fines.rows as { user_id: string; registered: string; paid: string }[])
+          .map((fine) => [fine.user_id, fine]),
+      );
+      messageMembers = closeout.members.map((item) => ({
+        ...item,
+        loanCount: Number(loansByMember.get(item.userId)?.loan_count || 0),
+        loanCapitalDisbursed: money(Number(loansByMember.get(item.userId)?.capital || 0)),
+        finesRegistered: money(Number(finesByMember.get(item.userId)?.registered || 0)),
+        finesPaid: money(Number(finesByMember.get(item.userId)?.paid || 0)),
+      }));
+    }
     return {
       message: buildAnnualCloseoutMessage({
         groupName:
           closeout.groupName || group.rows[0]?.name || 'Grupo de ahorro',
         year,
-        member,
-        groupMembers: closeout.members,
+        member: messageMembers.find((item) => item.userId === body.userId) || member,
+        groupMembers: messageMembers,
         amount: body.amount,
         feeAmount: split.fee,
         interestAmount: split.interest,
@@ -833,6 +867,7 @@ export class AnnualCloseoutService {
         paidAt,
         reference: body.reference.trim(),
         approvedAt: closeout.frozenAt ? new Date(closeout.frozenAt) : undefined,
+        isDraft: closeout.status === 'draft',
       }),
       breakdown: split,
       remainingAfter: money(member.remaining - body.amount),

@@ -126,6 +126,10 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
   const [proofPreviewUrl, setProofPreviewUrl] = useState("");
   const [messagePreview, setMessagePreview] = useState("");
   const [messageBreakdown, setMessageBreakdown] = useState<{ fee: number; interest: number; agasajo: number; remainingAfter: number } | null>(null);
+  const [draftMember, setDraftMember] = useState<CloseoutMember | null>(null);
+  const [draftMessage, setDraftMessage] = useState("");
+  const [draftError, setDraftError] = useState("");
+  const [draftLoading, setDraftLoading] = useState(false);
   const [reversing, setReversing] = useState<Payout | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const [cashRestored, setCashRestored] = useState(false);
@@ -340,6 +344,33 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
       setError(cause instanceof Error ? cause.message : "No se pudo preparar el mensaje");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const previewDraft = async (member: CloseoutMember) => {
+    setDraftMember(member);
+    setDraftMessage("");
+    setDraftError("");
+    setDraftLoading(true);
+    try {
+      const result = await responseOrError(fetch(`${baseUrl}/payouts/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: member.userId,
+          amount: member.remaining,
+          paidAt: new Date().toISOString(),
+          method: "transfer",
+          reference: "EJEMPLO",
+          idempotencyKey: crypto.randomUUID(),
+          debtReviewed: false,
+        }),
+      }));
+      setDraftMessage(result.message);
+    } catch (cause) {
+      setDraftError(cause instanceof Error ? cause.message : "No se pudo cargar la simulación");
+    } finally {
+      setDraftLoading(false);
     }
   };
 
@@ -599,6 +630,13 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
               )}
             </div>
 
+            {data.status === "draft" && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                <p className="text-sm font-black text-emerald-950">Consulta cómo será la entrega</p>
+                <p className="mt-1 text-sm text-emerald-900">Abre la simulación de un socio en la tabla para ver su reparto y el mensaje previsto. Las cifras pueden cambiar hasta la aprobación del cierre; esta consulta no registra pagos ni envía mensajes.</p>
+              </div>
+            )}
+
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -701,6 +739,16 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                               className="mt-1 text-xs font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
                             >
                               Preparar entrega
+                            </button>
+                          )}
+                          {data.status === "draft" && member.remaining > 0 && (
+                            <button
+                              type="button"
+                              disabled={!!configChanged}
+                              onClick={() => void previewDraft(member)}
+                              className="mt-1 text-xs font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-900 disabled:opacity-40"
+                            >
+                              Ver simulación
                             </button>
                           )}
                         </td>
@@ -867,6 +915,31 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 Confirmar aprobación
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {draftMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="draft-preview-title">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-black uppercase tracking-wider text-emerald-700">Cierre anual · simulación</p>
+                <h3 id="draft-preview-title" className="mt-1 text-xl font-black text-slate-950">{draftMember.fullName}</h3>
+              </div>
+              <button type="button" onClick={() => setDraftMember(null)} className="rounded-lg px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100">Cerrar</button>
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl bg-emerald-50 p-4 text-sm sm:grid-cols-4">
+              <div><p className="text-xs text-slate-600">Cuotas</p><strong>{money(draftMember.feeRefund)}</strong></div>
+              <div><p className="text-xs text-slate-600">Interés</p><strong>{money(draftMember.interestRefund)}</strong></div>
+              <div><p className="text-xs text-slate-600">Agasajo</p><strong>{money(draftMember.agasajoRefund)}</strong></div>
+              <div><p className="text-xs text-slate-600">Total previsto</p><strong>{money(draftMember.remaining)}</strong></div>
+            </div>
+            {draftMember.outstandingDebt > 0.009 && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Deuda pendiente: {money(draftMember.outstandingDebt)}. Revísala antes de registrar una entrega real.</p>}
+            <p className="mt-5 text-sm font-bold text-slate-900">Mensaje de ejemplo para el socio</p>
+            {draftLoading && <p className="mt-2 text-sm text-slate-600">Preparando mensaje…</p>}
+            {draftError && <p role="alert" className="mt-2 text-sm font-semibold text-rose-700">{draftError}</p>}
+            {draftMessage && <pre className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 font-sans text-sm leading-relaxed text-slate-800">{draftMessage}</pre>}
+            <p className="mt-4 text-xs text-slate-600">Esta simulación no registra dinero, no adjunta comprobantes y no envía WhatsApp. La aprobación del cierre estará disponible desde diciembre de {year}.</p>
           </div>
         </div>
       )}

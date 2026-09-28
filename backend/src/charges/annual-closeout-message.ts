@@ -13,6 +13,7 @@ type PayoutMessage = {
   paidAt: Date;
   reference: string;
   approvedAt?: Date;
+  isDraft?: boolean;
 };
 
 const format = (amount: number) => `$${amount.toFixed(2).replace('.', ',')}`;
@@ -73,9 +74,10 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
     (member) => member.interestGenerated !== undefined,
   );
   return [
-    `*Cierre anual ${input.year} · ${input.groupName}*`,
+    `*${input.isDraft ? 'SIMULACIÓN · ' : ''}Cierre anual ${input.year} · ${input.groupName}*`,
     `Socio: ${input.member.fullName}`,
     ...(cutOff ? [`Cifras del cierre aprobado el ${cutOff}.`] : []),
+    ...(input.isDraft ? ['Cifras preliminares. La entrega aún no está disponible.'] : []),
     '',
     '*Actividad del grupo*',
     `${input.groupMembers.length} socios incluidos en el cierre.`,
@@ -112,14 +114,16 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
       : []),
     ...(input.member.outstandingDebt !== undefined
       ? [
-          `Deuda pendiente al aprobar el cierre: ${format(input.member.outstandingDebt)}.`,
+          `Deuda pendiente ${input.isDraft ? 'en esta simulación' : 'al aprobar el cierre'}: ${format(input.member.outstandingDebt)}.`,
         ]
       : []),
     `Total a recibir: ${format(entitlement)}.`,
     '',
-    '*Entrega confirmada*',
+    input.isDraft ? '*Ejemplo de entrega · no realizada*' : '*Entrega confirmada*',
     `${date} · ${format(input.amount)} (cuotas ${format(input.feeAmount)}, interés ${format(input.interestAmount)}, agasajo ${format(input.agasajoAmount)}).`,
-    `Referencia: ${input.reference}. Total recibido: ${format(input.paidTotal)}. Saldo por entregar: ${format(remaining)}.`,
-    'Adjuntamos el comprobante de esta transferencia.',
+    `Referencia: ${input.reference}. ${input.isDraft ? 'Total que se habría entregado' : 'Total recibido'}: ${format(input.paidTotal)}. Saldo por entregar: ${format(remaining)}.`,
+    input.isDraft
+      ? 'El comprobante se adjuntará cuando se registre una transferencia real.'
+      : 'Adjuntamos el comprobante de esta transferencia.',
   ].join('\n');
 }
