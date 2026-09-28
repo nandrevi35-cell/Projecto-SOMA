@@ -1703,15 +1703,6 @@ export default function PersonalDetailPage({
                         ? "Planificar recurrencia"
                         : "Guardar pendiente"}
                 </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  {open === "loan"
-                    ? "Registra el capital prestado y los futuros abonos."
-                    : open === "transaction"
-                      ? "Confirma un ingreso o gasto realizado."
-                      : open === "recurrence"
-                        ? "Guarda una regla de planificación; no genera movimientos automáticamente."
-                        : "Planifica una obligación y confírmala cuando se pague."}
-                </p>
               </div>
               <button
                 type="button"
@@ -1862,11 +1853,9 @@ export default function PersonalDetailPage({
               </label>
             )}
             <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
-              {open === "obligation"
-                ? "Este pendiente no descuenta dinero hasta confirmar el pago."
-                : open === "recurrence"
-                  ? "Esta planificación no crea movimientos ni altera el saldo personal."
-                  : `Se ${open === "loan" || kind === "expense" ? "descontarán" : "sumarán"} ${money.format(Number(amount) || 0)} del saldo personal en la fecha registrada.`}
+              {open === "obligation" || open === "recurrence"
+                ? "Planificado · sin cambio en el saldo"
+                : `Saldo personal: ${open === "loan" || kind === "expense" ? "−" : "+"}${money.format(Number(amount) || 0)}`}
             </p>
             {error && (
               <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">

@@ -37,8 +37,8 @@ export const RegisterModal = ({ show, onClose }: RegisterModalProps) => (
                         <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4 text-emerald-600">
                             <Smartphone className="w-8 h-8" />
                         </div>
-                        <h3 className="text-2xl font-bold text-slate-900">Activa tu Cuenta</h3>
-                        <p className="text-slate-500 mt-2 text-sm">Ingresa tu número de celular para verificar si tu administrador te ha registrado.</p>
+                        <h3 className="text-2xl font-bold text-slate-900">Activación por celular</h3>
+                        <p className="mt-2 text-sm text-slate-500">Esta verificación aún no está disponible.</p>
                     </div>
 
                     <form onSubmit={(e) => { e.preventDefault(); toast.info('La verificación de este número todavía no está disponible.'); }} className="space-y-4">

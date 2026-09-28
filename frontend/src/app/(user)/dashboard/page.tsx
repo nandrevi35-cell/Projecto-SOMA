@@ -85,7 +85,6 @@ export default function UserDashboard() {
                     </div>
                     <div className="min-w-0">
                         <p className="text-sm text-emerald-800 font-bold">Entra a un grupo para ver tu detalle</p>
-                        <p className="text-xs text-emerald-700/70 font-medium mt-0.5">Tu ahorro, deudas, préstamos y el estado de cada aporte están dentro de cada grupo.</p>
                     </div>
                 </div>
             </div>
@@ -105,7 +104,7 @@ export default function UserDashboard() {
                                 <Building2 className="w-8 h-8 text-slate-300" />
                             </div>
                             <h3 className="text-lg font-bold text-slate-700">No perteneces a ningún grupo</h3>
-                            <p className="text-slate-400 max-w-sm mx-auto mt-2 mb-6">Pide a un administrador que te agregue a un Grupo de Ahorro para comenzar a gestionar tus finanzas.</p>
+                            <p className="mx-auto mt-2 mb-6 max-w-sm text-slate-500">Pide al administrador que te agregue a un grupo.</p>
                         </div>
                     ) : (
                         groups.map((group) => {

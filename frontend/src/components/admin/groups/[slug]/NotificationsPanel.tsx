@@ -243,7 +243,6 @@ function AutomationModal({
                             <div className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${enabled ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                                 <div>
                                     <p className="text-sm font-black text-slate-800">Automatización activa</p>
-                                    <p className="text-[11px] text-slate-500">El sistema evalúa deudas y envía solo</p>
                                 </div>
                                 <div className="ml-auto">
                                     <Switch checked={enabled} onClick={() => onSave({ enabled: !enabled })} />
@@ -502,9 +501,6 @@ export function RecipientsModal({ allMembers, initialMember, onSetNotificationMo
                 </div>
 
                 <div className="px-6 pt-4 pb-2">
-                    <p className="text-[11.5px] text-slate-400 leading-relaxed mb-3">
-                        Esto es opcional y no depende de tener un jefe de familia asignado para Préstamos -- solo se aplica a quien elijas explícitamente aquí abajo.
-                    </p>
                     <div className="relative">
                         <Search className="w-3.5 h-3.5 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input

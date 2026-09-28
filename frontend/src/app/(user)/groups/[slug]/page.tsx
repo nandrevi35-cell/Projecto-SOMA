@@ -120,7 +120,7 @@ export default function UserGroupResumenPage() {
                 <div className="bg-white rounded-3xl border border-slate-100 shadow-sm py-16 text-center">
                     <CheckCircle2 className="w-12 h-12 text-slate-200 mx-auto mb-4" />
                     <h3 className="text-lg font-black text-slate-700">Todavía no tienes movimientos</h3>
-                    <p className="text-slate-400 max-w-sm mx-auto mt-1">Cuando el administrador genere tus cuotas o préstamos, aquí verás todo tu detalle.</p>
+                    <p className="mx-auto mt-1 max-w-sm text-slate-500">Aún no hay cuotas ni préstamos registrados.</p>
                 </div>
             )}
         </div>

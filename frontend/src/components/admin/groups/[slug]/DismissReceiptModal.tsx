@@ -49,9 +49,7 @@ export default function DismissReceiptModal({ isOpen, onClose, onConfirm, submit
                 </div>
 
                 <h3 className="text-xl font-black text-slate-900 mb-2">Descartar comprobante</h3>
-                <p className="text-slate-500 text-sm mb-6 leading-relaxed">
-                    El comprobante deja de aparecer como pendiente. No se borra ningún pago -- si no hay ningún pago aplicado todavía, esto no afecta los cargos.
-                </p>
+                <p className="mb-6 text-sm text-slate-500">Se quitará de pendientes. Los pagos registrados permanecen.</p>
 
                 <div className="mb-6 text-left">
                     <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-2">Motivo</label>
