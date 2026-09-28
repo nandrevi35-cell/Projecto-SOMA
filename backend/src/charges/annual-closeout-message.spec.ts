@@ -1,6 +1,37 @@
 import { buildAnnualCloseoutMessage } from './annual-closeout-message';
 
 describe('annual closeout transfer message', () => {
+  it('marks a draft as a simulation without claiming delivery or attachment', () => {
+    const member = {
+      userId: 'one',
+      fullName: 'Caicedo - Daniel',
+      status: 'active',
+      feeRefund: 120,
+      interestRefund: 15.5,
+      agasajoRefund: 10,
+      outstandingDebt: 5,
+    };
+    const message = buildAnnualCloseoutMessage({
+      groupName: 'SOMA',
+      year: 2026,
+      member,
+      groupMembers: [member],
+      amount: 145.5,
+      feeAmount: 120,
+      interestAmount: 15.5,
+      agasajoAmount: 10,
+      paidTotal: 145.5,
+      paidAt: new Date('2026-09-28T18:00:00Z'),
+      reference: 'EJEMPLO',
+      isDraft: true,
+    });
+    expect(message).toContain('SIMULACIÓN · Cierre anual 2026');
+    expect(message).toContain('Ejemplo de entrega · no realizada');
+    expect(message).toContain('Deuda pendiente en esta simulación: $5,00');
+    expect(message).not.toContain('Entrega confirmada');
+    expect(message).not.toContain('Adjuntamos el comprobante');
+  });
+
   it('reconciles group activity and a partial member delivery without repeating money', () => {
     const message = buildAnnualCloseoutMessage({
       groupName: 'SOMA',

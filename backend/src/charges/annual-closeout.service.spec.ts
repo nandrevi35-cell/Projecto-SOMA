@@ -53,6 +53,12 @@ describe('AnnualCloseoutService preview', () => {
           return Promise.resolve({ rows: [] });
         if (sql.includes('FROM annual_closeout_delivery_attempts'))
           return Promise.resolve({ rows: [] });
+        if (sql.includes('SELECT name FROM savings_groups'))
+          return Promise.resolve({ rows: [{ name: 'SOMA' }] });
+        if (sql.includes('FROM loans WHERE group_id'))
+          return Promise.resolve({ rows: [{ user_id: 'a', loan_count: 1, capital: '100' }] });
+        if (sql.includes('FROM charges WHERE group_id'))
+          return Promise.resolve({ rows: [{ user_id: 'a', registered: '6.50', paid: '6.50' }] });
         if (sql.includes('FROM charges c'))
           return Promise.resolve({
             rows: [
@@ -152,6 +158,22 @@ describe('AnnualCloseoutService preview', () => {
         /^SELECT\b/i.test(sql.trim()),
       ),
     ).toBe(true);
+  });
+
+  it('shows a draft delivery and its activity without writing money or sending a notice', async () => {
+    const { service, db } = makeService('all');
+    const closeout = await service.getPreview('group', 2026);
+    const member = closeout.members.find((item) => item.userId === 'a')!;
+    const preview = await service.previewPayoutMessage('group', 2026, {
+      userId: member.userId,
+      amount: member.remaining,
+      paidAt: '2026-09-28T18:00:00Z',
+      reference: 'EJEMPLO',
+    });
+    expect(preview.message).toContain('SIMULACIÓN · Cierre anual 2026');
+    expect(preview.message).toContain('Préstamos otorgados en 2026: 1 por $100,00');
+    expect(preview.message).toContain('Multas cobradas: $6,50');
+    expect(db.query.mock.calls.every(([sql]: [string]) => /^SELECT\b/i.test(sql.trim()))).toBe(true);
   });
 });
 
