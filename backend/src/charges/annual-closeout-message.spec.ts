@@ -126,4 +126,22 @@ describe('annual closeout member message', () => {
     });
     expect(partial).toContain('Multas del año: $5,00 · pagadas: $2,00');
   });
+
+  it('separates thousands in group totals', () => {
+    const message = buildAnnualCloseoutMessage({
+      groupName: 'SOMA',
+      year: 2026,
+      member: { ...ana, feeRefund: 4140 },
+      groupMembers: [{ ...ana, feeRefund: 4140 }],
+      amount: 4144.5,
+      feeAmount: 4140,
+      interestAmount: 4.5,
+      agasajoAmount: 0,
+      paidTotal: 4144.5,
+      paidAt: new Date('2026-09-28T18:00:00Z'),
+      reference: 'EJEMPLO',
+      isDraft: true,
+    });
+    expect(message).toContain('Cuotas de ahorro acumuladas: $4.140,00');
+  });
 });
