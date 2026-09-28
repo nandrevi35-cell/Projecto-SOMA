@@ -19,6 +19,8 @@ interface QueuedMessage {
     delaySeconds?: number;
     enqueuedAt: number;
     priority: 'high' | 'normal';
+    media?: { content: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'application/pdf'; fileName: string };
+    shouldSend?: () => Promise<boolean>;
 }
 
 // Si un mensaje de alta prioridad tarda más de esto entre que se encola y que
@@ -37,6 +39,8 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
     // drenar el resto de la cola (podría tardar minutos); lo que quede sin procesar
     // sigue en 'queued' y se reconcilia solo al reiniciar (ver reconcileStuckMessages).
     private currentSendPromise: Promise<void> | null = null;
+    private startupReconciliationTimer: NodeJS.Timeout | null = null;
+    private readonly reconciledAtStartup = new Set<string>();
 
     // ── Parámetros de ritmo "balanceado" (anti-baneo) ──
     private readonly MIN_DELAY_S = 20;              // pausa mínima entre mensajes
@@ -62,12 +66,21 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
     // WhatsApp: si ya se entregó, se reconcilia sin reenviar; si no, se reencola de
     // verdad -- nunca se asume nada a ciegas.
     async onApplicationBootstrap(): Promise<void> {
+        const startedAt = new Date();
         await this.restoreDailyCount().catch((err) => {
             this.logger.error('No se pudo restaurar el contador diario de WhatsApp', err);
         });
-        this.reconcileStuckMessages().catch((err) => {
+        this.reconcileStuckMessages(startedAt).catch((err) => {
             this.logger.error('Fallo al reconciliar notificaciones atascadas al arrancar', err);
         });
+        // Incluye avisos creados poco antes de un reinicio, una vez que ya no pueden
+        // pertenecer a la cola viva del proceso anterior. Excluye los creados aquí.
+        this.startupReconciliationTimer = setTimeout(() => {
+            this.reconcileStuckMessages(startedAt).catch((err) =>
+                this.logger.error('Fallo al reconciliar avisos recientes tras el arranque', err));
+            this.startupReconciliationTimer = null;
+        }, 3 * 60 * 1000);
+        this.startupReconciliationTimer.unref();
     }
 
     private async restoreDailyCount(): Promise<void> {
@@ -84,22 +97,27 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
 
     async onApplicationShutdown(signal?: string): Promise<void> {
         this.shuttingDown = true;
+        if (this.startupReconciliationTimer) clearTimeout(this.startupReconciliationTimer);
         if (this.currentSendPromise) {
             this.logger.warn(`Apagado ordenado (${signal || 'sin señal'}): esperando a que termine el envío en curso antes de salir...`);
             await this.currentSendPromise;
         }
     }
 
-    private async reconcileStuckMessages(): Promise<void> {
+    private async reconcileStuckMessages(before: Date): Promise<void> {
         const stuck = await this.db.query(
-            `SELECT id, phone, message, created_at FROM notification_logs
-             WHERE status = 'queued' AND created_at < NOW() - INTERVAL '2 minutes'`,
+            `SELECT id, phone, message, created_at, closeout_payout_id FROM notification_logs
+             WHERE status = 'queued' AND created_at < NOW() - INTERVAL '2 minutes'
+               AND created_at < $1`,
+            [before],
         );
         if (stuck.rows.length === 0) return;
 
         this.logger.warn(`${stuck.rows.length} notificación(es) quedaron en 'queued' (probable reinicio a mitad de envío) -- reconciliando contra el historial de WhatsApp.`);
 
         for (const row of stuck.rows) {
+            if (this.reconciledAtStartup.has(row.id)) continue;
+            this.reconciledAtStartup.add(row.id);
             const alreadyDelivered = await this.whatsapp.findRecentDeliveredMessage(
                 row.phone, row.message, new Date(row.created_at).getTime(),
             );
@@ -108,6 +126,14 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                     `UPDATE notification_logs SET status = 'sent', sent_at = NOW() WHERE id = $1`,
                     [row.id],
                 );
+                if (row.closeout_payout_id) {
+                    await this.db.query(
+                        `UPDATE annual_closeout_delivery_attempts SET status = 'sent', completed_at = NOW()
+                         WHERE id = (SELECT id FROM annual_closeout_delivery_attempts
+                                     WHERE payout_id = $1 ORDER BY created_at DESC LIMIT 1)`,
+                        [row.closeout_payout_id],
+                    );
+                }
                 await this.db.query(
                     `UPDATE personal_reminder_deliveries SET status = 'sent', sent_at = COALESCE(sent_at, NOW())
                      WHERE notification_log_id = $1`,
@@ -116,7 +142,7 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                 this.logger.log(`Notificación ${row.id} ya se había entregado -- reconciliada sin reenviar.`);
             } else {
                 this.logger.log(`Notificación ${row.id} nunca se entregó -- reencolando.`);
-                this.enqueue(row.phone, row.message, async (success, error) => {
+                const onResult = async (success: boolean, error?: string) => {
                     try {
                         // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent'
                         // -- Postgres deduce dos tipos distintos para el mismo parámetro
@@ -128,6 +154,14 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                              WHERE id = $3`,
                             [success ? 'sent' : 'failed', error || null, row.id, success],
                         );
+                        if (row.closeout_payout_id) {
+                            await this.db.query(
+                                `UPDATE annual_closeout_delivery_attempts SET status = $1, error = $2, completed_at = NOW()
+                                 WHERE id = (SELECT id FROM annual_closeout_delivery_attempts
+                                             WHERE payout_id = $3 ORDER BY created_at DESC LIMIT 1)`,
+                                [success ? 'sent' : 'failed', error || null, row.closeout_payout_id],
+                            );
+                        }
                         await this.db.query(
                             `UPDATE personal_reminder_deliveries
                              SET status = $1, sent_at = CASE WHEN $3 THEN COALESCE(sent_at, NOW()) ELSE sent_at END
@@ -137,7 +171,33 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                     } catch (err) {
                         this.logger.error(`No se pudo actualizar notification_logs ${row.id} tras reintento`, err as Error);
                     }
-                }, { priority: 'high' });
+                };
+                if (row.closeout_payout_id) {
+                    const proof = await this.db.query(
+                        `SELECT content, mime_type, file_name FROM annual_closeout_payout_proofs WHERE payout_id = $1`,
+                        [row.closeout_payout_id],
+                    );
+                    if (!proof.rows.length) {
+                        await onResult(false, 'Comprobante no disponible');
+                        continue;
+                    }
+                    this.enqueueMedia(row.phone, row.message, {
+                        content: proof.rows[0].content,
+                        mimeType: proof.rows[0].mime_type,
+                        fileName: proof.rows[0].file_name,
+                    }, onResult, {
+                        priority: 'high',
+                        shouldSend: async () => {
+                            const payout = await this.db.query(
+                                `SELECT 1 FROM annual_closeout_payouts WHERE id = $1 AND reversed_at IS NULL`,
+                                [row.closeout_payout_id],
+                            );
+                            return payout.rows.length > 0;
+                        },
+                    });
+                } else {
+                    this.enqueue(row.phone, row.message, onResult, { priority: 'high' });
+                }
             }
         }
     }
@@ -162,6 +222,16 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
             this.queue.push(message);
         }
         this.logger.log(`Notification queued for ${phone} (${message.priority}). Queue size: ${this.queue.length}`);
+        if (!this.isProcessing) this.processQueue();
+    }
+
+    enqueueMedia(phone: string, text: string, media: NonNullable<QueuedMessage['media']>, onResult: QueuedMessage['onResult'], options: EnqueueOptions & { shouldSend?: () => Promise<boolean> } = {}) {
+        const message: QueuedMessage = {
+            phone, text, media, onResult, delaySeconds: options.delaySeconds,
+            enqueuedAt: Date.now(), priority: options.priority || 'normal', shouldSend: options.shouldSend,
+        };
+        if (message.priority === 'high') this.queue.unshift(message);
+        else this.queue.push(message);
         if (!this.isProcessing) this.processQueue();
     }
 
@@ -253,6 +323,10 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
     // el mensaje sí haya salido (caso real encontrado en producción).
     private async sendAndRecord(message: QueuedMessage): Promise<void> {
         try {
+            if (message.shouldSend && !(await message.shouldSend())) {
+                await message.onResult(false, 'Entrega revertida antes del envío');
+                return;
+            }
             // No enviar a números que no están en WhatsApp (protege la reputación).
             const exists = await this.whatsapp.numberExists(message.phone);
             if (!exists) {
@@ -261,7 +335,9 @@ export class NotificationQueueService implements OnApplicationBootstrap, OnAppli
                 return;
             }
 
-            const success = await this.whatsapp.sendText(message.phone, message.text);
+            const success = message.media
+                ? await this.whatsapp.sendMedia(message.phone, message.text, message.media)
+                : await this.whatsapp.sendText(message.phone, message.text);
             if (success) {
                 this.sentToday++;
                 this.consecutiveFailures = 0;

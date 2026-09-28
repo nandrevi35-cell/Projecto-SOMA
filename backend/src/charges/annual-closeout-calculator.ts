@@ -9,6 +9,11 @@ export interface CloseoutMember {
   suspensionRedistribution?: number;
   agasajoRefund: number;
   agasajoEligible?: number;
+  interestGenerated?: number;
+  loanCount?: number;
+  loanCapitalDisbursed?: number;
+  finesRegistered?: number;
+  finesPaid?: number;
   outstandingDebt?: number;
 }
 

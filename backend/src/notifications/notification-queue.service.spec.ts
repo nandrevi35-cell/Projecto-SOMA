@@ -4,15 +4,18 @@ function makeWhatsApp(overrides: Partial<{ delivered: boolean }> = {}) {
     return {
         numberExists: jest.fn().mockResolvedValue(true),
         sendText: jest.fn().mockResolvedValue(true),
+        sendMedia: jest.fn().mockResolvedValue(true),
         findRecentDeliveredMessage: jest.fn().mockResolvedValue(overrides.delivered ?? false),
     } as any;
 }
 
 function makeDb(stuckRows: any[] = [], sentCount = 0) {
+    const queued = new Map(stuckRows.map((row) => [row.id, row]));
     return {
-        query: jest.fn().mockImplementation((sql: string) => {
+        query: jest.fn().mockImplementation((sql: string, params?: unknown[]) => {
             if (sql.includes('COUNT(*)::int AS count')) return Promise.resolve({ rows: [{ count: sentCount }] });
-            if (sql.includes("status = 'queued'")) return Promise.resolve({ rows: stuckRows });
+            if (sql.includes('UPDATE notification_logs') && params?.length) queued.delete(String(sql.includes('SET status = $1') ? params[2] : params[0]));
+            if (sql.includes("status = 'queued'")) return Promise.resolve({ rows: [...queued.values()] });
             return Promise.resolve({ rows: [] });
         }),
     } as any;
@@ -58,6 +61,16 @@ describe('NotificationQueueService', () => {
         // Con delaySeconds=5, a los 5s ya debería haber intentado enviar.
         await jest.advanceTimersByTimeAsync(5_000);
         expect(whatsapp.sendText).toHaveBeenCalledWith('0990000001', 'hola');
+    });
+
+    it('envía el comprobante como archivo con el resumen en el pie de WhatsApp', async () => {
+        const whatsapp = makeWhatsApp();
+        const service = new NotificationQueueService(whatsapp, makeDb());
+        const media = { content: Buffer.from('%PDF-test'), mimeType: 'application/pdf' as const, fileName: 'transfer.pdf' };
+        service.enqueueMedia('0990000001', 'Cierre SOMA', media, jest.fn(), { delaySeconds: 0 });
+        await jest.advanceTimersByTimeAsync(0);
+        expect(whatsapp.sendMedia).toHaveBeenCalledWith('0990000001', 'Cierre SOMA', media);
+        expect(whatsapp.sendText).not.toHaveBeenCalled();
     });
 
     it('sin priority ni delaySeconds, se comporta exactamente igual que antes (cola FIFO normal)', async () => {

@@ -1,6 +1,12 @@
 # Cierre anual: entregas con comprobante y comunicación al socio
 
-## Estado actual
+## Implementación
+
+El flujo nuevo está implementado en `AnnualCloseoutService` y `AnnualCloseoutTab`. Las transferencias nuevas exigen comprobante JPG/PNG/PDF de hasta 5 MB, almacenado de forma privada en PostgreSQL y enlazado atómicamente a la entrega. La pantalla permite revisar el archivo y el mensaje, consultar ambos en el historial, ver el estado e intentos del aviso y reintentar un fallo sin registrar otra salida. Una reversión posterior a un aviso enviado genera una corrección separada. Efectivo y otros métodos mantienen su historial anterior sin exigir archivos; los registros previos no se reescriben. Los archivos subidos pero no utilizados se conservan para revisión y no se purgan automáticamente.
+
+La migración `1787500000000_closeout-payout-proofs.ts` es aditiva y debe aplicarse en producción con `npm run migrate:up:prod` antes de desplegar el código de aplicación que consulta las tablas nuevas. El despliegue de la migración y el de la aplicación son pasos separados. La aceptación de Evolution API se presenta como envío, no como lectura del socio. El primer envío real con comprobante requiere comprobar el archivo y el texto recibidos en un caso controlado.
+
+## Punto de partida antes de esta implementación
 
 - El cierre de `savings_groups.cycle_year` se puede previsualizar, aprobar desde diciembre y congelar por socio. Una entrega descuenta el saldo y el efectivo disponible; admite parcialidades, referencia, método, clave de idempotencia y reversión auditada.
 - La referencia de entrega es texto. No existe archivo de comprobante asociado a `annual_closeout_payouts` ni mensaje de WhatsApp asociado a la entrega.
@@ -34,7 +40,7 @@ El texto debe usar cifras de cierre aprobadas y registros efectivamente contabil
 ## Reglas de seguridad y conciliación
 
 - Comprobar tipo real de archivo, tamaño máximo, ruta interna, permisos de administrador y pertenencia al grupo. El comprobante no debe quedar en una URL pública ni revelar datos bancarios de otros socios.
-- Revalidar saldo, deuda, efectivo y archivo al confirmar. Subir el archivo primero a una zona temporal y limpiar los no utilizados; una entrega confirmada lo vuelve inmutable. La misma clave de idempotencia devuelve la misma entrega; otro intento no puede duplicar la salida.
+- Revalidar saldo, deuda, efectivo y archivo al confirmar. Subir el archivo primero a una zona de preparación privada; una entrega confirmada lo vuelve inmutable. Los archivos no utilizados se conservan sin borrado automático. La misma clave de idempotencia devuelve la misma entrega; otro intento no puede duplicar la salida.
 - Ningún envío de WhatsApp dentro de la transacción de dinero. Publicar el evento durable junto con la entrega y despacharlo después de `COMMIT`.
 - Una reversión conserva constancia e historial. Si el socio ya fue notificado, crear aviso de corrección separado; no borrar el mensaje previo ni reenviar la constancia revertida.
 - No recalcular ni reescribir cargos, comprobantes entrantes, préstamos o repartos históricos para implementar este flujo.
