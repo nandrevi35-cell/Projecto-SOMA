@@ -8,6 +8,30 @@ import type { Member } from '@/app/admin/groups/[slug]/types';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('member financial report', () => {
+  it('shows granted principal and the member values from annual distribution and frozen closeout', async () => {
+    const fetchMock = vi.fn((input: string) => Promise.resolve({
+      ok: true,
+      json: async () => input.includes('/distribution/') ? {
+        current: { distribution: [{ userId: 'm1', interestGenerated: 30, interestPending: 10, payout: 12 }] },
+        future: { distribution: [{ userId: 'm1', interestGenerated: 30, interestPending: 10, payout: 18 }] },
+      } : input.includes('/closeout/') ? {
+        status: 'frozen', members: [{ userId: 'm1', interestRefund: 12 }],
+        payouts: [{ userId: 'm1', interestAmount: 4, reversedAt: null }],
+      } : {
+        charges: [], payments: [], transfers: [],
+        loans: [{ id: 'loan', amount: '200', original_amount: '200', interest_rate: '5', term_months: 4, status: 'active', effective_status: 'active', created_at: '2026-01-01', notes: null }],
+      },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const member = { id: 'm1', first_name: 'Daniel', last_name: 'Caicedo', status: 'active', is_active: true } as Member;
+    render(<MemberReportPanel groupId="g1" member={member} cycleYear={2026} />);
+    expect(await screen.findByText('Capital de préstamos')).toBeInTheDocument();
+    expect(await screen.findByText('Interés aprobado en cierre')).toBeInTheDocument();
+    expect(screen.getByText('Ya entregado:').parentElement).toHaveTextContent('$4,00');
+    expect(screen.getByText('Por entregar:').parentElement).toHaveTextContent('$8,00');
+    expect(fetchMock).toHaveBeenCalledWith('/api/admin/charges/group/g1/distribution/2026', expect.anything());
+  });
+
   it('shows the actual group join date, voucher date and loan state', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
       charges: [{ id: 'fee', type: 'fee', amount: '20', paid_amount: '22', fine_amount: '2', status: 'paid', period: '2026-09', due_date: '2026-09-15T00:00:00.000Z', paid_at: '2026-09-27T00:00:00.000Z', created_at: '2026-09-01T00:00:00.000Z', notes: null, loan_id: null }],
