@@ -4,6 +4,7 @@ import { Member } from '@/app/admin/groups/[slug]/types';
 import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { MemberReportData, ReportCharge, ReportConcept, conceptForReport, summarizeMemberReport } from '@/lib/memberReport';
+import { memberFinancialOverview, type MemberCloseoutSnapshot, type MemberDistributionSnapshot } from '@/lib/memberFinancialOverview';
 import MemberFineDetailModal, { FineSelection } from './MemberFineDetailModal';
 import { chargeName, legacyFineOrigin, periodName } from '@/lib/fineHistory';
 
@@ -49,7 +50,7 @@ function StatCard({ icon: Icon, label, value, detail, tone }: { icon: LucideIcon
     </div>;
 }
 
-export default function MemberReportPanel({ groupId, member, groupConfig, onBack }: { groupId: string; member: Member; groupConfig?: Record<string, unknown> | null; onBack?: () => void }) {
+export default function MemberReportPanel({ groupId, member, cycleYear, groupConfig, onBack }: { groupId: string; member: Member; cycleYear?: number; groupConfig?: Record<string, unknown> | null; onBack?: () => void }) {
     const [report, setReport] = useState<MemberReportData>(emptyReport);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(false);
@@ -57,6 +58,9 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
     const [filter, setFilter] = useState<ConceptFilter>('all');
     const [showAll, setShowAll] = useState(false);
     const [selectedFine, setSelectedFine] = useState<FineSelection | null>(null);
+    const [distribution, setDistribution] = useState<MemberDistributionSnapshot | null>(null);
+    const [closeout, setCloseout] = useState<MemberCloseoutSnapshot | null>(null);
+    const [interestLoading, setInterestLoading] = useState(Boolean(cycleYear));
     useEffect(() => {
         const controller = new AbortController();
         fetch(`/api/admin/charges/group/${encodeURIComponent(groupId)}/member/${encodeURIComponent(member.id)}/report`, { signal: controller.signal })
@@ -69,7 +73,28 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
             .finally(() => { if (!controller.signal.aborted) setLoading(false); });
         return () => controller.abort();
     }, [groupId, member.id]);
+    useEffect(() => {
+        if (!cycleYear) return;
+        const controller = new AbortController();
+        const base = `/api/admin/charges/group/${encodeURIComponent(groupId)}`;
+        const load = async <T,>(path: string): Promise<T> => {
+            const response = await fetch(`${base}/${path}/${cycleYear}`, { signal: controller.signal, cache: 'no-store' });
+            if (!response.ok) throw new Error('No se pudo cargar el reparto');
+            return response.json() as Promise<T>;
+        };
+        Promise.allSettled([
+            load<MemberDistributionSnapshot>('distribution'),
+            load<MemberCloseoutSnapshot>('closeout'),
+        ]).then(([distributionResult, closeoutResult]) => {
+            if (controller.signal.aborted) return;
+            setDistribution(distributionResult.status === 'fulfilled' ? distributionResult.value : null);
+            setCloseout(closeoutResult.status === 'fulfilled' ? closeoutResult.value : null);
+            setInterestLoading(false);
+        });
+        return () => controller.abort();
+    }, [groupId, cycleYear]);
     const summary = useMemo(() => summarizeMemberReport(report), [report]);
+    const finances = useMemo(() => memberFinancialOverview(report, member.id, distribution, closeout), [report, member.id, distribution, closeout]);
     const paymentsByCharge = useMemo(() => {
         const grouped = new Map<string, MemberReportData['payments']>();
         for (const payment of report.payments) grouped.set(payment.charge_id, [...(grouped.get(payment.charge_id) || []), payment]);
@@ -154,10 +179,9 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
         {loading ? <div className="rounded-2xl border border-slate-200 bg-white p-8 text-slate-600">Cargando historial del socio…</div> : error ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-rose-700">No se pudo cargar el historial. Actualiza la página para intentarlo de nuevo.</div> : <>
             <section aria-labelledby="member-summary-title" className="space-y-4">
                 <div><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Vista general</p><h2 id="member-summary-title" className="mt-1 text-2xl font-black tracking-tight text-slate-900">Su actividad en el grupo</h2></div>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                     <StatCard icon={CheckCircle2} label="Aplicado a cargos" value={money(appliedTotal)} detail="Cuotas y demás obligaciones cubiertas" tone="green" />
                     <StatCard icon={AlertCircle} label="Por cubrir" value={money(pendingTotal)} detail="Saldo pendiente en cargos registrados" tone="amber" />
-                    <StatCard icon={Landmark} label="Préstamos" value={`${summary.loansActive} abiertos · ${summary.loansCompleted} saldados`} detail={`${report.loans.length} registrados en total`} tone="blue" />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-5 py-4">
                     <div className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700"><Wallet className="h-4 w-4" aria-hidden="true" /></span><h3 className="text-sm font-black text-slate-900">Origen de los abonos</h3></div>
@@ -178,6 +202,32 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${progress}%` }} /></div>
                         </button>;
                     })}
+                </div>
+            </section>
+
+            <section aria-labelledby="member-loan-interest-title" className="space-y-4">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Préstamos e intereses · {cycleYear || 'ciclo actual'}</p><h2 id="member-loan-interest-title" className="mt-1 text-2xl font-black tracking-tight text-slate-900">Lo que pidió, generó y recibirá</h2></div>
+                    <button type="button" onClick={() => openSection('loans')} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-emerald-800 shadow-sm hover:border-emerald-300 hover:bg-emerald-50">Ver préstamos <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></button>
+                </div>
+                <div className="grid gap-3 lg:grid-cols-3">
+                    <div className="rounded-[22px] border border-sky-200 bg-gradient-to-br from-sky-50 to-white p-5 shadow-sm sm:p-6">
+                        <div className="flex items-center justify-between"><p className="text-xs font-black uppercase tracking-[0.12em] text-sky-800">Capital de préstamos</p><span className="rounded-xl bg-white p-2 text-sky-700"><Landmark className="h-5 w-5" aria-hidden="true" /></span></div>
+                        <p className="mt-5 text-3xl font-black tracking-tight text-slate-900">{money(finances.principal)}</p>
+                        <p className="mt-2 text-xs font-semibold text-slate-600">{finances.loanCount} préstamos registrados</p>
+                        <p className="mt-4 border-t border-sky-100 pt-3 text-xs text-slate-500">Capital original acumulado; no es deuda pendiente.</p>
+                    </div>
+                    <div className="rounded-[22px] border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm sm:p-6">
+                        <div className="flex items-center justify-between"><p className="text-xs font-black uppercase tracking-[0.12em] text-indigo-800">Interés de sus préstamos</p><span className="rounded-xl bg-white p-2 text-indigo-700"><Banknote className="h-5 w-5" aria-hidden="true" /></span></div>
+                        <p className="mt-5 text-3xl font-black tracking-tight text-slate-900">{interestLoading ? '…' : finances.interestCollected == null ? 'No disponible' : money(finances.interestCollected)}</p>
+                        <p className="mt-2 text-xs font-semibold text-slate-600">Cubierto durante el ciclo</p>
+                        {finances.interestPending != null && <p className="mt-4 border-t border-indigo-100 pt-3 text-xs text-slate-600">Aún por cobrar: <strong className="text-slate-900">{money(finances.interestPending)}</strong></p>}
+                    </div>
+                    <div className="rounded-[22px] border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-5 shadow-sm sm:p-6">
+                        <div className="flex items-center justify-between"><p className="text-xs font-black uppercase tracking-[0.12em] text-emerald-800">{finances.interestApproved == null ? 'Interés proyectado a recibir' : 'Interés aprobado en cierre'}</p><span className="rounded-xl bg-white p-2 text-emerald-700"><Wallet className="h-5 w-5" aria-hidden="true" /></span></div>
+                        <p className="mt-5 text-3xl font-black tracking-tight text-slate-900">{interestLoading ? '…' : finances.interestApproved != null ? money(finances.interestApproved) : finances.interestProjected != null ? money(finances.interestProjected) : 'No disponible'}</p>
+                        {finances.interestApproved != null ? <div className="mt-3 space-y-1 border-t border-emerald-100 pt-3 text-xs text-slate-600"><p>Ya entregado: <strong className="text-slate-900">{money(finances.interestReceived)}</strong></p><p>Por entregar: <strong className="text-slate-900">{money(finances.interestToReceive)}</strong></p></div> : <><p className="mt-2 text-xs font-semibold text-slate-600">Estimación con interés cobrado y pendiente</p>{finances.interestOnCollected != null && <p className="mt-4 border-t border-emerald-100 pt-3 text-xs text-slate-600">Con lo cobrado hoy: <strong className="text-slate-900">{money(finances.interestOnCollected)}</strong></p>}</>}
+                    </div>
                 </div>
             </section>
 
