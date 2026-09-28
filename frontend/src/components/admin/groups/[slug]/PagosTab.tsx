@@ -440,7 +440,6 @@ export default function PagosTab({
                             <CreditCard className="w-8 h-8 text-emerald-600" />
                             Caja del Grupo
                         </h2>
-                        <p className="text-slate-500 font-medium mt-1">Cobros y valores pendientes de aportes, préstamos y actividad extra del mes seleccionado</p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 w-full">

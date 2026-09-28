@@ -87,7 +87,6 @@ export default function MessageCatalogModal({ groupId, onClose }: { groupId: str
                                     <div className="mb-4 flex items-center gap-3 rounded-2xl bg-white/90 px-4 py-3"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--soma-green)] text-white"><MessageCircle className="h-4 w-4" /></span><div><p className="text-sm font-bold text-[var(--soma-ink)]">SOMA</p><p className="text-[11px] text-slate-500">Mensaje de ejemplo</p></div></div>
                                     <div className="ml-auto max-w-[95%] rounded-2xl rounded-tr-sm bg-[#dcf6de] p-4 shadow-sm sm:p-5"><FormattedMessage text={selected.message} /></div>
                                 </div>
-                                <p className="mt-4 text-xs leading-relaxed text-slate-500">El mensaje real conserva esta estructura, pero utiliza el nombre, importes y estado calculados al generar el aviso.</p>
                             </div>}
                         </div>
                     </div>}

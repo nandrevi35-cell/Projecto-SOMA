@@ -160,7 +160,7 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                     <StatCard icon={Landmark} label="Préstamos" value={`${summary.loansActive} abiertos · ${summary.loansCompleted} saldados`} detail={`${report.loans.length} registrados en total`} tone="blue" />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-5 py-4">
-                    <div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700"><Wallet className="h-4 w-4" aria-hidden="true" /></span><div><h3 className="text-sm font-black text-slate-900">De dónde salieron los abonos</h3><p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-600">Los comprobantes muestran el origen del dinero asignado a este socio; el total aplicado arriba muestra cómo se cubrieron sus cargos. Pueden coincidir porque son dos vistas de los mismos pagos, no dinero adicional. Las compensaciones internas tampoco son ingresos nuevos.</p></div></div>
+                    <div className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700"><Wallet className="h-4 w-4" aria-hidden="true" /></span><h3 className="text-sm font-black text-slate-900">Origen de los abonos</h3></div>
                     <div className="flex flex-wrap gap-x-6 gap-y-2 pl-12 text-xs sm:pl-0"><span className="text-slate-600">Comprobantes asignados <strong className="ml-1 text-sm text-slate-900">{money(summary.cash)}</strong></span><span className="text-slate-600">Compensaciones internas <strong className="ml-1 text-sm text-slate-900">{money(summary.internalTransfers)}</strong></span></div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -179,7 +179,6 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                         </button>;
                     })}
                 </div>
-                <p className="text-xs leading-relaxed text-slate-500">Los importes aplicados proceden de los cargos. El total de multas reúne las cobradas con su obligación y las que se pagaron después.</p>
             </section>
 
             <section id="member-report-detail" aria-label="Detalle del socio" className="scroll-mt-6 overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-sm">
@@ -190,7 +189,7 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                     </div>
                 </div>
                 {view === 'movements' && <div id="member-report-panel-movements" role="tabpanel" aria-labelledby="member-report-tab-movements" className="space-y-5 p-5 sm:p-7">
-                    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-black text-slate-900">Cargos y abonos</h3><p className="text-sm text-slate-500">Abre un cargo para ver sus comprobantes, fechas y compensaciones.</p></div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">{selectedCharges.length} registros</span></div>
+                    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-black text-slate-900">Cargos y abonos</h3><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">{selectedCharges.length} registros</span></div>
                     <div className="flex flex-wrap gap-2" aria-label="Filtrar movimientos por rubro">
                         {(['all', 'fee', 'agasajo', 'admin', 'loan', 'fine', 'extra'] as ConceptFilter[]).filter(key => key === 'all' || summary.concepts[key].count > 0).map(key => <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); setShowAll(false); }} className={`rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${filter === key ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-800'}`}>{key === 'all' ? 'Todos' : conceptLabels[key]}</button>)}
                     </div>
@@ -198,7 +197,7 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                     {!showAll && selectedCharges.length > 8 && <button type="button" onClick={() => setShowAll(true)} className="flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 px-4 text-sm font-bold text-emerald-800 hover:bg-emerald-50">Mostrar los {selectedCharges.length - 8} cargos restantes</button>}
                 </div>}
                 {view === 'loans' && <div id="member-report-panel-loans" role="tabpanel" aria-labelledby="member-report-tab-loans" className="p-5 sm:p-7">
-                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-black text-slate-900">Préstamos realizados</h3><p className="text-sm text-slate-500">Estado y plan de cada préstamo registrado.</p></div><span className="rounded-full bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-700">{money(summary.concepts.loan.pending)} en cuotas pendientes</span></div>
+                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h3 className="font-black text-slate-900">Préstamos realizados</h3><span className="rounded-full bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-700">{money(summary.concepts.loan.pending)} en cuotas pendientes</span></div>
                     {report.loans.length ? <div className="grid gap-3 md:grid-cols-2">{report.loans.map(loan => {
                         const settled = ['paid', 'completed'].includes(loan.effective_status);
                         const closed = ['cancelled', 'rejected'].includes(loan.effective_status);
@@ -214,7 +213,7 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                     {summary.concepts.loan.count > 0 && <button type="button" onClick={() => openSection('movements', 'loan')} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800 hover:bg-emerald-100"><ReceiptText className="h-4 w-4" aria-hidden="true" /> Ver cuotas y abonos de préstamos</button>}
                 </div>}
                 {view === 'fines' && <div id="member-report-panel-fines" role="tabpanel" aria-labelledby="member-report-tab-fines" className="space-y-5 p-5 sm:p-7">
-                    <div><h3 className="font-black text-slate-900">Multas por atraso</h3><p className="text-sm text-slate-500">Todas las multas provienen de una obligación. Algunas se pagaron con la cuota; otras quedaron por cobrar cuando se saldó la cuota principal.</p></div>
+                    <h3 className="font-black text-slate-900">Multas por atraso</h3>
                     <div className="grid gap-3 sm:grid-cols-3"><StatCard icon={Scale} label="Multas generadas" value={money(summary.finesRegistered)} detail="Total registrado por atrasos" tone="navy" /><StatCard icon={CheckCircle2} label="Multas pagadas" value={money(summary.finesPaid)} detail="Pago o compensación registrada" tone="green" /><StatCard icon={AlertCircle} label="Por pagar" value={money(summary.concepts.fine.pending)} detail="Multas separadas de su cuota" tone="amber" /></div>
                     <div><h4 className="mb-3 text-sm font-black text-slate-800">Multas separadas al saldar la cuota</h4><div className="space-y-2">{fineCharges.map(charge => {
                         const pending = Math.max(0, Number(charge.amount) - Number(charge.paid_amount || 0));
@@ -233,7 +232,6 @@ export default function MemberReportPanel({ groupId, member, groupConfig, onBack
                         })}
                         {transferredFines.map(transfer => <button key={transfer.id} type="button" onClick={() => setSelectedFine({ kind: 'transfer', transfer, charge: report.charges.find(item => item.id === transfer.charge_id) })} className="flex w-full flex-wrap items-center gap-3 rounded-xl border border-sky-100 bg-sky-50/50 px-4 py-3 text-left text-sm hover:border-sky-300 hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-sky-600"><ArrowDownRight className="h-4 w-4 text-sky-700" aria-hidden="true" /><span className="font-black text-slate-900">{money(transfer.fine_amount)}</span><span className="flex-1 text-slate-600">{date(transfer.applied_at)} · Compensación interna</span><ChevronDown className="h-4 w-4 -rotate-90 text-slate-400" aria-hidden="true" /></button>)}
                     </div></div>}
-                    <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">Las multas aún no registradas como cargo o aplicación no aparecen en esta ficha. Una compensación interna no equivale a dinero nuevo recibido.</p>
                 </div>}
             </section>
         </>}

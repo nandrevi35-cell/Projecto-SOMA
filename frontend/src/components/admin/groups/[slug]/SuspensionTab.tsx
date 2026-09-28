@@ -1037,7 +1037,7 @@ export default function SuspensionTab({
 
     return (
         <div className="animate-in fade-in duration-500 max-w-7xl mx-auto pb-8">
-            {focusedMemberId && selectedMember?.status === 'suspended' && <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Un socio suspendido no recibe cuotas nuevas ni avisos ordinarios. Si mantiene capital de préstamo pendiente, puede recibir un recordatorio semanal. Su historial se conserva.</p>}
+            {focusedMemberId && selectedMember?.status === 'suspended' && <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-950">Suspendido · Sin cuotas nuevas ni avisos ordinarios · Historial conservado</p>}
             {!focusedMemberId && <div className="mb-6">
                 <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
                     <UserMinus className="w-8 h-8 text-rose-600" />
@@ -1248,9 +1248,7 @@ export default function SuspensionTab({
                         <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 flex items-center justify-between gap-4 flex-wrap">
                             <div className="min-w-0">
                                 <p className="text-xs font-black uppercase tracking-widest text-amber-700">Fecha de cierre</p>
-                                <p className="text-[11px] font-semibold text-amber-700/70 mt-0.5 max-w-md">
-                                    Las multas y lo que se congele desde aquí (omitir aportes, condonar interés, liquidar ahorro, consolidar capital) se calculan a esta fecha, no a hoy -- útil si el cierre real del socio fue hace unos días.
-                                </p>
+                                <p className="mt-0.5 text-[11px] font-semibold text-amber-800">Multas y saldos calculados a esta fecha</p>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                                 <input
@@ -1301,11 +1299,6 @@ export default function SuspensionTab({
                                     <Card icon={AlertTriangle} label="Multas Ya Pagadas" value={displaySummary.finesPaid} tone="fine" />
                                 )}
                             </div>
-                            {displaySummary.finesPaid > 0 && (
-                                <p className="text-[11px] font-semibold text-slate-400 mt-2">
-                                    Las multas ya pagadas se muestran aparte -- no forman parte del ahorro reclamable para "Pagar con ahorro".
-                                </p>
-                            )}
                         </div>
 
                         <div className="bg-slate-900 rounded-2xl p-5 flex items-center justify-between gap-4">
