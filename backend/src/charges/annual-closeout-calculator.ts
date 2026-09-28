@@ -1,3 +1,5 @@
+import type { CloseoutInterestBreakdown } from './annual-closeout-interest';
+
 export interface CloseoutMember {
   userId: string;
   fullName: string;
@@ -10,6 +12,7 @@ export interface CloseoutMember {
   agasajoRefund: number;
   agasajoEligible?: number;
   interestGenerated?: number;
+  interestBreakdown?: CloseoutInterestBreakdown;
   loanCount?: number;
   loanCapitalDisbursed?: number;
   finesRegistered?: number;

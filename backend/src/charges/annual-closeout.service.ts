@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ChargesReportsService } from './charges-reports.service';
 import { buildAnnualCloseoutMessage } from './annual-closeout-message';
+import { describeCloseoutInterest } from './annual-closeout-interest';
 import {
   CloseoutMember,
   closeoutBalance,
@@ -164,6 +165,7 @@ export class AnnualCloseoutService {
       item[row.type] = money(Number(row.refundable));
       savingsByMember.set(row.user_id, item);
     }
+    const interestDetails = describeCloseoutInterest(distribution.current);
     return distribution.current.distribution.map((member) => {
       const amounts = savingsByMember.get(member.userId) || {
         fee: 0,
@@ -176,6 +178,7 @@ export class AnnualCloseoutService {
         feeRefund: amounts.fee,
         interestRefund: member.payout,
         interestGenerated: member.interestGenerated,
+        interestBreakdown: interestDetails.get(member.userId),
         interestBeforeSuspension: member.interestBeforeSuspension,
         suspensionWithheld: member.suspensionWithheld,
         suspensionRedistribution: member.suspensionRedistribution,
@@ -491,7 +494,7 @@ export class AnnualCloseoutService {
           year,
           preview.mode,
           JSON.stringify({
-            version: 2,
+            version: 3,
             groupName: group.rows[0]?.name || 'Grupo de ahorro',
             members: preview.members.map(
               ({
@@ -501,6 +504,7 @@ export class AnnualCloseoutService {
                 feeRefund,
                 interestRefund,
                 interestGenerated,
+                interestBreakdown,
                 interestBeforeSuspension,
                 suspensionWithheld,
                 suspensionRedistribution,
@@ -514,6 +518,7 @@ export class AnnualCloseoutService {
                 feeRefund,
                 interestRefund,
                 interestGenerated,
+                interestBreakdown,
                 loanCount: loansByMember.get(userId)?.loanCount || 0,
                 loanCapitalDisbursed:
                   loansByMember.get(userId)?.loanCapitalDisbursed || 0,
