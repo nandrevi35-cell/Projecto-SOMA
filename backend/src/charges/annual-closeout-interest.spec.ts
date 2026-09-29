@@ -72,11 +72,15 @@ describe('closeout interest explanation', () => {
         thresholdPool: 70,
       },
     });
-    expect(message).toContain('Mínimo requerido: $65,00 (65 % de $100,00');
-    expect(message).toContain('Cumpliste:');
-    expect(message).toContain('La diferencia de $70,00');
-    expect(message).toContain('Tu adicional por cumplir: +$70,00');
-    expect(message).toContain('Tu interés final: $100,00 + $70,00 = $170,00');
+    expect(message).toContain('Por tus aportes: $100,00 por cuotas = $100,00');
+    expect(message).toContain(
+      'Cumpliste el 65 %: tus préstamos generaron $65,00 de interés; necesitabas $65,00',
+    );
+    expect(message).toContain(
+      'Extra por cumplir: +$70,00. 1 socio no cumplió; $70,00 se repartieron entre 1 socio que sí cumplió',
+    );
+    expect(message).toContain('Tu interés: $100,00 + $70,00 = $170,00');
+    expect(message).not.toContain('$30,00');
     expect(message).not.toContain('$999,00');
     expect(message).not.toMatch(/suspensión|multas|transferencia/i);
   });
@@ -87,15 +91,15 @@ describe('closeout interest explanation', () => {
       200,
       'b',
     );
-    expect(message).toContain('No alcanzaste el mínimo; faltaron $45,00');
     expect(message).toContain(
-      'Tu asignación: $20,00 de interés propio + $10,00 de bonificación',
+      'No alcanzaste el 65 %: tus préstamos generaron $20,00 de interés; necesitabas $65,00',
     );
     expect(message).toContain(
-      '10 % del promedio del fondo ($200,00 entre 2 socios)',
+      'Tu interés por esta regla: $20,00 generado por tus préstamos + $10,00 de bonificación',
     );
-    expect(message).toContain('Tu interés final: $20,00 + $10,00 = $30,00');
-    expect(message).not.toContain('Tu adicional por cumplir');
+    expect(message).toContain('Tu interés: $20,00 + $10,00 = $30,00');
+    expect(message).not.toContain('Extra por cumplir');
+    expect(message).not.toContain('$70,00 se repartieron');
   });
 
   it('separates the threshold pool from suspension redistribution and reconciles every cent', () => {
@@ -109,10 +113,10 @@ describe('closeout interest explanation', () => {
     expect(a.group.thresholdPool).toBe(70);
     expect(a.group.suspensionPool).toBe(67.5);
     expect(message).toContain(
-      'Tu interés final: $100,01 + $35,00 + $67,50 = $202,51',
+      'Tu interés: $100,01 + $35,00 + $67,50 = $202,51',
     );
     expect(message).toContain(
-      'Socios suspendidos con retención: 1. Se redistribuyeron $67,50 entre quienes siguen activos y cumplieron el 65 %: 1 socio.',
+      'Extra de intereses retenidos a suspendidos: +$67,50. A 1 socio suspendido se le retuvo $67,50',
     );
     for (const m of scenario.distribution) {
       const d = details.get(m.userId)!;
@@ -131,9 +135,9 @@ describe('closeout interest explanation', () => {
       ),
     ).toBe(30001);
     const suspended = example(participants, 300.01, 'b').message;
-    expect(suspended).toContain('Retención del 50 % por suspensión: −$67,50');
+    expect(suspended).toContain('Ajuste por suspensión: −$67,50');
     expect(suspended).toContain(
-      'Tu interés final: $100,00 + $35,00 − $67,50 = $67,50',
+      'Tu interés: $100,00 + $35,00 − $67,50 = $67,50',
     );
   });
 
@@ -143,10 +147,9 @@ describe('closeout interest explanation', () => {
       200,
     );
     expect(details.get('a')!.group.thresholdPool).toBe(0);
-    expect(message).toContain('Ningún socio alcanzó el 65 %');
-    expect(message).toContain('Tu interés final: $100,00 = $100,00');
-    expect(message).not.toContain('Reparto adicional');
-    expect(message).not.toContain('Tu asignación:');
+    expect(message).toContain('Ningún socio cumplió el 65 %');
+    expect(message).toContain('Tu interés: $100,00 = $100,00');
+    expect(message).not.toContain('Extra por cumplir');
   });
 
   it('explains proportional fallback when proposed bonuses would reduce qualifying shares', () => {
@@ -155,10 +158,10 @@ describe('closeout interest explanation', () => {
       100,
     );
     expect(message).toContain(
-      'El fondo no alcanzaba para cubrir las bonificaciones',
+      'El fondo no alcanzaba para pagar las bonificaciones',
     );
-    expect(message).not.toContain('Tu adicional por cumplir');
-    expect(message).toContain('Tu interés final: $99,01 = $99,01');
+    expect(message).not.toContain('Extra por cumplir');
+    expect(message).toContain('Tu interés: $99,01 = $99,01');
   });
 
   it('retains the historical agasajo contribution even when agasajo will not be returned', () => {
@@ -175,8 +178,9 @@ describe('closeout interest explanation', () => {
       attributedInterest: 60,
       personalThreshold: 39,
     });
-    expect(message).toContain('Por agasajo: aportaste $100,00 de $100,00');
-    expect(message).toContain('Interés base por tus aportes: $60,00');
+    expect(message).toContain(
+      'Por tus aportes: $30,00 por cuotas + $30,00 por agasajo = $60,00',
+    );
   });
 
   it('does not invent a 65% failure for a member without attributed interest', () => {
