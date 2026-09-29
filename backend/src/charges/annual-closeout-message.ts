@@ -97,7 +97,9 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
           `Préstamos recibidos: ${member.loanCount} · ${format(member.loanCapitalDisbursed || 0)}`,
         ]
       : []),
-    ...(hasAmount(member.interestGenerated)
+    ...(hasAmount(member.interestGenerated) &&
+    (!member.interestBreakdown ||
+      member.interestBreakdown.attributedInterest <= 0)
       ? [
           `Intereses pagados por tus préstamos: ${format(member.interestGenerated!)}`,
         ]
@@ -152,75 +154,49 @@ function interestExplanation(member: CloseoutMember): string[] {
   // a historical explanation from today's rules or balances.
   if (!detail || detail.attributedInterest <= 0) return [];
   const group = detail.group;
+  const contributionShares = [
+    ...(hasAmount(detail.feeInterest)
+      ? [`${format(detail.feeInterest)} por cuotas`]
+      : []),
+    ...(hasAmount(detail.agasajoInterest)
+      ? [`${format(detail.agasajoInterest)} por agasajo`]
+      : []),
+  ];
   const lines = [
     '',
-    '*De dónde sale tu interés*',
-    `Fondo de interés del grupo: ${format(group.fund)}.`,
-    ...(hasAmount(detail.feeContributions)
-      ? [
-          `Por cuotas: aportaste ${format(detail.feeContributions)} de ${format(group.feeContributions)}; te corresponden ${format(detail.feeInterest)} del fondo de cuotas de ${format(group.feeFund)}.`,
-        ]
-      : []),
-    ...(hasAmount(detail.agasajoContributions)
-      ? [
-          `Por agasajo: aportaste ${format(detail.agasajoContributions)} de ${format(group.agasajoContributions)}; te corresponden ${format(detail.agasajoInterest)} del fondo de agasajo de ${format(group.agasajoFund)}.`,
-        ]
-      : []),
-    `Interés base por tus aportes: ${format(detail.attributedInterest)}.`,
-    '',
-    '*Tu cumplimiento del 65 %*',
-    `Mínimo requerido: ${format(detail.personalThreshold)} (65 % de ${format(detail.attributedInterest)}, redondeado al centavo superior).`,
-    `Interés de tus préstamos considerado: ${format(detail.ownInterest)}.`,
+    '*Así se calcula tu interés*',
+    `Por tus aportes: ${contributionShares.join(' + ')} = ${format(detail.attributedInterest)}.`,
     detail.reachesThreshold
-      ? 'Cumpliste: el interés pagado por tus préstamos alcanzó el mínimo requerido.'
-      : `No alcanzaste el mínimo; faltaron ${format(detail.personalThreshold - detail.ownInterest)}.`,
+      ? `Cumpliste el 65 %: tus préstamos generaron ${format(detail.ownInterest)} de interés; necesitabas ${format(detail.personalThreshold)}.`
+      : `No alcanzaste el 65 %: tus préstamos generaron ${format(detail.ownInterest)} de interés; necesitabas ${format(detail.personalThreshold)}.`,
   ];
 
   if (detail.calculationMode === 'standard') {
-    if (group.nonQualifierCount > 0 && hasAmount(group.thresholdPool)) {
+    if (detail.reachesThreshold && hasAmount(detail.thresholdExtra)) {
       lines.push(
-        '',
-        '*Reparto adicional por el 65 %*',
-        `Socios que no alcanzaron el mínimo: ${group.nonQualifierCount}.`,
-        `Su interés base sumaba ${format(group.nonQualifierBase)}. Al aplicar sus intereses propios y bonificaciones, su asignación quedó en ${format(group.nonQualifierAward)}.`,
-        `La diferencia de ${format(group.thresholdPool)} se repartió por igual entre quienes cumplieron: ${socios(group.qualifierCount)}.`,
-        ...(hasAmount(detail.thresholdExtra)
-          ? [`Tu adicional por cumplir: +${format(detail.thresholdExtra)}.`]
-          : []),
+        `Extra por cumplir: +${format(detail.thresholdExtra)}. ${socios(group.nonQualifierCount)} ${group.nonQualifierCount === 1 ? 'no cumplió' : 'no cumplieron'}; ${format(group.thresholdPool)} se repartieron entre ${socios(group.qualifierCount)} ${group.qualifierCount === 1 ? 'que sí cumplió' : 'que sí cumplieron'}.`,
       );
-    }
-    if (!detail.reachesThreshold) {
+    } else if (!detail.reachesThreshold) {
       lines.push(
-        `Tu asignación: ${format(detail.ownInterest)} de interés propio + ${format(detail.bonus)} de bonificación.`,
-        ...(hasAmount(detail.bonus)
-          ? [
-              `Bonificación: 10 % del promedio del fondo (${format(group.fund)} entre ${socios(group.memberCount)}).`,
-            ]
-          : []),
+        `Tu interés por esta regla: ${format(detail.ownInterest)} generado por tus préstamos${hasAmount(detail.bonus) ? ` + ${format(detail.bonus)} de bonificación (10 % del promedio del fondo)` : ''}.`,
       );
     }
   } else if (detail.calculationMode === 'proportional-fallback') {
     lines.push(
       group.qualifierCount === 0
-        ? 'Ningún socio alcanzó el 65 %; se mantuvo el reparto proporcional a los aportes.'
-        : 'El fondo no alcanzaba para cubrir las bonificaciones sin reducir la base de quienes cumplieron; se mantuvo el reparto proporcional a los aportes.',
+        ? 'Ningún socio cumplió el 65 %; el interés se repartió según los aportes.'
+        : 'El fondo no alcanzaba para pagar las bonificaciones; el interés se repartió según los aportes.',
     );
   }
 
   if (hasAmount(member.suspensionWithheld)) {
     lines.push(
-      '',
-      '*Ajuste por suspensión*',
-      `Interés antes del ajuste: ${format(member.interestBeforeSuspension!)}.`,
-      `Retención del 50 % por suspensión: −${format(member.suspensionWithheld!)}.`,
+      `Ajuste por suspensión: −${format(member.suspensionWithheld!)} (50 % del interés asignado antes de este ajuste).`,
     );
   }
   if (hasAmount(member.suspensionRedistribution)) {
     lines.push(
-      '',
-      '*Adicional por intereses retenidos*',
-      `Socios suspendidos con retención: ${group.suspendedCount}. Se redistribuyeron ${format(group.suspensionPool)} entre quienes siguen activos y cumplieron el 65 %: ${socios(group.suspensionRecipientCount)}.`,
-      `Por estar activo y cumplir, recibes: +${format(member.suspensionRedistribution!)}.`,
+      `Extra de intereses retenidos a suspendidos: +${format(member.suspensionRedistribution!)}. A ${socios(group.suspendedCount)} ${group.suspendedCount === 1 ? 'suspendido se le retuvo' : 'suspendidos se les retuvieron'} ${format(group.suspensionPool)}, repartidos entre ${socios(group.suspensionRecipientCount)} ${group.suspensionRecipientCount === 1 ? 'activo que cumplió' : 'activos que cumplieron'}.`,
     );
   }
 
@@ -238,8 +214,7 @@ function interestExplanation(member: CloseoutMember): string[] {
   if (hasAmount(member.suspensionRedistribution))
     base.push(`+ ${format(member.suspensionRedistribution!)}`);
   lines.push(
-    '',
-    `*Tu interés final: ${base.join(' ')} = ${format(member.interestRefund)}*`,
+    `*Tu interés: ${base.join(' ')} = ${format(member.interestRefund)}*`,
   );
   return lines;
 }
