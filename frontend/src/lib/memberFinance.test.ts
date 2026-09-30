@@ -143,3 +143,12 @@ describe('formato', () => {
     expect(fmtMoney2(5)).toBe('$5.00');
   });
 });
+
+describe('preserved charge rules in member reports', () => {
+  it('keeps the original fine after changing the group rules', () => {
+    const original = { ...raw[2], rules_config: groupConfig };
+    const changed = { fees: { enabled: false, fineType: 'fixed', fineAmount: 99 } };
+    expect(enrichAll([original], changed, now)[0].fine).toBe(2);
+    expect(enrichAll([{ ...original, rules_config: {} }], changed, now)[0].fine).toBe(0);
+  });
+});

@@ -276,12 +276,13 @@ export class GroupsService {
         return { enabled: config.enabled, dailyCap: config.daily_cap, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '2208010824' };
     }
 
-    async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; destinationAccount?: string }) {
+    async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; destinationAccount?: string }, actorId?: string) {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Grupo no encontrado');
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId || '']);
             await client.query(
                 `INSERT INTO auto_payment_config (group_id, enabled, daily_cap) VALUES ($1, $2, $3)
                  ON CONFLICT (group_id) DO UPDATE SET enabled = EXCLUDED.enabled, daily_cap = EXCLUDED.daily_cap, updated_at = NOW()`,
@@ -300,7 +301,7 @@ export class GroupsService {
         }
     }
 
-    async updateGroupConfig(slugOrId: string, config: any) {
+    async updateGroupConfig(slugOrId: string, config: any, actorId?: string) {
         if (!slugOrId) throw new BadRequestException('ID de grupo requerido');
         validateGroupConfig(config);
 
@@ -312,16 +313,32 @@ export class GroupsService {
             groupId = groupRes.rows[0].id;
         }
 
+        const client = await this.db.getClient();
         try {
-            await this.db.query(
+            await client.query('BEGIN');
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId || '']);
+            await client.query(
                 `UPDATE savings_groups SET modules_config = ($1::jsonb - 'receipts') || jsonb_build_object('receipts', COALESCE(modules_config->'receipts', '{}'::jsonb)) WHERE id = $2`,
                 [config, groupId]
             );
+            await client.query('COMMIT');
             return { success: true };
         } catch (error) {
-            console.error('Error updating group config:', error);
-            throw new BadRequestException('Error al actualizar configuración');
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
         }
+    }
+
+    async getConfigurationHistory(slugOrId: string) {
+        const group = await this.getGroup(slugOrId);
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        const result = await this.db.query(
+            `SELECT h.*, concat_ws(' ', u.second_name, u.second_last_name) || ' - ' || concat_ws(' ', u.first_name, u.middle_name) AS actor_name
+             FROM group_configuration_history h LEFT JOIN users u ON u.id = h.actor_id
+             WHERE h.group_id = $1 ORDER BY h.changed_at DESC, h.id DESC LIMIT 100`, [group.id]);
+        return result.rows;
     }
 
     async assignFamilyHead(slugOrId: string, userId: string, headId: string | null) {

@@ -6,6 +6,7 @@ import AdminSidebar from '@/components/admin/Sidebar';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import AddMembersModal from '@/components/admin/AddMembersModal';
 import ModuleConfigModal from '@/components/admin/ModuleConfigModal';
+import { useState } from 'react';
 import UnifiedConfigModal from '@/components/admin/UnifiedConfigModal'; // New Import
 import OverviewTab from '@/components/admin/groups/[slug]/OverviewTab';
 import MemberReportPanel from '@/components/admin/groups/[slug]/MemberReportPanel';
@@ -22,6 +23,7 @@ import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
 
 export default function GroupDetailPage() {
+    const [initialConfigModule, setInitialConfigModule] = useState('fees');
     const {
         // State
         group, loading, collapsed, setCollapsed,
@@ -135,7 +137,7 @@ export default function GroupDetailPage() {
     const profileMemberId = searchParams.get('profile');
     const profileMember = group.members.find(member => member.id === profileMemberId);
     const showCash = activeTab === 'pagos' || activeTab === 'notificaciones';
-    const notificationsEnabled = enabledModules.includes('fees');
+    const notificationsEnabled = true;
     const groupPath = `/admin/groups/${params.slug}`;
     const detailTab = activeTab === 'notificaciones' ? 'pagos' : activeTab;
     const detailReturnPath = `${groupPath}?tab=${detailTab}`;
@@ -210,7 +212,7 @@ export default function GroupDetailPage() {
                             groupSlug={group.slug}
                             onRefresh={fetchGroupDetails}
                             groupConfig={groupConfig}
-                            setSelectedModuleKey={setSelectedModuleKey}
+                            setSelectedModuleKey={setInitialConfigModule}
                             setShowUnifiedConfig={setShowUnifiedConfig}
                         />
                         {notificationsEnabled && renderNotificationSettings()}
@@ -297,6 +299,7 @@ export default function GroupDetailPage() {
             {showUnifiedConfig && (
                 <UnifiedConfigModal
                     isOpen={showUnifiedConfig}
+                    initialModule={initialConfigModule}
                     onClose={() => setShowUnifiedConfig(false)}
                     groupConfig={groupConfig}
                     onSave={async (updatedConfig) => {

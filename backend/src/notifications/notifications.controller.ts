@@ -1,8 +1,10 @@
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Controller, Get, Post, Put, Body, Param, Query } from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
 import { NotificationAutomationService } from './notification-automation.service';
 import { Roles } from '../common/decorators/roles.decorator';
-import { SendNotificationsDto, RunAutomationDto, PreviewAutomationDto } from './dto/notifications.dto';
+import { SendNotificationsDto, RunAutomationDto, PreviewAutomationDto, UpdateAutomationDto } from './dto/notifications.dto';
 import { getMessageCatalogPreviews } from '../messaging/message-previews';
 
 @Controller('groups/:groupId/notifications')
@@ -48,8 +50,8 @@ export class NotificationsController {
 
     @Roles('admin')
     @Put('automation')
-    updateAutomationConfig(@Param('groupId') groupId: string, @Body() body: any) {
-        return this.automationService.updateConfig(groupId, body);
+    updateAutomationConfig(@Param('groupId') groupId: string, @Body() body: UpdateAutomationDto, @CurrentUser() user: AuthUser) {
+        return this.automationService.updateConfig(groupId, body, user.sub);
     }
 
     @Roles('admin')

@@ -7,6 +7,7 @@ import SomaSelect from '@/components/ui/SomaSelect';
 
 interface UnifiedConfigModalProps {
     isOpen: boolean;
+    initialModule?: string;
     onClose: () => void;
     groupConfig: any;
     onSave: (updatedConfig: any) => void;
@@ -19,7 +20,7 @@ const TAB_ICONS: Record<string, any> = {
     adminFee: Settings2
 };
 
-export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSave, saving }: UnifiedConfigModalProps) {
+export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSave, saving, initialModule = 'fees' }: UnifiedConfigModalProps) {
     // Todos los módulos del grupo se configuran desde este único modal (antes
     // Préstamos y Actividad Extra usaban el ModuleConfigModal por separado).
     const FINANCIAL_MODULE_KEYS = ['fees', 'agasajo', 'loans', 'adminFee', 'extraActivity'];
@@ -98,8 +99,9 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
     useEffect(() => {
         if (isOpen) {
             setLocalConfig(groupConfig || {});
+            setActiveTab(initialModule);
         }
-    }, [groupConfig, isOpen]);
+    }, [groupConfig, isOpen, initialModule]);
 
     if (!isOpen) return null;
 

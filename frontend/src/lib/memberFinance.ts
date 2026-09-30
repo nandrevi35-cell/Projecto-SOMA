@@ -24,6 +24,7 @@ export type ChargeType =
 export type LiveStatus = 'paid' | 'partial' | 'overdue' | 'pending';
 
 export interface RawCharge {
+    rules_config?: Record<string, any>;
     id: string;
     type: ChargeType | string;
     amount: string | number;
@@ -113,7 +114,7 @@ export function enrichCharge(c: RawCharge, groupConfig: any, currentTime: Date):
         const due = new Date(c.due_date);
         daysOverdue = calculateDaysOverdue(due, currentTime);
         if (checkOverdue(c as any, currentTime)) {
-            fine = round2(calculateFine(pendingBase, due, String(c.type), groupConfig, currentTime));
+            fine = round2(calculateFine(pendingBase, due, String(c.type), c.rules_config ?? groupConfig, currentTime));
         }
     }
 

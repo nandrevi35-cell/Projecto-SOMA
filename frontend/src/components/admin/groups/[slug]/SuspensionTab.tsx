@@ -159,7 +159,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                 }
 
                 if (isOverdue) {
-                    const fine = calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
+                    const fine = calculateFine(fineBase, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                     if (fine > 0) {
                         result.fines.pending += fine;
                         result.fines.pendingCount += 1;
@@ -190,7 +190,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
                 }
 
                 if (!f.interest_waived && isOverdue) {
-                    const fine = calculateFine(remainingBase, new Date(f.due_date), f.type, groupConfig, currentTime);
+                    const fine = calculateFine(remainingBase, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                     if (fine > 0) {
                         result.fines.pending += fine;
                         result.fines.pendingCount += 1;
@@ -211,7 +211,7 @@ function computeMemberSuspension(member: Member, fees: Fee[], loans: any[], grou
             }
 
             if (isOverdue && f.type !== 'adminFee') {
-                const fine = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
+                const fine = calculateFine(amount, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                 if (fine > 0) {
                     result.fines.pending += fine;
                     result.fines.pendingCount += 1;
@@ -292,7 +292,7 @@ function buildItemModalCharges(type: 'fee' | 'agasajo' | 'adminFee', people: Mem
         // checkOverdue (no una comparación de fecha a mano) excluye adminFee/fine --
         // Administrativo nunca genera multa, mismo criterio que computeMemberSuspension.
         const fine = checkOverdue(f, currentTime)
-            ? calculateFine(Number(f.amount) - trueBasePaid, new Date(f.due_date), f.type, groupConfig, currentTime)
+            ? calculateFine(Number(f.amount) - trueBasePaid, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime)
             : 0;
         const row: ItemModalCharge = {
             id: f.id, period: f.period, due_date: f.due_date, amount: Number(f.amount),
@@ -648,7 +648,7 @@ function buildPayableCharges(people: Member[], fees: Fee[], loans: any[], groupC
                     fineBase = Number(associatedLoan.amount) * (Number(associatedLoan.interest_rate) / 100);
                 }
             }
-            fine = calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
+            fine = calculateFine(fineBase, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
         }
         // Una multa congelada (ver ChargesService.deletePendingFeesForMember) tiene un
         // period sintético "AAAA-MM-multa-<tipo>" para no chocar con la restricción

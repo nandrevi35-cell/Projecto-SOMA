@@ -78,11 +78,7 @@ export class ChargesService {
                     INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, created_at)
                     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
                     ON CONFLICT (group_id, user_id, period, type) 
-                    DO UPDATE SET 
-                        amount = EXCLUDED.amount, 
-                        due_date = EXCLUDED.due_date,
-                        updated_at = NOW()
-                    WHERE charges.status = 'pending'
+                    DO NOTHING
                     RETURNING *;
                 `;
                 const res = await client.query(query, [
@@ -915,7 +911,7 @@ export class ChargesService {
             // sobre el mismo charge no se pisen al sumar paid_amount.
             // Se traen todos los campos necesarios para el cálculo de multa.
             const chargeRes = await client.query(
-                `SELECT group_id, amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
+                `SELECT rules_config, group_id, amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
                  FROM charges WHERE id = $1 FOR UPDATE`,
                 [item.id],
             );
@@ -1184,7 +1180,7 @@ export class ChargesService {
             [groupId],
         );
         const groupConfig = groupRes.rows[0]?.modules_config || {};
-        const fineConfig = getFineConfig(charge.type, groupConfig);
+        const fineConfig = getFineConfig(charge.type, charge.rules_config ?? groupConfig);
         if ((fineConfig.fineType || 'none') === 'none') return null;
 
         let loan: { amount: number | string; interest_rate: number | string } | null = null;

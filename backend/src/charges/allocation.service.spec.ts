@@ -452,3 +452,17 @@ describe('AllocationService.buildAllocationFromExplicitAmounts', () => {
         expect(result.allocations).toEqual([]);
     });
 });
+
+ describe('AllocationService preserved fine rules', () => {
+    it('covers the original fine even after the group changes or disables the module', async () => {
+        const db = makeDb([{ ...charge({ due_date: '2026-07-01' }), rules_config: { fees: { fineType: 'fixed', fineAmount: 3 } } }], { fees: { enabled: false, fineType: 'fixed', fineAmount: 99 } });
+        const result = await new AllocationService(db).buildAllocation('user-1', 'group-1', 23, NOW);
+        expect(result.allocations).toEqual([{ chargeId: 'charge-1', amount: 23, fine: 3 }]);
+        expect(result.leftoverAmount).toBe(0);
+    });
+    it('keeps an empty snapshot free of fines after new rules are configured', async () => {
+        const db = makeDb([{ ...charge({ due_date: '2026-07-01' }), rules_config: {} }], { fees: { fineType: 'fixed', fineAmount: 99 } });
+        const result = await new AllocationService(db).buildAllocation('user-1', 'group-1', 20, NOW);
+        expect(result.allocations).toEqual([{ chargeId: 'charge-1', amount: 20, fine: 0 }]);
+    });
+ });

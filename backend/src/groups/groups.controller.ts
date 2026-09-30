@@ -74,15 +74,21 @@ export class GroupsController {
 
     @Roles('admin')
     @Post(':id/receipt-automation')
-    updateReceiptAutomation(@Param('id') id: string, @Body() body: ReceiptAutomationDto) {
-        return this.groupsService.updateReceiptAutomation(id, body);
+    updateReceiptAutomation(@Param('id') id: string, @Body() body: ReceiptAutomationDto, @CurrentUser() user: AuthUser) {
+        return this.groupsService.updateReceiptAutomation(id, body, user.sub);
+    }
+
+    @Roles('admin')
+    @Get(':id/config-history')
+    getConfigHistory(@Param('id') id: string) {
+        return this.groupsService.getConfigurationHistory(id);
     }
 
     // El servicio valida los importes, días, periodicidad y tipos de multa del JSONB.
     @Roles('admin')
     @Post(':id/config')
-    updateConfig(@Param('id') id: string, @Body() body: Record<string, unknown>) {
-        return this.groupsService.updateGroupConfig(id, body);
+    updateConfig(@Param('id') id: string, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthUser) {
+        return this.groupsService.updateGroupConfig(id, body, user.sub);
     }
 
     @Roles('admin')

@@ -14,5 +14,5 @@ export interface ExtraActivity {
     investmentCost: number;
     assignments: ActivityAssignment[];
     createdAt: Date;
-    status: 'active' | 'completed';
+    status: 'active' | 'completed' | 'archived';
 }

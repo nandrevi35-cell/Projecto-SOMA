@@ -1,5 +1,5 @@
 import React from 'react';
-import { PartyPopper, XCircle, CheckCircle2, Calendar, Pencil, Trash2, History as HistoryIcon } from 'lucide-react';
+import { PartyPopper, XCircle, CheckCircle2, Calendar, Pencil, Archive, History as HistoryIcon } from 'lucide-react';
 import { ExtraActivity } from './annual/activityTypes';
 
 interface ActivityHistoryModalProps {
@@ -42,7 +42,7 @@ export default function ActivityHistoryModal({ isOpen, onClose, activities, onEd
                         </div>
                         <div className="flex items-center gap-2">
                             <span className={`px-3 py-1 rounded-full text-xs font-black ${isActive ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
-                                {isActive ? 'ACTIVA' : 'COMPLETADA'}
+                                {isActive ? 'ACTIVA' : activity.status === 'archived' ? 'ARCHIVADA' : 'COMPLETADA'}
                             </span>
                             {isActive && (
                                 <button
@@ -54,11 +54,12 @@ export default function ActivityHistoryModal({ isOpen, onClose, activities, onEd
                                 </button>
                             )}
                             <button
+                                disabled={activity.status === 'archived'}
                                 onClick={() => onDelete({ id: activity.id, name: activity.name })}
                                 className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
-                                title="Eliminar"
+                                title="Archivar"
                             >
-                                <Trash2 className="w-4 h-4" />
+                                <Archive className="w-4 h-4" />
                             </button>
                         </div>
                     </div>

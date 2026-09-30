@@ -94,7 +94,7 @@ export default function CreateActivityModal({
     const profit = totalRevenue - investmentVal;
     const maxCapital = isEditing ? capitalDisponible + (editingActivity?.investmentCost || 0) : capitalDisponible;
     const exceedsCapital = investmentVal > maxCapital && maxCapital > 0;
-    const canProceed = !!name.trim() && parseInt(paymentDeadlineDay) > 0 && parseInt(paymentDeadlineDay) <= 30 && assignments.length > 0 && assignments.every(a => a.quantity > 0 && a.pricePerUnit > 0) && !exceedsCapital;
+    const canProceed = !!name.trim() && parseInt(paymentDeadlineDay) > 0 && parseInt(paymentDeadlineDay) <= 31 && assignments.length > 0 && assignments.every(a => a.quantity > 0 && a.pricePerUnit > 0) && !exceedsCapital;
 
     const handleCreate = () => {
         onCreate({ name: name.trim(), unitLabel, termMonths: parseInt(termMonths) || 1, paymentDeadlineDay: parseInt(paymentDeadlineDay), investmentCost: parseFloat(investmentCost) || 0, assignments });
@@ -121,7 +121,7 @@ export default function CreateActivityModal({
                                 <div className="p-2 bg-emerald-50 rounded-lg"><PartyPopper className="w-6 h-6 text-emerald-600" /></div>
                                 {isEditing ? 'Editar Actividad' : 'Nueva Actividad'}
                             </h3>
-                            <p className="text-sm text-slate-500 font-medium mt-1 ml-1">{isEditing ? 'Modifica la configuración y participantes' : 'Configura la actividad y asigna miembros'}</p>
+                            <p className="text-sm text-slate-500 font-medium mt-1 ml-1">{isEditing ? 'Editar nombre y etiqueta' : 'Configura la actividad y asigna miembros'}</p>
                         </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -168,7 +168,7 @@ export default function CreateActivityModal({
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block">Plazo de Pago</label>
                                     <div className="relative">
                                         <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                                        <input type="number" value={termMonths} onChange={e => setTermMonths(e.target.value)} min="1" max="24"
+                                        <input disabled={isEditing} type="number" value={termMonths} onChange={e => setTermMonths(e.target.value)} min="1" max="24"
                                             className="w-full pl-10 pr-16 py-3 bg-white border-2 border-slate-200 rounded-xl text-base font-bold text-slate-800 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">meses</span>
                                     </div>
@@ -176,7 +176,7 @@ export default function CreateActivityModal({
                                 <div>
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block">Día Límite</label>
                                     <div className="relative">
-                                        <input type="number" value={paymentDeadlineDay} onChange={e => setPaymentDeadlineDay(e.target.value)} min="1" max="30"
+                                        <input disabled={isEditing} type="number" value={paymentDeadlineDay} onChange={e => setPaymentDeadlineDay(e.target.value)} min="1" max="31"
                                             className="w-full px-4 py-3 bg-white border-2 border-slate-200 rounded-xl text-base font-bold text-slate-800 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">del mes</span>
                                     </div>
@@ -185,7 +185,7 @@ export default function CreateActivityModal({
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block">Inversión ($)</label>
                                     <div className="relative">
                                         <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                                        <input type="number" value={investmentCost} onChange={e => setInvestmentCost(e.target.value)} placeholder="0.00" step="0.01"
+                                        <input disabled={isEditing} type="number" value={investmentCost} onChange={e => setInvestmentCost(e.target.value)} placeholder="0.00" step="0.01"
                                             className={`w-full pl-9 pr-4 py-3 bg-white border-2 rounded-xl text-base font-bold text-slate-800 focus:outline-none focus:ring-4 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${exceedsCapital ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/10' : 'border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/10'}`} />
                                     </div>
                                     {exceedsCapital && (
@@ -211,19 +211,19 @@ export default function CreateActivityModal({
                                 <div className="flex gap-2 items-end">
                                     <div className="flex-1">
                                         <label className="text-[9px] font-bold text-slate-400 uppercase mb-1 block">Cantidad ({unitLabel})</label>
-                                        <input type="number" value={bulkQuantity} onChange={e => setBulkQuantity(e.target.value)} placeholder="Ej: 2" min="0" step="0.5"
+                                        <input disabled={isEditing} type="number" value={bulkQuantity} onChange={e => setBulkQuantity(e.target.value)} placeholder="Ej: 2" min="0" step="0.5"
                                             className="w-full px-3 py-2.5 bg-white border-2 border-slate-200 rounded-xl text-base font-bold text-slate-800 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                                     </div>
-                                    <button onClick={applyBulkQuantity} disabled={!bulkQuantity || assignments.length === 0}
+                                    <button onClick={applyBulkQuantity} disabled={isEditing || !bulkQuantity || assignments.length === 0}
                                         className="px-5 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-black hover:bg-black transition-all disabled:opacity-30 disabled:cursor-not-allowed whitespace-nowrap shadow-sm hover:shadow-md active:scale-95">Aplicar</button>
                                 </div>
                                 <div className="flex gap-2 items-end">
                                     <div className="flex-1">
                                         <label className="text-[9px] font-bold text-slate-400 uppercase mb-1 block">Precio por Unidad ($)</label>
-                                        <input type="number" value={bulkPrice} onChange={e => setBulkPrice(e.target.value)} placeholder="Ej: 2.50" min="0" step="0.01"
+                                        <input disabled={isEditing} type="number" value={bulkPrice} onChange={e => setBulkPrice(e.target.value)} placeholder="Ej: 2.50" min="0" step="0.01"
                                             className="w-full px-3 py-2.5 bg-white border-2 border-slate-200 rounded-xl text-base font-bold text-slate-800 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                                     </div>
-                                    <button onClick={applyBulkPrice} disabled={!bulkPrice || assignments.length === 0}
+                                    <button onClick={applyBulkPrice} disabled={isEditing || !bulkPrice || assignments.length === 0}
                                         className="px-5 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-black hover:bg-black transition-all disabled:opacity-30 disabled:cursor-not-allowed whitespace-nowrap shadow-sm hover:shadow-md active:scale-95">Aplicar</button>
                                 </div>
                             </div>
@@ -243,7 +243,7 @@ export default function CreateActivityModal({
                                     <thead className="sticky top-0 z-10">
                                         <tr className="bg-slate-50/50 border-y border-slate-100">
                                             <th className="py-4 px-6 w-14">
-                                                <button onClick={toggleAll} className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${allSelected ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-emerald-400'}`}>
+                                                <button disabled={isEditing} onClick={toggleAll} className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${allSelected ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-emerald-400'}`}>
                                                     {allSelected && <CheckCircle2 className="w-4 h-4 text-white" />}
                                                 </button>
                                             </th>
@@ -261,7 +261,7 @@ export default function CreateActivityModal({
                                             return (
                                                 <tr key={member.id} className={`hover:bg-slate-50/80 transition-all cursor-default group ${sel ? 'bg-emerald-50/30' : ''}`}>
                                                     <td className="py-4 px-6">
-                                                        <button onClick={() => toggleMember(member.id)} className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${sel ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-emerald-400'}`}>
+                                                        <button disabled={isEditing} onClick={() => toggleMember(member.id)} className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${sel ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-emerald-400'}`}>
                                                             {sel && <CheckCircle2 className="w-4 h-4 text-white" />}
                                                         </button>
                                                     </td>
@@ -275,13 +275,13 @@ export default function CreateActivityModal({
                                                     </td>
                                                     <td className="py-4 px-6 text-center">
                                                         {sel ? (
-                                                            <input type="number" value={a?.quantity || ''} onChange={e => updateAssignment(member.id, 'quantity', parseFloat(e.target.value) || 0)} min="0" step="0.5"
+                                                            <input disabled={isEditing} type="number" value={a?.quantity || ''} onChange={e => updateAssignment(member.id, 'quantity', parseFloat(e.target.value) || 0)} min="0" step="0.5"
                                                                 className="w-20 mx-auto px-3 py-2 bg-white border-2 border-slate-200 rounded-xl text-base font-bold text-slate-800 text-center focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                                                         ) : <span className="text-slate-200">—</span>}
                                                     </td>
                                                     <td className="py-4 px-6 text-center">
                                                         {sel ? (
-                                                            <input type="number" value={a?.pricePerUnit || ''} onChange={e => updateAssignment(member.id, 'pricePerUnit', parseFloat(e.target.value) || 0)} min="0" step="0.01" placeholder="0.00"
+                                                            <input disabled={isEditing} type="number" value={a?.pricePerUnit || ''} onChange={e => updateAssignment(member.id, 'pricePerUnit', parseFloat(e.target.value) || 0)} min="0" step="0.01" placeholder="0.00"
                                                                 className="w-20 mx-auto px-3 py-2 bg-white border-2 border-slate-200 rounded-xl text-base font-bold text-slate-800 text-center focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                                                         ) : <span className="text-slate-200">—</span>}
                                                     </td>

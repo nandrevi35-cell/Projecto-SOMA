@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PartyPopper, Plus, History as HistoryIcon } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
@@ -98,6 +99,7 @@ export default function ActividadAnnualModal({
                 body: JSON.stringify({ groupId, ...data, simulatedDate: currentTime.toISOString() }),
             });
             if (res.ok) { await refreshAll(); setShowCreate(false); }
+            else { const error = await res.json(); toast.error(error.error || error.message || 'No se pudo crear la actividad'); }
         } catch (e) { console.error('Error creating activity:', e); }
         finally { setSaving(false); }
     };
@@ -112,6 +114,7 @@ export default function ActividadAnnualModal({
                 body: JSON.stringify({ groupId, ...data, simulatedDate: currentTime.toISOString() }),
             });
             if (res.ok) { await refreshAll(); setEditingActivity(null); }
+            else { const error = await res.json(); toast.error(error.error || error.message || 'No se pudo actualizar la actividad'); }
         } catch (e) { console.error('Error updating activity:', e); }
         finally { setSaving(false); }
     };
@@ -132,6 +135,7 @@ export default function ActividadAnnualModal({
                 <HistoryIcon className="w-4 h-4 text-slate-400" /> Historial
             </button>
             <button
+                disabled={!groupConfig.extraActivity?.enabled}
                 onClick={() => setShowCreate(true)}
                 className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-4 py-2 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95"
             >
@@ -189,9 +193,9 @@ export default function ActividadAnnualModal({
                     isOpen={true}
                     onClose={() => setActivityToDelete(null)}
                     onConfirm={() => handleDeleteActivity(activityToDelete.id)}
-                    title="Eliminar Actividad"
-                    message={`¿Estás seguro de eliminar "${activityToDelete.name}"? Se eliminarán todos los cobros pendientes asociados.`}
-                    confirmText="Eliminar"
+                    title="Archivar actividad"
+                    message={`¿Archivar "${activityToDelete.name}"? Sus cargos, pagos e historial se conservarán.`}
+                    confirmText="Archivar"
                     cancelText="Cancelar"
                     type="danger"
                 />

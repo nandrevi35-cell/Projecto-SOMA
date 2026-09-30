@@ -142,7 +142,7 @@ export class ChargesSuspensionService {
                     let fine = 0;
                     if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
-                        const fineConfig = getFineConfig(c.type, groupConfig);
+                        const fineConfig = getFineConfig(c.type, c.rules_config ?? groupConfig);
                         // Fórmula única: ver fine-utils.ts computeFineBase
                         const fineBase = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
                         fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
@@ -349,7 +349,7 @@ export class ChargesSuspensionService {
                     if (!checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now)) continue;
                     const remainingBase = roundCents(parseFloat(charge.amount) - (parseFloat(charge.paid_amount || 0) - parseFloat(charge.fine_amount || 0)));
                     const days = calculateDaysOverdue(new Date(charge.due_date), now);
-                    const fineConfig = getFineConfig(charge.type, groupConfig);
+                    const fineConfig = getFineConfig(charge.type, charge.rules_config ?? groupConfig);
                     const fine = roundCents(calculateFineFromDays(remainingBase, days, fineConfig));
                     if (fine <= 0) continue;
 
@@ -482,13 +482,13 @@ export class ChargesSuspensionService {
         }
         for (const charge of snapshot.charges) {
             await client.query(
-                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived, rules_config)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
                 [
                     charge.id, charge.group_id, charge.user_id, charge.type, charge.amount, charge.due_date,
                     charge.period, charge.status, charge.paid_at, charge.paid_amount, charge.fine_amount,
                     charge.notes, charge.created_at, charge.updated_at, charge.voucher_url, charge.loan_id,
-                    charge.interest_waived,
+                    charge.interest_waived, charge.rules_config ?? null,
                 ]
             );
         }
@@ -557,13 +557,13 @@ export class ChargesSuspensionService {
         await client.query('DELETE FROM charges WHERE id = $1', [snapshot.insertedChargeId]);
         for (const charge of snapshot.deletedCharges) {
             await client.query(
-                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+                `INSERT INTO charges (id, group_id, user_id, type, amount, due_date, period, status, paid_at, paid_amount, fine_amount, notes, created_at, updated_at, voucher_url, loan_id, interest_waived, rules_config)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
                 [
                     charge.id, charge.group_id, charge.user_id, charge.type, charge.amount, charge.due_date,
                     charge.period, charge.status, charge.paid_at, charge.paid_amount, charge.fine_amount,
                     charge.notes, charge.created_at, charge.updated_at, charge.voucher_url, charge.loan_id,
-                    charge.interest_waived,
+                    charge.interest_waived, charge.rules_config ?? null,
                 ]
             );
         }

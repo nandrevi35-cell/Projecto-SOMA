@@ -1,4 +1,5 @@
 import React from 'react';
+import ConfigurationHistory from './ConfigurationHistory';
 import ReceiptAutomationSettings from './ReceiptAutomationSettings';
 import ModuleCard from '@/components/admin/ModuleCard';
 import { MODULES } from '@/app/admin/groups/[slug]/constants';
@@ -17,10 +18,11 @@ interface ConfigTabProps {
 // dos abrían un ModuleConfigModal separado -- ver auditoría de consolidación.
 export default function ConfigTab({
     groupConfig, groupId, groupSlug, onRefresh,
-    setShowUnifiedConfig
+    setShowUnifiedConfig, setSelectedModuleKey
 }: ConfigTabProps) {
     return (
         <div className="space-y-6">
+        <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-5 py-3 text-sm font-medium text-emerald-900">Los cambios de reglas se aplican a nuevos cargos.</div>
         <ReceiptAutomationSettings groupId={groupId} groupSlug={groupSlug} onSaved={onRefresh} />
         <div className="rounded-2xl border border-slate-200 bg-white p-6">
             <h3 className="font-bold text-slate-900">Reglas del ciclo anual</h3>
@@ -38,10 +40,11 @@ export default function ConfigTab({
                     description={mod.description}
                     icon={mod.icon}
                     enabled={groupConfig[key]?.enabled || false}
-                    onClick={() => setShowUnifiedConfig(true)}
+                    onClick={() => { setSelectedModuleKey(key); setShowUnifiedConfig(true); }}
                 />
             ))}
         </div>
+        <ConfigurationHistory key={groupSlug} groupSlug={groupSlug} revision={JSON.stringify(groupConfig)} />
         </div>
     );
 }

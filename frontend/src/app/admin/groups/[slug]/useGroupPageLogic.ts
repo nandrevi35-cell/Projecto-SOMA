@@ -381,7 +381,7 @@ export const useGroupPageLogic = () => {
                             // paid_amount puede ser solo multa preservada de un reclamo de
                             // ahorro (ver finalizeSource en charges.service.ts).
                             const unpaidAmount = Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0));
-                            const currentFine = calculateFine(unpaidAmount, new Date(fee.due_date), 'agasajo', groupConfig, currentTime);
+                            const currentFine = calculateFine(unpaidAmount, new Date(fee.due_date), 'agasajo', fee.rules_config ?? groupConfig, currentTime);
                             return handleProcessPayment(id, unpaidAmount + currentFine, currentFine, voucherUrl, notes);
                         }
                     }));
@@ -1182,12 +1182,12 @@ export const useGroupPageLogic = () => {
                     const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
                     if (associatedLoan) {
                         const { interestPerMonth } = computeLoanSplit(associatedLoan);
-                        fineAmount = calculateFine(interestPerMonth, dueDate, fee.type, groupConfig, currentTime);
+                        fineAmount = calculateFine(interestPerMonth, dueDate, fee.type, fee.rules_config ?? groupConfig, currentTime);
                     } else {
-                        fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, groupConfig, currentTime);
+                        fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, fee.rules_config ?? groupConfig, currentTime);
                     }
                 } else {
-                    fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, groupConfig, currentTime);
+                    fineAmount = calculateFine(Number(fee.amount), dueDate, fee.type, fee.rules_config ?? groupConfig, currentTime);
                 }
             }
 
@@ -1285,12 +1285,12 @@ export const useGroupPageLogic = () => {
                             : loans.find((l: any) => l.user_id === f.user_id && (l.status === 'active' || l.status === 'approved'));
                         if (associatedLoan) {
                             const { interestPerMonth } = computeLoanSplit(associatedLoan);
-                            finePending = calculateFine(interestPerMonth, new Date(f.due_date), f.type, groupConfig, currentTime);
+                            finePending = calculateFine(interestPerMonth, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                         } else {
-                            finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
+                            finePending = calculateFine(amount, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                         }
                     } else {
-                        finePending = calculateFine(amount, new Date(f.due_date), f.type, groupConfig, currentTime);
+                        finePending = calculateFine(amount, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                     }
                 }
                 // paid_amount puede ser solo multa preservada de un reclamo de ahorro (ver
@@ -1393,12 +1393,12 @@ export const useGroupPageLogic = () => {
                         const associatedLoan = loanId ? loansMap[loanId] : userActiveLoanMap[fee.user_id];
                         if (associatedLoan) {
                             const { interestPerMonth } = computeLoanSplit(associatedLoan);
-                            fine = calculateFine(interestPerMonth, dueDate, fee.type, groupConfig, new Date(stableDayKey));
+                            fine = calculateFine(interestPerMonth, dueDate, fee.type, fee.rules_config ?? groupConfig, new Date(stableDayKey));
                         } else {
-                            fine = calculateFine(amount, dueDate, fee.type, groupConfig, new Date(stableDayKey));
+                            fine = calculateFine(amount, dueDate, fee.type, fee.rules_config ?? groupConfig, new Date(stableDayKey));
                         }
                     } else {
-                        fine = calculateFine(amount, dueDate, fee.type, groupConfig, new Date(stableDayKey));
+                        fine = calculateFine(amount, dueDate, fee.type, fee.rules_config ?? groupConfig, new Date(stableDayKey));
                     }
                 }
 
