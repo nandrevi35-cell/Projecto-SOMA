@@ -39,3 +39,14 @@ body {
     color-scheme: light;
   }
 }
+
+/* SOMA configuration controls */
+.soma-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #a7f3d0 transparent;
+}
+.soma-scrollbar::-webkit-scrollbar { width: 5px; }
+.soma-scrollbar::-webkit-scrollbar-thumb { background: #a7f3d0; border-radius: 999px; }
+.soma-percentage-input { appearance: textfield; -moz-appearance: textfield; }
+.soma-percentage-input::-webkit-inner-spin-button,
+.soma-percentage-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

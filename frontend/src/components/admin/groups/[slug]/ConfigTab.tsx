@@ -26,8 +26,9 @@ export default function ConfigTab({
         <div className="space-y-6">
         <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-5 py-3 text-sm font-medium text-emerald-900">Los cambios de reglas se aplican a nuevos cargos.</div>
         <ReceiptAutomationSettings groupId={groupId} groupSlug={groupSlug} onSaved={onRefresh} />
-        <AnnualPolicySettings key={groupSlug} groupSlug={groupSlug} onSaved={() => { setAnnualRevision(value => value + 1); onRefresh?.(); }} />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <AnnualPolicySettings key={groupSlug} groupSlug={groupSlug} onSaved={() => { setAnnualRevision(value => value + 1); onRefresh?.(); }} />
+
             {Object.entries(MODULES).map(([key, mod]) => (
                 <ModuleCard
                     key={key}
