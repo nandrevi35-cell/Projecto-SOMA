@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { ChargesService } from '../charges/charges.service';
+import { configuredGroupCharges, validateGroupConfig } from './group-config';
 
 @Injectable()
 export class GroupsService {
@@ -26,44 +27,32 @@ export class GroupsService {
     }
 
     async createGroup(name: string, memberIds: string[], icon?: string, cycleYear?: number) {
-        if (!name) throw new BadRequestException('El nombre del grupo es obligatorio');
+        if (!name?.trim()) throw new BadRequestException('El nombre del grupo es obligatorio');
         if (cycleYear === undefined || !Number.isInteger(cycleYear) || cycleYear < 2000 || cycleYear > 2100) {
             throw new BadRequestException('El año del ciclo debe estar entre 2000 y 2100');
         }
 
+        const client = await this.db.getClient();
         try {
-            console.log(`SERVICE createGroup - Name: ${name}, Icon: ${icon}, Members: ${memberIds?.length}`);
-
-            // Generate basic slug
-            let baseSlug = this.slugify(name);
-            let slug = baseSlug;
-
-            // Ensure uniqueness (simple check, append timestamp if exists - basic collision handling)
-            // A better approach would be to check DB, but for now let's just use timestamp if needed or append random chars if collision is likely. 
-            // Actually, let's just append a short random string to guarantee uniqueness easily for now, or check via loop.
-            // Let's do a simple append of 4 chars to ensure robustness without complex loop logic in this step.
-            const uniqueSuffix = Math.random().toString(36).substring(2, 6);
-            slug = `${baseSlug}-${uniqueSuffix}`;
-
-            // 1. Create Group
-            const groupRes = await this.db.query(
-                'INSERT INTO savings_groups (name, icon, slug, cycle_year) VALUES ($1, $2, $3, $4) RETURNING *',
-                [name, icon || 'PiggyBank', slug, cycleYear]
+            await client.query('BEGIN');
+            const slug = `${this.slugify(name)}-${Math.random().toString(36).substring(2, 8)}`;
+            const result = await client.query(
+                'INSERT INTO savings_groups (name, icon, slug, cycle_year, modules_config) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+                [name.trim(), icon || 'PiggyBank', slug, cycleYear, { receipts: { destinationAccount: '' } }],
             );
-            const group = groupRes.rows[0];
-            console.log('Group created:', group.id, 'Slug:', group.slug);
-
-            // 2. Add Members
-            if (memberIds && memberIds.length > 0) {
-                console.log('Adding members...');
-                await this.addMembers(group.id, memberIds);
-                console.log('Members added.');
+            const group = result.rows[0];
+            for (const userId of new Set(memberIds || [])) {
+                await client.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [group.id, userId]);
             }
-
+            await client.query('INSERT INTO auto_payment_config (group_id, enabled) VALUES ($1, false)', [group.id]);
+            await client.query('INSERT INTO notification_automation_config (group_id, enabled, dry_run) VALUES ($1, false, true)', [group.id]);
+            await client.query('COMMIT');
             return { success: true, group };
         } catch (error) {
-            console.error('SERVER ERROR creating group:', error);
-            throw new BadRequestException('Error al crear el grupo: ' + error.message);
+            await client.query('ROLLBACK');
+            throw new BadRequestException('No se pudo crear el grupo y sus miembros');
+        } finally {
+            client.release();
         }
     }
 
@@ -279,8 +268,41 @@ export class GroupsService {
         const result = await this.db.query(query, [userId]);
         return result.rows;
     }
+    async getReceiptAutomation(slugOrId: string) {
+        const group = await this.getGroup(slugOrId);
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        const result = await this.db.query('SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1', [group.id]);
+        const config = result.rows[0] || { enabled: true, daily_cap: 30 };
+        return { enabled: config.enabled, dailyCap: config.daily_cap, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '2208010824' };
+    }
+
+    async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; destinationAccount?: string }) {
+        const group = await this.getGroup(slugOrId);
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query(
+                `INSERT INTO auto_payment_config (group_id, enabled, daily_cap) VALUES ($1, $2, $3)
+                 ON CONFLICT (group_id) DO UPDATE SET enabled = EXCLUDED.enabled, daily_cap = EXCLUDED.daily_cap, updated_at = NOW()`,
+                [group.id, config.enabled, config.dailyCap],
+            );
+            if (config.destinationAccount !== undefined) {
+                await client.query(`UPDATE savings_groups SET modules_config = jsonb_set(COALESCE(modules_config, '{}'::jsonb), '{receipts}', jsonb_build_object('destinationAccount', $2::text)) WHERE id = $1`, [group.id, config.destinationAccount]);
+            }
+            await client.query('COMMIT');
+            return { success: true };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
     async updateGroupConfig(slugOrId: string, config: any) {
         if (!slugOrId) throw new BadRequestException('ID de grupo requerido');
+        validateGroupConfig(config);
 
         let groupId = slugOrId;
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
@@ -292,7 +314,7 @@ export class GroupsService {
 
         try {
             await this.db.query(
-                `UPDATE savings_groups SET modules_config = $1 WHERE id = $2`,
+                `UPDATE savings_groups SET modules_config = ($1::jsonb - 'receipts') || jsonb_build_object('receipts', COALESCE(modules_config->'receipts', '{}'::jsonb)) WHERE id = $2`,
                 [config, groupId]
             );
             return { success: true };
@@ -314,15 +336,29 @@ export class GroupsService {
             groupId = groupRes.rows[0].id;
         }
 
+        const client = await this.db.getClient();
         try {
-            await this.db.query(
-                `UPDATE group_members SET family_head_id = $1 WHERE group_id = $2 AND user_id = $3`,
-                [headId, groupId, userId]
-            );
+            await client.query('BEGIN');
+            const result = await client.query('SELECT user_id, family_head_id FROM group_members WHERE group_id = $1 FOR UPDATE', [groupId]);
+            const members = new Map<string, string | null>(result.rows.map(row => [row.user_id, row.family_head_id]));
+            if (!members.has(userId) || (headId && !members.has(headId))) {
+                throw new BadRequestException('El socio y su responsable deben pertenecer al mismo grupo');
+            }
+            const visited = new Set<string>([userId]);
+            let current = headId;
+            while (current) {
+                if (visited.has(current)) throw new BadRequestException('La relación familiar no puede formar un ciclo');
+                visited.add(current);
+                current = members.get(current) || null;
+            }
+            await client.query('UPDATE group_members SET family_head_id = $1 WHERE group_id = $2 AND user_id = $3', [headId, groupId, userId]);
+            await client.query('COMMIT');
             return { success: true };
         } catch (error) {
-            console.error('Error assigning family head:', error);
-            throw new BadRequestException('Error al asignar cabeza de familia');
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
         }
     }
 
@@ -449,96 +485,50 @@ export class GroupsService {
         return res.rows.map((r: any) => r.telefono);
     }
 
+    async generateConfiguredFees(slugOrId: string, data: { memberIds: string[]; months: string[] }) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const result = await client.query('SELECT id, cycle_year, modules_config FROM savings_groups WHERE id::text = $1 OR slug = $1 FOR UPDATE', [slugOrId]);
+            const group = result.rows[0];
+            if (!group) throw new BadRequestException('Grupo no encontrado');
+            const members = await client.query('SELECT user_id, status FROM group_members WHERE group_id = $1 AND user_id = ANY($2::uuid[]) FOR UPDATE', [group.id, data.memberIds]);
+            const requestedIds = new Set(data.memberIds);
+            if (members.rows.length !== requestedIds.size) throw new BadRequestException('Todos los socios deben pertenecer al grupo');
+            const activeIds = members.rows.filter(member => !['suspended', 'settled'].includes(member.status)).map(member => member.user_id);
+            if (!activeIds.length) throw new BadRequestException('Selecciona socios activos');
+            const charges = configuredGroupCharges(group.modules_config || {}, group.cycle_year, activeIds, data.months);
+            let created = 0;
+            for (const charge of charges) {
+                const inserted = await client.query(
+                    `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+                     VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+                     ON CONFLICT (group_id, user_id, period, type) DO NOTHING RETURNING id`,
+                    [group.id, charge.userId, charge.type, charge.amount, charge.dueDate, charge.period],
+                );
+                created += inserted.rows.length;
+            }
+            await client.query('COMMIT');
+            return { success: true, count: created, message: `${created} cargos nuevos generados` };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
     async generateFees(slugOrId: string, data: { year: number, months: string[], members: string[], baseAmount: number, adminFee: number, agasajoAmount: number, dueDateDay: number }) {
         const group = await this.getGroup(slugOrId);
-        if (!group) throw new BadRequestException('Grupo no encontrado');
-        if (data.year !== group.cycle_year) throw new BadRequestException('Los cargos deben pertenecer al año del ciclo del grupo');
-        let groupId = slugOrId;
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
-        if (!isUuid) {
-            const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE slug = $1', [slugOrId]);
-            if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
-            groupId = groupRes.rows[0].id;
-        }
-
-        const { year, months, members, baseAmount, adminFee, agasajoAmount, dueDateDay } = data;
-
-        try {
-            await this.db.query('BEGIN');
-
-            for (const monthName of months) {
-                // Convert month name to index (Enero -> 0, etc) or use a map if necessary.
-                // Assuming frontend sends month names? Or dates? 
-                // Let's check frontend payload. 
-                // Standardizing: Frontend likely sends full month names. 
-                // Map: 'Enero' -> 0, 'Febrero' -> 1...
-                const monthMap: { [key: string]: number } = {
-                    'Enero': 0, 'Febrero': 1, 'Marzo': 2, 'Abril': 3, 'Mayo': 4, 'Junio': 5,
-                    'Julio': 6, 'Agosto': 7, 'Septiembre': 8, 'Octubre': 9, 'Noviembre': 10, 'Diciembre': 11
-                };
-
-                // Handle case where month might be "Enero De 2026"
-                const cleanMonthName = monthName.split(' ')[0];
-                const monthIndex = monthMap[cleanMonthName];
-
-                if (monthIndex === undefined) continue;
-
-                const period = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
-                // Correctly handle date overflow (e.g., Feb 30 -> Mar 2) if using direct sets, but we just need a valid date.
-                // Using day 1 for due date calculation base is safer, then set day.
-                // If dueDateDay is 30 and it's Feb, Date object auto-adjusts. Let's clamp or allowing auto-adjust? 
-                // Users usually prefer "End of month" if day doesn't exist.
-                const dueDate = new Date(year, monthIndex, dueDateDay);
-                // Simple verify: if month changed, set to last day of previous month meant (which is correct month)
-                if (dueDate.getMonth() !== monthIndex) {
-                    // e.g. set to Feb 30 -> becomes Mar 2. We want Feb 28/29.
-                    dueDate.setDate(0);
-                }
-                const dueDateStr = dueDate.toISOString().split('T')[0] + ' 23:59:59';
-
-                for (const memberId of members) {
-                    // Check existing fees to avoid dups? Unique constraint (group, user, period, type) should handle it or conflict.
-                    // We'll use ON CONFLICT DO NOTHING to avoid errors if re-generating.
-
-                    // 1. Fee
-                    if (baseAmount > 0) {
-                        await this.db.query(
-                            `INSERT INTO charges (group_id, user_id, type, amount, period, due_date, status)
-                              VALUES ($1, $2, 'fee', $3, $4, $5, 'pending')
-                              ON CONFLICT (group_id, user_id, period, type) DO NOTHING`,
-                            [groupId, memberId, baseAmount, period, dueDateStr]
-                        );
-                    }
-
-                    // 2. Admin Fee
-                    if (adminFee > 0) {
-                        await this.db.query(
-                            `INSERT INTO charges (group_id, user_id, type, amount, period, due_date, status)
-                              VALUES ($1, $2, 'adminFee', $3, $4, $5, 'pending')
-                              ON CONFLICT (group_id, user_id, period, type) DO NOTHING`,
-                            [groupId, memberId, adminFee, period, dueDateStr]
-                        );
-                    }
-
-                    // 3. Agasajo
-                    if (agasajoAmount > 0) {
-                        await this.db.query(
-                            `INSERT INTO charges (group_id, user_id, type, amount, period, due_date, status)
-                              VALUES ($1, $2, 'agasajo', $3, $4, $5, 'pending')
-                              ON CONFLICT (group_id, user_id, period, type) DO NOTHING`,
-                            [groupId, memberId, agasajoAmount, period, dueDateStr]
-                        );
-                    }
-                }
-            }
-
-            await this.db.query('COMMIT');
-            return { success: true, message: 'Cuotas generadas correctamente' };
-        } catch (error) {
-            await this.db.query('ROLLBACK');
-            console.error('Error generating fees:', error);
-            throw new BadRequestException('Error al generar cuotas');
-        }
+        if (!group || data.year !== group.cycle_year) throw new BadRequestException('Los cargos deben pertenecer al año del ciclo del grupo');
+        const names = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        const months = data.months.map(month => {
+            if (/^\d{4}-\d{2}$/.test(month)) return month;
+            const index = names.indexOf(month.split(' ')[0]);
+            if (index < 0) throw new BadRequestException('Mes inválido');
+            return `${data.year}-${String(index + 1).padStart(2, '0')}`;
+        });
+        return this.generateConfiguredFees(slugOrId, { memberIds: data.members, months });
     }
 
     async getGroupFees(slugOrId: string) {

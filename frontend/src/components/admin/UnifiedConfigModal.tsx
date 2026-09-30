@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Save, Settings2, BellRing, ShieldCheck, ChevronRight, Calculator } from 'lucide-react';
 import { MODULES } from '@/app/admin/groups/[slug]/constants';
-import CustomSelect from '@/components/ui/CustomSelect';
+import SomaSelect from '@/components/ui/SomaSelect';
 
 interface UnifiedConfigModalProps {
     isOpen: boolean;
@@ -107,6 +107,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
         setLocalConfig((prev: any) => ({
             ...prev,
             [moduleKey]: {
+                ...(['fees', 'adminFee'].includes(moduleKey) ? { frequency: 'monthly', paymentDayOfMonth: '15' } : {}),
                 ...(prev[moduleKey] || {}),
                 enabled
             }
@@ -229,7 +230,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                                         return (
                                             <div key={field.key} className={`group ${isFullWidth ? 'xl:col-span-2' : 'col-span-1'}`}>
                                                 {field.type === 'select' ? (
-                                                    <CustomSelect
+                                                    <SomaSelect
                                                         label={field.label}
                                                         value={activeModuleConfig[field.key] || ''}
                                                         onChange={(val) => handleFieldChange(activeTab, field.key, val)}

@@ -3,7 +3,7 @@ import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
 
 @Controller('groups')
 export class GroupsController {
@@ -66,8 +66,19 @@ export class GroupsController {
         return group;
     }
 
-    // Config es JSONB de forma libre (módulos activos/ajustes), no tiene un shape fijo
-    // por eso no se valida con un DTO estricto -- solo admins pueden tocarlo.
+    @Roles('admin')
+    @Get(':id/receipt-automation')
+    getReceiptAutomation(@Param('id') id: string) {
+        return this.groupsService.getReceiptAutomation(id);
+    }
+
+    @Roles('admin')
+    @Post(':id/receipt-automation')
+    updateReceiptAutomation(@Param('id') id: string, @Body() body: ReceiptAutomationDto) {
+        return this.groupsService.updateReceiptAutomation(id, body);
+    }
+
+    // El servicio valida los importes, días, periodicidad y tipos de multa del JSONB.
     @Roles('admin')
     @Post(':id/config')
     updateConfig(@Param('id') id: string, @Body() body: Record<string, unknown>) {
@@ -114,6 +125,12 @@ export class GroupsController {
         @Body() body: SetMemberSuspensionDto
     ) {
         return this.groupsService.setMemberSuspension(groupId, userId, body.suspended, body.reason);
+    }
+
+    @Roles('admin')
+    @Post(':id/configured-fees')
+    generateConfiguredFees(@Param('id') id: string, @Body() body: GenerateConfiguredFeesDto) {
+        return this.groupsService.generateConfiguredFees(id, body);
     }
 
     @Roles('admin')

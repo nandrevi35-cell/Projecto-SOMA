@@ -11,7 +11,7 @@ interface LoanRequestModalProps {
     groupConfig: any;
     currentTime: Date;
     liquidity: { totalPaid: number; totalApproved: number; availableLiquidity: number };
-    onSubmit: (data: any) => Promise<void>;
+    onSubmit: (data: any) => Promise<boolean | void>;
 }
 
 // Extraído de LoansTab (Request Modal). Formulario auto-contenido para solicitar un
@@ -56,6 +56,11 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
             return;
         }
         const amountNum = parseFloat(requestData.amount);
+        const maxAmount = Number(groupConfig.loans?.maxAmount || 0);
+        if (maxAmount > 0 && amountNum > maxAmount) {
+            toast.error(`El máximo por préstamo es $${maxAmount.toFixed(2)}`);
+            return;
+        }
         const data = {
             ...requestData,
             amount: amountNum,
@@ -68,14 +73,14 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
             setShowLiquidityConfirm(true);
             return;
         }
-        await onSubmit(data);
+        if (await onSubmit(data) === false) return;
         reset();
         onClose();
     };
 
     const confirmLiquidityLoan = async () => {
         if (!pendingLoanData) return;
-        await onSubmit(pendingLoanData);
+        if (await onSubmit(pendingLoanData) === false) return;
         setShowLiquidityConfirm(false);
         setPendingLoanData(null);
         reset();

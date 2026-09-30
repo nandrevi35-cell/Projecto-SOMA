@@ -206,6 +206,9 @@ export default function GroupDetailPage() {
                     ) : activeTab === 'config' ? (
                         <div className="space-y-8">
                         <ConfigTab
+                            groupId={group.id}
+                            groupSlug={group.slug}
+                            onRefresh={fetchGroupDetails}
                             groupConfig={groupConfig}
                             setSelectedModuleKey={setSelectedModuleKey}
                             setShowUnifiedConfig={setShowUnifiedConfig}
@@ -217,11 +220,13 @@ export default function GroupDetailPage() {
                         <ReportsTab
                             groupId={group.id}
                             cycleYear={group.cycle_year}
+                            groupConfig={groupConfig}
                             loansEnabled={enabledModules.includes('loans')}
                             onOpenSuspensionDetails={openSuspensionDetails}
                         />
                     ) : activeTab === 'summary' ? (
                         <GeneralSummaryTab
+                            groupConfig={groupConfig}
                             groupId={group.id}
                             cycleYear={group.cycle_year}
                         />
@@ -294,9 +299,8 @@ export default function GroupDetailPage() {
                     isOpen={showUnifiedConfig}
                     onClose={() => setShowUnifiedConfig(false)}
                     groupConfig={groupConfig}
-                    onSave={(updatedConfig) => {
-                        handleBulkConfigUpdate(updatedConfig);
-                        setShowUnifiedConfig(false);
+                    onSave={async (updatedConfig) => {
+                        if (await handleBulkConfigUpdate(updatedConfig)) setShowUnifiedConfig(false);
                     }}
                     saving={savingConfig}
                 />

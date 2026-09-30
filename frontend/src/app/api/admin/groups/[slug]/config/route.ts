@@ -6,10 +6,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
 
     try {
         const body = await req.json();
-        const { config, groupId } = body;
-        const targetId = groupId || slug;
+        const { config } = body;
 
-        const res = await backendFetch(`/groups/${targetId}/config`, {
+        const res = await backendFetch(`/groups/${slug}/config`, {
             method: 'POST',
             body: JSON.stringify(config), // backend expects the config object directly
         });

@@ -6,6 +6,7 @@ import InterestAdjustmentsModal from './InterestAdjustmentsModal';
 interface GeneralSummaryTabProps {
     groupId?: string;
     cycleYear?: number;
+    groupConfig?: Record<string, { enabled?: boolean }>;
 }
 
 const MONTH_NAMES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -45,7 +46,7 @@ interface MonthlyMetrics {
     interestSimulation?: { monthly: { collected: number; planned: number }; yearly: { collected: number; planned: number } };
 }
 
-export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummaryTabProps) {
+export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: GeneralSummaryTabProps) {
     const year = cycleYear ?? new Date().getFullYear();
     const [selectedDate, setSelectedDate] = useState(() => new Date(year, year === new Date().getFullYear() ? new Date().getMonth() : year < new Date().getFullYear() ? 11 : 0, 1));
     const [metrics, setMetrics] = useState<MonthlyMetrics | null>(null);
@@ -74,20 +75,23 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
 
     useEffect(() => {
         if (!groupId) return;
+        let cancelled = false;
+        setMetrics(null);
         const fetchMetrics = async () => {
             setIsLoading(true);
             try {
                 const res = await fetch(`/api/admin/charges/group/${groupId}/metrics/${monthString}`);
                 if (!res.ok) throw new Error('Failed to fetch metrics');
                 const data: MonthlyMetrics = await res.json();
-                setMetrics(data);
+                if (!cancelled) setMetrics(data);
             } catch (err) {
                 console.error('Failed to fetch collections:', err);
             } finally {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
             }
         };
         fetchMetrics();
+        return () => { cancelled = true; };
     }, [groupId, monthString, metricsRefreshKey]);
 
     // The adjustment modal can be opened from this section or from the sibling
@@ -221,6 +225,9 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
     const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet - monthlyCloseoutPayouts;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
+    const conceptVisible = (key: string, ...values: number[]) => groupConfig === undefined || !!groupConfig[key]?.enabled || values.some(value => Math.abs(value) > 0.009);
+    const loansVisible = conceptVisible('loans', monthlyDisbursed, remainingBalance, capital.coll, capital.proj, displayedInterestMonth, displayedInterestExpectedMonth);
+
     const CompactMetric = ({ icon: Icon, label, proj, coll, cash, settled, color, paidOff, paidOffAmount, onClick, simulation, showBreakdown = true }: {
         icon: LucideIcon; label: string; proj: number; coll: number; cash: number; settled: number;
         color: { bg: string; text: string; bar: string };
@@ -338,6 +345,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
                         </div>
                     </div>
                 </div>
+                {loansVisible && <>
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
                     <p className="text-rose-600 text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
                         <ArrowRight className="w-3.5 h-3.5" /> Prestado en {MONTH_NAMES[selectedDate.getMonth()]}
@@ -352,6 +360,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
                     <p className="text-3xl font-black text-slate-800 mt-2 tracking-tighter">{isLoading ? '...' : fmt(remainingBalance)}</p>
                     <p className="text-[10px] font-medium text-slate-500 mt-1">Capital que falta por recuperar en préstamos activos.</p>
                 </div>
+                </>}
             </div>
 
             {/* SECTION 2: Monthly Performance */}
@@ -393,11 +402,11 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
                         </div>
                         <p className="-mt-2 mb-4 text-xs text-slate-600">Comprobantes {fmt(monthlyCash)} · Ahorro previo {fmt(totalSettled)}</p>
                         <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
-                            <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} cash={cuotas.cash} settled={cuotas.settled} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />
-                            <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} cash={capital.cash} settled={capital.settled} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />
-                            <CompactMetric icon={Percent} label="Interés Préstamos" proj={displayedInterestExpectedMonth} coll={displayedInterestMonth} cash={interes.cash} settled={interes.settled} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} onClick={() => setShowInterestAdjustments(true)} simulation={hasMonthlySimulation} showBreakdown={false} />
-                            <CompactMetric icon={Gift} label="Agasajos" proj={agasajos.proj} coll={agasajos.coll} cash={agasajos.cash} settled={agasajos.settled} color={{ bg: 'bg-violet-50', text: 'text-violet-500', bar: 'bg-violet-400' }} paidOff={agasajoFullyPaid} paidOffAmount={agasajoYearBilled} />
-                            <CompactMetric icon={Briefcase} label="Gastos Admin" proj={gestion.proj} coll={gestion.coll} cash={gestion.cash} settled={gestion.settled} color={{ bg: 'bg-slate-100', text: 'text-slate-400', bar: 'bg-slate-400' }} />
+                            {conceptVisible('fees', cuotas.coll, cuotas.proj) && <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} cash={cuotas.cash} settled={cuotas.settled} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />}
+                            {conceptVisible('loans', capital.coll, capital.proj, displayedInterestMonth, displayedInterestExpectedMonth) && <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} cash={capital.cash} settled={capital.settled} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />}
+                            {conceptVisible('loans', capital.coll, capital.proj, displayedInterestMonth, displayedInterestExpectedMonth) && <CompactMetric icon={Percent} label="Interés Préstamos" proj={displayedInterestExpectedMonth} coll={displayedInterestMonth} cash={interes.cash} settled={interes.settled} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} onClick={() => setShowInterestAdjustments(true)} simulation={hasMonthlySimulation} showBreakdown={false} />}
+                            {conceptVisible('agasajo', agasajos.coll, agasajos.proj, agasajoYearBilled) && <CompactMetric icon={Gift} label="Agasajos" proj={agasajos.proj} coll={agasajos.coll} cash={agasajos.cash} settled={agasajos.settled} color={{ bg: 'bg-violet-50', text: 'text-violet-500', bar: 'bg-violet-400' }} paidOff={agasajoFullyPaid} paidOffAmount={agasajoYearBilled} />}
+                            {conceptVisible('adminFee', gestion.coll, gestion.proj) && <CompactMetric icon={Briefcase} label="Gastos Admin" proj={gestion.proj} coll={gestion.coll} cash={gestion.cash} settled={gestion.settled} color={{ bg: 'bg-slate-100', text: 'text-slate-400', bar: 'bg-slate-400' }} />}
                             {(Math.abs(otros.proj) > 0.009 || Math.abs(otherCovered) > 0.009) && <CompactMetric icon={Banknote} label="Otros cobros" proj={otros.proj} coll={otherCovered} cash={otros.cash} settled={otros.settled} color={{ bg: 'bg-slate-100', text: 'text-slate-600', bar: 'bg-slate-500' }} />}
                             {totalFines > 0 && (
                                 <div className="bg-rose-50/60 rounded-2xl border border-rose-100 p-4">
@@ -483,18 +492,18 @@ export default function GeneralSummaryTab({ groupId, cycleYear }: GeneralSummary
                             </div>
                         </div>
                         <div className="p-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
-                            <YearlyCard icon={DollarSign} label="Cuotas" collected={yCuotas} expected={yCuotasExp} cash={yCuotasCash} settled={yCuotasSettled} color="text-emerald-600" />
-                            <YearlyCard icon={Percent} label="Intereses" collected={displayedInterestYear} expected={displayedInterestExpectedYear} cash={yInteresCash} settled={yInteresSettled} color="text-amber-600" onClick={() => setShowInterestAdjustments(true)} simulation={hasYearlySimulation} showBreakdown={false} />
-                            <YearlyCard icon={Gift} label="Agasajos" collected={yAgasajos} expected={yAgasajosExp} cash={yAgasajosCash} settled={yAgasajosSettled} color="text-violet-600" />
-                            <YearlyCard icon={Briefcase} label="Gastos Admin" collected={yAdmin} expected={yAdminExp} cash={yAdminCash} settled={yAdminSettled} color="text-slate-500" />
-                            <div className="rounded-xl p-3 border border-rose-100 bg-rose-50/50">
+                            {conceptVisible('fees', yCuotas, yCuotasExp) && <YearlyCard icon={DollarSign} label="Cuotas" collected={yCuotas} expected={yCuotasExp} cash={yCuotasCash} settled={yCuotasSettled} color="text-emerald-600" />}
+                            {conceptVisible('loans', displayedInterestYear, displayedInterestExpectedYear) && <YearlyCard icon={Percent} label="Intereses" collected={displayedInterestYear} expected={displayedInterestExpectedYear} cash={yInteresCash} settled={yInteresSettled} color="text-amber-600" onClick={() => setShowInterestAdjustments(true)} simulation={hasYearlySimulation} showBreakdown={false} />}
+                            {conceptVisible('agasajo', yAgasajos, yAgasajosExp) && <YearlyCard icon={Gift} label="Agasajos" collected={yAgasajos} expected={yAgasajosExp} cash={yAgasajosCash} settled={yAgasajosSettled} color="text-violet-600" />}
+                            {conceptVisible('adminFee', yAdmin, yAdminExp) && <YearlyCard icon={Briefcase} label="Gastos Admin" collected={yAdmin} expected={yAdminExp} cash={yAdminCash} settled={yAdminSettled} color="text-slate-500" />}
+                            {(yMultas > 0 || yFineChargesExp > 0) && <div className="rounded-xl p-3 border border-rose-100 bg-rose-50/50">
                                 <div className="flex items-center gap-2 mb-2">
                                     <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
                                     <span className="text-[10px] font-black uppercase tracking-widest text-rose-500">Multas</span>
                                 </div>
                                 <span className="text-lg font-black tracking-tight text-rose-600">{fmt(yMultas)}</span>
                                 {yMultasSettled > 0.009 && <p className="mt-2 text-[10px] text-rose-700">Comprobantes {fmt(yMultasCash)} · Liquidaciones {fmt(yMultasSettled)}</p>}
-                            </div>
+                            </div>}
                         </div>
                     </div>
                 );

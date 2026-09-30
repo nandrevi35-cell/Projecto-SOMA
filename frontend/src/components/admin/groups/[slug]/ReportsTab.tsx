@@ -10,13 +10,14 @@ import AnnualCloseoutTab from './AnnualCloseoutTab';
 interface ReportsTabProps {
   groupId: string;
   cycleYear: number;
+  groupConfig?: Record<string, { enabled?: boolean }>;
   loansEnabled: boolean;
   onOpenSuspensionDetails?: (memberId: string) => void;
 }
 
 type AnnualView = 'distribution' | 'closeout' | null;
 
-export default function ReportsTab({ groupId, cycleYear, loansEnabled, onOpenSuspensionDetails }: ReportsTabProps) {
+export default function ReportsTab({ groupId, cycleYear, groupConfig, loansEnabled, onOpenSuspensionDetails }: ReportsTabProps) {
   const [annualView, setAnnualView] = useState<AnnualView>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -96,7 +97,7 @@ export default function ReportsTab({ groupId, cycleYear, loansEnabled, onOpenSus
         </div>
       </div>
 
-      <GeneralSummaryTab groupId={groupId} cycleYear={cycleYear} />
+      <GeneralSummaryTab groupId={groupId} cycleYear={cycleYear} groupConfig={groupConfig} />
 
       {annualView && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[90] flex items-stretch justify-center bg-slate-950/70 sm:p-4 lg:p-6" onMouseDown={(event) => {

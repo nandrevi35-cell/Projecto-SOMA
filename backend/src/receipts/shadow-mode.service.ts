@@ -121,7 +121,12 @@ export class ShadowModeService implements OnApplicationBootstrap {
         const classification = classifyReceipt(text, parsed);
         const unverifiedDocument = isUnverifiedDocument(text, parsed, classification);
 
-        const matches = await this.phoneResolution.findByPhone(intake.phone);
+        const explicitGroups = [...String(intake.caption || '').matchAll(/#grupo:([a-z0-9-]+)/gi)].map(match => match[1].toLowerCase());
+        const uniqueGroups = [...new Set(explicitGroups)];
+        // A group must be explicit on this receipt and belong to the sender. Never guess between groups.
+        const matches = uniqueGroups.length > 1 ? [] : uniqueGroups.length === 1
+            ? await this.phoneResolution.findByPhone(intake.phone, uniqueGroups[0])
+            : await this.phoneResolution.findByPhone(intake.phone);
 
         let matchedUserId: string | null = null;
         let matchedGroupId: string | null = null;

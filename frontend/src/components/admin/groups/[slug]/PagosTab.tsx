@@ -54,7 +54,7 @@ interface PagosTabProps {
     handleUpdateDueDate?: () => void;
     showEditDueDateModal?: boolean;
     setShowEditDueDateModal?: (s: boolean) => void;
-    handleLoanRequest?: (data: any) => Promise<void>;
+    handleLoanRequest?: (data: any) => Promise<boolean | void>;
     handleRestructureSuccess?: () => void;
     loanToDelete?: any;
     setLoanToDelete?: (loan: any) => void;
