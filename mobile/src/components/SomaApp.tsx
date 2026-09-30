@@ -1,3 +1,4 @@
+import { UpdateProvider, useUpdates } from "./UpdateProvider";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -146,6 +147,7 @@ function Line({ label, value }: { label: string; value: string }) {
 }
 
 function Soma() {
+  const updates = useUpdates();
   const [session, setSession] = useState<Session | null>(null);
   const [boot, setBoot] = useState(true);
   const [identifier, setIdentifier] = useState("");
@@ -444,6 +446,7 @@ function Soma() {
             </Pressable>
           </View>
           <Text style={s.footer}>Ahorro · Crédito · Comunidad</Text>
+          <Pressable accessibilityRole="button" onPress={updates.check} style={s.link}><Text style={s.linkText}>Versión {updates.version} · Buscar actualizaciones</Text></Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -486,6 +489,14 @@ function Soma() {
             {summary?.member?.name || session.user.name}
           </Text>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Buscar actualizaciones"
+          onPress={updates.check}
+          style={s.headerIcon}
+        >
+          <Ionicons name="cloud-download-outline" size={23} color="#008663" />
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cerrar sesión"
@@ -930,7 +941,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={s.safe}>
         <StatusBar style="dark" />
-        <Soma />
+        <UpdateProvider><Soma /></UpdateProvider>
       </SafeAreaView>
     </SafeAreaProvider>
   );

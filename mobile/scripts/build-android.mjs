@@ -51,6 +51,8 @@ run(resolve(process.env.ANDROID_HOME, "build-tools", buildTools, "apksigner"), [
 const bytes = readFileSync(apk);
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 const config = JSON.parse(readFileSync(resolve(root, "app.json"), "utf8")).expo;
+const releaseNotes = JSON.parse(readFileSync(resolve(root, "release-notes.json"), "utf8"));
+if (!Array.isArray(releaseNotes) || releaseNotes.length > 6 || releaseNotes.some(note => typeof note !== "string" || !note.trim() || note.length > 160)) throw new Error("Invalid release notes");
 const output = resolve(root, "release");
 mkdirSync(output, { recursive: true });
 copyFileSync(apk, resolve(output, `${sha256}.apk`));
@@ -60,6 +62,7 @@ writeFileSync(
     {
       version: config.version,
       versionCode: config.android.versionCode,
+      releaseNotes,
       sha256,
       size: bytes.length,
       publishedAt: new Date().toISOString(),
