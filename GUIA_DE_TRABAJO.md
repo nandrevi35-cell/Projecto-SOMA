@@ -107,7 +107,7 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-09-30 — SOMA Android 0.1.1 con avisos de actualización, permisos reducidos y registro de Google preparado. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-09-30 — SOMA Android 0.2.0 con navegación nativa de administración y gestión web integrada; publicación y descarga verificadas. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-09-30)
@@ -118,12 +118,12 @@ La versión Android actual está disponible en [bancasoma.site/descargar](https:
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.1.1` / `2` |
+| Versión / código Android | `0.2.0` / `3` |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 57 541 592 bytes, aproximadamente 54,9 MiB |
-| Publicación | 2026-09-30, 22:45:10 UTC |
-| SHA-256 | `0b87ca4c7c9ee6ca28a78419ec8f7b25bf3c5af02d0c7bb0df2bd007ed6a18b5` |
+| Tamaño | 57 983 565 bytes, aproximadamente 55,3 MiB |
+| Publicación | 2026-09-30, 23:17:03 UTC |
+| SHA-256 | `facf05300eae1617428d8299cb151d0794b43c920ab0e0aa81e3272ded635053` |
 
 ### Actualizador Android y verificación del desarrollador
 
@@ -181,3 +181,5 @@ La APK incorpora navegación nativa persistente para Usuarios, Grupos, Personal 
 `frontend/src/lib/mobileSession.ts` valida con `/auth/session` el token recibido por POST, comprueba rol y sesión, establece cookies HttpOnly y redirige únicamente a rutas permitidas. No emite otro token ni reemplaza la sesión. No acepta destinos externos, credenciales de cookies como alternativa ni formularios de otros orígenes. `MobileAdminShell` adapta los espacios de navegación solo dentro de la app; la web normal conserva su barra lateral.
 
 La revisión de Chromium cubre navegación de grupo, Caja/Reportes/Configuración, gestión personal, revisión de comprobantes, menú y cancelación del cierre de sesión. La integración nativa y las operaciones financieras completas requieren una comprobación en teléfono; no se realizaron pagos, eliminaciones ni mensajes en producción para esta entrega. No se modificó la base de datos ni se añadieron migraciones.
+
+0.2.0 publicada y verificada: misma firma que versiones anteriores; metadatos públicos, enlace en `/descargar`, tamaño y SHA-256 de la descarga completa comprobados. CI `36789793470` (`512b40b`) aprobó los tres paquetes. Pasaron 145 pruebas frontend, 19 móviles y Expo Doctor (21/21). La ruta desplegada `/api/mobile-session` rechaza credenciales falsificadas (401) y destinos sin credenciales (400). Pendiente la comprobación de instalación y gestión completa en un teléfono físico.

@@ -4,9 +4,9 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/
 
 ## Estado de la entrega — 2026-09-30
 
-**SOMA Android 0.1.1** (`versionCode: 2`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 541 592 bytes (54,9 MiB). SHA-256: `0b87ca4c7c9ee6ca28a78419ec8f7b25bf3c5af02d0c7bb0df2bd007ed6a18b5`.
+**SOMA Android 0.2.0** (`versionCode: 3`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 983 565 bytes (55,3 MiB). SHA-256: `facf05300eae1617428d8299cb151d0794b43c920ab0e0aa81e3272ded635053`.
 
-La firma y la descarga pública completa se verificaron. Pasaron 16 pruebas móviles, lint, tipos, exportación web y las 21 comprobaciones de Expo Doctor; backend y frontend aprobaron sus pruebas y compilaciones. La navegación se revisó en Chromium con datos de prueba. Falta validar instalación, acceso real y concordancia de datos en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones para esta entrega.
+La firma y la descarga pública completa se verificaron. Pasaron 19 pruebas móviles, lint, tipos, exportación web y las 21 comprobaciones de Expo Doctor; backend y frontend aprobaron sus pruebas y compilaciones. La navegación se revisó en Chromium con datos de prueba. Falta validar instalación, acceso real y concordancia de datos en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones para esta entrega.
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
 
@@ -74,3 +74,5 @@ También se incluye `eas.json` para compilar con Expo/EAS si se configura una cu
 - La vista previa web comprueba las barras y menús, pero no transfiere credenciales a iframes: la integración se activa en Android.
 
 Validación pendiente en teléfono: sesión integrada real, formularios y confirmaciones, carga de imágenes/comprobantes, apertura/descarga de archivos y botón Atrás. Las descargas del componente WebView en Android 7–9 pueden exigir almacenamiento; esos permisos siguen bloqueados. No se ejecutaron pagos, eliminaciones ni envíos reales para comprobar esta implementación.
+
+Publicación 0.2.0 verificada: metadatos, enlace y descarga pública completa coinciden con el tamaño y SHA-256 del manifiesto. CI `36789793470` (commit `512b40b`) aprobó backend, frontend y móvil. Frontend: 145 pruebas; móvil: 19. La ruta desplegada de sesión integrada rechaza tokens de administración falsificados con HTTP 401.
