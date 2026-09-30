@@ -47,7 +47,7 @@ Eso es todo. Para ver el progreso del build o los logs en vivo, usar el panel de
 
 **Versión de Node:** ambos servicios corren en **Node 20**, fijado por `nixpacks.toml` en cada carpeta (`backend/nixpacks.toml` y `frontend/nixpacks.toml`, ambos con `nixPkgs = ["nodejs_20"]`). Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en un contenedor Node-20 linux real **antes** de desplegar (los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma).
 
-**CI:** `.github/workflows/ci.yml` corre build+test de backend y de frontend en cada push/PR a `dev`/`main`. Como Dokploy despliega directo de `dev`, mantener el check en verde es el gate de código antes de producción.
+**CI:** `.github/workflows/ci.yml` corre build+test de backend y frontend, y lint+tipos+tests+exportación web de `mobile/`, en cada push/PR a `dev`/`main`. El trabajo móvil usa Node 22; los servicios web y backend mantienen Node 20. Dokploy despliega directo de `dev`: comprobar el resultado de CI y el estado de los servicios. El APK se compila, firma y publica por separado; un push no genera un instalador nuevo.
 
 **Healthcheck de deploy (backend):** el servicio `soma-backend` tiene configurado en Dokploy (Swarm Settings, guardado vía API) un **health check** que corre `node -e "...GET http://127.0.0.1:3001/health..."` (el contenedor no trae `curl`/`wget`, solo `node`) — Interval 30s, Timeout 10s, StartPeriod 45s, Retries 3 — y un **update config `Order: start-first` + `FailureAction: rollback`**. Efecto: en cada deploy, Swarm levanta el task nuevo y **no quita el viejo hasta que el nuevo pase `/health`**; si el build queda roto, el backend sano sigue corriendo y Dokploy hace rollback — un deploy malo ya **no** puede dejar sin servicio a los socios. El endpoint `GET /health` (backend, `@Public`) hace un `SELECT 1` real contra Postgres, así distingue "proceso vivo" de "realmente listo". Si algún día se cambia el puerto del backend (hoy `PORT=3001`) hay que actualizar el comando del health check. Verificar el estado: `docker inspect --format '{{.State.Health.Status}}' <contenedor-backend>` debe decir `healthy`.
 
@@ -107,11 +107,59 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-09-27 — documentado el ciclo enero–diciembre por grupo y la migración `cycle_year`. Antes (2026-08-03): healthcheck de deploy con gating `start-first`+`rollback` sobre `/health`, endurecimiento del pipeline de recibos y `npm run migrate:up:prod`.
+**Última actualización:** 2026-09-30 — publicada SOMA Android 0.1.0; documentados alcance, firma, descarga, verificaciones y pendientes. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-09-30)
 
-`mobile/` contiene la aplicación React Native/Expo para Android. Consulta grupos, aportes, préstamos y obligaciones con los mismos cálculos de la web. El acceso usa `/api/mobile`, token cifrado en el dispositivo y la sesión única del backend. Administración puede consultar grupos y socios; no se incorporaron operaciones de cobro en esta primera entrega.
+### Versión publicada
 
-La descarga oficial se publica en `/descargar`. Los APK y `android.json` se guardan en el volumen persistente `RECEIPTS_STORAGE_PATH/mobile-releases`; la clave de firma nunca va al servidor ni a Git. Esta implementación no requiere migraciones ni cambios en registros financieros. Instrucciones de desarrollo, firma y publicación: [mobile/README.md](mobile/README.md).
+La primera versión Android está disponible en [bancasoma.site/descargar](https://bancasoma.site/descargar), también accesible desde el enlace del inicio de sesión. Abrirla desde el teléfono, descargar el APK y permitir su instalación desde el navegador cuando Android lo solicite.
+
+| Dato | Valor |
+| --- | --- |
+| Versión / código Android | `0.1.0` / `1` |
+| Identificador | `site.bancasoma.app` |
+| Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
+| Tamaño | 55 366 268 bytes, aproximadamente 52,8 MiB |
+| Publicación | 2026-09-30, 22:08:54 UTC |
+| SHA-256 | `606adb245107cd2a1d8e417d849d26f247b3c5c28bd1c18290cdbfb9d5ace6d1` |
+
+### Alcance y funcionamiento
+
+`mobile/` contiene la aplicación React Native con Expo SDK 57 y Expo Router, con presentación propia de SOMA. Esta entrega permite:
+
+- Iniciar y cerrar sesión con la cuenta existente. Un nuevo acceso reemplaza la sesión anterior, tanto en la web como en la app. La app verifica la sesión periódicamente mientras está activa y al volver al primer plano.
+- Consultar los grupos del socio, su resumen financiero, aportes, obligaciones y fechas de pago.
+- Consultar préstamos, capital, intereses, saldos y cuotas; abrir el detalle de una obligación.
+- Consultar grupos y seleccionar socios desde una cuenta administrativa, incluyendo su estado en el grupo.
+- Actualizar la información y mostrar errores de conexión sin sustituir datos fallidos por saldos en cero.
+
+La app usa `https://bancasoma.site/api/mobile`. El gateway de Next.js valida la sesión con NestJS, restringe las consultas según el usuario y reutiliza `frontend/src/lib/memberFinance.ts`; no se creó una segunda lógica de dinero para el teléfono. Los cálculos usan el reloj del sistema, el ciclo del grupo y las reglas históricas de los cargos. Android guarda el token en SecureStore; la vista web de desarrollo lo mantiene solo en memoria. El instalador de producción exige HTTPS.
+
+Esta versión es de consulta: no registra cobros, transferencias ni modificaciones monetarias. La implementación no requirió migraciones, borrados de base de datos ni cambios en cargos, comprobantes o pagos existentes.
+
+### Firma, publicación y mantenimiento
+
+El APK está firmado con la clave de producción de SOMA y no es una compilación depurable. La firma local se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git; el almacén y sus contraseñas deben respaldarse de forma segura y reutilizarse para las actualizaciones. No copiar las claves al servidor ni incluirlas en commits. Incrementar `expo.version` y `expo.android.versionCode` para cada nueva versión.
+
+En producción, el instalador y su manifiesto `android.json` se almacenan en `/var/lib/soma/receipts/mobile-releases`, dentro del volumen persistente montado como `/app/storage/receipts`. El backend usa `RECEIPTS_STORAGE_PATH/mobile-releases` o la ubicación alternativa `MOBILE_RELEASES_PATH`. Los archivos sobreviven al autodeploy.
+
+El endpoint público `/api/mobile-release` informa la versión disponible y `/api/mobile-release/:sha256` transmite el APK. La página `/descargar` habilita el botón solo cuando existe un archivo completo que coincide en tamaño con el manifiesto. La espera del proxy limita la respuesta inicial del servidor, sin cortar una transferencia lenta a los 30 segundos.
+
+Para publicar una actualización: compilar y verificar la firma, subir primero el APK nombrado por su SHA-256, comprobar hash y tamaño en el servidor y reemplazar `android.json` de forma atómica al final. No borrar archivos existentes ni modificar registros financieros para publicar. El autodeploy de `dev` actualiza los servicios; **no compila ni publica automáticamente un APK**. Desarrollo, requisitos Android y comandos: [mobile/README.md](mobile/README.md).
+
+### Verificaciones realizadas y límites
+
+- Backend: 517 pruebas y compilación aprobadas.
+- Frontend: 131 pruebas y compilación aprobadas; incluye pruebas de descarga lenta y servidor sin respuesta.
+- Mobile: 5 pruebas, lint, tipos y exportación web aprobados; Expo Doctor aprobó 21 comprobaciones.
+- Diseño y navegación revisados en Chromium con datos de prueba: acceso, resumen, detalle de obligaciones y préstamos.
+- APK compilado para producción, firma verificada con `apksigner`, paquete y arquitecturas comprobados; descarga pública completa con tamaño y SHA-256 idénticos al archivo firmado.
+- Cambios enviados a `dev` y desplegados. CI de la implementación aprobado en la revisión `b68fbdd` (ejecución `36783767021`).
+
+**Pendiente de validación:** instalación y uso en un teléfono físico, acceso con una cuenta real y conciliación visual de sus datos entre app y web. No hubo un dispositivo conectado durante esta entrega; la revisión de pantallas usó datos de prueba y no acredita esa validación real.
+
+### Funcionalidades todavía pendientes
+
+Carga de comprobantes, notificaciones push, gestión personal y operaciones administrativas móviles. También falta una aplicación firmada y distribuible para iPhone; la configuración iOS existente no equivale a una entrega para ese sistema.
