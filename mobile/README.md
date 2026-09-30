@@ -4,9 +4,9 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/
 
 ## Estado de la entrega — 2026-09-30
 
-**SOMA Android 0.1.0** (`versionCode: 1`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 55 366 268 bytes (52,8 MiB). SHA-256: `606adb245107cd2a1d8e417d849d26f247b3c5c28bd1c18290cdbfb9d5ace6d1`.
+**SOMA Android 0.1.1** (`versionCode: 2`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 541 592 bytes (54,9 MiB). SHA-256: `0b87ca4c7c9ee6ca28a78419ec8f7b25bf3c5af02d0c7bb0df2bd007ed6a18b5`.
 
-La firma y la descarga pública completa se verificaron. Pasaron 5 pruebas móviles, lint, tipos, exportación web y las 21 comprobaciones de Expo Doctor; backend y frontend aprobaron sus pruebas y compilaciones. La navegación se revisó en Chromium con datos de prueba. Falta validar instalación, acceso real y concordancia de datos en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones para esta entrega.
+La firma y la descarga pública completa se verificaron. Pasaron 16 pruebas móviles, lint, tipos, exportación web y las 21 comprobaciones de Expo Doctor; backend y frontend aprobaron sus pruebas y compilaciones. La navegación se revisó en Chromium con datos de prueba. Falta validar instalación, acceso real y concordancia de datos en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones para esta entrega.
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
 

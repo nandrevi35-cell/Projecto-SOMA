@@ -107,27 +107,27 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-09-30 — publicada SOMA Android 0.1.0; documentados alcance, firma, descarga, verificaciones y pendientes. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-09-30 — SOMA Android 0.1.1 con avisos de actualización, permisos reducidos y registro de Google preparado. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-09-30)
 
 ### Versión publicada
 
-La primera versión Android está disponible en [bancasoma.site/descargar](https://bancasoma.site/descargar), también accesible desde el enlace del inicio de sesión. Abrirla desde el teléfono, descargar el APK y permitir su instalación desde el navegador cuando Android lo solicite.
+La versión Android actual está disponible en [bancasoma.site/descargar](https://bancasoma.site/descargar), también accesible desde el enlace del inicio de sesión. Abrirla desde el teléfono, descargar el APK y permitir su instalación desde el navegador cuando Android lo solicite.
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.1.0` / `1` |
+| Versión / código Android | `0.1.1` / `2` |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 55 366 268 bytes, aproximadamente 52,8 MiB |
-| Publicación | 2026-09-30, 22:08:54 UTC |
-| SHA-256 | `606adb245107cd2a1d8e417d849d26f247b3c5c28bd1c18290cdbfb9d5ace6d1` |
+| Tamaño | 57 541 592 bytes, aproximadamente 54,9 MiB |
+| Publicación | 2026-09-30, 22:45:10 UTC |
+| SHA-256 | `0b87ca4c7c9ee6ca28a78419ec8f7b25bf3c5af02d0c7bb0df2bd007ed6a18b5` |
 
 ### Actualizador Android y verificación del desarrollador
 
-Implementado para 0.1.1: comprobación pública al iniciar/volver a la aplicación, intervalo de seis horas, novedades, descarga y aplazamiento de 24 horas por versión. La búsqueda manual está disponible tanto en el acceso como en la cabecera. Compara el `versionCode` nativo y valida metadatos; las descargas se limitan al dominio oficial. Los errores automáticos no interrumpen la sesión.
+Publicado en 0.1.1: comprobación pública al iniciar/volver a la aplicación, intervalo de seis horas, novedades, descarga y aplazamiento de 24 horas por versión. La búsqueda manual está disponible tanto en el acceso como en la cabecera. Compara el `versionCode` nativo y valida metadatos; las descargas se limitan al dominio oficial. Los errores automáticos no interrumpen la sesión.
 
 El registro del desarrollador ante Google no está completado. Los datos públicos del paquete, certificado y pasos pendientes están en [mobile/GOOGLE_DISTRIBUTION.md](mobile/GOOGLE_DISTRIBUTION.md). El aviso de Play Protect puede continuar hasta completar el proceso externo y las comprobaciones de Google; no se ha prometido su eliminación. La versión 0.1.0 necesita una actualización manual para recibir los avisos posteriores.
 
@@ -169,3 +169,7 @@ Para publicar una actualización: compilar y verificar la firma, subir primero e
 ### Funcionalidades todavía pendientes
 
 Carga de comprobantes, notificaciones push, gestión personal y operaciones administrativas móviles. También falta una aplicación firmada y distribuible para iPhone; la configuración iOS existente no equivale a una entrega para ese sistema.
+
+### Validación de Android 0.1.1
+
+CI `36786595817` (commit `791dbc9`) aprobó backend, frontend y móvil. Pasaron 16 pruebas móviles, lint, tipos, exportación web y Expo Doctor (21/21). En Chromium se comprobaron aviso, aplazamiento persistente, búsqueda manual, versión actual, fallo de red y reintento; también acceso, grupos, resumen, obligaciones y préstamos con datos de prueba. La APK se construyó y verificó con la misma firma de 0.1.0. Se verificaron los metadatos públicos, el enlace en `/descargar` y la descarga completa: tamaño y SHA-256 coinciden con el manifiesto. No solicita almacenamiento, micrófono, superposición ni biometría. Se conserva la comprobación pendiente de instalación y uso en teléfono físico y la verificación externa de Google. Sin cambios en base de datos ni migraciones.
