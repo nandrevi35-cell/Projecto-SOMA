@@ -138,7 +138,7 @@ export class AnnualCloseoutService {
     if (distribution.current.unallocatedInterest > 0.009) {
       throw new ConflictException(
         distribution.current.suspensionUnallocated > 0.009
-          ? 'No hay socios activos que cumplan el 65 % para recibir el interés retenido a suspendidos; no se puede preparar un cierre pagadero'
+          ? 'No hay socios activos que cumplan el mínimo del ciclo para recibir el interés retenido a suspendidos; no se puede preparar un cierre pagadero'
           : 'Hay interés sin asignar; no se puede preparar un cierre pagadero',
       );
     }

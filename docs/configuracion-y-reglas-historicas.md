@@ -10,7 +10,7 @@ Los avisos están disponibles aunque las cuotas estén desactivadas. «Solo vist
 
 Las actividades requieren el módulo habilitado y participantes activos del grupo. Sus cargos deben vencer dentro del ciclo. Después de registrar la actividad solo se editan nombre y etiqueta; no se reemplazan asignaciones, montos ni vencimientos. Archivar conserva cargos, participantes, pagos e historial. Generar cargos repetidos no sobrescribe obligaciones existentes.
 
-El ciclo enero–diciembre y las reglas de reparto del 65 %, adicional del 10 % y retención del 50 % mantienen las reglas del repositorio. No se añadieron controles que alteren esos porcentajes ni cierres aprobados.
+El ciclo sigue enero–diciembre. Los porcentajes anuales son editables en Configuración antes del primer cargo, préstamo o cierre: cumplimiento sobre interés atribuido, bonificación sobre promedio del fondo y retención a suspendidos. Valores iniciales: 65 %, 10 % y 50 %. La primera actividad fija las reglas del ciclo mediante un bloqueo persistente en PostgreSQL. Los ciclos existentes conservan esos valores; ningún importe histórico cambia. Los cierres aprobados guardan su política junto con el desglose y los mensajes usan esa copia. Cada modificación queda en el historial con autor y valores anteriores. Migración aditiva: `1787700000000_annual-policy.ts`.
 
 ## Despliegue
 

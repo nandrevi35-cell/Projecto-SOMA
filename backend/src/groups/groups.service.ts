@@ -1,3 +1,4 @@
+import { AnnualPolicyDto } from './dto/annual-policy.dto';
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
@@ -329,6 +330,30 @@ export class GroupsService {
         } finally {
             client.release();
         }
+    }
+
+    async getAnnualPolicy(slugOrId: string) {
+        const result = await this.db.query(
+            'SELECT annual_rules AS policy, annual_rules_locked AS locked, cycle_year AS year FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
+        if (!result.rows.length) throw new BadRequestException('Grupo no encontrado');
+        return result.rows[0];
+    }
+
+    async updateAnnualPolicy(slugOrId: string, policy: AnnualPolicyDto, actorId: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId]);
+            const result = await client.query('SELECT id, annual_rules_locked FROM savings_groups WHERE id::text = $1 OR slug = $1 FOR UPDATE', [slugOrId]);
+            if (!result.rows.length) throw new BadRequestException('Grupo no encontrado');
+            if (result.rows[0].annual_rules_locked) throw new BadRequestException('Las reglas anuales de este ciclo están fijadas porque ya tiene actividad financiera');
+            await client.query('UPDATE savings_groups SET annual_rules = $1 WHERE id = $2', [policy, result.rows[0].id]);
+            await client.query('COMMIT');
+            return { success: true };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally { client.release(); }
     }
 
     async getConfigurationHistory(slugOrId: string) {

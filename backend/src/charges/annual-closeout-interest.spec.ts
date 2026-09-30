@@ -1,3 +1,4 @@
+import type { AnnualPolicy } from '../groups/annual-policy';
 import { describeCloseoutInterest } from './annual-closeout-interest';
 import {
   calculateInterestDistribution,
@@ -24,8 +25,14 @@ function example(
   participants: InterestParticipant[],
   fund: number,
   userId = 'a',
+  policy?: AnnualPolicy,
 ) {
-  const scenario = calculateInterestDistribution(participants, fund, false);
+  const scenario = calculateInterestDistribution(
+    participants,
+    fund,
+    false,
+    policy,
+  );
   const details = describeCloseoutInterest(scenario);
   const members = scenario.distribution.map((m) => ({
     ...m,
@@ -190,5 +197,30 @@ describe('closeout interest explanation', () => {
     );
     expect(message).not.toContain('Tu cumplimiento');
     expect(message).not.toContain('No alcanzaste');
+  });
+});
+
+describe('saved policy in closeout messages', () => {
+  it('uses the snapshot percentages instead of the legacy defaults', () => {
+    const { details, message } = example(
+      [participant('a', 80), participant('b', 70, 'suspended')],
+      200,
+      'b',
+      {
+        thresholdPercent: 80,
+        bonusPercent: 5,
+        suspensionRetentionPercent: 25,
+      },
+    );
+    expect(details.get('b')?.group.policy).toEqual({
+      thresholdPercent: 80,
+      bonusPercent: 5,
+      suspensionRetentionPercent: 25,
+    });
+    expect(message).toContain('No alcanzaste el 80 %');
+    expect(message).toContain('5 % del promedio del fondo');
+    expect(message).toContain('25 % del interés asignado');
+    expect(message).not.toContain('65 %');
+    expect(message).not.toContain('50 %');
   });
 });

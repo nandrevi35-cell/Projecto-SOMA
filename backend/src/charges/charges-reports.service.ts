@@ -15,10 +15,11 @@ export class ChargesReportsService {
     constructor(private db: DatabaseService) { }
 
     async assertGroupCycle(groupId: string, year: number) {
-        const result = await this.db.query('SELECT cycle_year FROM savings_groups WHERE id = $1', [groupId]);
+        const result = await this.db.query('SELECT cycle_year, annual_rules FROM savings_groups WHERE id = $1', [groupId]);
         if (!result.rows.length || Number(result.rows[0].cycle_year) !== year) {
             throw new BadRequestException('El año solicitado no pertenece al ciclo del grupo');
         }
+        return result.rows[0];
     }
 
     async getInterestSimulationAdjustments(groupId: string, year?: number) {
@@ -804,7 +805,8 @@ export class ChargesReportsService {
     }
 
     async getInterestDistribution(groupId: string, year: number) {
-        await this.assertGroupCycle(groupId, year);
+        const group = await this.assertGroupCycle(groupId, year);
+        const policy = group.annual_rules;
         const yearStart = new Date(year, 0, 1);
         const yearEnd = new Date(year, 11, 31, 23, 59, 59, 999);
 
@@ -1083,8 +1085,8 @@ export class ChargesReportsService {
                 collected: Math.round(simulation.collected * 100) / 100,
                 planned: Math.round(simulation.planned * 100) / 100,
             },
-            current: calculateInterestDistribution(participants, totalInterestCollected, false),
-            future: calculateInterestDistribution(participants, totalInterestCollected + totalInterestPending, true),
+            current: calculateInterestDistribution(participants, totalInterestCollected, false, policy),
+            future: calculateInterestDistribution(participants, totalInterestCollected + totalInterestPending, true, policy),
         };
     }
 

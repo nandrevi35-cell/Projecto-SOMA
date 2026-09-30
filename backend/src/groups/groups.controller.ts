@@ -1,3 +1,4 @@
+import { AnnualPolicyDto } from './dto/annual-policy.dto';
 import { Controller, Get, Post, Body, Param, Query, Delete, ForbiddenException } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -82,6 +83,18 @@ export class GroupsController {
     @Get(':id/config-history')
     getConfigHistory(@Param('id') id: string) {
         return this.groupsService.getConfigurationHistory(id);
+    }
+
+    @Roles('admin')
+    @Get(':id/annual-policy')
+    getAnnualPolicy(@Param('id') id: string) {
+        return this.groupsService.getAnnualPolicy(id);
+    }
+
+    @Roles('admin')
+    @Post(':id/annual-policy')
+    updateAnnualPolicy(@Param('id') id: string, @Body() body: AnnualPolicyDto, @CurrentUser() user: AuthUser) {
+        return this.groupsService.updateAnnualPolicy(id, body, user.sub);
     }
 
     // El servicio valida los importes, días, periodicidad y tipos de multa del JSONB.

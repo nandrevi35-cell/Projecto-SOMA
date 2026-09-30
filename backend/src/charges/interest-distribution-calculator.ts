@@ -1,3 +1,5 @@
+import { annualPolicy, type AnnualPolicy } from '../groups/annual-policy';
+
 export interface InterestParticipant {
   userId: string;
   fullName: string;
@@ -37,7 +39,9 @@ export function calculateInterestDistribution(
   participants: InterestParticipant[],
   fund: number,
   includePending: boolean,
+  configuredPolicy?: AnnualPolicy,
 ) {
+  const policy = annualPolicy(configuredPolicy);
   const totalInterestCents = Math.max(0, cents(fund));
   const feeWeights = participants.map((member) =>
     Math.max(0, cents(member.feeContributions)),
@@ -65,11 +69,13 @@ export function calculateInterestDistribution(
   const baseShare = participants.length
     ? totalInterestCents / participants.length
     : 0;
-  const bonus = Math.round(baseShare * 0.1);
+  const bonus = Math.round((baseShare * policy.bonusPercent) / 100);
 
   const distribution = participants.map((member, index) => {
     const attributedCents = feeShares[index] + agasajoShares[index];
-    const personalThreshold = Math.ceil(attributedCents * 0.65 - 1e-9);
+    const personalThreshold = Math.ceil(
+      (attributedCents * policy.thresholdPercent) / 100 - 1e-9,
+    );
     const ownInterest = Math.max(
       0,
       cents(
@@ -156,7 +162,9 @@ export function calculateInterestDistribution(
     member.interestBeforeSuspension = member.payout;
     if (member.status !== 'suspended') return;
     const originalCents = cents(member.payout);
-    const payableCents = Math.round(originalCents / 2);
+    const payableCents = Math.round(
+      (originalCents * (100 - policy.suspensionRetentionPercent)) / 100,
+    );
     const withheldCents = originalCents - payableCents;
     member.payout = money(payableCents);
     member.suspensionWithheld = money(withheldCents);
@@ -183,6 +191,7 @@ export function calculateInterestDistribution(
     suspensionWithheldCents - suspensionRedistributedCents;
 
   return {
+    policy,
     totalInterest: money(totalInterestCents),
     feeFund: money(feeFund),
     agasajoFund: money(agasajoFund),
