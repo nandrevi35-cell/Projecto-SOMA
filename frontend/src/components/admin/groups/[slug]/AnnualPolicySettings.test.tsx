@@ -35,23 +35,23 @@ describe('annual policy settings', () => {
     fireEvent.click(trigger);
     expect(screen.getByLabelText('Cumplimiento para reparto')).toHaveValue(65);
   });
-  it('shows the actual rules but prevents edits to an active cycle', async () => {
+  it('shows the actual rules but prevents edits to an approved closeout', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({policy,locked:true,year:2026})}));
     render(<AnnualPolicySettings groupSlug="existing-group" />);
-    await screen.findByText('Fijadas · 2026');
+    await screen.findByText('Cierre aprobado · 2026');
     fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
     expect(await screen.findByLabelText('Cumplimiento para reparto')).toBeDisabled();
-    expect(screen.getByText('Fijadas para este ciclo')).toBeInTheDocument();
+    expect(screen.getByText('Cierre aprobado')).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Guardar reglas'})).not.toBeInTheDocument();
   });
   it('keeps errors visible and does not report a rejected edit as saved', async () => {
-    vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({policy,locked:false,year:2027})}).mockResolvedValueOnce({ok:false,json:async()=>({message:'El ciclo ya tiene actividad'})}));
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({policy,locked:false,year:2027})}).mockResolvedValueOnce({ok:false,json:async()=>({message:'El cierre ya fue aprobado'})}));
     const refresh=vi.fn();
     render(<AnnualPolicySettings groupSlug="group" onSaved={refresh} />);
     await screen.findByText('Configurable · 2027');
     fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
     fireEvent.click(await screen.findByRole('button',{name:'Guardar reglas'}));
-    await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('El ciclo ya tiene actividad'));
+    await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('El cierre ya fue aprobado'));
     expect(refresh).not.toHaveBeenCalled();
   });
 });

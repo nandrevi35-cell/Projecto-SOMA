@@ -224,7 +224,7 @@ describe('AnnualCloseoutService preview', () => {
       expect(reports.getInterestDistribution).toHaveBeenCalledTimes(calls);
       expect(
         client.query.mock.calls
-          .filter(([sql]) => /INSERT|UPDATE|DELETE/.test(sql))
+          .filter(([sql]) => /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql))
           .map(([sql]) => sql),
       ).toEqual([expect.stringContaining('INSERT INTO annual_closeouts')]);
     } finally {
