@@ -10,6 +10,12 @@ La firma y la descarga pública completa se verificaron. Pasaron 5 pruebas móvi
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
 
+## Actualizaciones y registro ante Google
+
+La versión 0.1.1 incorpora búsqueda automática y manual de versiones, novedades, descarga oficial y aplazamiento de 24 horas. La comprobación usa el código real de la APK instalada, nunca ofrece versiones anteriores y no envía credenciales al endpoint público. No bloquea el acceso si falla la conexión.
+
+Registro externo, huella del certificado y límites de Play Protect: [GOOGLE_DISTRIBUTION.md](GOOGLE_DISTRIBUTION.md). La verificación de identidad del desarrollador sigue pendiente en la cuenta de Google del titular.
+
 ## Desarrollo
 
 ```bash
@@ -40,7 +46,7 @@ npm run build:android
 
 El script exige la firma de producción, construye para ARM de 32 y 64 bits, verifica con apksigner y genera `release/android.json` más el APK nombrado por SHA-256. Nunca publica un APK firmado con la clave de depuración.
 
-Conservar una copia segura del almacén y sus contraseñas: las siguientes versiones deben usar la misma firma. Incrementar `expo.android.versionCode` y `expo.version` para cada actualización.
+Conservar una copia segura del almacén y sus contraseñas: las siguientes versiones deben usar la misma firma. Incrementar `expo.android.versionCode`, `expo.version` y la versión de `package.json` para cada actualización. Actualizar `release-notes.json` con hasta seis novedades breves para el aviso de la aplicación.
 
 ## Publicación desde SOMA
 

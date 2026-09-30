@@ -125,6 +125,12 @@ La primera versión Android está disponible en [bancasoma.site/descargar](https
 | Publicación | 2026-09-30, 22:08:54 UTC |
 | SHA-256 | `606adb245107cd2a1d8e417d849d26f247b3c5c28bd1c18290cdbfb9d5ace6d1` |
 
+### Actualizador Android y verificación del desarrollador
+
+Implementado para 0.1.1: comprobación pública al iniciar/volver a la aplicación, intervalo de seis horas, novedades, descarga y aplazamiento de 24 horas por versión. La búsqueda manual está disponible tanto en el acceso como en la cabecera. Compara el `versionCode` nativo y valida metadatos; las descargas se limitan al dominio oficial. Los errores automáticos no interrumpen la sesión.
+
+El registro del desarrollador ante Google no está completado. Los datos públicos del paquete, certificado y pasos pendientes están en [mobile/GOOGLE_DISTRIBUTION.md](mobile/GOOGLE_DISTRIBUTION.md). El aviso de Play Protect puede continuar hasta completar el proceso externo y las comprobaciones de Google; no se ha prometido su eliminación. La versión 0.1.0 necesita una actualización manual para recibir los avisos posteriores.
+
 ### Alcance y funcionamiento
 
 `mobile/` contiene la aplicación React Native con Expo SDK 57 y Expo Router, con presentación propia de SOMA. Esta entrega permite:

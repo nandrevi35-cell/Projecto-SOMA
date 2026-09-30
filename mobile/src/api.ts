@@ -78,8 +78,8 @@ export class ApiError extends Error {
   }
 }
 
-const origin = process.env.EXPO_PUBLIC_API_URL || "https://bancasoma.site";
-if (!origin.startsWith("https://") && !__DEV__)
+export const apiOrigin = process.env.EXPO_PUBLIC_API_URL || "https://bancasoma.site";
+if (!apiOrigin.startsWith("https://") && !__DEV__)
   throw new Error("SOMA requires HTTPS");
 
 export async function api<T>(
@@ -90,7 +90,7 @@ export async function api<T>(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetch(`${origin}/api/mobile/${path}`, {
+    const response = await fetch(`${apiOrigin}/api/mobile/${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: {
         "Content-Type": "application/json",
