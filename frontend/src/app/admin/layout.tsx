@@ -1,3 +1,4 @@
+import MobileAdminShell from '@/components/admin/MobileAdminShell';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import React from 'react';
@@ -29,7 +30,7 @@ export default async function AdminLayout({
     return (
         <AutoLogoutProvider>
             <TimeProvider>
-                {children}
+                <MobileAdminShell enabled={cookieStore.get('soma_mobile_shell')?.value === '1'}>{children}</MobileAdminShell>
             </TimeProvider>
         </AutoLogoutProvider>
     );

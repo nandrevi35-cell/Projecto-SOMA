@@ -173,3 +173,11 @@ Carga de comprobantes, notificaciones push, gestión personal y operaciones admi
 ### Validación de Android 0.1.1
 
 CI `36786595817` (commit `791dbc9`) aprobó backend, frontend y móvil. Pasaron 16 pruebas móviles, lint, tipos, exportación web y Expo Doctor (21/21). En Chromium se comprobaron aviso, aplazamiento persistente, búsqueda manual, versión actual, fallo de red y reintento; también acceso, grupos, resumen, obligaciones y préstamos con datos de prueba. La APK se construyó y verificó con la misma firma de 0.1.0. Se verificaron los metadatos públicos, el enlace en `/descargar` y la descarga completa: tamaño y SHA-256 coinciden con el manifiesto. No solicita almacenamiento, micrófono, superposición ni biometría. Se conserva la comprobación pendiente de instalación y uso en teléfono físico y la verificación externa de Google. Sin cambios en base de datos ni migraciones.
+
+### Administración integrada en Android 0.2.0
+
+La APK incorpora navegación nativa persistente para Usuarios, Grupos, Personal y Más. En un grupo presenta Miembros, Caja, Reportes y Configuración. Los paneles de administración se integran mediante WebView, manteniendo los formularios, cálculos, permisos y confirmaciones existentes. Socios y consulta de socios conservan sus pantallas nativas.
+
+`frontend/src/lib/mobileSession.ts` valida con `/auth/session` el token recibido por POST, comprueba rol y sesión, establece cookies HttpOnly y redirige únicamente a rutas permitidas. No emite otro token ni reemplaza la sesión. No acepta destinos externos, credenciales de cookies como alternativa ni formularios de otros orígenes. `MobileAdminShell` adapta los espacios de navegación solo dentro de la app; la web normal conserva su barra lateral.
+
+La revisión de Chromium cubre navegación de grupo, Caja/Reportes/Configuración, gestión personal, revisión de comprobantes, menú y cancelación del cierre de sesión. La integración nativa y las operaciones financieras completas requieren una comprobación en teléfono; no se realizaron pagos, eliminaciones ni mensajes en producción para esta entrega. No se modificó la base de datos ni se añadieron migraciones.

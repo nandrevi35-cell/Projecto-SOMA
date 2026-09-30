@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { backendFetch } from './backendFetch';
+import { managementTarget, mobileSession } from './mobileSession';
+vi.mock('./backendFetch', () => ({ backendFetch: vi.fn() }));
+const upstream = vi.mocked(backendFetch);
+const token = (role = 'admin', sid = 'session-1') =>
+  `header.${Buffer.from(JSON.stringify({ sub: 'admin', role, sid, exp: 2000000000 })).toString('base64url')}.signature`;
+const request = (target = '/admin/groups', jwt = token(), headers = {}) =>
+  new Request('https://bancasoma.site/api/mobile-session', {
+    method: 'POST',
+    body: new URLSearchParams({ token: jwt, target }),
+    headers,
+  });
+beforeEach(() => {
+  upstream.mockReset();
+  upstream.mockResolvedValue(
+    Response.json({ active: true, sessionId: 'session-1' }),
+  );
+});
+describe('native management session handoff', () => {
+  it('reuses the active session and sets HttpOnly cookies without putting tokens in the URL', async () => {
+    const response = await mobileSession(
+      request('/admin/groups/soma-2026?tab=pagos'),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      '/admin/groups/soma-2026?tab=pagos',
+    );
+    const cookies = response.headers.get('set-cookie')!;
+    expect(cookies).toContain('soma_session=');
+    expect(cookies).toContain('HttpOnly');
+    expect(cookies).toContain('SameSite=lax');
+    expect(cookies).toContain('soma_mobile_shell=1');
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(upstream.mock.calls[0][0]).toBe('/auth/session');
+    expect(upstream.mock.calls[0][2]).toBe(token());
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+  it('rejects cross-origin form submissions before reading credentials', async () => {
+    expect(
+      (
+        await mobileSession(
+          request('/admin', token(), { origin: 'https://other.example' }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await mobileSession(
+          request('/admin', token(), { 'sec-fetch-site': 'cross-site' }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+  it.each([
+    'https://bad.example',
+    '//bad.example',
+    '/admin/../api/auth/logout',
+    '/admin?token=secret',
+    '/admin/groups/g?tab=unknown',
+    '/dashboard',
+  ])('rejects unapproved targets %s', async (target) => {
+    expect((await mobileSession(request(target))).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+  it('requires Nest to validate the token before reading claims', async () => {
+    upstream.mockResolvedValue(
+      Response.json({ code: 'SESSION_REPLACED' }, { status: 401 }),
+    );
+    const response = await mobileSession(request());
+    expect(response.status).toBe(401);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
+  it('cannot promote a member token to administrator', async () => {
+    expect((await mobileSession(request('/admin', token('user')))).status).toBe(
+      403,
+    );
+  });
+  it('rejects a different session id even if the upstream responds successfully', async () => {
+    expect(
+      (await mobileSession(request('/admin', token('admin', 'other')))).status,
+    ).toBe(401);
+  });
+  it('does not use a browser cookie when no native token is supplied', async () => {
+    expect(
+      (
+        await mobileSession(
+          request('/admin', '', { cookie: 'soma_session=other' }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+  it('does not turn a backend failure into a logged-in management page', async () => {
+    upstream.mockRejectedValue(new Error('Offline'));
+    const response = await mobileSession(request());
+    expect(response.status).toBe(502);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
+  it('allows all primary management panels and the group selector', () => {
+    for (const path of [
+      '/admin',
+      '/admin/groups',
+      '/admin/personal',
+      '/admin/receipt-review',
+      '/admin?mobileAction=clock',
+      '/admin/groups/group?tab=config',
+    ])
+      expect(managementTarget(path)).toBe(true);
+  });
+});

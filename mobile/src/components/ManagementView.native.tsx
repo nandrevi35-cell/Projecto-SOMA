@@ -1,0 +1,196 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  BackHandler,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import WebView from "react-native-webview";
+import { apiOrigin, type Session } from "../api";
+import { managementLocation } from "../management";
+export type ManagementViewProps = {
+  session: Session;
+  target: string;
+  requestKey: string;
+  onNavigate: (url: string) => void;
+  onSessionEnd: () => void;
+};
+const navigationScript = `(function(){
+  if (window.__somaNavigation) return true;
+  window.__somaNavigation = true;
+  function notify(){ window.ReactNativeWebView.postMessage(JSON.stringify({type:'soma.navigation',url:location.href,canGoBack:history.length>1})); }
+  ['pushState','replaceState'].forEach(function(method){var original=history[method];history[method]=function(){var result=original.apply(this,arguments);notify();return result;};});
+  window.addEventListener('popstate',notify);notify();
+})();true;`;
+export default function ManagementView({
+  session,
+  target,
+  requestKey,
+  onNavigate,
+  onSessionEnd,
+}: ManagementViewProps) {
+  const web = useRef<WebView>(null);
+  const canGoBack = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const source = useMemo(
+    () => ({
+      uri: apiOrigin + "/api/mobile-session",
+      method: "POST",
+      body: new URLSearchParams({ token: session.token, target }).toString(),
+    }),
+    [session.token, target],
+  );
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (canGoBack.current) {
+        web.current?.goBack();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, []);
+  function navigation(url: string) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.origin !== new URL(apiOrigin).origin) return;
+      if (parsed.pathname === "/login") {
+        onSessionEnd();
+        return;
+      }
+      if (managementLocation(url, apiOrigin)) {
+        onNavigate(url);
+      }
+    } catch {
+      /* Ignore incomplete WebView navigation events. */
+    }
+  }
+  return (
+    <View style={s.fill}>
+      <WebView
+        key={`${requestKey}-${retry}`}
+        ref={web}
+        source={source}
+        style={s.fill}
+        originWhitelist={[apiOrigin]}
+        sharedCookiesEnabled
+        thirdPartyCookiesEnabled={false}
+        mixedContentMode="never"
+        allowFileAccess={false}
+        javaScriptCanOpenWindowsAutomatically={false}
+        setSupportMultipleWindows
+        startInLoadingState
+        renderLoading={() => (
+          <View style={s.loading}>
+            <ActivityIndicator color="#008663" />
+            <Text style={s.muted}>Abriendo gestión…</Text>
+          </View>
+        )}
+        injectedJavaScript={navigationScript}
+        onMessage={(event) => {
+          try {
+            const message = JSON.parse(event.nativeEvent.data);
+            if (
+              message.type === "soma.navigation" &&
+              typeof message.url === "string" &&
+              new URL(message.url).origin === new URL(apiOrigin).origin
+            ) {
+              if (typeof message.canGoBack === "boolean")
+                canGoBack.current = message.canGoBack;
+              navigation(message.url);
+            }
+          } catch {
+            /* Only recognized same-origin navigation updates are accepted. */
+          }
+        }}
+        onNavigationStateChange={(state) => {
+          canGoBack.current = state.canGoBack;
+          if (!state.loading) navigation(state.url);
+        }}
+        onShouldStartLoadWithRequest={(request) => {
+          if (request.url === "about:blank") return true;
+          try {
+            const url = new URL(request.url);
+            if (url.origin === new URL(apiOrigin).origin) return true;
+            if (
+              ["https:", "mailto:", "tel:", "whatsapp:"].includes(url.protocol)
+            )
+              void Linking.openURL(url.toString()).catch(() => setFailed(true));
+          } catch {
+            /* Reject unknown navigation schemes. */
+          }
+          return false;
+        }}
+        onOpenWindow={(event) => {
+          try {
+            const url = new URL(event.nativeEvent.targetUrl);
+            if (url.origin === new URL(apiOrigin).origin)
+              web.current?.injectJavaScript(
+                `window.location.assign(${JSON.stringify(url.toString())});true;`,
+              );
+            else if (url.protocol === "https:")
+              void Linking.openURL(url.toString()).catch(() => setFailed(true));
+          } catch {
+            /* Invalid link. */
+          }
+        }}
+        onError={() => setFailed(true)}
+        onHttpError={(event) => {
+          if (event.nativeEvent.url === apiOrigin + "/api/mobile-session") {
+            if (
+              event.nativeEvent.statusCode === 401 ||
+              event.nativeEvent.statusCode === 403
+            )
+              onSessionEnd();
+            else setFailed(true);
+          }
+        }}
+        onLoadStart={() => setFailed(false)}
+      />
+      {failed && (
+        <View style={s.failure}>
+          <Text style={s.title}>No se pudo abrir el panel</Text>
+          <Text style={s.muted}>Revisa tu conexión e inténtalo de nuevo.</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setFailed(false);
+              setRetry((value) => value + 1);
+            }}
+            style={s.button}
+          >
+            <Text style={s.white}>Reintentar</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+const s = StyleSheet.create({
+  fill: { flex: 1 },
+  loading: {
+    position: "absolute",
+    inset: 0,
+    backgroundColor: "#f8fafc",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 14,
+  },
+  muted: { color: "#63748b", fontSize: 14 },
+  title: { color: "#172337", fontSize: 20, fontWeight: "800" },
+  failure: {
+    position: "absolute",
+    inset: 0,
+    backgroundColor: "#f8fafc",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+    gap: 18,
+  },
+  button: { backgroundColor: "#008663", borderRadius: 14, padding: 16 },
+  white: { color: "white", fontWeight: "700" },
+});

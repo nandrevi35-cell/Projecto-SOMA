@@ -1,3 +1,4 @@
+import { useMobileAdminShell } from './MobileAdminShell';
 import React, { useState, useEffect } from 'react';
 import {
     Users,
@@ -50,6 +51,7 @@ interface AdminSidebarProps {
 }
 
 export default function AdminSidebar({ collapsed, setCollapsed, enabledModules = [] }: AdminSidebarProps) {
+    const nativeShell = useMobileAdminShell();
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
@@ -143,6 +145,8 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
             saveNavOrder(newOrder);
         }
     };
+
+    if (nativeShell) return <TimeConfigModal isOpen={searchParams.get('mobileAction') === 'clock'} onClose={() => router.replace('/admin')} />;
 
     return (
         <>
