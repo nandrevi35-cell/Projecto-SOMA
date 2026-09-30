@@ -48,7 +48,7 @@ export function useMemberFinance() {
         })();
     }, [userId, params.slug]);
 
-    const charges = useMemo(() => enrichAll(raw, groupConfig, currentTime), [raw, groupConfig, currentTime]);
+    const charges = useMemo(() => enrichAll(raw, groupConfig, currentTime, loans), [raw, groupConfig, currentTime, loans]);
     const kpis = useMemo(() => computeKpis(charges, currentTime), [charges, currentTime]);
     const savings = useMemo(() => savingsSeries(charges), [charges]);
     const savingsStacked = useMemo(() => savingsSeriesStacked(charges), [charges]);

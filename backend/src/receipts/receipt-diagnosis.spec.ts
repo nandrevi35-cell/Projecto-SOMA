@@ -49,6 +49,10 @@ describe('diagnóstico de comprobantes', () => {
       }),
     ).toMatchObject({ category: 'operational', code: 'daily_cap_reached' });
   });
+  it('deriva a revisión una cuenta receptora no verificada', () => {
+    expect(diagnoseReceipt({ ...base(), autoApply: { applied: false, reason: 'destination_account_unverified' } }))
+      .toMatchObject({ category: 'document_review', code: 'destination_account_unverified' });
+  });
   it('no trata un desembolso reenviado como pago entrante', () => {
     expect(
       diagnoseReceipt({ ...base(), reversedDirection: true }),

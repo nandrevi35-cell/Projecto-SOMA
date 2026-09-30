@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { X, Save, Settings2, BellRing, ShieldCheck, ChevronRight, Calculator } from 'lucide-react';
 import { MODULES } from '@/app/admin/groups/[slug]/constants';
 import SomaSelect from '@/components/ui/SomaSelect';
+import { calculateFineFromDays } from '@/utils/financialUtils';
 
 interface UnifiedConfigModalProps {
     isOpen: boolean;
@@ -45,23 +46,20 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
         // Base amount for simulation
         const baseForFine = parseFloat(activeModuleConfig.amount) || 0;
         const type = activeModuleConfig.fineType || 'none';
-        let fine = 0;
+        const fine = calculateFineFromDays(baseForFine, simDays, activeModuleConfig);
         let explanation = '';
         let details: { label: string; value: string }[] = [];
 
         if (type === 'fixed') {
-            fine = parseFloat(activeModuleConfig.fineAmount) || 0;
             explanation = `Multa fija de $${fine.toFixed(2)}`;
             details.push({ label: 'Costo Fijo', value: `$${fine.toFixed(2)}` });
         } else if (type === 'percentage_fixed') {
             const pct = parseFloat(activeModuleConfig.finePercentage) || 0;
-            fine = baseForFine * (pct / 100);
             explanation = `${pct}% del monto ($${baseForFine})`;
             details.push({ label: `Porcentaje (${pct}%)`, value: `$${fine.toFixed(2)}` });
         } else if (type === 'daily_simple') {
             const dailyPct = parseFloat(activeModuleConfig.fineDailyPercentage) || 0;
             const dailyAmount = baseForFine * (dailyPct / 100);
-            fine = dailyAmount * simDays;
             explanation = `${dailyPct}% diario ($${dailyAmount.toFixed(2)}/día) por ${simDays} días`;
             details.push({ label: 'Costo Diario', value: `$${dailyAmount.toFixed(2)} / día` });
             details.push({ label: 'Días de Retraso', value: `${simDays} días` });
@@ -76,7 +74,6 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
             const extraDays = Math.max(0, simDays - 1);
             const dailyFine = dailyStepAmount * extraDays;
 
-            fine = initialFine + dailyFine;
             explanation = `Inicial ${initPct}% + ${dailyStep}% por ${extraDays} días extra`;
 
             details.push({ label: `Multa Base (${initPct}%)`, value: `$${initialFine.toFixed(2)}` });
@@ -88,7 +85,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
 
         return {
             original: baseForFine,
-            fine: fine,
+            fine,
             total: baseForFine + fine,
             explanation,
             details
@@ -234,7 +231,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                                                 {field.type === 'select' ? (
                                                     <SomaSelect
                                                         label={field.label}
-                                                        value={activeModuleConfig[field.key] || ''}
+                                                        value={String(activeModuleConfig[field.key] ?? '')}
                                                         onChange={(val) => handleFieldChange(activeTab, field.key, val)}
                                                         options={field.options || []}
                                                     />
@@ -259,16 +256,16 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                                                         <div className="relative">
                                                             <input
                                                                 type={field.type}
-                                                                value={activeModuleConfig[field.key] || ''}
+                                                                value={activeModuleConfig[field.key] ?? ''}
                                                                 onChange={(e) => handleFieldChange(activeTab, field.key, e.target.value)}
                                                                 placeholder={field.placeholder}
                                                                 className="w-full px-4 py-3 bg-slate-50 border-transparent rounded-xl focus:bg-white focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 outline-none text-slate-800 font-medium transition-all duration-200 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none h-[50px] shadow-sm hover:bg-slate-100 focus:shadow-md"
                                                             />
                                                             {field.type === 'number' && (
                                                                 <div className="absolute right-4 top-3.5 text-slate-400 pointer-events-none font-bold text-sm">
-                                                                    {field.key.toLowerCase().includes('percentage') ? '%' :
+                                                                    {(field.key.toLowerCase().includes('percentage') || field.key === 'interestRate') ? '%' :
                                                                         field.key.toLowerCase().includes('amount') ? <span className="font-bold">$</span> :
-                                                                            field.key.toLowerCase().includes('months') ? <span className="text-xs uppercase font-bold tracking-wider">Meses</span> : null}
+                                                                            field.key.toLowerCase().includes('months') ? <span className="text-xs uppercase font-bold tracking-wider">Mes</span> : null}
                                                                 </div>
                                                             )}
                                                         </div>
