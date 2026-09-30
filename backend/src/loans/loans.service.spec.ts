@@ -37,10 +37,12 @@ describe('LoansService.getLiquidity', () => {
 });
 
 describe('LoansService.createLoan', () => {
-    function makeClient() {
+    function makeClient(config: any = { enabled: true, interestRate: 5, paymentDayOfMonth: 15 }, member: any = { status: 'active' }) {
         const chargeInserts: any[][] = [];
         const query = jest.fn((sql: string, params?: any[]) => {
             if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { loans: config } }] });
+            if (sql.includes('FROM group_members')) return Promise.resolve({ rows: member ? [member] : [] });
             if (sql.includes('INSERT INTO loans')) return Promise.resolve({ rows: [{ id: 'loan-1', created_at: new Date('2026-07-15') }] });
             if (sql.includes('INSERT INTO charges')) { chargeInserts.push(params!); return Promise.resolve({ rows: [] }); }
             throw new Error(`Unexpected query: ${sql}`);
@@ -67,7 +69,7 @@ describe('LoansService.createLoan', () => {
     });
 
     it('préstamo de 1 cuota -> un solo par', async () => {
-        const client = makeClient();
+        const client = makeClient({ enabled: true, interestRate: 10 });
         const svc = new LoansService(makeDb(client), makeQueue());
         await svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 300, interestRate: 10, termMonths: 1 });
         expect(client.chargeInserts.filter((p) => p[2] === 'loan_capital')).toHaveLength(1);
@@ -83,6 +85,26 @@ describe('LoansService.createLoan', () => {
         const capital = client.chargeInserts.find((params) => params[2] === 'loan_capital');
         expect(capital[5]).toBe('2026-10');
     });
+    it('respeta el día configurado y limita febrero al último día', async () => {
+        const client = makeClient({ enabled: true, interestRate: 5, paymentDayOfMonth: 31 });
+        await new LoansService(makeDb(client), makeQueue()).createLoan({ groupId: 'g1', userId: 'u1', amount: 100, interestRate: 5, termMonths: 1, simulatedDate: '2027-01-10T15:00:00Z' });
+        expect(client.chargeInserts[0][4].toISOString()).toBe('2027-03-01T04:59:59.999Z');
+    });
+
+    it.each([
+        [{ enabled: false, interestRate: 5 }, { status: 'active' }],
+        [{ enabled: true, interestRate: 5, maxAmount: 50 }, { status: 'active' }],
+        [{ enabled: true, interestRate: 10 }, { status: 'active' }],
+        [{ enabled: true, interestRate: 5 }, { status: 'suspended' }],
+        [{ enabled: true, interestRate: 5 }, null],
+    ])('rechaza préstamos incompatibles con el grupo antes de insertar', async (config, member) => {
+        const client = makeClient(config, member);
+        await expect(new LoansService(makeDb(client), makeQueue()).createLoan({ groupId: 'g1', userId: 'u1', amount: 100, interestRate: 5, termMonths: 1 })).rejects.toThrow();
+        expect(client.chargeInserts).toHaveLength(0);
+        expect(client.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO loans'))).toBe(false);
+        expect(client.release).toHaveBeenCalled();
+    });
+
 });
 
 // Cliente transaccional configurable: devuelve filas según el SELECT y registra

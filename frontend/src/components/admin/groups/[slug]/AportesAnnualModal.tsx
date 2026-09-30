@@ -112,7 +112,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
                     isOpen={showGenerate}
                     onClose={() => setShowGenerate(false)}
                     onGenerate={(selectedMembers, selectedMonths) => {
-                        handleGenerateFees({ memberIds: selectedMembers, periods: selectedMonths });
+                        handleGenerateFees({ memberIds: selectedMembers, months: selectedMonths });
                         setShowGenerate(false);
                     }}
                     members={rosterMembers}

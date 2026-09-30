@@ -88,6 +88,23 @@ function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult
 }
 
 describe('ShadowModeService.processIntake', () => {
+    it('uses a group explicitly attached to the receipt without choosing another membership', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: '#grupo:ciclo-2027', received_at: new Date() }]);
+        const { ocr, phoneResolution, allocation } = makeCollaborators();
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply(), makeGroups());
+        await service.processIntake('intake-1');
+        expect(phoneResolution.findByPhone).toHaveBeenCalledWith('593999999999', 'ciclo-2027');
+        expect(allocation.buildAllocation).not.toHaveBeenCalled();
+    });
+    it('does not allocate when a receipt names two different groups', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: '#grupo:uno #grupo:dos', received_at: new Date() }]);
+        const { ocr, phoneResolution, allocation } = makeCollaborators();
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply(), makeGroups());
+        await service.processIntake('intake-1');
+        expect(phoneResolution.findByPhone).not.toHaveBeenCalled();
+        expect(allocation.buildAllocation).not.toHaveBeenCalled();
+    });
+
     it('usa una aclaración explícita de cuota para resolver un importe exacto ambiguo', async () => {
         const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: 'Mi cuota de $20.50', received_at: new Date() }]);
         const { ocr, phoneResolution, allocation } = makeCollaborators({

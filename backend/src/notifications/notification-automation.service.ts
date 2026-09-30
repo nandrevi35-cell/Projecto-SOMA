@@ -167,7 +167,10 @@ export class NotificationAutomationService {
              FROM group_members gm
              JOIN users u ON u.id = gm.user_id
              JOIN charges c ON c.user_id = gm.user_id AND c.group_id = gm.group_id
+             LEFT JOIN notification_automation_config automation ON automation.group_id = gm.group_id
              WHERE gm.status = 'suspended'
+               AND COALESCE(automation.enabled, true) = true
+               AND COALESCE(automation.dry_run, false) = false
                AND c.type = 'loan_capital'
                AND c.status IN ('pending', 'partial')
              ORDER BY gm.user_id, c.due_date ASC`,
@@ -179,9 +182,10 @@ export class NotificationAutomationService {
             const pending = roundCents(Number(row.amount) - Number(row.paid_amount || 0));
             if (pending <= 0) continue;
             if (!row.telefono) continue; // sin teléfono no hay a quién avisarle
-            const entry: Candidate = byUser.get(row.user_id) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: row.telefono, totalPending: 0 };
+            const key = `${row.group_id}:${row.user_id}`;
+            const entry: Candidate = byUser.get(key) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: row.telefono, totalPending: 0 };
             entry.totalPending = roundCents(entry.totalPending + pending);
-            byUser.set(row.user_id, entry);
+            byUser.set(key, entry);
         }
         return Array.from(byUser.values());
     }
@@ -211,10 +215,10 @@ export class NotificationAutomationService {
         for (const c of candidates) {
             const alreadySent = await this.db.query(
                 `SELECT 1 FROM notification_logs
-                 WHERE user_id = $1 AND category = 'payment_reminder' AND subtype = 'suspended_capital_weekly'
+                 WHERE user_id = $1 AND category = 'payment_reminder' AND subtype = 'suspended_capital_weekly' AND group_id = $4
                    AND created_at >= $2 AND created_at < $3
                  LIMIT 1`,
-                [c.userId, weekStart, weekEnd],
+                [c.userId, weekStart, weekEnd, c.groupId],
             );
             if (alreadySent.rows.length > 0) continue; // ya se le mandó esta semana
 

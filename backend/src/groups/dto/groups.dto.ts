@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min, Matches } from 'class-validator';
 
 export class CreateGroupDto {
     @IsString()
@@ -102,4 +102,31 @@ export class PayLiquidityMovementDto {
     @IsNumber()
     @Min(0.01)
     amount: number;
+}
+
+export class GenerateConfiguredFeesDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @IsUUID('all', { each: true })
+    memberIds: string[];
+
+    @IsArray()
+    @ArrayMinSize(1)
+    @IsString({ each: true })
+    months: string[];
+}
+
+export class ReceiptAutomationDto {
+    @IsOptional()
+    @IsString()
+    @Matches(/^(?:[0-9]{4,30})?$/)
+    destinationAccount?: string;
+
+    @IsBoolean()
+    enabled: boolean;
+
+    @IsInt()
+    @Min(1)
+    @Max(500)
+    dailyCap: number;
 }

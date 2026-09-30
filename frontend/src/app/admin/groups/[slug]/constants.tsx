@@ -22,17 +22,16 @@ export const MODULES = {
                     label: 'Periodicidad del Ahorro',
                     type: 'select' as const,
                     options: [
-                        { label: 'Mensual', value: 'monthly' },
-                        { label: 'Semanal', value: 'weekly' }
+                        { label: 'Mensual', value: 'monthly' }
                     ]
                 },
                 {
                     key: 'paymentDayOfMonth',
-                    label: 'Día del Mes de Pago (1-30)',
+                    label: 'Día del Mes de Pago (1-31)',
                     type: 'select' as const,
                     showIfKey: 'frequency',
                     showIfValue: 'monthly',
-                    options: Array.from({ length: 30 }, (_, i) => ({ label: `Día ${i + 1}`, value: `${i + 1}` }))
+                    options: Array.from({ length: 31 }, (_, i) => ({ label: `Día ${i + 1}`, value: `${i + 1}` }))
                 },
                 {
                     key: 'paymentDayOfWeek',
@@ -117,12 +116,13 @@ export const MODULES = {
     },
     agasajo: {
         title: 'Agasajo Anual',
-        description: 'Configura el cobro anual dividido en cuotas mensuales.',
+        description: 'Configura el aporte anual y su fecha límite de pago.',
         icon: Gift,
         schema: {
             fields: [
                 { key: 'amount', label: 'Monto Total ($)', type: 'number' as const, placeholder: '100.00' },
-                { key: 'months', label: 'Plazo para Pagar (Meses)', type: 'number' as const, placeholder: '3' },
+                { key: 'months', label: 'Mes de vencimiento (1–12)', type: 'number' as const, placeholder: '3' },
+                { key: 'paymentDayOfMonth', label: 'Día de vencimiento', type: 'number' as const, placeholder: '15' },
                 {
                     key: 'fineType',
                     label: 'Tipo de Multa',
@@ -150,12 +150,12 @@ export const MODULES = {
         schema: {
             fields: [
                 { key: 'interestRate', label: 'Tasa de Interés Mensual (%)', type: 'number' as const, placeholder: '5' },
-                { key: 'maxAmount', label: 'Monto Máximo ($)', type: 'number' as const, placeholder: '500' },
+                { key: 'maxAmount', label: 'Monto máximo ($; 0 = sin límite)', type: 'number' as const, placeholder: '500' },
                 {
                     key: 'paymentDayOfMonth',
-                    label: 'Día Límite de Pago de Interés (1-30)',
+                    label: 'Día Límite de Pago de Interés (1-31)',
                     type: 'select' as const,
-                    options: Array.from({ length: 30 }, (_, i) => ({ label: `Día ${i + 1}`, value: `${i + 1}` }))
+                    options: Array.from({ length: 31 }, (_, i) => ({ label: `Día ${i + 1}`, value: `${i + 1}` }))
                 },
                 // --- INTEREST FINES CONFIGURATION ---
                 {
@@ -228,17 +228,16 @@ export const MODULES = {
                     label: 'Regularidad del Pago',
                     type: 'select' as const,
                     options: [
-                        { label: 'Mensual', value: 'monthly' },
-                        { label: 'Semanal', value: 'weekly' }
+                        { label: 'Mensual', value: 'monthly' }
                     ]
                 },
                 {
                     key: 'paymentDayOfMonth',
-                    label: 'Día del Mes de Pago (1-30)',
+                    label: 'Día del Mes de Pago (1-31)',
                     type: 'select' as const,
                     showIfKey: 'frequency',
                     showIfValue: 'monthly',
-                    options: Array.from({ length: 30 }, (_, i) => ({ label: `Día ${i + 1}`, value: `${i + 1}` }))
+                    options: Array.from({ length: 31 }, (_, i) => ({ label: `Día ${i + 1}`, value: `${i + 1}` }))
                 },
                 {
                     key: 'paymentDayOfWeek',

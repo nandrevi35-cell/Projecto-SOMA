@@ -40,7 +40,7 @@ export function toLocalEcuadorPhone(rawPhone: string): string {
 export class PhoneResolutionService {
     constructor(private readonly db: DatabaseService) { }
 
-    async findByPhone(rawPhone: string): Promise<PhoneMatch[]> {
+    async findByPhone(rawPhone: string, groupSlug?: string): Promise<PhoneMatch[]> {
         const localPhone = toLocalEcuadorPhone(rawPhone);
         if (!localPhone) return [];
 
@@ -48,8 +48,9 @@ export class PhoneResolutionService {
             `SELECT gm.group_id, gm.user_id, gm.family_head_id, u.first_name, u.second_name
              FROM group_members gm
              JOIN users u ON u.id = gm.user_id
-             WHERE u.telefono = $1`,
-            [localPhone],
+             JOIN savings_groups g ON g.id = gm.group_id
+             WHERE u.telefono = $1 AND ($2::text IS NULL OR g.slug = $2)`,
+            [localPhone, groupSlug || null],
         );
 
         // Un mismo número de teléfono puede estar registrado en más de una cuenta

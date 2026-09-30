@@ -25,7 +25,7 @@ function makeDb(matchRows: any[], dependentsByGroupUser: Record<string, any[]> =
             return Promise.resolve({ rows: dependentsByGroupUser[key] || [] });
         }
         if (sql.includes('FROM group_members gm')) {
-            return Promise.resolve({ rows: matchRows });
+            return Promise.resolve({ rows: params?.[1] ? matchRows.filter(row => row.group_slug === params[1]) : matchRows });
         }
         throw new Error(`Unexpected query: ${sql}`);
     });
@@ -33,6 +33,16 @@ function makeDb(matchRows: any[], dependentsByGroupUser: Record<string, any[]> =
 }
 
 describe('PhoneResolutionService.findByPhone', () => {
+    it('requires an exact explicit group belonging to the phone when there are multiple memberships', async () => {
+        const service = new PhoneResolutionService(makeDb([
+            { group_id: 'g1', group_slug: 'ciclo-2026', user_id: 'u1', family_head_id: null },
+            { group_id: 'g2', group_slug: 'ciclo-2027', user_id: 'u1', family_head_id: null },
+        ]));
+        expect(await service.findByPhone('0999999999')).toHaveLength(2);
+        expect(await service.findByPhone('0999999999', 'ciclo-2027')).toMatchObject([{ groupId: 'g2', userId: 'u1' }]);
+        expect(await service.findByPhone('0999999999', 'otro-grupo')).toEqual([]);
+    });
+
     it('devuelve un arreglo vacío si ningún usuario tiene ese teléfono', async () => {
         const service = new PhoneResolutionService(makeDb([]));
 

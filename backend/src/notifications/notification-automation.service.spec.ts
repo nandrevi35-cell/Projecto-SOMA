@@ -46,6 +46,20 @@ function makeQueue() {
 }
 
 describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
+    it('keeps the same member debts and notification deduplication separate for each group', async () => {
+        const db = makeDb({ candidateRows: [chargeRow({ group_id: 'g1', amount: '100', paid_amount: '0' }), chargeRow({ group_id: 'g2', amount: '200', paid_amount: '0' })] });
+        const queue = makeQueue();
+        const service = new NotificationAutomationService(db, {} as any, queue);
+        expect(await service.runSuspendedDebtReminder()).toEqual({ evaluated: 2, sent: 2 });
+        const messages = queue.enqueue.mock.calls.map(call => call[1]);
+        expect(messages[0]).toContain('$100.00');
+        expect(messages[1]).toContain('$200.00');
+        const checks = db.query.mock.calls.filter(([sql]) => sql.includes('SELECT 1 FROM notification_logs'));
+        expect(checks.map(([, params]) => params[3])).toEqual(['g1', 'g2']);
+        expect(db.query.mock.calls[0][0]).toContain('COALESCE(automation.enabled, true)');
+        expect(db.query.mock.calls[0][0]).toContain('COALESCE(automation.dry_run, false)');
+    });
+
     it('junta las cuotas de un mismo socio en un solo candidato y calcula el pendiente real (amount - paid_amount)', async () => {
         const db = makeDb({
             candidateRows: [

@@ -157,15 +157,18 @@ export const useGroupPageLogic = () => {
     // Config Handlers
     const handleConfigUpdate = async (moduleKey: string, newConfig: any) => {
         const updatedConfig = { ...groupConfig, [moduleKey]: newConfig };
-        setGroupConfig(updatedConfig);
         setSavingConfig(true);
         try {
-            await fetch(`/api/admin/groups/${params.slug}/config`, {
+            const res = await fetch(`/api/admin/groups/${params.slug}/config`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ config: updatedConfig, groupId: group?.id })
             });
+            if (!res.ok) throw new Error((await res.json()).error || 'No se pudo guardar la configuración');
+            setGroupConfig(updatedConfig);
+            await fetchGroupDetails();
         } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'No se pudo guardar la configuración');
             console.error('Error updating config:', error);
         } finally {
             setSavingConfig(false);
@@ -173,7 +176,6 @@ export const useGroupPageLogic = () => {
     };
 
     const handleBulkConfigUpdate = async (newFullConfig: any) => {
-        setGroupConfig(newFullConfig);
         setSavingConfig(true);
         try {
             const res = await fetch(`/api/admin/groups/${params.slug}/config`, {
@@ -181,14 +183,20 @@ export const useGroupPageLogic = () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ config: newFullConfig, groupId: group?.id })
             });
-            if (!res.ok) throw new Error('Failed to update config');
+            if (!res.ok) {
+                const error = await res.json();
+                throw new Error(error.error || error.message || 'No se pudo guardar la configuración');
+            }
+            setGroupConfig(newFullConfig);
             toast.success('Configuración actualizada correctamente');
 
             // Refresh to ensure we have the latest server state
-            fetchGroupDetails();
+            await fetchGroupDetails();
+            return true;
         } catch (error) {
             console.error('Error updating config:', error);
-            toast.error('Error al guardar la configuración');
+            toast.error(error instanceof Error ? error.message : 'Error al guardar la configuración');
+            return false;
         } finally {
             setSavingConfig(false);
         }
@@ -327,14 +335,17 @@ export const useGroupPageLogic = () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(data),
             });
-            if (!response.ok) throw new Error('Failed to generate fees');
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.message || error.error || 'No se pudieron generar las cuotas');
+            }
             const result = await response.json();
             toast.success(result.message || 'Cuotas generadas exitosamente');
             fetchGroupDetails();
             fetchFees();
         } catch (error) {
             console.error('Error generating fees:', error);
-            toast.error('Error al generar cuotas');
+            toast.error(error instanceof Error ? error.message : 'Error al generar cuotas');
         }
     };
 
@@ -608,13 +619,10 @@ export const useGroupPageLogic = () => {
             }
         }
 
-        // FORCE KNOWN DESTINATION ACCOUNT IF SUFFIX MATCHES
-        // User rule: Destination account is always 2208010824 (Pichincha) if it ends in 0824
-        if (destinationAccount.endsWith('0824') || text.includes('0824')) {
-            // Check if we didn't find a specific destination account but saw the suffix in text, 
-            // OR if we found one and it matches the suffix.
-            // We favor the full known number.
-            destinationAccount = "2208010824";
+        const configuredDestination = groupConfig.receipts?.destinationAccount;
+        const receivingAccount = configuredDestination === undefined ? '2208010824' : String(configuredDestination);
+        if (receivingAccount && destinationAccount.endsWith(receivingAccount.slice(-4))) {
+            destinationAccount = receivingAccount;
         }
 
         // 4. IDENTIFY BANK & TX ID
@@ -1023,13 +1031,18 @@ export const useGroupPageLogic = () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ...data, groupId: group?.id })
             });
-            if (!res.ok) throw new Error('Error al solicitar préstamo');
+            if (!res.ok) {
+                const error = await res.json();
+                throw new Error(error.message || error.error || 'Error al solicitar préstamo');
+            }
             toast.success('Préstamo generado correctamente');
             fetchLoans();
             fetchFees();
             fetchLiquidity();
+            return true;
         } catch (error) {
-            toast.error('No se pudo enviar la solicitud');
+            toast.error(error instanceof Error ? error.message : 'No se pudo enviar la solicitud');
+            return false;
         }
     };
 

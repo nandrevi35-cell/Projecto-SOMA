@@ -22,7 +22,7 @@ interface PrestamosAnnualModalProps {
     getAvatarColor: (first: string, last: string) => string;
     onSelectMember: (memberId: string) => void;
     // Handlers del hook
-    handleLoanRequest: (data: any) => Promise<void>;
+    handleLoanRequest: (data: any) => Promise<boolean | void>;
     handleRestructureSuccess: () => void;
     loanToDelete: any;
     setLoanToDelete: (loan: any) => void;

@@ -1,3 +1,5 @@
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Users, Check, Search, Loader2, PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck } from 'lucide-react';
@@ -24,6 +26,7 @@ interface CreateGroupModalProps {
 }
 
 export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateGroupModalProps) {
+    const router = useRouter();
     const [step, setStep] = useState(1);
     const [name, setName] = useState('');
     const [cycleYear, setCycleYear] = useState(() => new Date().getFullYear());
@@ -79,10 +82,16 @@ export default function CreateGroupModal({ isOpen, onClose, onSuccess }: CreateG
             });
 
             if (res.ok) {
+                const result = await res.json();
                 onSuccess();
                 onClose();
+                router.push(`/admin/groups/${result.group.slug}?tab=config`);
+            } else {
+                const error = await res.json();
+                toast.error(error.message || error.error || 'No se pudo crear el grupo');
             }
         } catch (error) {
+            toast.error('No se pudo crear el grupo');
             console.error(error);
         } finally {
             setSubmitting(false);

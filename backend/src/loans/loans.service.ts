@@ -2,8 +2,9 @@ import { Injectable, BadRequestException, NotFoundException, Logger } from '@nes
 import { DatabaseService } from '../database.service';
 import { roundCents } from '../charges/charges.service';
 import { computeLoanSplit } from '../charges/loan-math';
-import { ecuadorEndOfDayUTC, ecuadorYMD } from '../notifications/fine-utils';
+import { ecuadorYMD } from '../notifications/fine-utils';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { groupDueDate } from '../groups/group-config';
 import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builder';
 
 @Injectable()
@@ -19,6 +20,26 @@ export class LoansService {
         const client = await this.db.getPool().connect();
         try {
             await client.query('BEGIN');
+
+            const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
+            if (!groupRes.rows.length) throw new NotFoundException('Grupo no encontrado');
+            const config = groupRes.rows[0].modules_config?.loans;
+            if (!config?.enabled) throw new BadRequestException('Los préstamos no están habilitados en este grupo');
+            const membership = await client.query('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2 FOR SHARE', [dto.groupId, dto.userId]);
+            if (!membership.rows.length || ['suspended', 'settled'].includes(membership.rows[0].status)) {
+                throw new BadRequestException('El préstamo requiere un socio activo del grupo');
+            }
+            if (Number(config.maxAmount) > 0 && dto.amount > Number(config.maxAmount)) {
+                throw new BadRequestException(`El máximo por préstamo es $${Number(config.maxAmount).toFixed(2)}`);
+            }
+            const configuredRate = Number(config.interestRate || 0);
+            if (!Number.isFinite(configuredRate) || configuredRate < 0 || dto.interestRate !== configuredRate) {
+                throw new BadRequestException('La tasa debe coincidir con la configuración actual del grupo');
+            }
+            const paymentDay = Number(config.paymentDayOfMonth || 15);
+            if (!Number.isInteger(paymentDay) || paymentDay < 1 || paymentDay > 31) {
+                throw new BadRequestException('Día de pago inválido');
+            }
 
             // Use simulated date if provided, otherwise fall back to NOW()
             const baseDate = dto.simulatedDate ? new Date(dto.simulatedDate) : new Date();
@@ -51,8 +72,8 @@ export class LoansService {
                 const month = String(month0 + 1).padStart(2, '0');
                 const period = `${year}-${month}`;
 
-                // Fin de día 15 en hora de Ecuador (no la del proceso Node) -- ver ecuadorEndOfDayUTC.
-                const dueDate = ecuadorEndOfDayUTC(year, month0, 15);
+                // Vencimiento al final del día en Ecuador, ajustado al calendario del mes.
+                const dueDate = groupDueDate(year, month0, paymentDay);
 
                 // Mismo formato de notes que antes ("Préstamo <id>") -- varias queries y
                 // el frontend identifican a qué préstamo pertenece un cargo parseando este
@@ -456,6 +477,9 @@ export class LoansService {
                 throw new Error('New term cannot be less than or equal to already paid months.');
             }
 
+            const schedule = await client.query('SELECT due_date FROM charges WHERE loan_id = $1 ORDER BY due_date LIMIT 1', [id]);
+            const paymentDay = schedule.rows[0]?.due_date ? ecuadorYMD(new Date(schedule.rows[0].due_date)).day : 15;
+
             // 2. Financials
             // Current flat rate logic:
             // Principal/Month = OriginalAmount / OriginalTerm
@@ -496,8 +520,8 @@ export class LoansService {
                 const month = String(month0 + 1).padStart(2, '0');
                 const period = `${year}-${month}`;
 
-                // Fin de día 15 en hora de Ecuador (no la del proceso Node) -- ver ecuadorEndOfDayUTC.
-                const dueDate = ecuadorEndOfDayUTC(year, month0, 15);
+                // Vencimiento al final del día en Ecuador, ajustado al calendario del mes.
+                const dueDate = groupDueDate(year, month0, paymentDay);
 
                 // Capital e interés como cargos independientes -- ver createLoan.
                 const chargeQuery = `
