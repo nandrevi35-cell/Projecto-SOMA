@@ -11,17 +11,36 @@ describe('annual policy settings', () => {
     vi.stubGlobal('fetch',fetchMock);
     const refresh = vi.fn();
     render(<AnnualPolicySettings groupSlug="new-group" onSaved={refresh} />);
-    const input = await screen.findByLabelText('Cumplimiento sobre el interés atribuido');
+    await screen.findByText('Configurable · 2027');
+    fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
+    const input = await screen.findByLabelText('Cumplimiento para reparto');
     fireEvent.change(input,{target:{value:'80'}});
     fireEvent.click(screen.getByRole('button',{name:'Guardar reglas'}));
     await screen.findByText('Reglas guardadas');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({...policy,thresholdPercent:80});
     expect(refresh).toHaveBeenCalledOnce();
   });
+  it('discards unsaved changes, closes with Escape and restores page scrolling', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({policy,locked:false,year:2027})}));
+    render(<AnnualPolicySettings groupSlug="new-group" />);
+    await screen.findByText('Configurable · 2027');
+    const trigger = screen.getByRole('button',{name:/Reparto y cierre anual/});
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.change(screen.getByLabelText('Cumplimiento para reparto'),{target:{value:'80'}});
+    fireEvent.keyDown(document,{key:'Escape'});
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.body.style.overflow).not.toBe('hidden');
+    fireEvent.click(trigger);
+    expect(screen.getByLabelText('Cumplimiento para reparto')).toHaveValue(65);
+  });
   it('shows the actual rules but prevents edits to an active cycle', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({policy,locked:true,year:2026})}));
     render(<AnnualPolicySettings groupSlug="existing-group" />);
-    expect(await screen.findByLabelText('Cumplimiento sobre el interés atribuido')).toBeDisabled();
+    await screen.findByText('Fijadas · 2026');
+    fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
+    expect(await screen.findByLabelText('Cumplimiento para reparto')).toBeDisabled();
     expect(screen.getByText('Fijadas para este ciclo')).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Guardar reglas'})).not.toBeInTheDocument();
   });
@@ -29,6 +48,8 @@ describe('annual policy settings', () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({policy,locked:false,year:2027})}).mockResolvedValueOnce({ok:false,json:async()=>({message:'El ciclo ya tiene actividad'})}));
     const refresh=vi.fn();
     render(<AnnualPolicySettings groupSlug="group" onSaved={refresh} />);
+    await screen.findByText('Configurable · 2027');
+    fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
     fireEvent.click(await screen.findByRole('button',{name:'Guardar reglas'}));
     await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('El ciclo ya tiene actividad'));
     expect(refresh).not.toHaveBeenCalled();

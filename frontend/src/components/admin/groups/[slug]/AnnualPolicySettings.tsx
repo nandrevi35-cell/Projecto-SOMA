@@ -1,19 +1,25 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { LockKeyhole, Percent } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CalendarRange, ChartPie, LockKeyhole, Percent, ShieldCheck, Sparkles, X } from 'lucide-react';
+import ModuleCard from '@/components/admin/ModuleCard';
 
 type Policy = { thresholdPercent: number; bonusPercent: number; suspensionRetentionPercent: number };
 type Settings = { policy: Policy; locked: boolean; year: number };
-const fields: [keyof Policy, string][] = [
-  ['thresholdPercent', 'Cumplimiento sobre el interés atribuido'],
-  ['bonusPercent', 'Bonificación sobre el promedio del fondo'],
-  ['suspensionRetentionPercent', 'Retención de interés a suspendidos'],
-];
+const fields = [
+  { key: 'thresholdPercent', label: 'Cumplimiento para reparto', basis: 'Sobre el interés atribuido al socio', icon: ChartPie },
+  { key: 'bonusPercent', label: 'Bonificación del reparto', basis: 'Sobre el promedio del fondo', icon: Sparkles },
+  { key: 'suspensionRetentionPercent', label: 'Retención a suspendidos', basis: 'Sobre el interés asignado al socio', icon: ShieldCheck },
+] as const;
+
 export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug: string; onSaved?: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [draft, setDraft] = useState<Policy | null>(null);
+  const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
+  const dialog = useRef<HTMLDivElement>(null);
+  const busy = useRef(false);
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/admin/groups/${groupSlug}/annual-policy`).then(async response => {
@@ -23,28 +29,73 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
     }).catch(error => { if (!cancelled) setStatus(error.message); });
     return () => { cancelled = true; };
   }, [groupSlug]);
+  useEffect(() => {
+    if (!open) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog.current?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !busy.current) { event.preventDefault(); setOpen(false); }
+      if (event.key !== 'Tab') return;
+      const elements = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') || []).filter(element => !element.closest('fieldset:disabled'));
+      const first = elements[0]; const last = elements[elements.length - 1];
+      if (!first) { event.preventDefault(); return; }
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', onKeyDown); previousFocus?.focus(); };
+  }, [open]);
+  function close() { if (!busy.current) setOpen(false); }
+  function show() { setDraft(settings ? { ...settings.policy } : null); if (settings) setStatus(''); setOpen(true); }
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!settings || settings.locked || saving) return;
-    setSaving(true); setStatus('');
+    if (!settings || settings.locked || busy.current) return;
+    const policy = draft ?? settings.policy;
+    busy.current = true; setSaving(true); setStatus('');
     try {
       const response = await fetch(`/api/admin/groups/${groupSlug}/annual-policy`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings.policy),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(policy),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(typeof data.message === 'string' ? data.message : 'No se pudieron guardar las reglas');
-      setStatus('Reglas guardadas'); onSaved?.();
+      setSettings({ ...settings, policy: { ...policy } }); setStatus('Reglas guardadas'); onSaved?.();
     } catch (error) { setStatus(error instanceof Error ? error.message : 'No se pudieron guardar las reglas'); }
-    finally { setSaving(false); }
+    finally { busy.current = false; setSaving(false); }
   }
-  return <form onSubmit={save} className="rounded-2xl border border-slate-200 bg-white p-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold text-slate-900">Reglas del ciclo anual{settings ? ` · ${settings.year}` : ''}</h3>{settings?.locked && <span className="inline-flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"><LockKeyhole size={16} /> Fijadas para este ciclo</span>}</div>
-    {!settings ? <p className="mt-4 text-sm text-slate-600">{status || 'Cargando reglas…'}</p> : <>
-      <fieldset disabled={settings.locked || saving} className="mt-5 grid gap-5 sm:grid-cols-3">
-        {fields.map(([key, label]) => <label key={key} className="text-sm font-medium text-slate-700">{label}<span className="relative mt-2 block"><input required type="number" min={0} max={100} step="0.01" value={settings.policy[key]} onChange={event => setSettings({ ...settings, policy: { ...settings.policy, [key]: Number(event.target.value) } })} className="min-h-11 w-full rounded-xl border border-slate-200 px-3 pr-9 font-bold text-slate-900 focus:border-emerald-600 focus:outline-none disabled:bg-slate-50" /><Percent size={16} className="absolute right-3 top-3.5 text-slate-400" /></span></label>)}
-      </fieldset>
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-4"><p className="text-sm text-slate-600">{settings.locked ? 'Este ciclo ya tiene actividad financiera. Sus reglas se conservan.' : 'Editables hasta el primer cargo, préstamo o cierre del ciclo.'}</p>{!settings.locked && <button disabled={saving} className="min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Guardando…' : 'Guardar reglas'}</button>}</div>
-      {status && <p role="status" className="mt-3 text-sm font-medium text-slate-700">{status}</p>}
-    </>}
-  </form>;
+  return <>
+    <ModuleCard title="Reparto y cierre anual" description="Cumplimiento, bonificaciones y retención de intereses." icon={ChartPie} enabled onClick={show} statusLabel={settings ? `${settings.locked ? 'Fijadas' : 'Configurable'} · ${settings.year}` : 'Cargando'} actionLabel={settings?.locked ? 'Consultar reglas' : 'Configurar'} />
+    {open && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-md sm:p-6" onClick={close}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="annual-policy-title" tabIndex={-1} onClick={event => event.stopPropagation()} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]">
+        <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500 px-6 py-7 text-white sm:px-8">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-14 h-56 w-56 rounded-full border-[28px] border-white/10" />
+          <button type="button" onClick={close} disabled={saving} aria-label="Cerrar configuración anual" className="absolute right-4 top-4 rounded-xl bg-white/10 p-2 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50"><X size={20} /></button>
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-white/15"><ChartPie size={25} /></div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-100">Configuración del grupo</p>
+          <h2 id="annual-policy-title" className="mt-1 pr-6 text-2xl font-black tracking-tight">Reparto y cierre anual</h2>
+          <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold"><CalendarRange size={14} /> Ciclo {settings?.year ?? '…'}</div>
+        </div>
+        <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+          <div className="soma-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-8">
+            {!settings ? <p role="status" className="text-sm text-slate-600">{status || 'Cargando reglas…'}</p> : <>
+              {settings.locked && <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><LockKeyhole size={19} className="shrink-0" /><div><p className="font-bold">Fijadas para este ciclo</p><p className="mt-0.5 text-xs text-amber-800">La actividad registrada conserva estas reglas.</p></div></div>}
+              <fieldset disabled={settings.locked || saving} className="space-y-3">
+                {fields.map(({ key, label, basis, icon: Icon }) => <div key={key} className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={20} /></span>
+                  <label htmlFor={`annual-${key}`} className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">{label}</span><span id={`annual-basis-${key}`} className="mt-1 block text-xs text-slate-500">{basis}</span></label>
+                  <span className="relative ml-auto w-28 shrink-0"><input id={`annual-${key}`} aria-label={label} aria-describedby={`annual-basis-${key}`} required type="number" min={0} max={100} step="0.01" value={draft?.[key] ?? settings.policy[key]} onChange={event => setDraft({ ...(draft || settings.policy), [key]: Number(event.target.value) })} className="soma-percentage-input min-h-12 w-full rounded-xl border border-emerald-200 bg-white px-3 pr-9 text-center text-xl font-bold tabular-nums text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:border-slate-200 disabled:text-slate-700" /><Percent size={15} className="pointer-events-none absolute right-3 top-4 text-slate-400" /></span>
+                </div>)}
+              </fieldset>
+              {status && <p role="status" className={`rounded-xl px-4 py-3 text-sm font-semibold ${status === 'Reglas guardadas' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{status}</p>}
+            </>}
+          </div>
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-100 bg-white px-5 py-4 sm:px-8">
+            <button type="button" onClick={close} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-5 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">{settings?.locked ? 'Cerrar' : 'Cancelar'}</button>
+            {settings && !settings.locked && <button disabled={saving} className="min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50">{saving ? 'Guardando…' : 'Guardar reglas'}</button>}
+          </div>
+        </form>
+      </div>
+    </div>}
+  </>;
 }
