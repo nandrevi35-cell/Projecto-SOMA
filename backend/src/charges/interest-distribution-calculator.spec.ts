@@ -250,3 +250,40 @@ describe('annual interest distribution', () => {
     expect(empty.distribution[0].payout).toBe(0);
   });
 });
+
+describe('configured annual policy', () => {
+  it('applies the individual threshold, bonus and suspended retention, balancing cents', () => {
+    const policy = {
+      thresholdPercent: 80,
+      bonusPercent: 5,
+      suspensionRetentionPercent: 25,
+    };
+    const result = calculateInterestDistribution(
+      [participant('a', 100, 0, 80), participant('b', 100, 0, 70, 'suspended')],
+      200,
+      false,
+      policy,
+    );
+    const a = result.distribution.find((m) => m.userId === 'a')!;
+    const b = result.distribution.find((m) => m.userId === 'b')!;
+    expect(result.policy).toEqual(policy);
+    expect(a.personalThreshold).toBe(80);
+    expect(b.reachesThreshold).toBe(false);
+    expect(b.bonus).toBe(5);
+    expect(b.interestBeforeSuspension).toBe(75);
+    expect(b.suspensionWithheld).toBe(18.75);
+    expect(b.payout).toBe(56.25);
+    expect(a.payout).toBe(143.75);
+    expect(a.payout + b.payout + result.unallocatedInterest).toBe(200);
+  });
+  it('supports zero retention without losing a cent', () => {
+    const result = calculateInterestDistribution(
+      [participant('a', 100, 0, 0, 'suspended')],
+      100.01,
+      false,
+      { thresholdPercent: 0, bonusPercent: 0, suspensionRetentionPercent: 0 },
+    );
+    expect(result.distribution[0].payout).toBe(100.01);
+    expect(result.suspensionWithheld).toBe(0);
+  });
+});

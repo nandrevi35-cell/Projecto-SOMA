@@ -15,6 +15,7 @@ export function describeCloseoutInterest(scenario: Scenario) {
     (member) => member.reachesThreshold,
   );
   const group = {
+    policy: scenario.policy,
     fund: scenario.totalInterest,
     feeFund: scenario.feeFund,
     agasajoFund: scenario.agasajoFund,

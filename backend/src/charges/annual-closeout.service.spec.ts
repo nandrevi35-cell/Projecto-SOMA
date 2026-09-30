@@ -151,7 +151,7 @@ describe('AnnualCloseoutService preview', () => {
       ),
     });
     await expect(service.getPreview('group', 2026)).rejects.toThrow(
-      'No hay socios activos que cumplan el 65 %',
+      'No hay socios activos que cumplan el mínimo del ciclo',
     );
   });
 

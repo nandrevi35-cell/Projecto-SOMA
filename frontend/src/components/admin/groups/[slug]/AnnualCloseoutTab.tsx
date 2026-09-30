@@ -660,7 +660,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
               )}
               {data.members.some((member) => (member.suspensionWithheld || 0) > 0) && (
                 <p className="border-b border-amber-100 bg-amber-50 px-5 py-2 text-xs font-semibold text-amber-950">
-                  Suspendidos: 50 % del interés asignado; la mitad retenida va a activos elegibles. Cuotas y agasajo sin reducción.
+                  La retención de interés a suspendidos se reparte entre activos elegibles. Cuotas y agasajo sin reducción.
                 </p>
               )}
               <div className="overflow-x-auto">
@@ -697,7 +697,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                           {money(member.interestRefund)}
                           {member.status === "suspended" && member.suspensionWithheld !== undefined && (
                             <span className="mt-1 block font-sans text-[11px] font-semibold text-amber-800">
-                              50 % aplicado · −{money(member.suspensionWithheld)}
+                              Retención aplicada · −{money(member.suspensionWithheld)}
                             </span>
                           )}
                           {(member.suspensionRedistribution || 0) > 0 && (
@@ -971,7 +971,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
             </p>
             {payoutMember.status === "suspended" && payoutMember.suspensionWithheld !== undefined && (
               <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                Interés antes de suspensión: <strong>{money(payoutMember.interestBeforeSuspension || 0)}</strong> · Retenido por la regla del 50 %: <strong>{money(payoutMember.suspensionWithheld)}</strong> · Interés a entregar: <strong>{money(payoutMember.interestRefund)}</strong>.
+                Interés antes de suspensión: <strong>{money(payoutMember.interestBeforeSuspension || 0)}</strong> · Interés retenido: <strong>{money(payoutMember.suspensionWithheld)}</strong> · Interés a entregar: <strong>{money(payoutMember.interestRefund)}</strong>.
               </p>
             )}
             {payoutMember.outstandingDebt > 0.009 && (
