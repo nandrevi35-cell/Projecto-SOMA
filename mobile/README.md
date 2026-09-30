@@ -2,6 +2,14 @@
 
 Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/mobile`, el mismo backend y los mismos cálculos de la web. La primera versión incluye acceso, sesión única, grupos, consulta de socios para administración, resumen, aportes, préstamos y detalle de obligaciones. No registra cobros ni modifica dinero.
 
+## Estado de la entrega — 2026-09-30
+
+**SOMA Android 0.1.0** (`versionCode: 1`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 55 366 268 bytes (52,8 MiB). SHA-256: `606adb245107cd2a1d8e417d849d26f247b3c5c28bd1c18290cdbfb9d5ace6d1`.
+
+La firma y la descarga pública completa se verificaron. Pasaron 5 pruebas móviles, lint, tipos, exportación web y las 21 comprobaciones de Expo Doctor; backend y frontend aprobaron sus pruebas y compilaciones. La navegación se revisó en Chromium con datos de prueba. Falta validar instalación, acceso real y concordancia de datos en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones para esta entrega.
+
+El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
+
 ## Desarrollo
 
 ```bash
@@ -39,6 +47,8 @@ Conservar una copia segura del almacén y sus contraseñas: las siguientes versi
 El backend sirve el instalador desde el volumen persistente de comprobantes, subdirectorio `mobile-releases`, o desde `MOBILE_RELEASES_PATH`. Subir primero el APK y comprobar su SHA-256 y tamaño; reemplazar `android.json` de forma atómica al final. No copiar claves de firma al servidor. No se requieren migraciones de base de datos.
 
 La página `/descargar` solo muestra el botón cuando existe un instalador completo. El sitio transmite el archivo por `/api/mobile-release/:sha256`; el repositorio privado y sus credenciales no intervienen en la descarga.
+
+En el VPS actual, los archivos se publican en `/var/lib/soma/receipts/mobile-releases`, montado en el backend como `/app/storage/receipts/mobile-releases`. El autodeploy por push a `dev` actualiza backend y frontend; **no genera ni publica un APK nuevo**. Cada entrega móvil requiere ejecutar la compilación firmada y completar la publicación anterior por separado.
 
 ## Próximas entregas
 
