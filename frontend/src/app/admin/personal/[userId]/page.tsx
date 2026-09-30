@@ -792,6 +792,7 @@ export default function PersonalDetailPage({
     <div className="min-h-screen bg-[#f8fafc] font-sans">
       <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
       <main
+        data-management-content
         className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[280px]"}`}
       >
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">

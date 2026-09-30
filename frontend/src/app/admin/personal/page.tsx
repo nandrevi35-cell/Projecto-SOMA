@@ -47,7 +47,7 @@ export default function PersonalManagementPage() {
 
     return <div className="min-h-screen bg-[#f8fafc] flex font-sans">
         <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-        <main className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+        <main data-management-content className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
             <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
                 <div className="mb-8 flex flex-wrap gap-4 items-end justify-between">
                     <div><h1 className="text-3xl font-bold text-slate-800">Gestión personal</h1><p className="mt-1 text-slate-500">Registra y consulta la economía individual de cada usuario.</p></div>

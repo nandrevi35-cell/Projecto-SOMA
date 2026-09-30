@@ -1,6 +1,6 @@
 # SOMA Mobile
 
-Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/mobile`, el mismo backend y los mismos cálculos de la web. La primera versión incluye acceso, sesión única, grupos, consulta de socios para administración, resumen, aportes, préstamos y detalle de obligaciones. No registra cobros ni modifica dinero.
+Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
 
 ## Estado de la entrega — 2026-09-30
 
@@ -61,3 +61,16 @@ En el VPS actual, los archivos se publican en `/var/lib/soma/receipts/mobile-rel
 Carga de comprobantes, notificaciones push y gestión personal requieren flujos móviles propios y validación antes de incorporarlos. La consulta actual no pretende reemplazar todas las operaciones administrativas de la web. iOS está preparado en la configuración, pero esta entrega no incluye una aplicación firmada para iPhone.
 
 También se incluye `eas.json` para compilar con Expo/EAS si se configura una cuenta y sus credenciales. La firma local de esta instalación se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git.
+
+## Gestión integrada de administración (0.2.0)
+
+- Barra inferior persistente: Usuarios, Grupos, Personal y Más.
+- Selector del grupo: Miembros, Caja, Reportes y Configuración; permanece visible sobre los paneles.
+- Más: revisión de comprobantes, reloj global, consultas de socios y cierre de sesión con confirmación.
+- La administración conserva los paneles web dentro de la APK; no se reimplementaron los cálculos financieros en otro cliente. El acceso de socios sigue usando sus pantallas nativas.
+- La WebView abre `/api/mobile-session` mediante POST con el token en el cuerpo, nunca en la URL ni en JavaScript inyectado. Nest valida el token y la sesión activa; el servidor establece cookies HttpOnly y responde con 303 hacia una ruta de administración permitida. No crea otro inicio de sesión.
+- El modo integrado elimina la barra lateral web y su espacio reservado. El navegador normal conserva su navegación. Los enlaces internos conservan la autenticación; los externos se abren en el navegador.
+- La navegación interna de Next comunica cambios de URL a la barra nativa, incluidos perfiles y vistas de Caja/Reportes. La WebView admite volver con el botón de Android.
+- La vista previa web comprueba las barras y menús, pero no transfiere credenciales a iframes: la integración se activa en Android.
+
+Validación pendiente en teléfono: sesión integrada real, formularios y confirmaciones, carga de imágenes/comprobantes, apertura/descarga de archivos y botón Atrás. Las descargas del componente WebView en Android 7–9 pueden exigir almacenamiento; esos permisos siguen bloqueados. No se ejecutaron pagos, eliminaciones ni envíos reales para comprobar esta implementación.

@@ -1,3 +1,4 @@
+import AdminWorkspace from "./AdminWorkspace";
 import { UpdateProvider, useUpdates } from "./UpdateProvider";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -161,6 +162,7 @@ function Soma() {
     group?: string;
     member?: string;
     view?: string;
+    mode?: string;
   }>();
   const selected = groups.find((group) => group.slug === params.group) || null;
   const memberId = params.member;
@@ -297,14 +299,14 @@ function Soma() {
   useEffect(() => {
     // Route and session changes start an external request with its own loading state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
-  }, [load]);
+    if (session?.role !== "admin" || params.mode === "consultas") void load();
+  }, [load, session?.role, params.mode]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") void load();
+      if (state === "active" && (session?.role !== "admin" || params.mode === "consultas")) void load();
     });
     return () => listener.remove();
-  }, [load]);
+  }, [load, session?.role, params.mode]);
   const back = useCallback(() => {
     if (charge) {
       setCharge(null);
@@ -326,9 +328,10 @@ function Soma() {
     return false;
   }, [charge, logoutDialog, memberId, selected, setSelected, setMemberId]);
   useEffect(() => {
+    if (session?.role === "admin" && params.mode !== "consultas") return;
     const listener = BackHandler.addEventListener("hardwareBackPress", back);
     return () => listener.remove();
-  }, [back]);
+  }, [back, session?.role, params.mode]);
 
   async function login() {
     setBusy(true);
@@ -451,6 +454,9 @@ function Soma() {
       </KeyboardAvoidingView>
     );
 
+  if (session.role === "admin" && params.mode !== "consultas")
+    return <AdminWorkspace session={session} error={error} busy={busy} onLogout={logout} onSessionEnd={() => void invalidate("Tu sesión terminó. Vuelve a ingresar.")} />;
+
   const charges = summary?.charges || [];
   const visible = charges
     .filter(
@@ -491,8 +497,8 @@ function Soma() {
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Buscar actualizaciones"
-          onPress={updates.check}
+          accessibilityLabel={session.role === "admin" ? "Abrir gestión completa" : "Buscar actualizaciones"}
+          onPress={session.role === "admin" ? () => router.setParams({ mode: undefined }) : updates.check}
           style={s.headerIcon}
         >
           <Ionicons name="cloud-download-outline" size={23} color="#008663" />

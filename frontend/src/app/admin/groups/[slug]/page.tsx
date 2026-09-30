@@ -174,7 +174,7 @@ export default function GroupDetailPage() {
         <div className="min-h-screen bg-[#f8fafc] flex font-sans">
             <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} enabledModules={enabledModules} />
 
-            <div className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+            <div data-management-content className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
                 <div className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
 
                     <GroupHeader savingConfig={savingConfig} cycleYear={group.cycle_year} />
