@@ -8,17 +8,27 @@ const TIMEOUT_MS = 15 * 60 * 1000; // 15 minutos de inactividad
 export function AutoLogoutProvider({ children }: { children: React.ReactNode }) {
     const router = useRouter();
     const loggingOutRef = useRef(false);
+    const sessionIdRef = useRef<string | null>(null);
 
-    const handleLogout = useCallback(async (reason: 'timeout' | 'expired' = 'timeout') => {
+    const handleLogout = useCallback(async (reason: 'timeout' | 'expired' | 'replaced' = 'timeout') => {
         if (loggingOutRef.current) return;
         loggingOutRef.current = true;
         try {
-            await fetch('/api/auth/logout', { method: 'POST' });
+            const response = await fetch('/api/auth/logout', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId: sessionIdRef.current }),
+            });
+            const result = await response.json();
+            if (result.superseded) {
+                loggingOutRef.current = false;
+                window.location.reload();
+                return;
+            }
+            localStorage.removeItem('soma_user');
         } catch (error) {
             console.error('Logout failed', error);
-        } finally {
-            router.push(`/login?reason=${reason}`);
         }
+        router.replace(`/login?reason=${reason}`);
     }, [router]);
 
     useEffect(() => {
@@ -63,13 +73,46 @@ export function AutoLogoutProvider({ children }: { children: React.ReactNode }) 
             const input = args[0];
             const url = typeof input === 'string' ? input : (input as Request).url;
             if (response.status === 401 && url.startsWith('/api/') && !url.startsWith('/api/auth/')) {
-                handleLogout('expired');
+                const status = await originalFetch('/api/auth/session', { cache: 'no-store' }).catch(() => null);
+                if (status?.status === 401) {
+                    const data = await status.json().catch(() => ({}));
+                    void handleLogout(data.code === 'SESSION_REPLACED' ? 'replaced' : 'expired');
+                }
             }
             return response;
         };
 
         return () => {
             window.fetch = originalFetch;
+        };
+    }, [handleLogout]);
+
+    useEffect(() => {
+        let cancelled = false;
+        let checking = false;
+        const checkSession = async () => {
+            if (checking || loggingOutRef.current || document.visibilityState === 'hidden') return;
+            checking = true;
+            try {
+                const response = await fetch('/api/auth/session', { cache: 'no-store' });
+                const data = await response.json();
+                if (cancelled) return;
+                if (response.ok) sessionIdRef.current = data.sessionId;
+                else if (response.status === 401) {
+                    void handleLogout(data.code === 'SESSION_REPLACED' ? 'replaced' : 'expired');
+                }
+            } catch { /* Una caída de red no cierra una sesión válida. */ }
+            finally { checking = false; }
+        };
+        void checkSession();
+        const interval = setInterval(checkSession, 15000);
+        window.addEventListener('focus', checkSession);
+        document.addEventListener('visibilitychange', checkSession);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+            window.removeEventListener('focus', checkSession);
+            document.removeEventListener('visibilitychange', checkSession);
         };
     }, [handleLogout]);
 
