@@ -65,7 +65,7 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
     finally { busy.current = false; setSaving(false); }
   }
   return <>
-    <ModuleCard title="Reparto y cierre anual" description="Cumplimiento, bonificaciones y retención de intereses." icon={ChartPie} enabled onClick={show} statusLabel={settings ? `${settings.locked ? 'Fijadas' : 'Configurable'} · ${settings.year}` : 'Cargando'} actionLabel={settings?.locked ? 'Consultar reglas' : 'Configurar'} />
+    <ModuleCard title="Reparto y cierre anual" description="Cumplimiento, bonificaciones y retención de intereses." icon={ChartPie} enabled onClick={show} statusLabel={settings ? `${settings.locked ? 'Cierre aprobado' : 'Configurable'} · ${settings.year}` : 'Cargando'} actionLabel={settings?.locked ? 'Consultar reglas' : 'Configurar'} />
     {open && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-md sm:p-6" onClick={close}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="annual-policy-title" tabIndex={-1} onClick={event => event.stopPropagation()} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]">
         <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500 px-6 py-7 text-white sm:px-8">
@@ -79,7 +79,7 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
         <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
           <div className="soma-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-8">
             {!settings ? <p role="status" className="text-sm text-slate-600">{status || 'Cargando reglas…'}</p> : <>
-              {settings.locked && <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><LockKeyhole size={19} className="shrink-0" /><div><p className="font-bold">Fijadas para este ciclo</p><p className="mt-0.5 text-xs text-amber-800">La actividad registrada conserva estas reglas.</p></div></div>}
+              {settings.locked && <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><LockKeyhole size={19} className="shrink-0" /><div><p className="font-bold">Cierre aprobado</p><p className="mt-0.5 text-xs text-amber-800">Los importes aprobados conservan estas reglas.</p></div></div>}
               <fieldset disabled={settings.locked || saving} className="space-y-3">
                 {fields.map(({ key, label, basis, icon: Icon }) => <div key={key} className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={20} /></span>

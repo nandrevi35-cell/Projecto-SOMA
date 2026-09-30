@@ -423,6 +423,7 @@ export class AnnualCloseoutService {
     try {
       await client.query('BEGIN');
       await this.lock(client, groupId, year);
+      await client.query('SELECT id FROM savings_groups WHERE id = $1 FOR UPDATE', [groupId]);
       const existing = await client.query<{ status: string }>(
         'SELECT status FROM annual_closeouts WHERE group_id = $1 AND year = $2',
         [groupId, year],

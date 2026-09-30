@@ -344,9 +344,11 @@ export class GroupsService {
         try {
             await client.query('BEGIN');
             await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId]);
-            const result = await client.query('SELECT id, annual_rules_locked FROM savings_groups WHERE id::text = $1 OR slug = $1 FOR UPDATE', [slugOrId]);
-            if (!result.rows.length) throw new BadRequestException('Grupo no encontrado');
-            if (result.rows[0].annual_rules_locked) throw new BadRequestException('Las reglas anuales de este ciclo están fijadas porque ya tiene actividad financiera');
+            const group = await client.query('SELECT id, cycle_year FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
+            if (!group.rows.length) throw new BadRequestException('Grupo no encontrado');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`annual-closeout:${group.rows[0].id}:${group.rows[0].cycle_year}`]);
+            const result = await client.query('SELECT id, annual_rules_locked FROM savings_groups WHERE id = $1 FOR UPDATE', [group.rows[0].id]);
+            if (result.rows[0].annual_rules_locked) throw new BadRequestException('El cierre ya fue aprobado; sus reglas se conservan');
             await client.query('UPDATE savings_groups SET annual_rules = $1 WHERE id = $2', [policy, result.rows[0].id]);
             await client.query('COMMIT');
             return { success: true };
