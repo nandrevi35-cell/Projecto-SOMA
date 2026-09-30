@@ -33,8 +33,8 @@ const RETRY_DELAYS_MS = [300, 900];
  * backend, y Node puede reusar un socket keep-alive ya muerto hacia esa VIP.
  * Un segundo intento fuerza una conexión nueva y normalmente se recupera solo.
  */
-export async function backendFetch(path: string, options: RequestInit = {}): Promise<Response> {
-    const token = await getSessionToken();
+export async function backendFetch(path: string, options: RequestInit = {}, explicitToken?: string): Promise<Response> {
+    const token = explicitToken === undefined ? await getSessionToken() : explicitToken;
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         ...(options.headers as Record<string, string> | undefined),
