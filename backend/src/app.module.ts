@@ -21,6 +21,7 @@ import { EventsModule } from './events/events.module';
 import { PersonalManagementModule } from './personal-management/personal-management.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { MobileReleaseModule } from './mobile-release/mobile-release.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { RolesGuard } from './common/guards/roles.guard';
       signOptions: { expiresIn: '12h' },
     }),
     DatabaseModule,
+    MobileReleaseModule,
     TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule, ReceiptsModule, EventsModule, PersonalManagementModule,
   ],
   controllers: [AppController, HealthController],

@@ -187,6 +187,7 @@ function LoginPageInner() {
                         <p className="text-slate-500 text-sm">
                             ¿No tienes cuenta? <a href="/registro" className="text-emerald-600 font-bold hover:underline">Regístrate aquí</a>
                         </p>
+                        <a href="/descargar" className="mt-5 inline-flex rounded-xl border border-emerald-200 px-5 py-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50">Descargar SOMA para Android</a>
                     </div>
                 </div>
             </div>

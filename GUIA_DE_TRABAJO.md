@@ -108,3 +108,10 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 
 ---
 **Última actualización:** 2026-09-27 — documentado el ciclo enero–diciembre por grupo y la migración `cycle_year`. Antes (2026-08-03): healthcheck de deploy con gating `start-first`+`rollback` sobre `/health`, endurecimiento del pipeline de recibos y `npm run migrate:up:prod`.
+
+
+## Aplicación móvil (2026-09-30)
+
+`mobile/` contiene la aplicación React Native/Expo para Android. Consulta grupos, aportes, préstamos y obligaciones con los mismos cálculos de la web. El acceso usa `/api/mobile`, token cifrado en el dispositivo y la sesión única del backend. Administración puede consultar grupos y socios; no se incorporaron operaciones de cobro en esta primera entrega.
+
+La descarga oficial se publica en `/descargar`. Los APK y `android.json` se guardan en el volumen persistente `RECEIPTS_STORAGE_PATH/mobile-releases`; la clave de firma nunca va al servidor ni a Git. Esta implementación no requiere migraciones ni cambios en registros financieros. Instrucciones de desarrollo, firma y publicación: [mobile/README.md](mobile/README.md).

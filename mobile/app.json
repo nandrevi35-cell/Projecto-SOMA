@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "SOMA",
+    "slug": "soma",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/soma.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "site.bancasoma.app",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "site.bancasoma.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/soma.png",
+        "backgroundColor": "#008663"
+      },
+      "permissions": [],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/soma.png"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "scheme": "soma"
+  }
+}
