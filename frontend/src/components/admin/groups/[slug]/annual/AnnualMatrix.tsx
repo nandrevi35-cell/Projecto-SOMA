@@ -140,7 +140,7 @@ export default function AnnualMatrix({
             // Multa viva: solo pendientes vencidos (checkOverdue excluye pagados/adminFee/etc).
             let fineLive = 0;
             if (checkOverdue(fee, currentTime)) {
-                fineLive = calculateFine(fineBaseFor(fee), new Date(fee.due_date), fee.type, groupConfig, currentTime);
+                fineLive = calculateFine(fineBaseFor(fee), new Date(fee.due_date), fee.type, fee.rules_config ?? groupConfig, currentTime);
             }
 
             cell.count += 1;

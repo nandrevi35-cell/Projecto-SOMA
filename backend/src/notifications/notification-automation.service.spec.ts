@@ -321,3 +321,18 @@ describe('NotificationAutomationService admin fine summary', () => {
         expect(queue.enqueue).not.toHaveBeenCalledWith('0961352512', expect.anything(), expect.anything(), expect.anything());
     });
 });
+
+describe('Notification automation preview mode', () => {
+    it('does not queue WhatsApp or register deliveries in preview mode', async () => {
+        const db = makeFullDb();
+        const original = db.query.getMockImplementation();
+        db.query.mockImplementation((sql: string, params?: any[]) => sql.includes('FROM notification_automation_config')
+            ? Promise.resolve({ rows: [{ enabled: true, dry_run: true, payment_days: [1, 15], fine_notice_enabled: true, fine_notice_interval_days: 1 }] })
+            : original(sql, params));
+        const queue = makeQueue();
+        const result = await new NotificationAutomationService(db, {} as any, queue).runNow('group-1');
+        expect(result.sent).toBe(0);
+        expect(queue.enqueue).not.toHaveBeenCalled();
+        expect(db.query.mock.calls.some(([sql]: [string]) => sql.includes('INSERT INTO notification_logs'))).toBe(false);
+    });
+});

@@ -1,4 +1,5 @@
 export interface ReportCharge {
+    rules_config?: Record<string, any>;
   id: string;
   type: string;
   amount: string | number;

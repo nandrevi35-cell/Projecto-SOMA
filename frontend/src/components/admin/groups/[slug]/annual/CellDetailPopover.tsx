@@ -88,7 +88,7 @@ export default function CellDetailPopover({
                         const loan = lid ? loansMap.get(lid) : userActiveLoanMap.get(f.user_id);
                         if (loan && Number(loan.amount) > 0) base = computeLoanSplit(loan).interestPerMonth;
                     }
-                    fineLive = calculateFine(base, new Date(f.due_date), f.type, groupConfig, currentTime);
+                    fineLive = calculateFine(base, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                 }
                 const status: 'paid' | 'partial' | 'pending' | 'overdue' =
                     isPaid ? 'paid' : fineLive > 0 ? 'overdue' : paidBase > 0.009 ? 'partial' : 'pending';

@@ -261,9 +261,9 @@ export class NotificationAutomationService {
         return inserted.rows[0];
     }
 
-    async updateConfig(groupId: string, patch: Partial<AutomationConfig>) {
+    async updateConfig(groupId: string, patch: Partial<AutomationConfig>, actorId?: string) {
         await this.getConfig(groupId); // ensure row exists
-        const fields = ['enabled', 'day1_reminder_enabled', 'day15_reminder_enabled', 'payment_days', 'fine_notice_enabled', 'fine_notice_interval_days', 'dry_run'];
+        const fields = ['enabled', 'payment_days', 'fine_notice_enabled', 'fine_notice_interval_days', 'dry_run'];
         const updates: string[] = [];
         const params: any[] = [];
         fields.forEach((f) => {
@@ -274,11 +274,19 @@ export class NotificationAutomationService {
         });
         if (updates.length === 0) return this.getConfig(groupId);
         params.push(groupId);
-        const res = await this.db.query(
-            `UPDATE notification_automation_config SET ${updates.join(', ')}, updated_at = NOW() WHERE group_id = $${params.length} RETURNING *`,
-            params
-        );
-        return res.rows[0];
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId || '']);
+            const res = await client.query(
+                `UPDATE notification_automation_config SET ${updates.join(', ')}, updated_at = NOW() WHERE group_id = $${params.length} RETURNING *`, params);
+            await client.query('COMMIT');
+            return res.rows[0];
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally { client.release(); }
+
     }
 
     /**
@@ -318,6 +326,8 @@ export class NotificationAutomationService {
 
     private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[], ignoreDedup = false) {
         const { evaluated, currentMonthKey, messages, fineSummary, groupName } = await this.resolveMessages(groupId, config, force, userIds, ignoreDedup);
+
+        if (config.dry_run) return { evaluated, sent: 0, preview: messages.map(m => m.message) };
 
         let sent = 0;
         for (const m of messages) {
@@ -421,7 +431,7 @@ export class NotificationAutomationService {
         const groupName: string = groupRes.rows[0].name || '';
 
         const chargesRes = await this.db.query(
-            `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
+            `SELECT c.rules_config, c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
                     c.interest_waived,
                     u.first_name, u.telefono,
                     l.amount as loan_amount, l.interest_rate as loan_interest_rate
@@ -506,7 +516,7 @@ export class NotificationAutomationService {
                 // Fórmula única: ver fine-utils.ts computeFineBase
                 const base = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
                 const days = calculateDaysOverdue(new Date(c.due_date), currentTime);
-                const fineConfig = getFineConfig(c.type, groupConfig);
+                const fineConfig = getFineConfig(c.type, c.rules_config ?? groupConfig);
                 const fine = calculateFineFromDays(base, days, fineConfig);
 
                 if (fine <= 0) {

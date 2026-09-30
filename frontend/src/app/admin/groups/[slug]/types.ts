@@ -67,6 +67,7 @@ export interface GroupDetails {
 }
 
 export interface Fee {
+    rules_config?: Record<string, any>;
     id: string;
     user_id: string;
     amount: string;

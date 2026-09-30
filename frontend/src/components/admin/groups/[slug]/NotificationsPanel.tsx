@@ -50,7 +50,7 @@ export default function NotificationsPanel({ groupId, cycleYear }: { groupId?: s
     }, [groupId]);
 
     const saveAutomation = async (patch: Partial<AutomationState>) => {
-        if (!groupId || !automation) return;
+        if (!groupId || !automation || savingAutomation) return;
         const previous = automation;
         setAutomation({ ...automation, ...patch });
         setSavingAutomation(true);
@@ -82,7 +82,7 @@ export default function NotificationsPanel({ groupId, cycleYear }: { groupId?: s
             const step = Math.max(1, automation.fine_notice_interval_days || 1);
             for (let i = 0; i < anchors.length; i++) {
                 const end = i + 1 < anchors.length ? anchors[i + 1] : lastDay + 1;
-                for (let day = anchors[i]; day < end && day <= lastDay; day += step) fine.add(day);
+                for (let day = anchors[i] + 1; day < end && day <= lastDay; day += step) fine.add(day);
             }
         }
         return { payment, fine, lastDay };
@@ -92,7 +92,7 @@ export default function NotificationsPanel({ groupId, cycleYear }: { groupId?: s
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center gap-3">
                 <h2 className="text-xl font-black text-slate-900">Avisos automáticos</h2>
-                {automation && <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${automation.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{automation.enabled ? 'Activos' : 'Desactivados'}</span>}
+                {automation && <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${automation.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{automation.enabled ? (automation.dry_run ? 'Vista previa' : 'Activos') : 'Desactivados'}</span>}
             </div>
             <button type="button" onClick={() => setShowAutomation(true)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800">
                 <Zap className="h-4 w-4" /> Configurar automatización
@@ -247,6 +247,11 @@ function AutomationModal({
                                 <div className="ml-auto">
                                     <Switch checked={enabled} onClick={() => onSave({ enabled: !enabled })} />
                                 </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4">
+                                <span className="text-sm font-bold text-slate-800">Solo vista previa</span>
+                                <Switch checked={!!automation.dry_run} onClick={() => onSave({ dry_run: !automation.dry_run })} />
                             </div>
 
                             {/* Días fijos de recordatorio */}

@@ -418,7 +418,7 @@ export default function MemberPaymentPanel({
             let fine = precalculatedFine !== undefined ? precalculatedFine : 0;
             if (precalculatedFine === undefined && checkOverdue(fee, currentTime) && fee.type !== 'adminFee') {
                 const fineBase = getFineBaseAmount(fee);
-                fine = calculateFine(fineBase, new Date(fee.due_date), fee.type, groupConfig, currentTime);
+                fine = calculateFine(fineBase, new Date(fee.due_date), fee.type, fee.rules_config ?? groupConfig, currentTime);
             }
             grouped[period].push({
                 fee,
@@ -467,7 +467,7 @@ export default function MemberPaymentPanel({
                     userFees.forEach(f => {
                         if (checkOverdue(f, currentTime)) {
                             const fineBase = getFineBaseAmount(f);
-                            totalFine += calculateFine(fineBase, new Date(f.due_date), f.type, groupConfig, currentTime);
+                            totalFine += calculateFine(fineBase, new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime);
                         }
                     });
 
@@ -1187,7 +1187,7 @@ export default function MemberPaymentPanel({
                                                 underlying.map(f => {
                                                     const pendingBase = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
                                                     const fine = isAgasajo
-                                                        ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, groupConfig, currentTime)
+                                                        ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime)
                                                         : 0;
                                                     return { id: f.id, pendingBase, fine };
                                                 }),
@@ -1202,7 +1202,7 @@ export default function MemberPaymentPanel({
                                                 getFineBaseAmount(originalFee || { amount: 0, type: 'fee' } as any),
                                                 new Date(originalFee?.due_date || new Date()),
                                                 originalFee?.type || 'fee',
-                                                groupConfig,
+                                                originalFee?.rules_config ?? groupConfig,
                                                 currentTime
                                             )
                                             : 0;

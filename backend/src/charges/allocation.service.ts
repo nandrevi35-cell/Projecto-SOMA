@@ -90,7 +90,7 @@ export class AllocationService {
         const runner = client ?? this.db;
 
         const chargesRes = await runner.query(
-            `SELECT c.id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
+            `SELECT c.rules_config, c.id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
                     c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
              FROM charges c
              LEFT JOIN loans l ON l.id = c.loan_id
@@ -207,7 +207,7 @@ export class AllocationService {
         const runner = client ?? this.db;
 
         const chargesRes = await runner.query(
-            `SELECT c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
+            `SELECT c.rules_config, c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
                     c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
              FROM charges c
              LEFT JOIN loans l ON l.id = c.loan_id
@@ -321,7 +321,7 @@ export class AllocationService {
         const baseOutstanding = roundCents(Math.max(0, Number(charge.amount) - trueBasePaid));
         let fineOutstanding = 0;
         if (baseOutstanding > 0 && checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date }, now)) {
-            const config = getFineConfig(charge.type, groupConfig);
+            const config = getFineConfig(charge.type, charge.rules_config ?? groupConfig);
             const loan = charge.loan_amount == null ? null : { amount: charge.loan_amount, interest_rate: charge.loan_interest_rate };
             const fine = calculateFineFromDays(computeFineBase(charge, loan), calculateDaysOverdue(new Date(charge.due_date), now), config);
             fineOutstanding = roundCents(Math.max(0, fine - Number(charge.fine_amount || 0)));

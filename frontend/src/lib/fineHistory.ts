@@ -84,10 +84,10 @@ export function storedFineRule(audit: StoredFineAssessment): string | null {
 
 export function currentFineReconstruction({
   charge, loans, groupConfig, asOf, recorded,
-}: { charge: Pick<ReportCharge, 'type' | 'amount' | 'loan_id' | 'due_date'>; loans: ReportLoan[]; groupConfig?: Record<string, unknown> | null; asOf: string | null | undefined; recorded: number }) {
+}: { charge: Pick<ReportCharge, 'type' | 'amount' | 'loan_id' | 'due_date' | 'rules_config'>; loans: ReportLoan[]; groupConfig?: Record<string, unknown> | null; asOf: string | null | undefined; recorded: number }) {
   const days = calendarDaysLate(charge.due_date, asOf);
   if (days === null || !groupConfig || days === 0) return null;
-  const config = getFineConfig(charge.type, groupConfig);
+  const config = getFineConfig(charge.type, charge.rules_config ?? groupConfig);
   if (!config.fineType || config.fineType === 'none') return null;
   let base = Number(charge.amount);
   if (charge.type === 'loan_payment') {
