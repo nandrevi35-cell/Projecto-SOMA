@@ -1,5 +1,8 @@
 import { Controller, Post, Body, Get, Param, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { SessionService } from './session.service';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -11,7 +14,7 @@ import { BulkIdsDto } from '../common/dto/bulk-ids.dto';
 
 @Controller('auth')
 export class AuthController {
-    constructor(private readonly authService: AuthService) { }
+    constructor(private readonly authService: AuthService, private readonly sessions: SessionService) { }
 
     @Public()
     @UseGuards(ThrottlerGuard)
@@ -33,6 +36,17 @@ export class AuthController {
     @Post('login')
     async login(@Body() body: LoginDto) {
         return await this.authService.login(body);
+    }
+
+    @Get('session')
+    session(@CurrentUser() user: AuthUser) {
+        return { active: true, sessionId: user.sid || null };
+    }
+
+    @Post('logout')
+    async logout(@CurrentUser() user: AuthUser) {
+        await this.sessions.revoke(user);
+        return { success: true };
     }
 
     @Roles('admin')

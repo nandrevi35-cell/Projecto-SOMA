@@ -21,6 +21,7 @@ export async function POST(request: Request) {
                 id: data.user?.id,
                 name: data.user?.first_name,
                 token: data.token,
+                sessionId: JSON.parse(Buffer.from(data.token.split('.')[1], 'base64url').toString()).sid,
             });
 
             cookieStore.set('soma_session', sessionData, {

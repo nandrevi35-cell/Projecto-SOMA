@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import { SessionService } from '../../auth/session.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 @Injectable()
@@ -8,6 +9,7 @@ export class JwtAuthGuard implements CanActivate {
     constructor(
         private readonly jwtService: JwtService,
         private readonly reflector: Reflector,
+        private readonly sessions: SessionService,
     ) { }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -31,6 +33,7 @@ export class JwtAuthGuard implements CanActivate {
             throw new UnauthorizedException('Token inválido o expirado');
         }
 
+        await this.sessions.assertActive(request.user);
         return true;
     }
 

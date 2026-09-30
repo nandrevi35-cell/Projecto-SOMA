@@ -2,6 +2,7 @@ import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 export interface AuthUser {
     sub: string;
+    sid?: string;
     role: 'admin' | 'user';
 }
 

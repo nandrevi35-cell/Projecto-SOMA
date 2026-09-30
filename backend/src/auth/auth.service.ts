@@ -1,5 +1,5 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { SessionService } from './session.service';
 import { DatabaseService } from '../database.service';
 import * as bcrypt from 'bcrypt';
 import { WhatsAppService } from '../whatsapp.service';
@@ -18,7 +18,7 @@ export class AuthService {
         private timeService: TimeService,
         private humanization: HumanizationService,
         private messageQueue: MessageQueueService,
-        private jwtService: JwtService,
+        private sessions: SessionService,
     ) { }
 
     async register(data: any) {
@@ -95,7 +95,7 @@ export class AuthService {
         if (identifier === process.env.ADMIN_USERNAME) {
             const isAdminMatch = await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH || '');
             if (isAdminMatch) {
-                const token = await this.jwtService.signAsync({ sub: 'admin', role: 'admin' });
+                const token = await this.sessions.issue('admin', 'admin');
                 return { success: true, role: 'admin', token };
             } else {
                 throw new BadRequestException('Credenciales de administrador incorrectas');
@@ -125,7 +125,7 @@ export class AuthService {
             throw new BadRequestException('Tu cuenta está en espera de aprobación administrativa.');
         }
 
-        const token = await this.jwtService.signAsync({ sub: user.id, role: 'user' });
+        const token = await this.sessions.issue(user.id, 'user');
         return { success: true, role: 'user', token, user: { ...user, password: undefined } };
     }
 

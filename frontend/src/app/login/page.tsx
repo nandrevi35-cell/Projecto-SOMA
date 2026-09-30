@@ -8,6 +8,7 @@ import { RecoverPasswordModal } from '@/components/auth/RecoverPasswordModal';
 
 const SESSION_END_MESSAGES: Record<string, string> = {
     timeout: 'Tu sesión se cerró por inactividad. Vuelve a ingresar.',
+    replaced: 'Tu sesión se cerró porque se inició sesión en otro dispositivo.',
     expired: 'Tu sesión expiró. Vuelve a ingresar para continuar.',
     session: 'Tu sesión no es válida. Vuelve a ingresar.',
     invalid: 'Tu sesión no es válida. Vuelve a ingresar.',
