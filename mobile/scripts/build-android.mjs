@@ -32,6 +32,7 @@ run(
     ":app:assembleRelease",
     "--no-daemon",
     "--max-workers=2",
+    "-Pandroid.builder.sdkDownload=false",
     "-PreactNativeArchitectures=armeabi-v7a,arm64-v8a",
   ],
   resolve(root, "android"),
