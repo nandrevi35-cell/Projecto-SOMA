@@ -64,6 +64,16 @@ export function diagnoseReceipt(
     leftoverAmount: allocation?.leftoverAmount ?? null,
   };
 
+  if (autoApply?.reason === 'destination_account_unverified') {
+    return diagnosis(
+      'document_review',
+      'destination_account_unverified',
+      'Cuenta receptora pendiente de verificación',
+      'Contrastar la cuenta del comprobante con la cuenta receptora del grupo.',
+      evidence,
+    );
+  }
+
   if (input.duplicateOfIntakeId || autoApply?.reason === 'duplicate_receipt') {
     return diagnosis(
       'duplicate',

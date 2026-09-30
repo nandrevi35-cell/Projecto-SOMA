@@ -41,8 +41,8 @@ export interface RawCharge {
 
 export interface EnrichedCharge extends RawCharge {
     amountNum: number;
-    paidNum: number;
-    pendingBase: number;   // base todavía adeudada (amount - paid_amount, >= 0)
+    paidNum: number;       // abono a la obligación, excluye multa cobrada
+    pendingBase: number;   // base todavía adeudada (amount - abono sin multa, >= 0)
     fine: number;          // multa VIVA calculada sobre la base pendiente (0 si pagado)
     totalPending: number;  // pendingBase + fine
     liveStatus: LiveStatus;
@@ -100,9 +100,11 @@ const SAVINGS_TYPES = new Set(['fee', 'agasajo']);
 const LOAN_TYPES = new Set(['loan_capital', 'loan_interest', 'loan_payment']);
 
 // ── Enriquecimiento ─────────────────────────────────────────────────────────
-export function enrichCharge(c: RawCharge, groupConfig: any, currentTime: Date): EnrichedCharge {
+interface FineLoan { id: string; amount: number | string; interest_rate: number | string }
+
+export function enrichCharge(c: RawCharge, groupConfig: any, currentTime: Date, loans: FineLoan[] = []): EnrichedCharge {
     const amountNum = Number(c.amount) || 0;
-    const paidNum = Number(c.paid_amount) || 0;
+    const paidNum = Math.max(0, round2((Number(c.paid_amount) || 0) - (Number(c.fine_amount) || 0)));
     const pendingBase = Math.max(0, round2(amountNum - paidNum));
 
     // Multa viva: solo si sigue pendiente/parcial y el tipo genera mora.
@@ -114,7 +116,11 @@ export function enrichCharge(c: RawCharge, groupConfig: any, currentTime: Date):
         const due = new Date(c.due_date);
         daysOverdue = calculateDaysOverdue(due, currentTime);
         if (checkOverdue(c as any, currentTime)) {
-            fine = round2(calculateFine(pendingBase, due, String(c.type), c.rules_config ?? groupConfig, currentTime));
+            const loan = loans.find(l => l.id === c.loan_id || (!c.loan_id && c.notes?.includes(l.id)));
+            const fineBase = c.type === 'loan_payment' && loan
+                ? Number(loan.amount) * Number(loan.interest_rate) / 100
+                : pendingBase;
+            fine = round2(calculateFine(fineBase, due, String(c.type), c.rules_config ?? groupConfig, currentTime));
         }
     }
 
@@ -139,8 +145,8 @@ export function enrichCharge(c: RawCharge, groupConfig: any, currentTime: Date):
     };
 }
 
-export function enrichAll(raw: RawCharge[], groupConfig: any, currentTime: Date): EnrichedCharge[] {
-    return raw.map((c) => enrichCharge(c, groupConfig, currentTime));
+export function enrichAll(raw: RawCharge[], groupConfig: any, currentTime: Date, loans: FineLoan[] = []): EnrichedCharge[] {
+    return raw.map((c) => enrichCharge(c, groupConfig, currentTime, loans));
 }
 
 // ── KPIs ────────────────────────────────────────────────────────────────────

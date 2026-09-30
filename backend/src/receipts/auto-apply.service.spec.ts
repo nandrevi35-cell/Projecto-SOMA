@@ -1,10 +1,12 @@
 import { ConflictException } from '@nestjs/common';
-import { AutoApplyService } from './auto-apply.service';
+import { AutoApplyService, matchesDestinationAccount } from './auto-apply.service';
 
-function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string; linkedUserIds: string[] }> = {}) {
+function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string; linkedUserIds: string[]; configRows: any[]; destinationAccount: string }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
         if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
+        if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { receipts: { destinationAccount: overrides.destinationAccount ?? '' } } }] });
+        if (sql.includes('FROM auto_payment_config')) return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
         if (sql.includes('FROM group_members')) return Promise.resolve({ rows: (overrides.linkedUserIds ?? []).map((user_id) => ({ user_id })) });
         if (sql.includes('FROM vouchers') && sql.includes('transaction_id')) return Promise.resolve({ rows: overrides.duplicateVoucherId ? [{ id: overrides.duplicateVoucherId }] : [] });
         if (sql.includes('count(*)::int AS n FROM vouchers')) return Promise.resolve({ rows: [{ n: overrides.dailyCount ?? 0 }] });
@@ -129,6 +131,40 @@ describe('AutoApplyService.tryApply', () => {
             expect.objectContaining({ autoApplied: true, intakeId: 'intake-1', transactionId: '40000001' }),
         );
         expect(charges.notifyReceiptStatus).toHaveBeenCalledWith('intake-1', 'group-1', 'voucher-1');
+    });
+
+    it.each([undefined, '9999999999', '10824'])('no aplica un comprobante con cuenta receptora no verificada: %s', async (destinationAccount) => {
+        const client = makeClient({ destinationAccount: '2208010824' });
+        const charges = makeCharges();
+        const service = new AutoApplyService(makeDb({ client }), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput({ destinationAccount }))).toEqual({ applied: false, reason: 'destination_account_unverified' });
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    });
+
+    it.each(['2208010824', '****10824'])('acepta el destino completo o explícitamente enmascarado: %s', async (destinationAccount) => {
+        const client = makeClient({ destinationAccount: '2208010824' });
+        const service = new AutoApplyService(makeDb({ client }), makeAllocation(), makeCharges(), makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput({ destinationAccount }))).toEqual({ applied: true, voucherId: 'voucher-1' });
+    });
+
+    it('respeta un apagado realizado mientras esperaba los bloqueos', async () => {
+        const client = makeClient({ configRows: [{ enabled: false, daily_cap: 30 }] });
+        const charges = makeCharges();
+        const service = new AutoApplyService(makeDb({ client }), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput())).toEqual({ applied: false, reason: 'auto_apply_disabled' });
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+        expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+    });
+
+    it('usa el límite actualizado bajo bloqueo antes de aplicar', async () => {
+        const client = makeClient({ dailyCount: 1, configRows: [{ enabled: true, daily_cap: 1 }] });
+        const charges = makeCharges();
+        const service = new AutoApplyService(makeDb({ client }), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput())).toEqual({ applied: false, reason: 'daily_cap_reached' });
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+        const sqls = client.query.mock.calls.map(([sql]: [string]) => sql);
+        expect(sqls.findIndex((sql: string) => sql.includes('FROM auto_payment_config')))
+            .toBeLessThan(sqls.findIndex((sql: string) => sql.includes('count(*)::int AS n FROM vouchers')));
     });
 
     it('rechaza si la estrategia no es exact_match (nunca auto-aplica un reparto por antigüedad)', async () => {
@@ -469,9 +505,10 @@ describe('AutoApplyService.tryApply', () => {
             );
             expect(allocation.buildAllocation).not.toHaveBeenCalled(); // el recheck usa la variante multi-usuario, no la de un solo usuario
             const lockCalls = client.query.mock.calls.filter(([sql]: [string]) => sql.includes('pg_advisory_xact_lock'));
-            expect(lockCalls).toHaveLength(2);
+            expect(lockCalls).toHaveLength(3);
             expect(lockCalls[0][1]).toEqual(['user-1']);
             expect(lockCalls[1][1]).toEqual(['user-2']);
+            expect(lockCalls[2][1]).toEqual(['receipt-auto-cap:group-1']);
 
             const applyCall = charges.applyVoucherWithClient.mock.calls[0][1];
             expect(applyCall.charges).toEqual([
@@ -552,5 +589,11 @@ describe('AutoApplyService.tryApply', () => {
             expect(result).toEqual({ applied: false, reason: 'missing_transaction_id' });
             expect(notificationQueue.enqueue).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe('cuenta receptora', () => {
+    it.each(['****123', 'otro10824', '1232208010824', ''])('no interpreta como coincidencia una extracción insegura: %s', (account) => {
+        expect(matchesDestinationAccount(account, '2208010824')).toBe(false);
     });
 });

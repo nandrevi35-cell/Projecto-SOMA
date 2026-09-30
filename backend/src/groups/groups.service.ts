@@ -284,6 +284,7 @@ export class GroupsService {
         try {
             await client.query('BEGIN');
             await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId || '']);
+            await client.query('SELECT id FROM savings_groups WHERE id = $1 FOR UPDATE', [group.id]);
             await client.query(
                 `INSERT INTO auto_payment_config (group_id, enabled, daily_cap) VALUES ($1, $2, $3)
                  ON CONFLICT (group_id) DO UPDATE SET enabled = EXCLUDED.enabled, daily_cap = EXCLUDED.daily_cap, updated_at = NOW()`,

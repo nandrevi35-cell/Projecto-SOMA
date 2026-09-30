@@ -15,6 +15,7 @@ const REASON_LABELS: Record<string, string> = {
     missing_transaction_id: 'SOMA no pudo identificar el N° de transacción; puede ser un formato no reconocido',
     missing_receipt_date: 'el sistema no pudo identificar la fecha impresa en el comprobante',
     date_out_of_range: 'la fecha del comprobante no coincide con el período actual',
+    destination_account_unverified: 'la cuenta receptora no pudo verificarse contra la configuración del grupo',
     daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
     duplicate_receipt: 'el N° de comprobante ya fue usado antes',
 };
@@ -53,6 +54,14 @@ export interface AutoApplyInput {
 export type AutoApplyOutcome =
     | { applied: true; voucherId: string }
     | { applied: false; reason: string };
+
+export function matchesDestinationAccount(detected: string | undefined, expected: string): boolean {
+    const account = (detected || '').replace(/\s|-/g, '');
+    if (/^\d+$/.test(account)) return account === expected;
+    // Una cuenta explícitamente enmascarada permite contrastar su sufijo visible.
+    const masked = /^[*xX•]+(\d{4,})$/.exec(account);
+    return !!masked && expected.endsWith(masked[1]);
+}
 
 // Ventana de tolerancia para la fecha impresa en el comprobante contra hoy -- mismo
 // criterio "lógico, no exacto" que ya usa el aviso no bloqueante de la Fase 10.
@@ -180,14 +189,38 @@ export class AutoApplyService {
                 return { applied: false, reason: 'duplicate_receipt' };
             }
 
-            const appliedTodayRes = await client.query(
-                `SELECT count(*)::int AS n FROM vouchers
-                 WHERE group_id = $1 AND source = 'auto_applied' AND created_at >= date_trunc('day', NOW())`,
+            // El límite pertenece al grupo, no al remitente. Serializar antes del
+            // conteo evita que dos socios consuman simultáneamente el último cupo.
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+                `receipt-auto-cap:${input.groupId}`,
+            ]);
+            const groupRules = await client.query(
+                'SELECT modules_config FROM savings_groups WHERE id = $1 FOR SHARE',
                 [input.groupId],
             );
-            if (Number(appliedTodayRes.rows[0].n) >= config.daily_cap) {
+            const expectedAccount = String(groupRules.rows[0]?.modules_config?.receipts?.destinationAccount ?? '').replace(/\s|-/g, '');
+            if (expectedAccount && !matchesDestinationAccount(input.destinationAccount, expectedAccount)) {
                 await client.query('ROLLBACK');
-                this.logger.warn(`Tope diario de auto-aplicación alcanzado para grupo ${input.groupId} (${config.daily_cap}/día)`);
+                return this.reject(input, 'destination_account_unverified');
+            }
+            const freshConfigRes = await client.query(
+                'SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1 FOR SHARE',
+                [input.groupId],
+            );
+            const freshConfig = freshConfigRes.rows[0] || { enabled: true, daily_cap: 30 };
+            if (!freshConfig.enabled) {
+                await client.query('ROLLBACK');
+                return { applied: false, reason: 'auto_apply_disabled' };
+            }
+
+            const appliedTodayRes = await client.query(
+                `SELECT count(*)::int AS n FROM vouchers
+                 WHERE group_id = $1 AND source = 'auto_applied' AND created_at >= (date_trunc('day', NOW() AT TIME ZONE 'America/Guayaquil') AT TIME ZONE 'America/Guayaquil')`,
+                [input.groupId],
+            );
+            if (Number(appliedTodayRes.rows[0].n) >= freshConfig.daily_cap) {
+                await client.query('ROLLBACK');
+                this.logger.warn(`Tope diario de auto-aplicación alcanzado para grupo ${input.groupId} (${freshConfig.daily_cap}/día)`);
                 return this.reject(input, 'daily_cap_reached');
             }
 
@@ -307,7 +340,7 @@ export class AutoApplyService {
             const alreadyAlertedToday = await this.db.query(
                 `SELECT 1 FROM notification_logs
                  WHERE group_id = $1 AND subtype = 'admin_alert' AND message LIKE '%tope diario%'
-                   AND created_at >= date_trunc('day', NOW())
+                   AND created_at >= (date_trunc('day', NOW() AT TIME ZONE 'America/Guayaquil') AT TIME ZONE 'America/Guayaquil')
                  LIMIT 1`,
                 [input.groupId],
             );

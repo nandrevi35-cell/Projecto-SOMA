@@ -152,3 +152,19 @@ describe('preserved charge rules in member reports', () => {
     expect(enrichAll([{ ...original, rules_config: {} }], changed, now)[0].fine).toBe(0);
   });
 });
+
+
+describe('configured fine bases match collection logic', () => {
+  it('excludes capital from a historical combined loan fine', () => {
+    const loan = { id: 'L1', amount: 200, interest_rate: 5 };
+    const charge: RawCharge = { ...raw[2], type: 'loan_payment', amount: 60, loan_id: 'L1', rules_config: { loans: { fineType: 'percentage_fixed', finePercentage: 10 } } };
+    expect(enrichAll([charge], {}, now, [loan])[0].fine).toBe(1);
+  });
+  it('does not deduct a collected fine from the unpaid principal', () => {
+    const charge = { ...raw[2], amount: 20, paid_amount: 7, fine_amount: 2, status: 'partial' };
+    const enriched = enrichAll([charge], groupConfig, now);
+    expect(enriched[0].pendingBase).toBe(15);
+    expect(enriched[0].paidNum).toBe(5);
+    expect(computeKpis(enriched, now).ahorroCuotas).toBe(5);
+  });
+});
