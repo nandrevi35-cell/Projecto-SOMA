@@ -9,6 +9,7 @@ cd mobile
 npm ci
 npm start
 npm run typecheck
+npm run lint
 npm test
 npm run export:web
 ```
@@ -42,3 +43,5 @@ La página `/descargar` solo muestra el botón cuando existe un instalador compl
 ## Próximas entregas
 
 Carga de comprobantes, notificaciones push y gestión personal requieren flujos móviles propios y validación antes de incorporarlos. La consulta actual no pretende reemplazar todas las operaciones administrativas de la web. iOS está preparado en la configuración, pero esta entrega no incluye una aplicación firmada para iPhone.
+
+También se incluye `eas.json` para compilar con Expo/EAS si se configura una cuenta y sus credenciales. La firma local de esta instalación se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git.
