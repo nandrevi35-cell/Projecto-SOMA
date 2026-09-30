@@ -1,3 +1,4 @@
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -25,8 +26,8 @@ import {
   type Group,
   type Session,
   type Summary,
-} from "./src/api";
-import { readSession, saveSession } from "./src/session";
+} from "../api";
+import { readSession, saveSession } from "../session";
 
 const green = "#008663";
 const labels: Record<string, string> = {
@@ -153,28 +154,63 @@ function Soma() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [groups, setGroups] = useState<Group[]>([]);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [selected, setSelected] = useState<Group | null>(null);
-  const [memberId, setMemberId] = useState<string>();
-  const [tab, setTab] = useState("Resumen");
+  const [summaryData, setSummary] = useState<Summary | null>(null);
+  const params = useLocalSearchParams<{
+    group?: string;
+    member?: string;
+    view?: string;
+  }>();
+  const selected = groups.find((group) => group.slug === params.group) || null;
+  const memberId = params.member;
+  const summary =
+    summaryData?.group.id === selected?.id &&
+    (session?.role !== "admin" ||
+      (memberId
+        ? summaryData?.member?.id === memberId
+        : !!summaryData?.members))
+      ? summaryData
+      : null;
+  const tab = ["Resumen", "Aportes", "Préstamos", "Movimientos"].includes(
+    params.view || "",
+  )
+    ? params.view!
+    : "Resumen";
+  const setSelected = useCallback(
+    (group: Group | null) =>
+      router.setParams({
+        group: group?.slug,
+        member: undefined,
+        view: undefined,
+      }),
+    [],
+  );
+  const setMemberId = useCallback(
+    (id: string | undefined) =>
+      router.setParams({ member: id, view: undefined }),
+    [],
+  );
+  const setTab = useCallback((view: string) => router.setParams({ view }), []);
   const [filter, setFilter] = useState("Pendientes");
   const [charge, setCharge] = useState<Charge | null>(null);
   const [logoutDialog, setLogoutDialog] = useState(false);
   const generation = useRef(0);
   const scroll = useRef<ScrollView>(null);
 
-  const invalidate = useCallback(async (message: string) => {
-    generation.current++;
-    setSession(null);
-    setBusy(false);
-    setGroups([]);
-    setSelected(null);
-    setSummary(null);
-    setCharge(null);
-    setMemberId(undefined);
-    setError(message);
-    await saveSession(null);
-  }, []);
+  const invalidate = useCallback(
+    async (message: string) => {
+      generation.current++;
+      setSession(null);
+      setBusy(false);
+      setGroups([]);
+      setSelected(null);
+      setSummary(null);
+      setCharge(null);
+      setMemberId(undefined);
+      setError(message);
+      await saveSession(null);
+    },
+    [setSelected, setMemberId],
+  );
   const handleError = useCallback(
     (error: unknown) => {
       if (error instanceof ApiError && error.status === 401)
@@ -257,9 +293,8 @@ function Soma() {
     }
   }, [session, selected, memberId, handleError]);
   useEffect(() => {
-    setSummary(null);
-    setCharge(null);
-    setTab("Resumen");
+    // Route and session changes start an external request with its own loading state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
   useEffect(() => {
@@ -287,7 +322,7 @@ function Soma() {
       return true;
     }
     return false;
-  }, [charge, logoutDialog, memberId, selected]);
+  }, [charge, logoutDialog, memberId, selected, setSelected, setMemberId]);
   useEffect(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", back);
     return () => listener.remove();
@@ -809,7 +844,10 @@ function Soma() {
                   value={money(charge.paidNum)}
                 />
                 {Number(charge.fine_amount) > 0 && (
-                  <Line label="Multa pagada" value={money(Number(charge.fine_amount))} />
+                  <Line
+                    label="Multa pagada"
+                    value={money(Number(charge.fine_amount))}
+                  />
                 )}
                 <Line
                   label="Saldo de la obligación"

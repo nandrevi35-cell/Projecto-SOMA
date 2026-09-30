@@ -26,26 +26,6 @@ function run(command, args, cwd = root) {
     throw new Error(`${command} failed (${result.status})`);
 }
 run("npx", ["expo", "prebuild", "--platform", "android", "--no-install"]);
-const gradlePath = resolve(root, "android/app/build.gradle");
-let gradle = readFileSync(gradlePath, "utf8");
-const anchor = "signingConfigs {";
-if (!gradle.includes(anchor))
-  throw new Error("Generated Android signing configuration changed");
-gradle = gradle.replace(
-  anchor,
-  `${anchor}\n        somaRelease {\n            storeFile file(System.getenv('SOMA_ANDROID_KEYSTORE'))\n            storePassword System.getenv('SOMA_ANDROID_STORE_PASSWORD')\n            keyAlias System.getenv('SOMA_ANDROID_KEY_ALIAS')\n            keyPassword System.getenv('SOMA_ANDROID_KEY_PASSWORD')\n        }`,
-);
-const release =
-  /release \{\s*(?:\/\/[^\n]*\n\s*)*signingConfig signingConfigs.debug/;
-if (!release.test(gradle))
-  throw new Error(
-    "Refusing to build without a verified release signing configuration",
-  );
-gradle = gradle.replace(
-  release,
-  "release {\n            signingConfig signingConfigs.somaRelease",
-);
-writeFileSync(gradlePath, gradle);
 run(
   "./gradlew",
   [
