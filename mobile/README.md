@@ -4,9 +4,9 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/
 
 ## Estado de la entrega — 2026-09-30
 
-**SOMA Android 0.2.0** (`versionCode: 3`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 983 565 bytes (55,3 MiB). SHA-256: `facf05300eae1617428d8299cb151d0794b43c920ab0e0aa81e3272ded635053`.
+**SOMA Android 0.2.1** (`versionCode: 4`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 985 081 bytes (55,3 MiB). SHA-256: `de43d0f19c6e4c5fe90991dc04d728f11cdcc98ca40239f478596c1268854e66`.
 
-La firma y la descarga pública completa se verificaron. Pasaron 19 pruebas móviles, lint, tipos, exportación web y las 21 comprobaciones de Expo Doctor; backend y frontend aprobaron sus pruebas y compilaciones. La navegación se revisó en Chromium con datos de prueba. Falta validar instalación, acceso real y concordancia de datos en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones para esta entrega.
+La firma y la descarga pública completa coinciden con el manifiesto publicado. La versión 0.2.1 corrige el cierre incorrecto al abrir administración. Una redirección al login verifica primero la sesión nativa; errores de apertura y conexión permiten reintentar. El servidor admite una transferencia autenticada desde origen opaco, sin crear otra sesión. Pasaron 25 pruebas móviles, lint y tipos; frontend aprobó 146 pruebas y su compilación. CI `36806685158` aprobó los tres paquetes. La transferencia con una sesión activa se comprobó en producción (303, panel y sesión 200). Falta validar este acceso en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones.
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
 
