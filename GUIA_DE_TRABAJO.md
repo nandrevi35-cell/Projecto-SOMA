@@ -107,7 +107,7 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-09-30 — SOMA Android 0.2.0 con navegación nativa de administración y gestión web integrada; publicación y descarga verificadas. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-09-30 — SOMA Android 0.2.1: corrección del acceso administrativo y comprobación de la sesión antes de cerrarla. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-09-30)
@@ -118,12 +118,12 @@ La versión Android actual está disponible en [bancasoma.site/descargar](https:
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.2.0` / `3` |
+| Versión / código Android | `0.2.1` / `4` |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 57 983 565 bytes, aproximadamente 55,3 MiB |
-| Publicación | 2026-09-30, 23:17:03 UTC |
-| SHA-256 | `facf05300eae1617428d8299cb151d0794b43c920ab0e0aa81e3272ded635053` |
+| Tamaño | 57 985 081 bytes, aproximadamente 55,3 MiB |
+| Publicación | 2026-10-01, 02:42:51 UTC |
+| SHA-256 | `de43d0f19c6e4c5fe90991dc04d728f11cdcc98ca40239f478596c1268854e66` |
 
 ### Actualizador Android y verificación del desarrollador
 
@@ -190,3 +190,7 @@ La revisión de Chromium cubre navegación de grupo, Caja/Reportes/Configuració
 - El panel móvil cerraba las credenciales ante cualquier redirección al login o respuesta 403, incluso cuando la sesión nativa seguía activa. Ahora consulta `/api/mobile/auth/session` antes de invalidarlas; fallos de apertura/conexión permiten reintentar.
 - La transferencia de sesión admite el origen opaco `null` de un WebView, siempre con un token explícito validado por Nest y su sesión activa. Continúan rechazados otros orígenes y destinos ajenos a administración.
 - APK 0.2.1 (versionCode 4): corrección del acceso administrativo. No se modifican registros financieros ni se crean sesiones nuevas durante la apertura de paneles. La comprobación en un teléfono real sigue pendiente.
+
+Validación 0.2.1: 25 pruebas móviles, lint y tipos aprobados; 146 pruebas frontend y compilación aprobadas. CI `36806685158` (`d60d3e8`) aprobó backend, frontend y móvil. Tras desplegar, la prueba de acceso con origen opaco pasó de 403 a 303; el panel administrativo y la sesión mediante cookie respondieron 200, conservando el mismo identificador de sesión. Firma Android idéntica a las versiones anteriores. No se inició otra sesión ni se modificaron tablas financieras.
+
+La descarga pública completa de 0.2.1 se verificó: 57 985 081 bytes y SHA-256 coincidente con el manifiesto publicado.
