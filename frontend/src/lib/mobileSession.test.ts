@@ -37,9 +37,9 @@ describe('native management session handoff', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
   it('accepts an opaque native origin only with a verified active token', async () => {
-    expect((await mobileSession(request('/admin', token(), { origin: 'null' }))).status).toBe(303);
+    expect((await mobileSession(request('/admin', token(), { origin: 'null', 'sec-fetch-site': 'cross-site' }))).status).toBe(303);
     upstream.mockResolvedValue(Response.json({}, { status: 401 }));
-    const rejected = await mobileSession(request('/admin', token(), { origin: 'null' }));
+    const rejected = await mobileSession(request('/admin', token(), { origin: 'null', 'sec-fetch-site': 'cross-site' }));
     expect(rejected.status).toBe(401);
     expect(rejected.headers.get('set-cookie')).toBeNull();
   });
