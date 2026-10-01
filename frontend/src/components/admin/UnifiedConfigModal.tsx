@@ -313,7 +313,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                 {simulation && (activeModuleConfig.fineType !== 'none') && (
                     <div className="md:contents">
                     <button type="button" aria-expanded={showPreview} aria-controls="soma-config-preview" onClick={() => setShowPreview(value => !value)} className="flex min-h-12 w-full items-center justify-between border-t border-slate-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900 md:hidden"><span>{showPreview ? 'Ocultar cálculo de multa' : 'Ver cálculo de multa'}</span><span>${simulation.fine.toFixed(2)}</span></button>
-                    <div id="soma-config-preview" className={`${showPreview ? 'flex' : 'hidden'} md:flex max-h-[35dvh] md:max-h-none md:w-[460px] bg-slate-900 text-white flex flex-col relative overflow-hidden bg-[url('/noise.png')] shrink-0`}>
+                    <div id="soma-config-preview" className={`${showPreview ? 'flex' : 'hidden'} md:flex max-h-[35dvh] md:max-h-none md:w-[460px] bg-slate-900 text-white flex-col relative overflow-hidden bg-[url('/noise.png')] shrink-0`}>
                         {/* Decorative Gradient Blob */}
                         <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/20 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 pointer-events-none"></div>
                         <div className="absolute bottom-0 left-0 w-64 h-64 bg-indigo-500/20 rounded-full blur-3xl translate-y-1/3 -translate-x-1/3 pointer-events-none"></div>

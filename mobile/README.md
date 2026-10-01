@@ -2,11 +2,17 @@
 
 Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
 
-## Estado de la entrega — 2026-09-30
+## Estado de la entrega — 2026-10-01
 
-**SOMA Android 0.2.2** (`versionCode: 5`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 990 378 bytes (55,3 MiB). SHA-256: `123e2662be1201806801b3cf2d8d33f6aea159dc1d584462d6e8e562ec49e0c8`.
+**SOMA Android 0.3.0** (`versionCode: 6`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). APK firmada para Android 7.0 o posterior y ARM de 32 y 64 bits: 57 995 838 bytes (55,3 MiB). SHA-256: `2401c49b0187fbdeda07438f9faa1aed4893a254cbb905fcdf2b0faafce868d9`.
 
-La firma y la descarga pública completa coinciden con el manifiesto publicado. La versión 0.2.2 permite descargar, verificar y abrir el instalador de actualizaciones dentro de SOMA. Conserva la corrección del acceso administrativo de 0.2.1. Una redirección al login verifica primero la sesión nativa; errores de apertura y conexión permiten reintentar. El servidor admite una transferencia autenticada desde origen opaco, sin crear otra sesión. Pasaron 30 pruebas móviles, lint, tipos y 12 pruebas nativas Android. CI `36813966720` aprobó los tres paquetes. La transferencia con una sesión activa se comprobó en producción (303, panel y sesión 200). Falta validar este acceso en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones.
+La descarga pública completa coincide con el SHA-256 y tamaño del manifiesto; conserva el certificado de firma anterior. Desde 0.2.2 puede descargarse con Menú → Actualizar aplicación.
+
+Esta versión incorpora directorio nativo de grupos, búsqueda y recarga al deslizar. Dentro del grupo, una sola barra inferior reúne Miembros, Caja, Reportes y Configuración. Los paneles integrados ahora agrupan acciones secundarias, muestran filtros completos y ofrecen configuración adaptada a teléfono. El plan y los límites de la conversión nativa están en [UX_PLAN.md](UX_PLAN.md).
+
+Conserva la descarga e instalación desde SOMA de 0.2.2 y la corrección del acceso administrativo. Las operaciones financieras siguen utilizando la WebView autenticada y las mismas API; no toda la aplicación está reescrita en componentes nativos. No se modificaron registros financieros ni se aplicaron migraciones.
+
+Validación: 31 pruebas móviles, lint y tipos; 148 pruebas frontend y build; pruebas visuales de directorio/navegación y de paneles reales a 360/390/430 px, además de escritorio. El lint frontend mantiene los 298 errores y 136 advertencias de la revisión anterior, sin diagnósticos nuevos. CI `36869665830` aprobó los tres paquetes para `89743cd`. Falta comprobar teclado, gestos, WebView e instalación en un teléfono físico.
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
 
