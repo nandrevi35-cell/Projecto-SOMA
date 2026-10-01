@@ -30,7 +30,7 @@ export async function mobileSession(request: Request): Promise<Response> {
     origin !== 'https://bancasoma.site'
   )
     return fail('Origen no autorizado.', 403);
-  if (request.headers.get('sec-fetch-site') === 'cross-site')
+  if (origin !== 'null' && request.headers.get('sec-fetch-site') === 'cross-site')
     return fail('Origen no autorizado.', 403);
   try {
     const raw = await request.text();
