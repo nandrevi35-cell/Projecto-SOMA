@@ -4,6 +4,7 @@ import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { ChargesService } from '../charges/charges.service';
 import { configuredGroupCharges, validateGroupConfig } from './group-config';
+import { auditActorId } from '../common/audit-actor';
 
 @Injectable()
 export class GroupsService {
@@ -283,7 +284,7 @@ export class GroupsService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId || '']);
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
             await client.query('SELECT id FROM savings_groups WHERE id = $1 FOR UPDATE', [group.id]);
             await client.query(
                 `INSERT INTO auto_payment_config (group_id, enabled, daily_cap) VALUES ($1, $2, $3)
@@ -318,7 +319,7 @@ export class GroupsService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId || '']);
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
             await client.query(
                 `UPDATE savings_groups SET modules_config = ($1::jsonb - 'receipts') || jsonb_build_object('receipts', COALESCE(modules_config->'receipts', '{}'::jsonb)) WHERE id = $2`,
                 [config, groupId]
@@ -344,7 +345,7 @@ export class GroupsService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId]);
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
             const group = await client.query('SELECT id, cycle_year FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
             if (!group.rows.length) throw new BadRequestException('Grupo no encontrado');
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`annual-closeout:${group.rows[0].id}:${group.rows[0].cycle_year}`]);
