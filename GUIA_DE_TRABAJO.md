@@ -194,3 +194,11 @@ La revisión de Chromium cubre navegación de grupo, Caja/Reportes/Configuració
 Validación 0.2.1: 25 pruebas móviles, lint y tipos aprobados; 146 pruebas frontend y compilación aprobadas. CI `36806685158` (`d60d3e8`) aprobó backend, frontend y móvil. Tras desplegar, la prueba de acceso con origen opaco pasó de 403 a 303; el panel administrativo y la sesión mediante cookie respondieron 200, conservando el mismo identificador de sesión. Firma Android idéntica a las versiones anteriores. No se inició otra sesión ni se modificaron tablas financieras.
 
 La descarga pública completa de 0.2.1 se verificó: 57 985 081 bytes y SHA-256 coincidente con el manifiesto publicado.
+
+### Descarga e instalación desde la APK (0.2.2)
+
+Se implementó un módulo Android local de Expo (`mobile/modules/soma-updater`) para descargar actualizaciones en la caché privada de SOMA. La interfaz muestra porcentaje, permite cancelar y conserva la APK verificada para reintentar la instalación. No se abre el navegador en Android.
+
+Antes de instalar se validan tamaño, SHA-256, identificador de paquete, código de versión superior y certificado idéntico al de la aplicación instalada. La transferencia usa HTTPS al dominio oficial, sin credenciales ni redirecciones externas. El instalador recibe un URI de FileProvider limitado a la carpeta de actualizaciones. No se solicitan permisos generales de almacenamiento.
+
+Android 8 o posterior puede requerir autorizar a SOMA mediante el ajuste «Instalar aplicaciones desconocidas»; la app abre ese ajuste y ofrece continuar al volver. La instalación siempre requiere la confirmación de Android. No hay instalación silenciosa ni intento de evitar Play Protect. La versión instalada 0.2.1 necesita una última actualización manual para incorporar este módulo; después puede descargar las siguientes APK dentro de SOMA. La comprobación en un teléfono físico está pendiente.

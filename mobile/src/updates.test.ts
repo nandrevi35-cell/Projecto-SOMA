@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { downloadUrl, fetchRelease, parseRelease, shouldRecommend } from "./updates";
+import { downloadUrl, fetchRelease, parseRelease, shouldRecommend, updateFailureMessage } from "./updates";
 const release = { version: "0.1.2", versionCode: 3, sha256: "a".repeat(64), size: 123, publishedAt: "2026-09-30T22:00:00Z", releaseNotes: ["Mejoras de SOMA"] };
 afterEach(() => vi.unstubAllGlobals());
 describe("Android release recommendations", () => {
@@ -32,5 +32,13 @@ describe("Android release recommendations", () => {
   it("does not accept an error response as a release", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
     await expect(fetchRelease("https://bancasoma.site")).rejects.toThrow();
+  });
+});
+
+describe("update failure presentation", () => {
+  it("hides native exception details and identifies storage failures", () => {
+    expect(updateFailureMessage(new Error("Call to function SomaUpdater.download rejected: No hay espacio suficiente"))).toBe("No hay espacio suficiente para descargar la actualización.");
+    expect(updateFailureMessage(new Error("java.net.SSLHandshakeException"))).not.toContain("java.");
+    expect(updateFailureMessage(new Error("La firma de la actualización no corresponde a SOMA."))).toBe("La actualización no pudo verificarse. Descárgala de nuevo.");
   });
 });

@@ -1,5 +1,5 @@
 [
-  "Corrección del acceso al panel de administración.",
-  "La app comprueba la sesión antes de cerrarla por un error del panel.",
-  "Puedes reintentar abrir la gestión sin volver a iniciar sesión."
+  "Actualizaciones descargadas dentro de SOMA, con progreso y cancelación.",
+  "Verificación del archivo y de la firma antes de instalar.",
+  "Instalación desde la app mediante la confirmación de Android."
 ]
