@@ -1,3 +1,4 @@
+import MobileDisclosure from '@/components/ui/MobileDisclosure';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
@@ -473,7 +474,7 @@ export default function PagosTab({
 
                     {/* Vistas anuales por concepto -- protagonistas: abren el modal con la
                         matriz miembro × mes + las acciones de gestión de cada área. */}
-                    <div className="flex flex-col gap-1.5 w-full">
+                    <MobileDisclosure title="Gestión anual"><div className="flex flex-col gap-1.5 w-full">
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Vista anual por concepto</span>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 w-full">
                             {([
@@ -499,10 +500,11 @@ export default function PagosTab({
                         </div>
                     </div>
 
+                    </MobileDisclosure>
                     {/* Filtro de la tabla del mes (secundario) */}
                     <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Filtrar tabla</span>
-                        <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Concepto</span>
+                        <div className="grid w-full grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:flex sm:w-auto sm:overflow-x-auto">
                             {([
                                 { key: 'all', label: 'Todos' },
                                 { key: 'aportes', label: 'Aportes' },
@@ -524,6 +526,7 @@ export default function PagosTab({
                 </div>
             </div>
 
+            <MobileDisclosure title="Recaudación del mes" value={`$${totalCollected.toFixed(2)}`}>
             {/* Monthly Collection Summary Cards */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
@@ -602,6 +605,7 @@ export default function PagosTab({
             </div>
 
             {/* Main Table */}
+            </MobileDisclosure>
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
                     <button
@@ -614,7 +618,7 @@ export default function PagosTab({
                     </button>
 
                     <div className="flex flex-col items-center">
-                        <h3 className="text-lg font-bold text-slate-800 gap-2 flex items-center capitalize">
+                        <h3 className="text-base sm:text-lg font-bold text-slate-800 gap-2 flex items-center capitalize">
                             <Calendar className="w-5 h-5 text-emerald-600" />
                             {selectedMonthDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })}
                         </h3>

@@ -206,3 +206,13 @@ Android 8 o posterior puede requerir autorizar a SOMA mediante el ajuste «Insta
 Validación 0.2.2: 30 pruebas móviles, lint y tipos; 12 pruebas nativas Android (sin fallos); compilación release ARM de 32 y 64 bits y certificado idéntico a las versiones previas. El APK contiene el permiso `REQUEST_INSTALL_PACKAGES`, el FileProvider privado y el módulo de actualización registrado en Expo. CI `36813966720` (`a505134`) aprobó los tres paquetes. Publicada en el almacenamiento persistente sin retirar las APK previas. Queda pendiente la prueba del flujo de permisos e instalación en un teléfono físico.
 
 La descarga pública completa de 0.2.2 coincide con el manifiesto: 57 990 378 bytes y SHA-256 `123e2662be1201806801b3cf2d8d33f6aea159dc1d584462d6e8e562ec49e0c8`.
+
+### Rediseño móvil — 01/10/2026, APK 0.3.0
+
+Plan y alcance en `mobile/UX_PLAN.md`. Se implementó un directorio nativo de grupos con búsqueda, recarga y estados de error/vacío. Dentro de un grupo, la barra inferior cambia a Miembros/Caja/Reportes/Configuración; ya no aparecen dos barras de destinos a la vez. Actualizaciones continúa disponible en el menú.
+
+Los paneles integrados también cambian: acciones de miembros y usuarios desplegables, búsqueda de miembros, herramientas anuales y recaudación de Caja plegables, filtros completos, contacto del socio plegable, tarjetas compactas de configuración, selector móvil de módulos y vista previa de multas a petición. Gestión personal muestra sus cuatro secciones en dos columnas. Se conserva la lógica financiera y no se ejecutan migraciones ni modificaciones de datos.
+
+Validación local: 31 pruebas móviles, lint y tipos; 148 pruebas frontend y compilación de producción. Se probaron mediante Playwright las pantallas reales de miembros, Caja y configuración a 360/390/430 px y miembros a 1440 px, usando datos ficticios y bloqueando mutaciones. El directorio nativo y la navegación se comprobaron con la exportación web de Expo; esto no valida el WebView ni los gestos de Android físico. La prueba de dispositivo sigue pendiente.
+
+APK firmada 0.3.0, código 6, 57 995 838 bytes, SHA-256 `2401c49b0187fbdeda07438f9faa1aed4893a254cbb905fcdf2b0faafce868d9`, certificado conservado. Las operaciones administrativas siguen compartiendo los paneles y servicios web; no se afirma que toda la administración haya sido reescrita de forma nativa.

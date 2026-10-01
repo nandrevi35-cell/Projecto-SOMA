@@ -18,6 +18,7 @@ import {
 } from "../management";
 import { useUpdates } from "./UpdateProvider";
 import ManagementView from "./ManagementView";
+import AdminGroupsHome from "./AdminGroupsHome";
 
 type Props = {
   session: Session;
@@ -51,6 +52,12 @@ export default function AdminWorkspace({
     router.setParams({ workspace: path, visit: String(Date.now()) });
     setMore(false);
   }
+  const nativeGroups = location?.path === "/admin/groups";
+  const backPath = location?.group
+    ? (new URL(apiOrigin + location.path).searchParams.has("profile") ? `/admin/groups/${location.group}?tab=overview` : "/admin/groups")
+    : location?.path.startsWith("/admin/personal/") ? "/admin/personal" : null;
+  const tabs = location?.group ? groupPanels.map(item => ({...item, path: `/admin/groups/${location.group}?tab=${item.id}`})) : managementPanels;
+  const activeTab = location?.group ? location.tab : location?.panel;
   const title = location?.group
     ? "Gestión del grupo"
     : location?.panel === "personal"
@@ -64,20 +71,12 @@ export default function AdminWorkspace({
     <View style={s.fill}>
       <View style={s.header}>
         <View style={s.brand}>
-          <Ionicons name="shield-checkmark" size={23} color="#008663" />
+          {backPath ? <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigate(backPath)} style={s.iconButton}><Ionicons name="arrow-back" size={24} color="#008663" /></Pressable> : <Ionicons name="shield-checkmark" size={23} color="#008663" />}
           <View>
-            <Text style={s.brandTitle}>SOMA Admin</Text>
-            <Text style={s.subtitle}>{title}</Text>
+            <Text style={s.eyebrow}>SOMA</Text>
+            <Text style={s.brandTitle}>{title}</Text>
           </View>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Buscar actualizaciones"
-          onPress={updates.check}
-          style={s.iconButton}
-        >
-          <Ionicons name="cloud-download-outline" size={23} color="#52677f" />
-        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Abrir menú de gestión"
@@ -87,41 +86,6 @@ export default function AdminWorkspace({
           <Ionicons name="menu-outline" size={26} color="#008663" />
         </Pressable>
       </View>
-      {!!location?.group && (
-        <View style={s.groupNav}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => navigate("/admin/groups")}
-            style={s.back}
-          >
-            <Ionicons name="arrow-back" size={17} color="#008663" />
-            <Text style={s.backText}>Grupos</Text>
-          </Pressable>
-          <View style={s.groupTabs}>
-            {groupPanels.map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="tab"
-                accessibilityLabel={item.label}
-                accessibilityState={{ selected: location.tab === item.id }}
-                onPress={() =>
-                  navigate(`/admin/groups/${location.group}?tab=${item.id}`)
-                }
-                style={[s.groupTab, location.tab === item.id && s.selectedTab]}
-              >
-                <Ionicons
-                  name={item.icon}
-                  size={17}
-                  color={location.tab === item.id ? "white" : "#5f7289"}
-                />
-                <Text style={[s.tabText, location.tab === item.id && s.white]}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      )}
       {!!error && (
         <View style={s.errorBox}>
           <Text accessibilityRole="alert" style={s.dangerText}>
@@ -129,50 +93,41 @@ export default function AdminWorkspace({
           </Text>
         </View>
       )}
-      <ManagementView
+      {nativeGroups ? <AdminGroupsHome session={session} onOpen={navigate} onSessionEnd={onSessionEnd} /> : <ManagementView
         session={session}
         target={target}
         requestKey={params.visit || "initial"}
         onNavigate={setObserved}
         onSessionEnd={onSessionEnd}
-      />
+        onRootBack={() => navigate(backPath || "/admin/groups")}
+      />}
       <View style={s.bottom}>
-        {managementPanels.map((item) => (
+        {tabs.map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="tab"
             accessibilityLabel={item.label}
-            accessibilityState={{ selected: location?.panel === item.id }}
+            accessibilityState={{ selected: activeTab === item.id }}
             onPress={() => navigate(item.path)}
             style={s.bottomItem}
           >
             <View
-              style={[s.navIcon, location?.panel === item.id && s.navSelected]}
+              style={[s.navIcon, activeTab === item.id && s.navSelected]}
             >
               <Ionicons
                 name={item.icon}
                 size={23}
-                color={location?.panel === item.id ? "#008663" : "#8090a4"}
+                color={activeTab === item.id ? "#008663" : "#8090a4"}
               />
             </View>
             <Text
-              style={[s.navText, location?.panel === item.id && s.activeText]}
+              style={[s.navText, activeTab === item.id && s.activeText]}
             >
               {item.label}
             </Text>
           </Pressable>
         ))}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Más opciones de gestión"
-          onPress={() => setMore(true)}
-          style={s.bottomItem}
-        >
-          <View style={s.navIcon}>
-            <Ionicons name="grid-outline" size={22} color="#8090a4" />
-          </View>
-          <Text style={s.navText}>Más</Text>
-        </Pressable>
+
       </View>
       <Modal
         visible={more || logout}
@@ -240,6 +195,7 @@ export default function AdminWorkspace({
                     onPress={() => navigate(item.path)}
                   />
                 ))}
+                <MenuItem icon="cloud-download-outline" label="Actualizar aplicación" onPress={() => { setMore(false); void updates.check(); }} />
                 <MenuItem
                   icon="receipt-outline"
                   label="Revisión de comprobantes"
@@ -324,7 +280,7 @@ const s = StyleSheet.create({
   brand: { flex: 1, flexDirection: "row", gap: 10, alignItems: "center" },
   brandTitle: { color: "#172337", fontSize: 18, fontWeight: "800" },
   subtitle: { color: "#6c7e94", fontSize: 12, marginTop: 3 },
-  iconButton: { padding: 10 },
+  iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
   groupNav: {
     backgroundColor: "white",
     paddingVertical: 10,
@@ -361,10 +317,10 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: "#e3eaf1",
   },
-  bottomItem: { flex: 1, alignItems: "center", gap: 4 },
+  bottomItem: { flex: 1, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 4 },
   navIcon: { borderRadius: 13, paddingVertical: 5, paddingHorizontal: 20 },
   navSelected: { backgroundColor: "#e9fbf3" },
-  navText: { color: "#8593a5", fontSize: 11, fontWeight: "600" },
+  navText: { color: "#8593a5", fontSize: 12, fontWeight: "600" },
   activeText: { color: "#008663", fontWeight: "800" },
   overlay: {
     flex: 1,

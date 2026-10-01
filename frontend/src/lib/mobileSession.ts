@@ -5,6 +5,7 @@ export function managementTarget(value: string): boolean {
   return (
     /^\/admin(?:\?mobileAction=clock)?$/.test(value) ||
     /^\/admin\/(groups|personal|receipt-review)$/.test(value) ||
+    value === '/admin/groups?view=manage' ||
     /^\/admin\/personal\/[a-zA-Z0-9-]{1,120}$/.test(value) ||
     /^\/admin\/groups\/[a-zA-Z0-9-]{1,120}(?:\?tab=(overview|pagos|reportes|config))?$/.test(
       value,

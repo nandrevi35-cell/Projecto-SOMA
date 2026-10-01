@@ -1,3 +1,4 @@
+import MobileDisclosure from '@/components/ui/MobileDisclosure';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowDownRight, ArrowLeft, ArrowUpRight, Banknote, CalendarDays, CheckCircle2, ChevronDown, CreditCard, FileText, Gift, Landmark, Mail, Phone, PiggyBank, ReceiptText, Scale, ShieldCheck, Sparkles, UserRound, Wallet, type LucideIcon } from 'lucide-react';
 import { Member } from '@/app/admin/groups/[slug]/types';
@@ -166,12 +167,13 @@ export default function MemberReportPanel({ groupId, member, cycleYear, groupCon
                         </div>
                     </div>
                 </div>
-                <div className="mt-8 grid gap-3 border-t border-white/20 pt-5 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                <div className="mt-5 text-slate-900 sm:text-inherit"><MobileDisclosure title="Datos de contacto"><div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4 [&_.text-emerald-100]:text-slate-500 sm:[&_.text-emerald-100]:text-emerald-100">
                     <div className="flex min-w-0 items-center gap-3"><UserRound className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" /><span><span className="block text-xs text-emerald-100">Cédula</span><span className="font-semibold">{member.cedula || 'Sin registrar'}</span></span></div>
                     <div className="flex min-w-0 items-center gap-3"><CalendarDays className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" /><span><span className="block text-xs text-emerald-100">Nacimiento</span><span className="font-semibold">{date(member.fecha_nacimiento)}</span></span></div>
                     <div className="flex min-w-0 items-center gap-3"><Mail className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" /><span className="min-w-0"><span className="block text-xs text-emerald-100">Correo</span><span className="break-all font-semibold">{member.email || 'Sin registrar'}</span></span></div>
                     <div className="flex min-w-0 items-center gap-3"><Phone className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" /><span><span className="block text-xs text-emerald-100">Teléfono</span><span className="font-semibold">{member.telefono || 'Sin registrar'}</span></span></div>
                 </div>
+                </MobileDisclosure></div>
                 {member.status === 'suspended' && <p className="mt-5 rounded-xl border border-rose-200/30 bg-rose-950/20 px-4 py-3 text-sm text-rose-50">Suspendido desde {date(member.suspended_at)}{member.suspended_reason ? ` · ${member.suspended_reason}` : ''}</p>}
             </div>
         </header>
@@ -187,7 +189,7 @@ export default function MemberReportPanel({ groupId, member, cycleYear, groupCon
                     <div className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700"><Wallet className="h-4 w-4" aria-hidden="true" /></span><h3 className="text-sm font-black text-slate-900">Origen de los abonos</h3></div>
                     <div className="flex flex-wrap gap-x-6 gap-y-2 pl-12 text-xs sm:pl-0"><span className="text-slate-600">Comprobantes asignados <strong className="ml-1 text-sm text-slate-900">{money(summary.cash)}</strong></span><span className="text-slate-600">Compensaciones internas <strong className="ml-1 text-sm text-slate-900">{money(summary.internalTransfers)}</strong></span></div>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
                     {(['fee', 'agasajo', 'admin', 'loan', 'fine'] as ReportConcept[]).map(key => {
                         const Icon = conceptIcons[key];
                         const tone = conceptTones[key];

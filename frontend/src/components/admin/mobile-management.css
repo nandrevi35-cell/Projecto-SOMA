@@ -1,0 +1,15 @@
+/* Deliberate mobile density. Desktop cards retain their existing presentation. */
+@media (max-width: 639px) {
+  .soma-config-dialog > [role="dialog"] { height: 100dvh; max-height: 100dvh !important; }
+  .soma-module-card > div { display: flex; align-items: center; border-radius: 18px; }
+  .soma-module-card > div > div:first-child { display: none; }
+  .soma-module-card > div > div:last-child { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px 14px; padding: 18px; width: 100%; }
+  .soma-module-card > div > div:last-child > div:first-child { grid-row: 1 / 4; width: 48px; height: 48px; margin: 0; border: 0; box-shadow: none; background: #ecfdf5; }
+  .soma-module-card h3 { font-size: 16px; line-height: 22px; margin: 0; }
+  .soma-module-card p { height: auto; margin: 0; font-size: 13px; line-height: 20px; }
+  .soma-module-card > div > div:last-child > div:last-child { margin: 6px 0 0; padding: 0; border: 0; }
+  [data-soma-mobile-shell] [data-management-content] > div { padding: 16px; }
+  [data-soma-mobile-shell] input:not([type='checkbox']):not([type='radio']),
+  [data-soma-mobile-shell] textarea { font-size: 16px; }
+  [data-soma-mobile-shell] { overflow-wrap: anywhere; }
+}

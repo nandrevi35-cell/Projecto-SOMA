@@ -1,4 +1,5 @@
 'use client';
+import './mobile-management.css';
 import { createContext, useContext } from 'react';
 const Context = createContext(false);
 export const useMobileAdminShell = () => useContext(Context);

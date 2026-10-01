@@ -27,6 +27,11 @@ describe("management navigation", () => {
       managementLocation(`${origin}/admin/receipt-review`, origin)?.panel,
     ).toBe("receipts");
   });
+  it("distinguishes the native group directory from group administration", () => {
+    expect(validManagementPath("/admin/groups?view=manage")).toBe(true);
+    expect(validManagementPath("/admin/groups?view=https://other.example")).toBe(false);
+    expect(managementLocation(`${origin}/admin/groups?view=manage`, origin)?.panel).toBe("groups");
+  });
   it("rejects other hosts, login screens and arbitrary API paths", () => {
     expect(
       managementLocation("https://other.example/admin", origin),

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useMobileAdminShell } from '@/components/admin/MobileAdminShell';
 import { ArrowLeft, CalendarRange } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
@@ -9,6 +10,8 @@ interface GroupHeaderProps {
 
 export default function GroupHeader({ savingConfig, cycleYear }: GroupHeaderProps) {
     const router = useRouter();
+    const mobile = useMobileAdminShell();
+    if (mobile) return savingConfig ? <p role="status" className="mb-3 text-sm font-semibold text-emerald-700">Guardando cambios…</p> : null;
 
     return (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

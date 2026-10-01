@@ -25,6 +25,7 @@ export function validManagementPath(path: string) {
   return (
     /^\/admin(?:\?mobileAction=clock)?$/.test(path) ||
     /^\/admin\/(groups|personal|receipt-review)$/.test(path) ||
+    path === "/admin/groups?view=manage" ||
     /^\/admin\/(groups|personal)\/[a-zA-Z0-9-]{1,120}(?:\?[^#]*)?$/.test(path)
   );
 }
