@@ -1,6 +1,5 @@
 [
-  "Gestión de usuarios, grupos y economía personal dentro de la app.",
-  "Barra de navegación y menú de administración.",
-  "Acceso directo a miembros, caja, reportes y configuración del grupo.",
-  "Los paneles usan tu misma sesión de SOMA."
+  "Corrección del acceso al panel de administración.",
+  "La app comprueba la sesión antes de cerrarla por un error del panel.",
+  "Puedes reintentar abrir la gestión sin volver a iniciar sesión."
 ]

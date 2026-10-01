@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import WebView from "react-native-webview";
 import { apiOrigin, type Session } from "../api";
+import { managementSessionStatus } from "../managementSession";
 import { managementLocation } from "../management";
 export type ManagementViewProps = {
   session: Session;
@@ -34,6 +35,16 @@ export default function ManagementView({
 }: ManagementViewProps) {
   const web = useRef<WebView>(null);
   const canGoBack = useRef(false);
+  const checking = useRef(false);
+  const mounted = useRef(true);
+  const currentToken = useRef(session.token);
+  useEffect(() => {
+    currentToken.current = session.token;
+  }, [session.token]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const source = useMemo(
@@ -54,12 +65,25 @@ export default function ManagementView({
     });
     return () => sub.remove();
   }, []);
+  async function verifySession() {
+    setFailed(true);
+    if (checking.current) return;
+    checking.current = true;
+    const token = session.token;
+    try {
+      const status = await managementSessionStatus(session);
+      if (mounted.current && currentToken.current === token && status === "ended")
+        onSessionEnd();
+    } finally {
+      checking.current = false;
+    }
+  }
   function navigation(url: string) {
     try {
       const parsed = new URL(url);
       if (parsed.origin !== new URL(apiOrigin).origin) return;
       if (parsed.pathname === "/login") {
-        onSessionEnd();
+        void verifySession();
         return;
       }
       if (managementLocation(url, apiOrigin)) {
@@ -142,10 +166,9 @@ export default function ManagementView({
         onHttpError={(event) => {
           if (event.nativeEvent.url === apiOrigin + "/api/mobile-session") {
             if (
-              event.nativeEvent.statusCode === 401 ||
-              event.nativeEvent.statusCode === 403
+              event.nativeEvent.statusCode === 401
             )
-              onSessionEnd();
+              void verifySession();
             else setFailed(true);
           }
         }}
