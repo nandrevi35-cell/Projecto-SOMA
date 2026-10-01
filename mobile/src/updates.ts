@@ -38,3 +38,11 @@ export async function fetchRelease(origin: string): Promise<Release> {
     return parseRelease(await response.json());
   } finally { clearTimeout(timer); }
 }
+
+export function updateFailureMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message.includes("espacio suficiente")) return "No hay espacio suficiente para descargar la actualización.";
+  if (message.includes("firma") || message.includes("verificación") || message.includes("no corresponde") || message.includes("tamaño"))
+    return "La actualización no pudo verificarse. Descárgala de nuevo.";
+  return "No se pudo completar la actualización. Revisa tu conexión e inténtalo de nuevo.";
+}
