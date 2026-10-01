@@ -1,5 +1,6 @@
-import { proxyToBackend } from '@/lib/backendFetch';
-export async function POST(_request: Request, { params }: { params: Promise<{ userId: string; obligationId: string }> }) {
+import { proxyJsonToBackend } from '@/lib/backendFetch';
+
+export async function POST(request: Request, { params }: { params: Promise<{ userId: string; obligationId: string }> }) {
   const { userId, obligationId } = await params;
-  return proxyToBackend(`/personal-management/${userId}/obligations/${obligationId}/confirm`, { method: 'POST' });
+  return proxyJsonToBackend(`/personal-management/${userId}/obligations/${obligationId}/confirm`, 'POST', await request.json());
 }
