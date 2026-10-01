@@ -6,6 +6,7 @@ import { NotificationQueueService } from './notification-queue.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike, ecuadorYMD } from './fine-utils';
 import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage } from './message-builder';
 import { money, safeInline, title } from '../messaging/message-catalog';
+import { auditActorId } from '../common/audit-actor';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
@@ -277,7 +278,7 @@ export class NotificationAutomationService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-            await client.query("SELECT set_config('soma.actor_id', $1, true)", [actorId || '']);
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
             const res = await client.query(
                 `UPDATE notification_automation_config SET ${updates.join(', ')}, updated_at = NOW() WHERE group_id = $${params.length} RETURNING *`, params);
             await client.query('COMMIT');
