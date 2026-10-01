@@ -107,27 +107,27 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-09-30 — SOMA Android 0.2.2: descarga, verificación e instalación de actualizaciones desde la app. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-10-01 — SOMA Android 0.3.0: directorio nativo, navegación contextual y paneles administrativos adaptados a teléfono. La actualización dentro de la app se incorporó en 0.2.2. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
-## Aplicación móvil (2026-09-30)
+## Aplicación móvil (2026-10-01)
 
 ### Versión publicada
 
-La versión Android actual está disponible en [bancasoma.site/descargar](https://bancasoma.site/descargar), también accesible desde el enlace del inicio de sesión. Abrirla desde el teléfono, descargar el APK y permitir su instalación desde el navegador cuando Android lo solicite.
+La versión Android actual está disponible en [bancasoma.site/descargar](https://bancasoma.site/descargar), también accesible desde el inicio de sesión. Quien ya tenga instalada la versión 0.2.2 o posterior puede usar **Menú → Actualizar aplicación** para descargarla dentro de SOMA. Desde una versión anterior hay que instalar manualmente una versión que incluya el actualizador.
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.2.2` / `5` |
+| Versión / código Android | `0.3.0` / `6` |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 57 990 378 bytes, aproximadamente 55,3 MiB |
-| Publicación | 2026-10-01, 04:17:47 UTC |
-| SHA-256 | `123e2662be1201806801b3cf2d8d33f6aea159dc1d584462d6e8e562ec49e0c8` |
+| Tamaño | 57 995 838 bytes, aproximadamente 55,3 MiB |
+| Fecha del manifiesto | 2026-10-01, 04:51:44 UTC |
+| SHA-256 | `2401c49b0187fbdeda07438f9faa1aed4893a254cbb905fcdf2b0faafce868d9` |
 
 ### Actualizador Android y verificación del desarrollador
 
-Publicado en 0.1.1: comprobación pública al iniciar/volver a la aplicación, intervalo de seis horas, novedades, descarga y aplazamiento de 24 horas por versión. La búsqueda manual está disponible tanto en el acceso como en la cabecera. Compara el `versionCode` nativo y valida metadatos; las descargas se limitan al dominio oficial. Los errores automáticos no interrumpen la sesión.
+Publicado en 0.1.1: comprobación pública al iniciar/volver a la aplicación, intervalo de seis horas, novedades y aplazamiento de 24 horas por versión. La búsqueda manual está disponible en el acceso y en el menú de administración. Desde 0.2.2, Android descarga y verifica el APK dentro de SOMA antes de abrir el instalador del sistema. Compara el `versionCode` nativo y valida metadatos; las descargas se limitan al dominio oficial. Los errores automáticos no interrumpen la sesión.
 
 El registro del desarrollador ante Google no está completado. Los datos públicos del paquete, certificado y pasos pendientes están en [mobile/GOOGLE_DISTRIBUTION.md](mobile/GOOGLE_DISTRIBUTION.md). El aviso de Play Protect puede continuar hasta completar el proceso externo y las comprobaciones de Google; no se ha prometido su eliminación. La versión 0.1.0 necesita una actualización manual para recibir los avisos posteriores.
 
@@ -138,12 +138,13 @@ El registro del desarrollador ante Google no está completado. Los datos públic
 - Iniciar y cerrar sesión con la cuenta existente. Un nuevo acceso reemplaza la sesión anterior, tanto en la web como en la app. La app verifica la sesión periódicamente mientras está activa y al volver al primer plano.
 - Consultar los grupos del socio, su resumen financiero, aportes, obligaciones y fechas de pago.
 - Consultar préstamos, capital, intereses, saldos y cuotas; abrir el detalle de una obligación.
-- Consultar grupos y seleccionar socios desde una cuenta administrativa, incluyendo su estado en el grupo.
+- Buscar grupos y seleccionar socios desde una cuenta administrativa en el directorio nativo, incluyendo su estado en el grupo.
+- Acceder desde la administración a Usuarios, Grupos y Personal; dentro de un grupo, a Miembros, Caja, Reportes y Configuración mediante una sola barra contextual. Los formularios y operaciones administrativas se muestran en paneles web autenticados integrados en la app.
 - Actualizar la información y mostrar errores de conexión sin sustituir datos fallidos por saldos en cero.
 
-La app usa `https://bancasoma.site/api/mobile`. El gateway de Next.js valida la sesión con NestJS, restringe las consultas según el usuario y reutiliza `frontend/src/lib/memberFinance.ts`; no se creó una segunda lógica de dinero para el teléfono. Los cálculos usan el reloj del sistema, el ciclo del grupo y las reglas históricas de los cargos. Android guarda el token en SecureStore; la vista web de desarrollo lo mantiene solo en memoria. El instalador de producción exige HTTPS.
+Las vistas nativas consultan `https://bancasoma.site/api/mobile`. Ese gateway de Next.js valida la sesión con NestJS, restringe las consultas según el usuario y reutiliza `frontend/src/lib/memberFinance.ts`; no se creó una segunda lógica de dinero para el teléfono. Los paneles administrativos integrados conservan las API de la web. Los cálculos usan el reloj del sistema, el ciclo del grupo y las reglas históricas de los cargos. Android guarda el token en SecureStore; la vista web de desarrollo lo mantiene solo en memoria. El instalador de producción exige HTTPS.
 
-Esta versión es de consulta: no registra cobros, transferencias ni modificaciones monetarias. La implementación no requirió migraciones, borrados de base de datos ni cambios en cargos, comprobantes o pagos existentes.
+Las pantallas nativas de socio son de consulta. Los paneles administrativos integrados conservan las operaciones de la web y sus permisos; la actualización 0.3.0 fue de interfaz y no requirió migraciones, borrados de base de datos ni cambios en cargos, comprobantes o pagos existentes.
 
 ### Firma, publicación y mantenimiento
 
@@ -157,18 +158,18 @@ Para publicar una actualización: compilar y verificar la firma, subir primero e
 
 ### Verificaciones realizadas y límites
 
-- Backend: 517 pruebas y compilación aprobadas.
-- Frontend: 131 pruebas y compilación aprobadas; incluye pruebas de descarga lenta y servidor sin respuesta.
-- Mobile: 5 pruebas, lint, tipos y exportación web aprobados; Expo Doctor aprobó 21 comprobaciones.
-- Diseño y navegación revisados en Chromium con datos de prueba: acceso, resumen, detalle de obligaciones y préstamos.
+- CI de 0.3.0 aprobó backend, frontend y móvil en `36869665830` y `36870266391`.
+- Frontend: 148 pruebas y compilación aprobadas. El lint conserva los 298 errores y 136 advertencias anteriores, sin diagnósticos nuevos.
+- Móvil: 31 pruebas, lint, tipos y exportación web aprobados.
+- Diseño revisado con datos ficticios y sin mutaciones en paneles reales a 360, 390 y 430 px; también se revisó la vista de miembros a 1440 px. El directorio nativo se examinó mediante la exportación web.
 - APK compilado para producción, firma verificada con `apksigner`, paquete y arquitecturas comprobados; descarga pública completa con tamaño y SHA-256 idénticos al archivo firmado.
-- Cambios enviados a `dev` y desplegados. CI de la implementación aprobado en la revisión `b68fbdd` (ejecución `36783767021`).
+- Cambios enviados a `dev` y autodespliegues completados. La publicación de la APK se verificó por separado.
 
-**Pendiente de validación:** instalación y uso en un teléfono físico, acceso con una cuenta real y conciliación visual de sus datos entre app y web. No hubo un dispositivo conectado durante esta entrega; la revisión de pantallas usó datos de prueba y no acredita esa validación real.
+**Pendiente de validación:** instalación y actualización en un teléfono físico, acceso con una cuenta real, WebView administrativa, teclado, gestos y conciliación visual de datos entre app y web. No hubo un dispositivo conectado durante esta entrega; la revisión de pantallas usó datos de prueba y no acredita esa validación real.
 
 ### Funcionalidades todavía pendientes
 
-Carga de comprobantes, notificaciones push, gestión personal y operaciones administrativas móviles. También falta una aplicación firmada y distribuible para iPhone; la configuración iOS existente no equivale a una entrega para ese sistema.
+Faltan flujos nativos específicos para cobros, comprobantes y gestión personal; hoy esas operaciones administrativas usan los paneles web integrados. También faltan notificaciones push y validar en un Android físico la carga y descarga de archivos en la WebView. No hay una aplicación firmada y distribuible para iPhone; la configuración iOS existente no equivale a una entrega para ese sistema. El alcance de la experiencia nativa está en [mobile/UX_PLAN.md](mobile/UX_PLAN.md).
 
 ### Validación de Android 0.1.1
 
@@ -217,6 +218,6 @@ Validación local: 31 pruebas móviles, lint y tipos; 148 pruebas frontend y com
 
 APK firmada 0.3.0, código 6, 57 995 838 bytes, SHA-256 `2401c49b0187fbdeda07438f9faa1aed4893a254cbb905fcdf2b0faafce868d9`, certificado conservado. Las operaciones administrativas siguen compartiendo los paneles y servicios web; no se afirma que toda la administración haya sido reescrita de forma nativa.
 
-El autodespliegue de `89743cd` y CI `36869665830` terminaron correctamente. Lint frontend comparado con la revisión anterior: los mismos 298 errores y 136 advertencias, sin diagnósticos nuevos. La ruta de transferencia admite el destino de administración del directorio y sigue rechazando un token inválido con 401.
+El autodespliegue de `89743cd` y CI `36869665830` terminaron correctamente. La corrección posterior `c3e5e7c` también pasó CI `36870266391` y se desplegó. Lint frontend comparado con la revisión anterior: los mismos 298 errores y 136 advertencias, sin diagnósticos nuevos. La ruta de transferencia admite el destino de administración del directorio y sigue rechazando un token inválido con 401.
 
-Publicación 0.3.0 verificada: manifiesto público, página `/descargar` y descarga completa coinciden en versión, tamaño y SHA-256. Se conservaron los APK anteriores. Las pestañas del historial de socio también se ajustaron a tres columnas para que ninguna quede cortada. Se verificó el perfil y sus datos de contacto a los tres anchos móviles. Una repetición de la prueba de desplegables agotó 5 s durante una compilación simultánea; al ejecutarla aislada pasó (675 ms).
+Publicación 0.3.0 verificada: manifiesto público, página `/descargar` y descarga completa coinciden en versión, tamaño y SHA-256. Se conservaron los APK anteriores. Las pestañas del historial de socio también se ajustaron a tres columnas para que ninguna quede cortada. Se verificó el perfil y sus datos de contacto a los tres anchos móviles.

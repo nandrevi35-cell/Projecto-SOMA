@@ -12,9 +12,9 @@ Esta versión incorpora directorio nativo de grupos, búsqueda y recarga al desl
 
 Conserva la descarga e instalación desde SOMA de 0.2.2 y la corrección del acceso administrativo. Las operaciones financieras siguen utilizando la WebView autenticada y las mismas API; no toda la aplicación está reescrita en componentes nativos. No se modificaron registros financieros ni se aplicaron migraciones.
 
-Validación: 31 pruebas móviles, lint y tipos; 148 pruebas frontend y build; pruebas visuales de directorio/navegación y de paneles reales a 360/390/430 px, además de escritorio. El lint frontend mantiene los 298 errores y 136 advertencias de la revisión anterior, sin diagnósticos nuevos. CI `36869665830` aprobó los tres paquetes para `89743cd`. Falta comprobar teclado, gestos, WebView e instalación en un teléfono físico.
+Validación: 31 pruebas móviles, lint y tipos; 148 pruebas frontend y build; pruebas visuales de directorio/navegación y de paneles reales a 360/390/430 px, además de escritorio. El lint frontend mantiene los 298 errores y 136 advertencias de la revisión anterior, sin diagnósticos nuevos. CI `36869665830` y `36870266391` aprobaron los tres paquetes; ambas revisiones se desplegaron. Falta comprobar teclado, gestos, WebView e instalación en un teléfono físico.
 
-El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
+El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-10-01).
 
 ## Actualizaciones y registro ante Google
 
@@ -64,7 +64,7 @@ En el VPS actual, los archivos se publican en `/var/lib/soma/receipts/mobile-rel
 
 ## Próximas entregas
 
-Carga de comprobantes, notificaciones push y gestión personal requieren flujos móviles propios y validación antes de incorporarlos. La consulta actual no pretende reemplazar todas las operaciones administrativas de la web. iOS está preparado en la configuración, pero esta entrega no incluye una aplicación firmada para iPhone.
+Los cobros, comprobantes y gestión personal requieren flujos nativos propios si se quiere prescindir de los paneles web integrados. Faltan notificaciones push y validar archivos y operaciones administrativas en un Android físico. iOS está preparado en la configuración, pero esta entrega no incluye una aplicación firmada para iPhone.
 
 También se incluye `eas.json` para compilar con Expo/EAS si se configura una cuenta y sus credenciales. La firma local de esta instalación se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git.
 
