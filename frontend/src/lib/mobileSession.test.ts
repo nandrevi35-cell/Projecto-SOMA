@@ -36,6 +36,13 @@ describe('native management session handoff', () => {
     expect(upstream.mock.calls[0][2]).toBe(token());
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
+  it('accepts an opaque native origin only with a verified active token', async () => {
+    expect((await mobileSession(request('/admin', token(), { origin: 'null' }))).status).toBe(303);
+    upstream.mockResolvedValue(Response.json({}, { status: 401 }));
+    const rejected = await mobileSession(request('/admin', token(), { origin: 'null' }));
+    expect(rejected.status).toBe(401);
+    expect(rejected.headers.get('set-cookie')).toBeNull();
+  });
   it('rejects cross-origin form submissions before reading credentials', async () => {
     expect(
       (

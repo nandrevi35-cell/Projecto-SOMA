@@ -20,9 +20,12 @@ export async function mobileSession(request: Request): Promise<Response> {
   };
   const fail = (message: string, status: number) =>
     Response.json({ message }, { status, headers });
+  // Native WebView POSTs can have an opaque origin. Authentication below
+  // requires an explicit active bearer token and never uses browser cookies.
   const origin = request.headers.get('origin');
   if (
     origin &&
+    origin !== 'null' &&
     origin !== new URL(request.url).origin &&
     origin !== 'https://bancasoma.site'
   )

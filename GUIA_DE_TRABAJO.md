@@ -183,3 +183,10 @@ La APK incorpora navegación nativa persistente para Usuarios, Grupos, Personal 
 La revisión de Chromium cubre navegación de grupo, Caja/Reportes/Configuración, gestión personal, revisión de comprobantes, menú y cancelación del cierre de sesión. La integración nativa y las operaciones financieras completas requieren una comprobación en teléfono; no se realizaron pagos, eliminaciones ni mensajes en producción para esta entrega. No se modificó la base de datos ni se añadieron migraciones.
 
 0.2.0 publicada y verificada: misma firma que versiones anteriores; metadatos públicos, enlace en `/descargar`, tamaño y SHA-256 de la descarga completa comprobados. CI `36789793470` (`512b40b`) aprobó los tres paquetes. Pasaron 145 pruebas frontend, 19 móviles y Expo Doctor (21/21). La ruta desplegada `/api/mobile-session` rechaza credenciales falsificadas (401) y destinos sin credenciales (400). Pendiente la comprobación de instalación y gestión completa en un teléfono físico.
+
+### Corrección de acceso móvil — 30/09/2026
+
+- Se comprobó en producción que la sesión administrativa seguía activa y que el acceso mediante cookie válida respondía correctamente.
+- El panel móvil cerraba las credenciales ante cualquier redirección al login o respuesta 403, incluso cuando la sesión nativa seguía activa. Ahora consulta `/api/mobile/auth/session` antes de invalidarlas; fallos de apertura/conexión permiten reintentar.
+- La transferencia de sesión admite el origen opaco `null` de un WebView, siempre con un token explícito validado por Nest y su sesión activa. Continúan rechazados otros orígenes y destinos ajenos a administración.
+- APK 0.2.1 (versionCode 4): corrección del acceso administrativo. No se modifican registros financieros ni se crean sesiones nuevas durante la apertura de paneles. La comprobación en un teléfono real sigue pendiente.
