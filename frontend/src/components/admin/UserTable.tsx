@@ -1,5 +1,6 @@
 "use client";
 
+import MobileDisclosure from '@/components/ui/MobileDisclosure';
 import React, { useState } from 'react';
 import {
     MoreVertical, CheckSquare, Square, ChevronDown, ChevronUp,
@@ -200,11 +201,11 @@ export default function UserTable({ users, onApprove, onSuspend, onEdit, onDelet
                                 <div className="min-w-0 flex-1"><h3 className="break-words font-bold text-slate-900">{formatMemberName(user)}</h3><p className="mt-1 text-xs text-slate-500">Cédula {user.cedula} · {user.is_active ? 'Activo' : 'Pendiente'}</p></div>
                             </div>
                             <div className="mt-3 space-y-1 pl-14 text-sm text-slate-600"><p className="break-all">{user.email}</p><p>{user.telefono || 'Sin teléfono'}</p>{user.group_names?.length ? <p className="break-words text-xs text-slate-500">Grupos: {user.group_names.join(', ')}</p> : null}</div>
-                            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                            <div className="mt-4"><MobileDisclosure title="Gestionar usuario"><div className="flex flex-wrap gap-2">
                                 <button onClick={() => onEdit(user)} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Editar</button>
                                 <button onClick={() => user.is_active ? onSuspend([user.id]) : onApprove([user.id])} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700">{user.is_active ? 'Suspender' : 'Aprobar'}</button>
                                 <button onClick={() => onDelete(user)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Eliminar</button>
-                            </div>
+                            </div></MobileDisclosure></div>
                         </article>
                     ))}
                     {filteredAndSorted.length === 0 && <p className="p-8 text-center text-sm text-slate-500">No se encontraron usuarios.</p>}

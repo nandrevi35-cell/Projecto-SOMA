@@ -36,6 +36,11 @@ describe('native management session handoff', () => {
     expect(upstream.mock.calls[0][2]).toBe(token());
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
+  it('opens group administration from the native directory', async () => {
+    const response = await mobileSession(request('/admin/groups?view=manage'));
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe('/admin/groups?view=manage');
+  });
   it('accepts an opaque native origin only with a verified active token', async () => {
     expect((await mobileSession(request('/admin', token(), { origin: 'null', 'sec-fetch-site': 'cross-site' }))).status).toBe(303);
     upstream.mockResolvedValue(Response.json({}, { status: 401 }));

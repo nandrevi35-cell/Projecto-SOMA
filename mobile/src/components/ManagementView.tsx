@@ -7,6 +7,7 @@ export type ManagementViewProps = {
   requestKey: string;
   onNavigate: (url: string) => void;
   onSessionEnd: () => void;
+  onRootBack?: () => void;
 };
 // Native builds resolve ManagementView.native.tsx. Web preview never transfers a token to an iframe.
 export default function ManagementView({ target }: ManagementViewProps) {

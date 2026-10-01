@@ -18,6 +18,7 @@ export type ManagementViewProps = {
   requestKey: string;
   onNavigate: (url: string) => void;
   onSessionEnd: () => void;
+  onRootBack?: () => void;
 };
 const navigationScript = `(function(){
   if (window.__somaNavigation) return true;
@@ -32,6 +33,7 @@ export default function ManagementView({
   requestKey,
   onNavigate,
   onSessionEnd,
+  onRootBack,
 }: ManagementViewProps) {
   const web = useRef<WebView>(null);
   const canGoBack = useRef(false);
@@ -61,10 +63,11 @@ export default function ManagementView({
         web.current?.goBack();
         return true;
       }
+      if (onRootBack) { onRootBack(); return true; }
       return false;
     });
     return () => sub.remove();
-  }, []);
+  }, [onRootBack]);
   async function verifySession() {
     setFailed(true);
     if (checking.current) return;

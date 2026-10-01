@@ -18,7 +18,7 @@ export default function ModuleCard({ title, description, icon: Icon, enabled, on
             tabIndex={0}
             onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick(); } }}
             onClick={onClick}
-            className="block group relative transform hover:-translate-y-1 transition-all duration-300 cursor-pointer rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-600"
+            className="soma-module-card block group relative transform hover:-translate-y-1 transition-all duration-300 cursor-pointer rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-600"
         >
             <div className={`h-full bg-white rounded-3xl border overflow-hidden shadow-sm hover:shadow-xl transition-all relative ${enabled ? 'border-emerald-500/30' : 'border-slate-200 hover:border-slate-300'}`}>
                 {/* Card Header Background */}
@@ -53,7 +53,7 @@ export default function ModuleCard({ title, description, icon: Icon, enabled, on
                     </p>
 
                     <div className={`mt-4 pt-4 border-t border-slate-50 flex items-center justify-between font-bold text-sm ${enabled ? 'text-emerald-600' : 'text-slate-400'}`}>
-                        <span>{actionLabel || 'Configurar'}</span>
+                        <span className="sm:hidden">{statusLabel || (enabled ? 'Activado' : 'Desactivado')}</span><span>{actionLabel || 'Configurar'}</span>
                         <div className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${enabled ? 'bg-emerald-50 group-hover:bg-emerald-600 group-hover:text-white' : 'bg-slate-100 group-hover:bg-slate-200'}`}>
                             <Settings className="w-4 h-4" />
                         </div>

@@ -11,7 +11,7 @@ describe('annual policy settings', () => {
     vi.stubGlobal('fetch',fetchMock);
     const refresh = vi.fn();
     render(<AnnualPolicySettings groupSlug="new-group" onSaved={refresh} />);
-    await screen.findByText('Configurable · 2027');
+    await screen.findAllByText('Configurable · 2027');
     fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
     const input = await screen.findByLabelText('Cumplimiento para reparto');
     fireEvent.change(input,{target:{value:'80'}});
@@ -23,7 +23,7 @@ describe('annual policy settings', () => {
   it('discards unsaved changes, closes with Escape and restores page scrolling', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({policy,locked:false,year:2027})}));
     render(<AnnualPolicySettings groupSlug="new-group" />);
-    await screen.findByText('Configurable · 2027');
+    await screen.findAllByText('Configurable · 2027');
     const trigger = screen.getByRole('button',{name:/Reparto y cierre anual/});
     fireEvent.click(trigger);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -38,7 +38,7 @@ describe('annual policy settings', () => {
   it('shows the actual rules but prevents edits to an approved closeout', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({policy,locked:true,year:2026})}));
     render(<AnnualPolicySettings groupSlug="existing-group" />);
-    await screen.findByText('Cierre aprobado · 2026');
+    await screen.findAllByText('Cierre aprobado · 2026');
     fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
     expect(await screen.findByLabelText('Cumplimiento para reparto')).toBeDisabled();
     expect(screen.getByText('Cierre aprobado')).toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('annual policy settings', () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({policy,locked:false,year:2027})}).mockResolvedValueOnce({ok:false,json:async()=>({message:'El cierre ya fue aprobado'})}));
     const refresh=vi.fn();
     render(<AnnualPolicySettings groupSlug="group" onSaved={refresh} />);
-    await screen.findByText('Configurable · 2027');
+    await screen.findAllByText('Configurable · 2027');
     fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
     fireEvent.click(await screen.findByRole('button',{name:'Guardar reglas'}));
     await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('El cierre ya fue aprobado'));
