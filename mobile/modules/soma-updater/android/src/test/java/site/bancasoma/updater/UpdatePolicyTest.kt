@@ -4,11 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.security.MessageDigest
 
 class UpdatePolicyTest {
   private val data = "signed apk fixture".toByteArray()
-  private val hash = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+  private val hash = "e248e26388ee8bf300897ccde3c9d6e7563c7b86cdb3da93d4e51d09ed329927"
   private fun copy(size: Long = data.size.toLong(), expected: String = hash, cancel: Boolean = false): ByteArray {
     val output = ByteArrayOutputStream()
     UpdatePolicy.copyVerified(ByteArrayInputStream(data), output, size, expected, { cancel }, {})

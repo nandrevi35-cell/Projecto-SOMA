@@ -107,7 +107,7 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-09-30 — SOMA Android 0.2.1: corrección del acceso administrativo y comprobación de la sesión antes de cerrarla. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-09-30 — SOMA Android 0.2.2: descarga, verificación e instalación de actualizaciones desde la app. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-09-30)
@@ -118,12 +118,12 @@ La versión Android actual está disponible en [bancasoma.site/descargar](https:
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.2.1` / `4` |
+| Versión / código Android | `0.2.2` / `5` |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 57 985 081 bytes, aproximadamente 55,3 MiB |
-| Publicación | 2026-10-01, 02:42:51 UTC |
-| SHA-256 | `de43d0f19c6e4c5fe90991dc04d728f11cdcc98ca40239f478596c1268854e66` |
+| Tamaño | 57 990 378 bytes, aproximadamente 55,3 MiB |
+| Publicación | 2026-10-01, 04:17:47 UTC |
+| SHA-256 | `123e2662be1201806801b3cf2d8d33f6aea159dc1d584462d6e8e562ec49e0c8` |
 
 ### Actualizador Android y verificación del desarrollador
 
@@ -202,3 +202,7 @@ Se implementó un módulo Android local de Expo (`mobile/modules/soma-updater`) 
 Antes de instalar se validan tamaño, SHA-256, identificador de paquete, código de versión superior y certificado idéntico al de la aplicación instalada. La transferencia usa HTTPS al dominio oficial, sin credenciales ni redirecciones externas. El instalador recibe un URI de FileProvider limitado a la carpeta de actualizaciones. No se solicitan permisos generales de almacenamiento.
 
 Android 8 o posterior puede requerir autorizar a SOMA mediante el ajuste «Instalar aplicaciones desconocidas»; la app abre ese ajuste y ofrece continuar al volver. La instalación siempre requiere la confirmación de Android. No hay instalación silenciosa ni intento de evitar Play Protect. La versión instalada 0.2.1 necesita una última actualización manual para incorporar este módulo; después puede descargar las siguientes APK dentro de SOMA. La comprobación en un teléfono físico está pendiente.
+
+Validación 0.2.2: 30 pruebas móviles, lint y tipos; 12 pruebas nativas Android (sin fallos); compilación release ARM de 32 y 64 bits y certificado idéntico a las versiones previas. El APK contiene el permiso `REQUEST_INSTALL_PACKAGES`, el FileProvider privado y el módulo de actualización registrado en Expo. CI `36813966720` (`a505134`) aprobó los tres paquetes. Publicada en el almacenamiento persistente sin retirar las APK previas. Queda pendiente la prueba del flujo de permisos e instalación en un teléfono físico.
+
+La descarga pública completa de 0.2.2 coincide con el manifiesto: 57 990 378 bytes y SHA-256 `123e2662be1201806801b3cf2d8d33f6aea159dc1d584462d6e8e562ec49e0c8`.

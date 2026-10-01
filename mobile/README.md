@@ -4,9 +4,9 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/
 
 ## Estado de la entrega — 2026-09-30
 
-**SOMA Android 0.2.1** (`versionCode: 4`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 985 081 bytes (55,3 MiB). SHA-256: `de43d0f19c6e4c5fe90991dc04d728f11cdcc98ca40239f478596c1268854e66`.
+**SOMA Android 0.2.2** (`versionCode: 5`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). El APK firmado admite Android 7.0 o posterior y ARM de 32 y 64 bits; pesa 57 990 378 bytes (55,3 MiB). SHA-256: `123e2662be1201806801b3cf2d8d33f6aea159dc1d584462d6e8e562ec49e0c8`.
 
-La firma y la descarga pública completa coinciden con el manifiesto publicado. La versión 0.2.1 corrige el cierre incorrecto al abrir administración. Una redirección al login verifica primero la sesión nativa; errores de apertura y conexión permiten reintentar. El servidor admite una transferencia autenticada desde origen opaco, sin crear otra sesión. Pasaron 25 pruebas móviles, lint y tipos; frontend aprobó 146 pruebas y su compilación. CI `36806685158` aprobó los tres paquetes. La transferencia con una sesión activa se comprobó en producción (303, panel y sesión 200). Falta validar este acceso en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones.
+La firma y la descarga pública completa coinciden con el manifiesto publicado. La versión 0.2.2 permite descargar, verificar y abrir el instalador de actualizaciones dentro de SOMA. Conserva la corrección del acceso administrativo de 0.2.1. Una redirección al login verifica primero la sesión nativa; errores de apertura y conexión permiten reintentar. El servidor admite una transferencia autenticada desde origen opaco, sin crear otra sesión. Pasaron 30 pruebas móviles, lint, tipos y 12 pruebas nativas Android. CI `36813966720` aprobó los tres paquetes. La transferencia con una sesión activa se comprobó en producción (303, panel y sesión 200). Falta validar este acceso en un teléfono físico. No se modificaron registros financieros ni se aplicaron migraciones.
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-09-30).
 
@@ -76,3 +76,11 @@ También se incluye `eas.json` para compilar con Expo/EAS si se configura una cu
 Validación pendiente en teléfono: sesión integrada real, formularios y confirmaciones, carga de imágenes/comprobantes, apertura/descarga de archivos y botón Atrás. Las descargas del componente WebView en Android 7–9 pueden exigir almacenamiento; esos permisos siguen bloqueados. No se ejecutaron pagos, eliminaciones ni envíos reales para comprobar esta implementación.
 
 Publicación 0.2.0 verificada: metadatos, enlace y descarga pública completa coinciden con el tamaño y SHA-256 del manifiesto. CI `36789793470` (commit `512b40b`) aprobó backend, frontend y móvil. Frontend: 145 pruebas; móvil: 19. La ruta desplegada de sesión integrada rechaza tokens de administración falsificados con HTTP 401.
+
+## Actualización integrada de Android (0.2.2)
+
+El módulo local `modules/soma-updater` descarga el APK oficial a caché privada, muestra progreso y permite cancelar. Comprueba tamaño, SHA-256, paquete, versión y certificado antes de abrir el instalador de Android. No abre un navegador ni solicita acceso general al almacenamiento.
+
+En Android 8 o posterior se abre el ajuste de autorización de instalación para SOMA si hace falta. Al volver, «Instalar actualización» utiliza el archivo ya descargado. La instalación requiere la confirmación del sistema. Las versiones anteriores necesitan instalar 0.2.2 manualmente una vez para incorporar el módulo.
+
+Pruebas nativas después de generar Android con Expo: `cd android && ./gradlew :soma-updater:testReleaseUnitTest`. Se comprobaron 12 casos: descarga íntegra, hash incorrecto, truncamiento, tamaño excesivo, cancelación, rutas no válidas, límite de tamaño, paquete, certificado, versión esperada y rechazo de versiones anteriores. Las pruebas móviles cubren el enlace con el módulo, progreso, cancelación, limpieza de suscripciones y errores. La descarga requiere que el proceso de la app siga disponible; no se implementó un servicio persistente para continuar tras el cierre forzado de Android. Falta validar instalación y permisos en un teléfono físico.
