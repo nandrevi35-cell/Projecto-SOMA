@@ -2,7 +2,7 @@
   "expo": {
     "name": "SOMA",
     "slug": "soma",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "orientation": "portrait",
     "icon": "./assets/soma.png",
     "userInterfaceStyle": "light",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "site.bancasoma.app",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "foregroundImage": "./assets/soma.png",
         "backgroundColor": "#008663"

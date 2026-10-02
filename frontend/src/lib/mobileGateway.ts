@@ -41,6 +41,10 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
     if (request.method === 'GET' && path === 'auth/session') return json({ active: true });
     if (request.method === 'POST' && path === 'auth/logout') return json(await upstream('/auth/logout', { method: 'POST' }));
     if (request.method !== 'GET') return json({ message: 'Operación no disponible.' }, 405);
+    if (path === 'personal') {
+      const month = new URL(request.url).searchParams.get('month');
+      return json(await upstream(`/personal-management/me${month ? `?month=${encodeURIComponent(month)}` : ''}`));
+    }
     if (path === 'groups') {
       const groups: Group[] = await upstream(claims.role === 'admin' ? '/groups' : `/groups/user/${encodeURIComponent(claims.sub)}`);
       return json(groups.map(groupLabel));
