@@ -72,9 +72,8 @@ export default function AdminWorkspace({
       <View style={s.header}>
         <View style={s.brand}>
           {backPath ? <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigate(backPath)} style={s.iconButton}><Ionicons name="arrow-back" size={24} color="#008663" /></Pressable> : <Ionicons name="shield-checkmark" size={23} color="#008663" />}
-          <View>
-            <Text style={s.eyebrow}>SOMA</Text>
-            <Text style={s.brandTitle}>{title}</Text>
+          <View style={s.brandCopy}>
+            <Text style={s.brandTitle} numberOfLines={1}>{title}</Text>
           </View>
         </View>
         <Pressable
@@ -271,14 +270,16 @@ const s = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    minHeight: 56,
     backgroundColor: "white",
     borderBottomWidth: 1,
     borderColor: "#e8edf3",
   },
-  brand: { flex: 1, flexDirection: "row", gap: 10, alignItems: "center" },
-  brandTitle: { color: "#172337", fontSize: 18, fontWeight: "800" },
+  brand: { flex: 1, minWidth: 0, flexDirection: "row", gap: 6, alignItems: "center" },
+  brandCopy: { flex: 1, minWidth: 0 },
+  brandTitle: { color: "#172337", fontSize: 17, fontWeight: "800" },
   subtitle: { color: "#6c7e94", fontSize: 12, marginTop: 3 },
   iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
   groupNav: {
@@ -312,15 +313,15 @@ const s = StyleSheet.create({
   bottom: {
     flexDirection: "row",
     backgroundColor: "white",
-    paddingTop: 8,
-    paddingBottom: 8,
+    paddingTop: 5,
+    paddingBottom: 5,
     borderTopWidth: 1,
     borderColor: "#e3eaf1",
   },
-  bottomItem: { flex: 1, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 4 },
-  navIcon: { borderRadius: 13, paddingVertical: 5, paddingHorizontal: 20 },
+  bottomItem: { flex: 1, minWidth: 0, minHeight: 53, alignItems: "center", justifyContent: "center", gap: 2 },
+  navIcon: { borderRadius: 12, minWidth: 44, minHeight: 27, alignItems: "center", justifyContent: "center" },
   navSelected: { backgroundColor: "#e9fbf3" },
-  navText: { color: "#8593a5", fontSize: 12, fontWeight: "600" },
+  navText: { color: "#61748b", fontSize: 11, fontWeight: "700", textAlign: "center" },
   activeText: { color: "#008663", fontWeight: "800" },
   overlay: {
     flex: 1,

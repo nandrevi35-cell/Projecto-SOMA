@@ -25,6 +25,12 @@ Gestionar desde el teléfono con una tarea principal por pantalla, texto legible
 
 Los cambios de presentación no alteran importes, cobros, multas, reparto, reglas históricas, autenticación ni permisos. No requieren migraciones ni escrituras sobre la base de datos.
 
+## Ajuste de espacio en 0.3.1
+
+El inicio administrativo elimina el bloque de bienvenida repetido y muestra grupos en filas con nombre completo, ciclo y número de miembros. Búsqueda y administración quedan al comienzo de la pantalla. Los encabezados y barras inferiores usan menos altura, conservando áreas táctiles de al menos 44 px.
+
+En el acceso de socios se compactan los espacios exteriores, las tarjetas de resumen y la navegación para que el próximo pago aparezca antes de desplazarse en un teléfono de 360 px. El detalle de una obligación se desplaza dentro del diálogo en pantallas bajas. Se revisaron los anchos 360, 390 y 430 px con datos ficticios y sin desbordamiento horizontal.
+
 ## Criterios de revisión
 
 - Anchos de 360, 390 y 430 píxeles; comprobación adicional a 1440 para escritorio.

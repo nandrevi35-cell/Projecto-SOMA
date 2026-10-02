@@ -141,7 +141,7 @@ function Metric({
 function Line({ label, value }: { label: string; value: string }) {
   return (
     <View style={s.line}>
-      <Text style={s.muted}>{label}</Text>
+      <Text style={[s.muted, s.lineLabel]}>{label}</Text>
       <Text style={s.lineValue}>{value}</Text>
     </View>
   );
@@ -836,7 +836,7 @@ function Soma() {
         }}
       >
         <View style={s.overlay}>
-          <View style={s.dialog}>
+          <ScrollView style={s.dialog} contentContainerStyle={s.dialogContent}>
             {charge ? (
               <>
                 <View style={s.row}>
@@ -906,7 +906,7 @@ function Soma() {
                 />
               </>
             )}
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </View>
@@ -959,8 +959,8 @@ const s = StyleSheet.create({
   login: {
     flexGrow: 1,
     justifyContent: "center",
-    padding: 24,
-    paddingVertical: 48,
+    padding: 18,
+    paddingVertical: 28,
     maxWidth: 480,
     width: "100%",
     alignSelf: "center",
@@ -968,18 +968,18 @@ const s = StyleSheet.create({
   logo: {
     backgroundColor: green,
     borderRadius: 20,
-    width: 66,
-    height: 66,
+    width: 58,
+    height: 58,
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "center",
   },
   brand: {
-    fontSize: 38,
+    fontSize: 34,
     fontWeight: "800",
     color: "#162b26",
     textAlign: "center",
-    marginTop: 14,
+    marginTop: 10,
     letterSpacing: 3,
   },
   loginSubtitle: {
@@ -987,23 +987,23 @@ const s = StyleSheet.create({
     color: "#60758b",
     textAlign: "center",
     marginTop: 6,
-    marginBottom: 34,
+    marginBottom: 22,
   },
   loginCard: {
     backgroundColor: "#fff",
     borderWidth: 1,
     borderColor: "#e0e8ee",
     borderRadius: 24,
-    padding: 24,
+    padding: 20,
     gap: 8,
   },
   title: { fontSize: 23, fontWeight: "800", color: "#192638" },
   bigTitle: {
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: "800",
     color: "#192638",
-    marginBottom: 8,
+    marginBottom: 4,
   },
   muted: { color: "#61748b", fontSize: 14, lineHeight: 21 },
   small: { color: "#61748b", fontSize: 12, lineHeight: 18 },
@@ -1011,7 +1011,7 @@ const s = StyleSheet.create({
     color: "#374c60",
     fontSize: 13,
     fontWeight: "600",
-    marginTop: 18,
+    marginTop: 14,
     marginBottom: 3,
   },
   input: {
@@ -1055,7 +1055,7 @@ const s = StyleSheet.create({
     textAlign: "center",
     fontSize: 11,
     color: "#7c8ea3",
-    marginVertical: 24,
+    marginVertical: 16,
   },
   error: { color: "#c12149", fontSize: 13, lineHeight: 19 },
   errorBox: {
@@ -1067,10 +1067,11 @@ const s = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 4,
     backgroundColor: "#fff",
-    paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    minHeight: 56,
     borderBottomWidth: 1,
     borderColor: "#e6edf1",
   },
@@ -1080,10 +1081,11 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  headerTitle: { fontSize: 18, fontWeight: "800", color: "#1b302b" },
+  headerTitle: { fontSize: 16, fontWeight: "800", color: "#1b302b" },
   content: {
-    padding: 22,
-    paddingBottom: 30,
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 24,
     maxWidth: 700,
     width: "100%",
     alignSelf: "center",
@@ -1096,17 +1098,17 @@ const s = StyleSheet.create({
     marginBottom: 8,
   },
   groupCard: {
-    padding: 20,
+    padding: 16,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: "#dce7ec",
     backgroundColor: "#fff",
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    marginTop: 18,
+    gap: 12,
+    marginTop: 12,
   },
-  groupIcon: { padding: 13, backgroundColor: "#e8faf2", borderRadius: 16 },
+  groupIcon: { padding: 11, backgroundColor: "#e8faf2", borderRadius: 14 },
   cardTitle: {
     color: "#1b293c",
     fontSize: 15,
@@ -1114,12 +1116,12 @@ const s = StyleSheet.create({
     lineHeight: 22,
   },
   card: {
-    padding: 18,
-    borderRadius: 18,
+    padding: 15,
+    borderRadius: 17,
     borderWidth: 1,
     borderColor: "#dfe7ee",
     backgroundColor: "#fff",
-    marginTop: 12,
+    marginTop: 10,
     gap: 8,
   },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -1133,10 +1135,10 @@ const s = StyleSheet.create({
   },
   badgeText: { color: green, fontSize: 11, fontWeight: "700" },
   section: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: "800",
     color: "#192638",
-    marginTop: 28,
+    marginTop: 22,
     marginBottom: 3,
   },
   subsection: {
@@ -1145,45 +1147,48 @@ const s = StyleSheet.create({
     color: "#192638",
     marginTop: 18,
   },
-  hero: { padding: 24, borderRadius: 23, marginTop: 20, marginBottom: 14 },
+  hero: { padding: 18, borderRadius: 20, marginTop: 14, marginBottom: 12 },
   dark: { backgroundColor: "#086851" },
   white: { color: "#fff" },
   whiteMuted: { color: "#b4dbcf", fontSize: 12 },
-  heroAmount: { color: "#fff", fontSize: 40, fontWeight: "800", marginTop: 10 },
+  heroAmount: { color: "#fff", fontSize: 34, fontWeight: "800", marginTop: 6 },
   heroBottom: {
     flexDirection: "row",
     justifyContent: "space-between",
     borderTopColor: "#378773",
     borderTopWidth: 1,
-    marginTop: 22,
-    paddingTop: 18,
+    marginTop: 16,
+    paddingTop: 13,
   },
-  heroDetail: { color: "#fff", fontSize: 18, fontWeight: "700", marginTop: 5 },
+  heroDetail: { color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 3 },
   metric: {
     flex: 1,
     backgroundColor: "#fff",
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: "#dfe7ee",
-    padding: 17,
-    gap: 10,
-    minHeight: 135,
+    padding: 14,
+    gap: 6,
+    minWidth: 0,
+    minHeight: 110,
   },
   metricLabel: { color: "#61748b", fontSize: 12, lineHeight: 17 },
-  metricValue: { color: "#192638", fontSize: 23, fontWeight: "800" },
+  metricValue: { color: "#192638", fontSize: 20, fontWeight: "800" },
   line: {
     flexDirection: "row",
     justifyContent: "space-between",
-    gap: 16,
-    paddingVertical: 13,
+    gap: 12,
+    paddingVertical: 11,
     borderBottomWidth: 1,
     borderColor: "#edf1f4",
   },
+  lineLabel: { flex: 1, minWidth: 0 },
   lineValue: {
     color: "#192638",
     fontSize: 14,
     fontWeight: "700",
     textAlign: "right",
+    flexShrink: 1,
   },
   track: {
     backgroundColor: "#e8f2ed",
@@ -1199,7 +1204,7 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: "#edf1f4",
   },
-  filters: { flexDirection: "row", gap: 6, marginTop: 22, marginBottom: 4 },
+  filters: { flexDirection: "row", gap: 6, marginTop: 14, marginBottom: 4 },
   filter: { paddingVertical: 11, paddingHorizontal: 14, borderRadius: 12 },
   filterActive: { backgroundColor: "#e4f7ee" },
   filterText: { fontSize: 13, color: "#6a7e93", fontWeight: "700" },
@@ -1208,11 +1213,11 @@ const s = StyleSheet.create({
     backgroundColor: "#fff",
     borderTopWidth: 1,
     borderColor: "#e5ecf1",
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
   },
-  tab: { flex: 1, alignItems: "center", gap: 6, minHeight: 46 },
-  tabText: { fontSize: 10, fontWeight: "700", color: "#8594a6" },
+  tab: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center", gap: 3, minHeight: 51 },
+  tabText: { fontSize: 11, fontWeight: "700", color: "#61748b", textAlign: "center" },
   empty: { alignItems: "center", paddingVertical: 40, gap: 14 },
   notice: { paddingTop: 10 },
   overlay: {
@@ -1225,9 +1230,13 @@ const s = StyleSheet.create({
   dialog: {
     backgroundColor: "#fff",
     borderRadius: 24,
-    padding: 24,
+    maxHeight: "88%",
     maxWidth: 450,
     width: "100%",
+  },
+  dialogContent: {
+    padding: 24,
+    gap: 2,
   },
   detailAmount: {
     fontSize: 34,

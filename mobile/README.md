@@ -4,15 +4,17 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/
 
 ## Estado de la entrega — 2026-10-01
 
-**SOMA Android 0.3.0** (`versionCode: 6`, paquete `site.bancasoma.app`) está publicada en [bancasoma.site/descargar](https://bancasoma.site/descargar). APK firmada para Android 7.0 o posterior y ARM de 32 y 64 bits: 57 995 838 bytes (55,3 MiB). SHA-256: `2401c49b0187fbdeda07438f9faa1aed4893a254cbb905fcdf2b0faafce868d9`.
+**SOMA Android 0.3.1** (`versionCode: 7`, paquete `site.bancasoma.app`) reorganiza la pantalla de grupos y el resumen del socio para mostrar más información útil en teléfonos pequeños. Reduce la altura de encabezados y navegación sin perder controles táctiles, conserva los nombres completos de grupos y permite desplazar el detalle de obligaciones.
 
-La descarga pública completa coincide con el SHA-256 y tamaño del manifiesto; conserva el certificado de firma anterior. Desde 0.2.2 puede descargarse con Menú → Actualizar aplicación.
+APK firmada para Android 7.0 o posterior y ARM de 32 y 64 bits: 57 995 678 bytes (55,3 MiB). SHA-256: `056cd197c7e3c63c699bf3ea3592514700e138da778adbf0568b8764c1e4a2b7`. El certificado coincide con 0.3.0.
+
+La versión publicada puede descargarse con Menú → Actualizar aplicación desde SOMA 0.2.2 o posterior, o desde [bancasoma.site/descargar](https://bancasoma.site/descargar). Cada APK conserva el certificado de firma anterior.
 
 Esta versión incorpora directorio nativo de grupos, búsqueda y recarga al deslizar. Dentro del grupo, una sola barra inferior reúne Miembros, Caja, Reportes y Configuración. Los paneles integrados ahora agrupan acciones secundarias, muestran filtros completos y ofrecen configuración adaptada a teléfono. El plan y los límites de la conversión nativa están en [UX_PLAN.md](UX_PLAN.md).
 
 Conserva la descarga e instalación desde SOMA de 0.2.2 y la corrección del acceso administrativo. Las operaciones financieras siguen utilizando la WebView autenticada y las mismas API; no toda la aplicación está reescrita en componentes nativos. No se modificaron registros financieros ni se aplicaron migraciones.
 
-Validación: 31 pruebas móviles, lint y tipos; 148 pruebas frontend y build; pruebas visuales de directorio/navegación y de paneles reales a 360/390/430 px, además de escritorio. El lint frontend mantiene los 298 errores y 136 advertencias de la revisión anterior, sin diagnósticos nuevos. CI `36869665830` y `36870266391` aprobaron los tres paquetes; ambas revisiones se desplegaron. Falta comprobar teclado, gestos, WebView e instalación en un teléfono físico.
+Validación de 0.3.1: 31 pruebas móviles, lint, tipos y exportación web; revisión visual de inicio administrativo y resumen de socio a 360/390/430 px, sin desbordamiento horizontal. Falta comprobar teclado, gestos, WebView e instalación en un teléfono físico.
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-10-01).
 
