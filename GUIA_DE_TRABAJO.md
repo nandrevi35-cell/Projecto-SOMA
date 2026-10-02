@@ -107,7 +107,7 @@ docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.
 ```
 
 ---
-**Última actualización:** 2026-10-01 — SOMA Android 0.3.0: directorio nativo, navegación contextual y paneles administrativos adaptados a teléfono. La actualización dentro de la app se incorporó en 0.2.2. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-10-01 — SOMA Android 0.3.1: distribución más compacta del inicio y resumen móvil. La actualización dentro de la app se incorporó en 0.2.2. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-10-01)
@@ -118,12 +118,12 @@ La versión Android actual está disponible en [bancasoma.site/descargar](https:
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.3.0` / `6` |
+| Versión / código Android | `0.3.1` / `7` |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 57 995 838 bytes, aproximadamente 55,3 MiB |
-| Fecha del manifiesto | 2026-10-01, 04:51:44 UTC |
-| SHA-256 | `2401c49b0187fbdeda07438f9faa1aed4893a254cbb905fcdf2b0faafce868d9` |
+| Tamaño | 57 995 678 bytes, aproximadamente 55,3 MiB |
+| Fecha del manifiesto | 2026-10-02, 02:59:47 UTC |
+| SHA-256 | `056cd197c7e3c63c699bf3ea3592514700e138da778adbf0568b8764c1e4a2b7` |
 
 ### Actualizador Android y verificación del desarrollador
 
@@ -144,7 +144,7 @@ El registro del desarrollador ante Google no está completado. Los datos públic
 
 Las vistas nativas consultan `https://bancasoma.site/api/mobile`. Ese gateway de Next.js valida la sesión con NestJS, restringe las consultas según el usuario y reutiliza `frontend/src/lib/memberFinance.ts`; no se creó una segunda lógica de dinero para el teléfono. Los paneles administrativos integrados conservan las API de la web. Los cálculos usan el reloj del sistema, el ciclo del grupo y las reglas históricas de los cargos. Android guarda el token en SecureStore; la vista web de desarrollo lo mantiene solo en memoria. El instalador de producción exige HTTPS.
 
-Las pantallas nativas de socio son de consulta. Los paneles administrativos integrados conservan las operaciones de la web y sus permisos; la actualización 0.3.0 fue de interfaz y no requirió migraciones, borrados de base de datos ni cambios en cargos, comprobantes o pagos existentes.
+Las pantallas nativas de socio son de consulta. Los paneles administrativos integrados conservan las operaciones de la web y sus permisos; la actualización 0.3.1 fue de interfaz y no requirió migraciones, borrados de base de datos ni cambios en cargos, comprobantes o pagos existentes.
 
 ### Firma, publicación y mantenimiento
 
@@ -221,3 +221,9 @@ APK firmada 0.3.0, código 6, 57 995 838 bytes, SHA-256 `2401c49b0187fbdeda07438
 El autodespliegue de `89743cd` y CI `36869665830` terminaron correctamente. La corrección posterior `c3e5e7c` también pasó CI `36870266391` y se desplegó. Lint frontend comparado con la revisión anterior: los mismos 298 errores y 136 advertencias, sin diagnósticos nuevos. La ruta de transferencia admite el destino de administración del directorio y sigue rechazando un token inválido con 401.
 
 Publicación 0.3.0 verificada: manifiesto público, página `/descargar` y descarga completa coinciden en versión, tamaño y SHA-256. Se conservaron los APK anteriores. Las pestañas del historial de socio también se ajustaron a tres columnas para que ninguna quede cortada. Se verificó el perfil y sus datos de contacto a los tres anchos móviles.
+
+### Espacio y legibilidad móvil — 01/10/2026, APK 0.3.1
+
+El inicio administrativo muestra búsqueda y grupos antes, elimina una bienvenida repetida y presenta cada grupo con nombre completo, ciclo y cantidad de miembros. El resumen del socio reduce espacios sin ocultar datos y muestra los próximos pagos en la primera pantalla de 360 px. Encabezados y barras inferiores ocupan menos alto; el detalle de obligaciones se puede desplazar en teléfonos bajos.
+
+Validación: lint, tipos, 31 pruebas móviles y exportación web aprobadas. Las vistas nativas de administración y socio se revisaron a 360, 390 y 430 px con datos ficticios; no hubo desbordamiento horizontal. APK 0.3.1 código 7 firmada con el mismo certificado de 0.3.0; SHA-256 `056cd197c7e3c63c699bf3ea3592514700e138da778adbf0568b8764c1e4a2b7`, tamaño 57 995 678 bytes. La prueba en teléfono físico sigue pendiente.

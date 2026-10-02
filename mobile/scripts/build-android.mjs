@@ -20,7 +20,12 @@ function run(command, args, cwd = root) {
   const result = spawnSync(command, args, {
     cwd,
     stdio: "inherit",
-    env: { ...process.env, CI: "1", NODE_ENV: "production" },
+    env: {
+      ...process.env,
+      PATH: `${resolve(process.env.JAVA_HOME, "bin")}:${process.env.PATH || ""}`,
+      CI: "1",
+      NODE_ENV: "production",
+    },
   });
   if (result.status !== 0)
     throw new Error(`${command} failed (${result.status})`);
