@@ -162,6 +162,26 @@ describe('PersonalManagementService.deactivateRecurrence', () => {
     });
 });
 
+describe('PersonalManagementService.deactivateObligation', () => {
+    it('retira solo el vencimiento activo del usuario y conserva los pagos registrados', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rowCount: 1, rows: [{ id: 'obligation-1' }] }) } as any;
+        const service = new PersonalManagementService(db, {} as any);
+
+        await expect(service.deactivateObligation('user-1', 'obligation-1', '2026-10-01')).resolves.toEqual({ success: true });
+
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('SET is_active = false'), ['obligation-1', 'user-1', '2026-10-01']);
+        expect(db.query.mock.calls[0][0]).toContain('user_id = $2 AND is_active AND due_on = $3::date');
+        expect(db.query.mock.calls[0][0]).not.toMatch(/DELETE|personal_transactions|personal_obligation_payments/);
+    });
+
+    it('rechaza un pendiente ya pagado, cambiado o eliminado', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rowCount: 0, rows: [] }) } as any;
+        const service = new PersonalManagementService(db, {} as any);
+
+        await expect(service.deactivateObligation('user-1', 'obligation-1', '2026-10-01')).rejects.toThrow('ya cambió o fue eliminado');
+    });
+});
+
 describe('PersonalManagementService.setCategoryBudget', () => {
     it('guarda una meta mensual de gasto sin crear movimientos', async () => {
         const db = {

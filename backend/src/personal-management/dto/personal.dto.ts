@@ -55,6 +55,10 @@ export class ConfirmObligationDto {
     @IsDateString() dueOn!: string;
 }
 
+export class DeactivateObligationDto {
+    @IsDateString() dueOn!: string;
+}
+
 export class CreatePersonalLoanDto {
     @IsString() @IsNotEmpty() @MaxLength(120) borrowerName!: string;
     @IsNumber() @Min(0.01) amount!: number;

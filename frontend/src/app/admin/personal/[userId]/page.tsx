@@ -217,8 +217,11 @@ export default function PersonalDetailPage({
   const [actionRequestId, setActionRequestId] = useState("");
   const [actionDays, setActionDays] = useState("3");
   const [confirmAction, setConfirmAction] = useState<{
-    type: "unlink" | "remove" | "deactivateRecurrence";
+    type: "unlink" | "remove" | "deactivateRecurrence" | "deactivateObligation";
     id?: string;
+    dueOn?: string;
+    description?: string;
+    amount?: string;
   } | null>(null);
   useEffect(() => {
     if (!open && !actionModal) return;
@@ -473,35 +476,36 @@ export default function PersonalDetailPage({
   const unlinkGroup = (id: string) => setConfirmAction({ type: "unlink", id });
   const removeProfile = () => setConfirmAction({ type: "remove" });
   const runConfirmedAction = async () => {
-    if (!confirmAction) return;
-    const res =
-      confirmAction.type === "unlink"
-        ? await fetch(
-            `/api/admin/personal/${userId}/groups/${confirmAction.id}/unlink`,
-            { method: "POST" },
-          )
-        : confirmAction.type === "deactivateRecurrence"
-          ? await fetch(
-              `/api/admin/personal/${userId}/recurrences/${confirmAction.id}/deactivate`,
-              { method: "POST" },
-            )
-          : await fetch(`/api/admin/personal/${userId}/remove`, {
-              method: "POST",
-            });
-    if (!res.ok) {
-      toast.error("No se pudo completar la acción.");
-      return;
-    }
-    const type = confirmAction.type;
-    setConfirmAction(null);
-    if (type === "remove") window.location.href = "/admin/personal";
-    else {
-      toast.success(
-        type === "deactivateRecurrence"
-          ? "Planificación desactivada."
-          : "Grupo desvinculado.",
-      );
-      await load();
+    if (!confirmAction || saving) return;
+    setSaving(true);
+    try {
+      const res =
+        confirmAction.type === "unlink"
+          ? await fetch(`/api/admin/personal/${userId}/groups/${confirmAction.id}/unlink`, { method: "POST" })
+          : confirmAction.type === "deactivateRecurrence"
+            ? await fetch(`/api/admin/personal/${userId}/recurrences/${confirmAction.id}/deactivate`, { method: "POST" })
+            : confirmAction.type === "deactivateObligation"
+              ? await fetch(`/api/admin/personal/${userId}/obligations/${confirmAction.id}/deactivate`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ dueOn: confirmAction.dueOn }),
+                })
+              : await fetch(`/api/admin/personal/${userId}/remove`, { method: "POST" });
+      if (!res.ok) {
+        const result = await res.json().catch(() => ({}));
+        throw new Error(Array.isArray(result.message) ? result.message.join(" ") : result.message || "No se pudo completar la acción.");
+      }
+      const type = confirmAction.type;
+      setConfirmAction(null);
+      if (type === "remove") window.location.href = "/admin/personal";
+      else {
+        toast.success(type === "deactivateRecurrence" ? "Planificación desactivada." : type === "deactivateObligation" ? "Pendiente eliminado." : "Grupo desvinculado.");
+        await load();
+      }
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "No se pudo completar la acción.");
+    } finally {
+      setSaving(false);
     }
   };
   const submitActionModal = async (e: FormEvent) => {
@@ -721,7 +725,7 @@ export default function PersonalDetailPage({
             <p className="font-bold tabular-nums text-slate-900">
               {money.format(Number(o.amount))}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 disabled={saving}
                 onClick={() => setPaymentConfirm(o)}
@@ -735,6 +739,15 @@ export default function PersonalDetailPage({
                 className={quietButton}
               >
                 Posponer
+              </button>
+              <button
+                disabled={saving}
+                onClick={() => setConfirmAction({ type: "deactivateObligation", id: o.id, dueOn: o.due_on.slice(0, 10), description: o.description, amount: o.amount })}
+                aria-label={`Eliminar pendiente ${o.description}`}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                Eliminar
               </button>
             </div>
           </div>
@@ -2030,8 +2043,9 @@ export default function PersonalDetailPage({
         confirmText="Sí, ya pagué"
       />
       <ConfirmationModal
+        loading={saving}
         isOpen={Boolean(confirmAction)}
-        onClose={() => setConfirmAction(null)}
+        onClose={() => { if (!saving) setConfirmAction(null); }}
         onConfirm={runConfirmedAction}
         type="danger"
         title={
@@ -2039,6 +2053,8 @@ export default function PersonalDetailPage({
             ? "Eliminar gestión personal"
             : confirmAction?.type === "deactivateRecurrence"
               ? "Desactivar planificación"
+              : confirmAction?.type === "deactivateObligation"
+                ? "Eliminar pago pendiente"
               : "Desvincular grupo"
         }
         message={
@@ -2046,6 +2062,8 @@ export default function PersonalDetailPage({
             ? "El historial se conservará y podrás habilitar nuevamente la gestión."
             : confirmAction?.type === "deactivateRecurrence"
               ? "La regla dejará de aparecer en la planificación. No se modificarán movimientos ni saldos."
+              : confirmAction?.type === "deactivateObligation"
+                ? `Se retirará ${confirmAction.description} (${money.format(Number(confirmAction.amount || 0))}) de los pendientes y no se volverán a programar sus pagos. Los pagos ya confirmados y el saldo registrado se conservarán.`
               : "El capital del grupo dejará de formar parte de los valores personales."
         }
         confirmText={
@@ -2053,6 +2071,8 @@ export default function PersonalDetailPage({
             ? "Eliminar gestión"
             : confirmAction?.type === "deactivateRecurrence"
               ? "Desactivar"
+              : confirmAction?.type === "deactivateObligation"
+                ? "Eliminar pendiente"
               : "Desvincular"
         }
       />
