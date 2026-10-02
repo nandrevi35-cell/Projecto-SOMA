@@ -227,3 +227,7 @@ Publicación 0.3.0 verificada: manifiesto público, página `/descargar` y desca
 El inicio administrativo muestra búsqueda y grupos antes, elimina una bienvenida repetida y presenta cada grupo con nombre completo, ciclo y cantidad de miembros. El resumen del socio reduce espacios sin ocultar datos y muestra los próximos pagos en la primera pantalla de 360 px. Encabezados y barras inferiores ocupan menos alto; el detalle de obligaciones se puede desplazar en teléfonos bajos.
 
 Validación: lint, tipos, 31 pruebas móviles y exportación web aprobadas. Las vistas nativas de administración y socio se revisaron a 360, 390 y 430 px con datos ficticios; no hubo desbordamiento horizontal. APK 0.3.1 código 7 firmada con el mismo certificado de 0.3.0; SHA-256 `056cd197c7e3c63c699bf3ea3592514700e138da778adbf0568b8764c1e4a2b7`, tamaño 57 995 678 bytes. La prueba en teléfono físico sigue pendiente.
+
+### Gestión personal — retirar pagos pendientes
+
+Los pagos pendientes de una sola vez o habituales se pueden retirar desde «Requiere atención» y «Recurrentes y compromisos». Una confirmación explícita identifica el concepto y el monto. El servidor comprueba usuario, estado activo y vencimiento seleccionado antes de desactivar la obligación; si cambió por un pago concurrente, solicita actualizar la vista. Los pagos confirmados y movimientos históricos se conservan, y el pendiente desactivado deja de aparecer en los totales pendientes y en futuras selecciones de recordatorios. No se requiere migración.

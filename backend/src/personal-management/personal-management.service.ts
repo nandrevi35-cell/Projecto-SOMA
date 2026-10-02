@@ -223,6 +223,15 @@ export class PersonalManagementService {
         return result.rows[0];
     }
 
+    async deactivateObligation(userId: string, obligationId: string, expectedDueOn: string) {
+        const result = await this.db.query(`UPDATE personal_obligations
+            SET is_active = false, remind_after = NULL, updated_at = NOW()
+            WHERE id = $1 AND user_id = $2 AND is_active AND due_on = $3::date
+            RETURNING id`, [obligationId, userId, expectedDueOn.slice(0, 10)]);
+        if (!result.rowCount) throw new BadRequestException('Este pendiente ya cambió o fue eliminado. Actualiza la página.');
+        return { success: true };
+    }
+
     async createPersonalLoan(userId: string, dto: CreatePersonalLoanDto, actor: string) {
         rejectFutureDate(dto.lentOn, 'La fecha del préstamo');
         const client = await this.db.getClient();

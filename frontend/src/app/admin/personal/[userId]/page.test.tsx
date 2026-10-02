@@ -94,6 +94,24 @@ describe("gestión personal", () => {
         ),
     ).toBe(true);
   });
+  it("pide confirmación antes de eliminar un pendiente y envía solo el vencimiento elegido", async () => {
+    render(<Page params={Promise.resolve({ userId: "u" })} />);
+    await screen.findByText("Andrade Velez - Nixon José");
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar pendiente Luz" }));
+    expect(screen.getByText("Eliminar pago pendiente")).toBeInTheDocument();
+    expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar pendiente Luz" }));
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar pendiente", exact: true }));
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      "/api/admin/personal/u/obligations/o/deactivate",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ dueOn: "2020-01-01" }) }),
+    ));
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/confirm"))).toBe(false);
+  });
   it("permite revisar abonos y filtrar pagos confirmados", async () => {
     render(<Page params={Promise.resolve({ userId: "u" })} />);
     await screen.findByText("Andrade Velez - Nixon José");
