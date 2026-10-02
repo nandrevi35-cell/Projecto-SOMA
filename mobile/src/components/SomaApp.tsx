@@ -30,6 +30,7 @@ import {
   type Summary,
 } from "../api";
 import { readSession, saveSession } from "../session";
+import PersonalView, { type PersonalData } from "./PersonalView";
 
 const green = "#008663";
 const labels: Record<string, string> = {
@@ -158,6 +159,8 @@ function Soma() {
   const [error, setError] = useState("");
   const [groups, setGroups] = useState<Group[]>([]);
   const [summaryData, setSummary] = useState<Summary | null>(null);
+  const [personal, setPersonal] = useState<PersonalData | null>(null);
+  const [personalOpen, setPersonalOpen] = useState(false);
   const params = useLocalSearchParams<{
     group?: string;
     member?: string;
@@ -208,6 +211,8 @@ function Soma() {
       setGroups([]);
       setSelected(null);
       setSummary(null);
+      setPersonal(null);
+      setPersonalOpen(false);
       setCharge(null);
       setMemberId(undefined);
       setError(message);
@@ -280,7 +285,16 @@ function Soma() {
     setBusy(true);
     setError("");
     try {
-      if (selected) {
+      if (personalOpen) {
+        try {
+          const result = await api<PersonalData>("personal", session);
+          if (ticket === generation.current) setPersonal(result);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 404) {
+            if (ticket === generation.current) { setPersonal(null); setPersonalOpen(false); }
+          } else throw error;
+        }
+      } else if (selected) {
         const result = await api<Summary>(
           `groups/${encodeURIComponent(selected.slug)}${memberId ? `?member=${encodeURIComponent(memberId)}` : ""}`,
           session,
@@ -289,13 +303,23 @@ function Soma() {
       } else {
         const result = await api<Group[]>("groups", session);
         if (ticket === generation.current) setGroups(result);
+        if (session.role === "user") {
+          try {
+            const own = await api<PersonalData>("personal", session);
+            if (ticket === generation.current) setPersonal(own);
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 404) {
+              if (ticket === generation.current) setPersonal(null);
+            } else if (ticket === generation.current) handleError(error);
+          }
+        }
       }
     } catch (error) {
       if (ticket === generation.current) handleError(error);
     } finally {
       if (ticket === generation.current) setBusy(false);
     }
-  }, [session, selected, memberId, handleError]);
+  }, [session, selected, memberId, personalOpen, handleError]);
   useEffect(() => {
     // Route and session changes start an external request with its own loading state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -316,6 +340,10 @@ function Soma() {
       setLogoutDialog(false);
       return true;
     }
+    if (personalOpen) {
+      setPersonalOpen(false);
+      return true;
+    }
     if (memberId) {
       setMemberId(undefined);
       return true;
@@ -326,7 +354,7 @@ function Soma() {
       return true;
     }
     return false;
-  }, [charge, logoutDialog, memberId, selected, setSelected, setMemberId]);
+  }, [charge, logoutDialog, personalOpen, memberId, selected, setSelected, setMemberId]);
   useEffect(() => {
     if (session?.role === "admin" && params.mode !== "consultas") return;
     const listener = BackHandler.addEventListener("hardwareBackPress", back);
@@ -477,12 +505,12 @@ function Soma() {
       <View style={s.header}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={selected ? "Volver" : "SOMA"}
+          accessibilityLabel={selected || personalOpen ? "Volver" : "SOMA"}
           onPress={back}
           style={s.headerIcon}
         >
           <Ionicons
-            name={selected ? "arrow-back" : "shield-checkmark-outline"}
+            name={selected || personalOpen ? "arrow-back" : "shield-checkmark-outline"}
             size={24}
             color={green}
           />
@@ -531,8 +559,17 @@ function Soma() {
             <Button title="Reintentar" secondary onPress={() => void load()} />
           </View>
         )}
-        {!selected ? (
+        {personalOpen && personal ? (
+          <PersonalView data={personal} />
+        ) : !selected ? (
           <>
+            {personal && session.role === "user" && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Abrir mi gestión personal" onPress={() => setPersonalOpen(true)} style={s.groupCard}>
+                <View style={s.groupIcon}><Ionicons name="wallet-outline" size={28} color={green} /></View>
+                <View style={s.flex}><Text style={s.cardTitle}>Mi gestión personal</Text><Text style={s.small}>Movimientos, valores pendientes y presupuesto</Text></View>
+                <Ionicons name="chevron-forward" size={21} color="#8495a8" />
+              </Pressable>
+            )}
             <Text style={s.eyebrow}>TU COMUNIDAD</Text>
             <Text style={s.bigTitle}>
               {session.role === "admin" ? "Grupos de ahorro" : "Mis grupos"}
