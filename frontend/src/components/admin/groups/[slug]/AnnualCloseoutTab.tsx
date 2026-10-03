@@ -18,6 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import SomaSelect from "@/components/ui/SomaSelect";
+import WhatsAppMessagePreview from "@/components/ui/WhatsAppMessagePreview";
 
 type AgasajoMode = "none" | "all" | "selected";
 type CloseoutMember = {
@@ -1103,9 +1104,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                             <summary className="cursor-pointer font-bold text-emerald-800">
                               Ver mensaje registrado
                             </summary>
-                            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 font-sans leading-relaxed">
-                              {payout.notificationMessage}
-                            </pre>
+                            <WhatsAppMessagePreview message={payout.notificationMessage} className="mt-2 max-h-48 overflow-auto rounded-lg border border-slate-200 bg-white p-3 leading-relaxed" />
                           </details>
                         )}
                         {payout.attempts?.length > 0 && (
@@ -1251,7 +1250,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
             <p className="mt-5 text-sm font-bold text-slate-900">Mensaje para el socio</p>
             {draftLoading && <p className="mt-2 text-sm text-slate-600">Preparando mensaje…</p>}
             {draftError && <p role="alert" className="mt-2 text-sm font-semibold text-rose-700">{draftError}</p>}
-            {draftMessage && <pre className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 font-sans text-sm leading-relaxed text-slate-800">{draftMessage}</pre>}
+            {draftMessage && <WhatsAppMessagePreview message={draftMessage} className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-800" />}
             <p className="mt-4 text-xs text-slate-600">Vista previa: no registra dinero ni envía mensajes.</p>
           </div>
         </div>
@@ -1358,7 +1357,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 <p className="font-bold text-slate-900">Aviso al socio</p>
                 <p className="mt-1">Se adjuntará este comprobante. El historial mostrará si el aviso se envió o falló.</p>
                 <button type="button" disabled={saving || !reference.trim() || !Number(amount)} onClick={() => void previewMessage()} className="mt-2 font-bold text-emerald-700 underline disabled:opacity-40">Vista previa del mensaje</button>
-                {messagePreview && <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 font-sans text-xs leading-relaxed text-slate-800">{messagePreview}</pre>}
+                {messagePreview && <WhatsAppMessagePreview message={messagePreview} className="mt-3 max-h-48 overflow-auto rounded-lg bg-white p-3 text-xs leading-relaxed text-slate-800" />}
                 {messageBreakdown && <p className="mt-2 font-semibold">Esta entrega: cuotas {money(messageBreakdown.fee)} · interés {money(messageBreakdown.interest)} · agasajo {money(messageBreakdown.agasajo)}. Restará {money(messageBreakdown.remainingAfter)}.</p>}
               </div>
             )}

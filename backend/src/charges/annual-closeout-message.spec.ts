@@ -44,11 +44,12 @@ describe('annual closeout member message', () => {
       isDraft: true,
     });
     expect(message).toContain('Hola, Ana.');
-    expect(message).toContain('*Resumen anual 2026*');
-    expect(message).toContain('Interés distribuido: $20,00');
-    expect(message).toContain('*Total a recibir: $84,50*');
+    expect(message).toContain('*Cierre anual 2026*');
+    expect(message).toContain('interés a repartir $20,00');
+    expect(message).toContain('*Tu devolución total: $84,50*');
+    expect(message).toContain('Vista previa: saldos sujetos a aprobación.');
     expect(message).not.toMatch(
-      /simulación|ejemplo|transferencia|comprobante|referencia/i,
+      /ejemplo|transferencia|comprobante|referencia/i,
     );
     expect(message).not.toMatch(/multa|agasajo|tus préstamos|\$0,00/i);
   });
@@ -67,13 +68,13 @@ describe('annual closeout member message', () => {
       paidAt: new Date('2026-12-20T18:00:00Z'),
       reference: 'TR-1',
     });
-    expect(message).toContain('Cuotas de ahorro por devolver: $200,00');
-    expect(message).toContain('Préstamos otorgados: 1 · $100,00');
-    expect(message).toContain('Préstamos recibidos: 1 · $100,00');
+    expect(message).toContain('cuotas a devolver $200,00');
+    expect(message).toContain('Préstamos otorgados: 1 por $100,00');
+    expect(message).toContain('Préstamos recibidos: 1 por $100,00');
     expect(message).toContain('Multas pagadas: $6,50');
-    expect(message).toContain('*Total a recibir: $145,50*');
-    expect(message).toContain('Importe: $50,00');
-    expect(message).toContain('Corresponde a: cuotas $50,00');
+    expect(message).toContain('*Tu devolución total: $145,50*');
+    expect(message).toContain('*Transferencia realizada: $50,00*');
+    expect(message).toContain('Incluye: cuotas $50,00');
     expect(message).toContain('Pendiente por entregar: $95,50');
     expect(message).toContain('Referencia: TR-1');
     expect(message).toContain('Comprobante adjunto.');
@@ -94,7 +95,7 @@ describe('annual closeout member message', () => {
       paidAt: new Date('2026-12-20T18:00:00Z'),
       reference: 'TR-2',
     });
-    expect(message).toContain('Importe: $84,50');
+    expect(message).toContain('*Transferencia realizada: $84,50*');
     expect(message).not.toContain('Pendiente por entregar');
     expect(message).not.toContain('Total entregado hasta hoy');
   });
@@ -124,7 +125,9 @@ describe('annual closeout member message', () => {
       ...base,
       member: { ...ana, finesRegistered: 5, finesPaid: 2 },
     });
-    expect(partial).toContain('Multas del año: $5,00 · pagadas: $2,00');
+    expect(partial).toContain(
+      'Multas pagadas: $2,00\nMultas pendientes: $3,00',
+    );
   });
 
   it('separates thousands in group totals', () => {
@@ -142,6 +145,6 @@ describe('annual closeout member message', () => {
       reference: 'EJEMPLO',
       isDraft: true,
     });
-    expect(message).toContain('Cuotas de ahorro por devolver: $4.140,00');
+    expect(message).toContain('cuotas a devolver $4.140,00');
   });
 });
