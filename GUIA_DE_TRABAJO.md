@@ -37,9 +37,11 @@ Acceso a cada uno: ver `SECRETS_VAULT.md`.
 
 No hay webhook custom ni `deploy.sh` — Dokploy tiene su propia integración con GitHub (vía GitHub App) que dispara el build automáticamente.
 
+**Flujo acordado con el usuario:** al terminar cada trabajo y sus verificaciones, crear commits enfocados y hacer push a `origin dev` sin volver a pedir confirmación. Añadir únicamente los archivos de ese trabajo, conservar cambios ajenos y comprobar CI y el autodespliegue. Informar cualquier bloqueo o fallo; un push exitoso por sí solo no acredita que el despliegue haya terminado.
+
 ```bash
-git add .
-git commit -m "..."
+git add <archivos-del-trabajo>
+git commit -m "<tipo>(<alcance>): <descripción>"
 git push origin dev
 ```
 

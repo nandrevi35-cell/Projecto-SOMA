@@ -41,4 +41,6 @@ Each group has one calendar-year cycle: January through December of `savings_gro
 
 ## Commits, Pull Requests, and Safety
 
+At the user's request, finish each completed and validated task with focused commits and a push to `origin dev` without asking for confirmation again. Read `GUIA_DE_TRABAJO.md` before publishing, stage only files belonging to the task, and check CI and the automatic deployment after pushing. Report blockers or failed checks explicitly; never claim deployment succeeded based only on a successful push.
+
 Use Conventional Commit subjects such as `fix(charges): correct fine allocation`. Keep commits focused. PRs should explain behavior, migration/configuration impact, issues, and include UI screenshots. Never commit secrets; use `backend/.env.example` for configuration shape. Keep unrelated demo pages off the SOMA domain. Deployments follow `dev`; apply production migrations separately with `npm run migrate:up:prod` inside backend.
