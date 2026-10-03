@@ -3,13 +3,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownRight,
+  AlertTriangle,
+  ArrowRight,
+  CalendarDays,
   CheckCircle2,
   Gift,
   History,
   LockKeyhole,
   Paperclip,
   RotateCcw,
+  Search,
   Send,
+  Users,
   Wallet,
 } from "lucide-react";
 import SomaSelect from "@/components/ui/SomaSelect";
@@ -206,6 +211,13 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
       [...selected].sort().join("|") !==
         [...data.selectedUserIds].sort().join("|"));
   const freezeAllowed = new Date() >= new Date(year, 11, 1);
+  const cashShortfall = data ? Math.max(0, data.totals.remaining - data.cashAvailable) : 0;
+  const cashCoverage = data && data.totals.remaining > 0.009
+    ? Math.min(100, Math.max(0, data.cashAvailable / data.totals.remaining * 100))
+    : 100;
+  const paidProgress = data && data.totals.entitlement > 0
+    ? Math.min(100, Math.max(0, data.totals.paid / data.totals.entitlement * 100))
+    : 0;
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     setSaving(true);
@@ -404,28 +416,40 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
 
   return (
     <section
-      className="mx-auto max-w-7xl space-y-5 pb-10 text-slate-800"
+      className="mx-auto max-w-7xl space-y-6 pb-10 text-slate-800"
       aria-labelledby="closeout-title"
     >
-      <header className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="text-[11px] font-black uppercase tracking-[0.2em] text-emerald-700">
-            Libro de devoluciones · {year}
+            Devoluciones a socios
           </p>
           <h2
             id="closeout-title"
-            className="mt-2 text-3xl font-black tracking-tight"
+            className="mt-2 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl"
           >
             Cierre anual
           </h2>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">
-            Lo que corresponde a cada socio y lo que realmente se le ha
-            entregado. Mientras sea borrador, el interés coincide con «Con lo
-            cobrado» del reparto anual, incluidos sus ajustes; no incluye el
-            interés pendiente de la proyección.
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">
+            Revisa el reparto de cada socio, aprueba los saldos y registra las
+            entregas.
           </p>
         </div>
-        <span className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 font-mono text-sm font-bold text-amber-950">Ene–Dic {year}</span>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pt-2">
+          {data && (
+            <span
+              className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${data.status === "draft" ? "bg-slate-200/70 text-slate-600" : "bg-emerald-100 text-emerald-800"}`}
+            >
+              <span
+                className={`size-1.5 rounded-full ${data.status === "draft" ? "bg-slate-400" : "bg-emerald-600"}`}
+              />
+              {data.status === "draft" ? "Borrador" : "Aprobado"}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
+            <CalendarDays size={14} aria-hidden="true" /> Ene–Dic {year}
+          </span>
+        </div>
       </header>
 
       {error && (
@@ -437,220 +461,388 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
         </p>
       )}
       {loading ? (
-        <p className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
-          Cargando cierre…
-        </p>
+        <div
+          role="status"
+          className="rounded-2xl border border-slate-200 bg-white p-6"
+        >
+          <p className="text-sm text-slate-500">Cargando cierre anual…</p>
+          <div
+            aria-hidden="true"
+            className="mt-5 grid gap-4 motion-safe:animate-pulse sm:grid-cols-3"
+          >
+            <div className="h-32 rounded-xl bg-emerald-50" />
+            <div className="h-32 rounded-xl bg-slate-100" />
+            <div className="h-32 rounded-xl bg-slate-100" />
+          </div>
+        </div>
       ) : (
         data && (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              {[
-                {
-                  label: "Entradas registradas",
-                  value: data.collectedAllTime,
-                  icon: ArrowDownRight,
-                  tone: "text-sky-700",
-                },
-                {
-                  label: "Por devolver",
-                  value: data.totals.entitlement,
-                  icon: Wallet,
-                  tone: "text-slate-800",
-                },
-                {
-                  label: "Ya entregado",
-                  value: data.totals.paid,
-                  icon: CheckCircle2,
-                  tone: "text-emerald-700",
-                },
-                {
-                  label: "Aún pendiente",
-                  value: data.totals.remaining,
-                  icon: History,
-                  tone: "text-amber-700",
-                },
-                {
-                  label: "Efectivo disponible",
-                  value: data.cashAvailable,
-                  icon: ArrowDownRight,
-                  tone: "text-sky-700",
-                },
-              ].map(({ label, value, icon: Icon, tone }) => (
-                <div
-                  key={label}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
-                >
-                  <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-slate-500">
-                    <Icon size={15} />
-                    {label}
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="grid lg:grid-cols-[1.05fr_2fr]">
+                <div className="relative overflow-hidden bg-emerald-950 p-6 text-white sm:p-7">
+                  <Wallet
+                    size={112}
+                    strokeWidth={1}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-5 -top-4 rotate-12 text-emerald-800/40"
+                  />
+                  <p className="relative text-xs font-semibold uppercase tracking-widest text-emerald-200">
+                    Saldo pendiente de entrega
+                  </p>
+                  <p className="relative mt-3 text-4xl font-semibold tracking-tight tabular-nums sm:text-[2.75rem]">
+                    {money(data.totals.remaining)}
+                  </p>
+                  <div className="relative mt-6">
+                    <div className="mb-2 flex justify-between gap-3 text-xs text-emerald-100">
+                      <span>{money(data.totals.paid)} entregados</span>
+                      <span>{Math.round(paidProgress)}%</span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Progreso de entregas"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(paidProgress)}
+                      className="h-1.5 overflow-hidden rounded-full bg-emerald-800"
+                    >
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-[width]"
+                        style={{ width: `${paidProgress}%` }}
+                      />
+                    </div>
+                    <p className="mt-2 text-xs text-emerald-200/80">
+                      Total por devolver: {money(data.totals.entitlement)}
+                    </p>
                   </div>
-                  <p
-                    className={`mt-2 font-mono text-2xl font-bold tabular-nums ${tone}`}
-                  >
-                    {money(value)}
-                  </p>
                 </div>
-              ))}
-            </div>
-
-            {data.totals.remaining > data.cashAvailable + 0.009 && (
-              <p className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
-                Efectivo insuficiente para entregas: faltan {money(data.totals.remaining - data.cashAvailable)}.
-              </p>
-            )}
-
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
-              <div className="flex items-start gap-3">
-                <Gift className="mt-0.5 shrink-0 text-amber-700" size={20} />
-                <div>
-                  <h3 className="font-black text-amber-950">
-                    ¿Se devolverá el agasajo?
-                  </h3>
-                  <p className="mt-1 text-sm text-amber-900">
-                    Elige si se incorpora al saldo de todos los socios o solo de
-                    algunos. Guardar esta decisión no registra una salida de
-                    dinero.
-                  </p>
+                <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                  {[
+                    {
+                      label: "Entradas registradas",
+                      value: data.collectedAllTime,
+                      icon: ArrowDownRight,
+                      detail: "Ingresos acumulados",
+                      tone: "bg-slate-100 text-slate-600",
+                    },
+                    {
+                      label: "Ya entregado",
+                      value: data.totals.paid,
+                      icon: CheckCircle2,
+                      detail: "Devoluciones registradas",
+                      tone: "bg-emerald-50 text-emerald-700",
+                    },
+                    {
+                      label: "Efectivo disponible",
+                      value: data.cashAvailable,
+                      icon: Wallet,
+                      detail: "Saldo actual de caja",
+                      tone: "bg-slate-100 text-slate-600",
+                    },
+                  ].map(({ label, value, icon: Icon, detail, tone }) => (
+                    <div
+                      key={label}
+                      className="flex items-center gap-4 p-5 sm:block sm:p-6"
+                    >
+                      <span
+                        className={`inline-flex size-10 shrink-0 items-center justify-center rounded-xl ${tone}`}
+                      >
+                        <Icon size={19} aria-hidden="true" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-medium text-slate-500 sm:mt-5">
+                          {label}
+                        </p>
+                        <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">
+                          {money(value)}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">{detail}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
               <div
-                className="mt-4 flex flex-wrap gap-2"
-                role="group"
-                aria-label="Devolución de agasajo"
+                className={`flex flex-col gap-4 border-t px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 ${cashShortfall > 0.009 ? "border-amber-100 bg-amber-50/60" : "border-emerald-100 bg-emerald-50/50"}`}
               >
-                {(
-                  [
-                    ["none", "No devolver"],
-                    ["all", "Devolver a todos"],
-                    ["selected", "Elegir socios"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    disabled={data.status === "frozen"}
-                    aria-pressed={mode === value}
-                    onClick={() => setMode(value)}
-                    className={`rounded-lg border px-3 py-2 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-amber-700 disabled:cursor-not-allowed disabled:opacity-60 ${mode === value ? "border-amber-700 bg-amber-900 text-white" : "border-amber-300 bg-white text-amber-950 hover:border-amber-600"}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {mode === "selected" && (
-                <div className="mt-4 rounded-xl border border-amber-200 bg-white p-3">
-                  <p className="mb-2 text-xs font-bold text-slate-600">
-                    Marca a quienes se les devolvería el agasajo:
-                  </p>
-                  <div className="grid max-h-52 gap-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-                    {data.members
-                      .filter((member) => member.agasajoEligible > 0)
-                      .map((member) => (
-                        <label
-                          key={member.userId}
-                          className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-slate-800 hover:bg-amber-50"
-                        >
-                          <input
-                            type="checkbox"
-                            disabled={data.status === "frozen"}
-                            checked={selected.includes(member.userId)}
-                            onChange={() =>
-                              setSelected((current) =>
-                                current.includes(member.userId)
-                                  ? current.filter((id) => id !== member.userId)
-                                  : [...current, member.userId],
-                              )
-                            }
-                            className="accent-amber-700"
-                          />
-                          <span className="truncate">{member.fullName}</span>
-                          <span className="ml-auto font-mono text-xs text-slate-500">
-                            {money(member.agasajoEligible)}
-                          </span>
-                        </label>
-                      ))}
+                <div className="flex items-start gap-3">
+                  {cashShortfall > 0.009 ? (
+                    <AlertTriangle
+                      size={18}
+                      className="mt-0.5 shrink-0 text-amber-600"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <CheckCircle2
+                      size={18}
+                      className="mt-0.5 shrink-0 text-emerald-600"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div>
+                    <p
+                      className={`text-sm font-semibold ${cashShortfall > 0.009 ? "text-amber-950" : "text-emerald-950"}`}
+                    >
+                      {cashShortfall > 0.009 ? (
+                        <>
+                          Faltan {money(cashShortfall)} para cubrir las entregas
+                        </>
+                      ) : (
+                        "Efectivo suficiente para cubrir las entregas"
+                      )}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {data.status === "draft"
+                        ? "Cobertura calculada con los saldos de la vista previa."
+                        : "Cobertura del saldo pendiente con el efectivo actual."}
+                    </p>
                   </div>
                 </div>
-              )}
-              {data.status === "draft" && (
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={
-                      saving ||
-                      !configChanged ||
-                      (mode === "selected" && selected.length === 0)
-                    }
-                    onClick={() => void saveAgasajo()}
-                    className="rounded-lg bg-amber-800 px-4 py-2 text-sm font-bold text-white hover:bg-amber-900 disabled:cursor-not-allowed disabled:opacity-40"
+                <div className="w-full shrink-0 sm:w-44">
+                  <div className="mb-1.5 flex justify-between text-xs font-medium text-slate-600">
+                    <span>Cobertura de efectivo</span>
+                    <span>{Math.floor(cashCoverage)}%</span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="Cobertura de efectivo"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.floor(cashCoverage)}
+                    className="h-1.5 overflow-hidden rounded-full bg-slate-200"
                   >
-                    Guardar criterio
-                  </button>
-                  {configChanged && (
-                    <span className="text-xs font-semibold text-amber-900">
-                      La vista previa cambiará al guardar.
-                    </span>
-                  )}
+                    <div
+                      className={`h-full rounded-full ${cashShortfall > 0.009 ? "bg-amber-500" : "bg-emerald-500"}`}
+                      style={{ width: `${cashCoverage}%` }}
+                    />
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
 
-            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="flex items-center gap-2 text-sm font-black text-slate-900">
-                  <LockKeyhole size={16} />
-                  {data.status === "frozen"
-                    ? data.totals.remaining <= 0.009
-                      ? "Liquidado"
-                      : data.totals.paid > 0
-                        ? "Entregas en curso"
-                        : "Cierre aprobado"
-                    : "Vista previa, aún no pagadera"}
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  {data.status === "frozen"
-                    ? "Los importes quedaron fijados. Cada entrega confirmada descuenta el efectivo disponible."
-                    : "Antes de pagar, revisa el reparto, el agasajo y el efectivo. La aprobación fija los importes por socio; cobros posteriores no cambian este cierre."}
-                </p>
-              </div>
-              {data.status === "draft" && (
-                <button
-                  type="button"
-                  disabled={saving || !freezeAllowed || !!configChanged}
-                  onClick={() => setConfirmFreeze(true)}
-                  className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            <div className="grid items-start gap-4 lg:grid-cols-[1.6fr_1fr]">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+                    <Gift size={18} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="font-semibold text-slate-950">
+                      Devolución de agasajo
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                      Define a quién se incorpora este aporte en el saldo del
+                      cierre.
+                    </p>
+                  </div>
+                </div>
+                <div
+                  className="mt-5 grid gap-2 sm:grid-cols-3"
+                  role="group"
+                  aria-label="Devolución de agasajo"
                 >
-                  Aprobar cierre
-                </button>
-              )}
-              {data.status === "draft" && !freezeAllowed && (
-                <span className="text-xs font-semibold text-slate-500">
-                  Disponible desde diciembre de {year}
-                </span>
-              )}
-            </div>
-
-            {data.status === "draft" && (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-                <p className="text-sm font-black text-emerald-950">Resumen por socio</p>
-                <p className="mt-1 text-sm text-emerald-900">Consulta el reparto y el mensaje previsto desde cada socio de la tabla.</p>
+                  {(
+                    [
+                      ["none", "No devolver", "Excluir del saldo"],
+                      ["all", "Devolver a todos", "Incluir a todos los socios"],
+                      [
+                        "selected",
+                        "Elegir socios",
+                        "Seleccionar beneficiarios",
+                      ],
+                    ] as const
+                  ).map(([value, label, description]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      disabled={data.status === "frozen"}
+                      aria-pressed={mode === value}
+                      onClick={() => setMode(value)}
+                      className={`rounded-xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed ${mode === value ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600" : "border-slate-200 bg-white hover:border-slate-400 disabled:opacity-60"}`}
+                    >
+                      <span className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900">
+                        {label}
+                        <span
+                          className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${mode === value ? "border-emerald-600 bg-emerald-600" : "border-slate-300"}`}
+                        >
+                          {mode === value && (
+                            <span className="size-1.5 rounded-full bg-white" />
+                          )}
+                        </span>
+                      </span>
+                      <span className="mt-1.5 block text-[11px] leading-relaxed text-slate-500">
+                        {description}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {mode === "selected" && (
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <p className="mb-2 text-xs font-bold text-slate-600">
+                      Marca a quienes se les devolvería el agasajo:
+                    </p>
+                    <div className="grid max-h-52 gap-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                      {data.members
+                        .filter((member) => member.agasajoEligible > 0)
+                        .map((member) => (
+                          <label
+                            key={member.userId}
+                            className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-slate-800 hover:bg-emerald-50"
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={data.status === "frozen"}
+                              checked={selected.includes(member.userId)}
+                              onChange={() =>
+                                setSelected((current) =>
+                                  current.includes(member.userId)
+                                    ? current.filter(
+                                        (id) => id !== member.userId,
+                                      )
+                                    : [...current, member.userId],
+                                )
+                              }
+                              className="accent-emerald-700"
+                            />
+                            <span className="truncate">{member.fullName}</span>
+                            <span className="ml-auto font-mono text-xs text-slate-500">
+                              {money(member.agasajoEligible)}
+                            </span>
+                          </label>
+                        ))}
+                    </div>
+                  </div>
+                )}
+                <p className="mt-4 text-[11px] leading-relaxed text-slate-500">
+                  Guardar este criterio actualiza el reparto; no registra una salida de dinero.
+                </p>
+                {data.status === "draft" && (
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                    <button
+                      type="button"
+                      disabled={
+                        saving ||
+                        !configChanged ||
+                        (mode === "selected" && selected.length === 0)
+                      }
+                      onClick={() => void saveAgasajo()}
+                      className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      {saving ? "Guardando…" : "Guardar criterio"}
+                    </button>
+                    <span
+                      className={`text-xs ${configChanged ? "font-medium text-amber-700" : "text-slate-500"}`}
+                    >
+                      {configChanged
+                        ? "Cambios pendientes de guardar"
+                        : "Criterio guardado"}
+                    </span>
+                  </div>
+                )}
               </div>
-            )}
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                <div className="flex items-start gap-3">
+                  <span
+                    className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${data.status === "frozen" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}
+                  >
+                    <LockKeyhole size={18} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="font-semibold text-slate-950">
+                      {data.status === "frozen"
+                        ? data.totals.remaining <= 0.009
+                          ? "Cierre liquidado"
+                          : data.totals.paid > 0
+                            ? "Entregas en curso"
+                            : "Cierre aprobado"
+                        : "Aprobación del cierre"}
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                      {data.status === "frozen"
+                        ? "Los importes están fijados. Cada entrega confirmada descuenta el efectivo disponible."
+                        : "Revisa el reparto y el agasajo. Al aprobar, se fijan los importes por socio; los cobros posteriores no cambian este cierre."}
+                    </p>
+                  </div>
+                </div>
+                {data.status === "draft" && (
+                  <>
+                    <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+                      {configChanged
+                        ? "Guarda el criterio de agasajo para continuar."
+                        : !freezeAllowed
+                          ? `Disponible desde diciembre de ${year}. Puedes revisar los saldos mientras tanto.`
+                          : "La vista previa está disponible para revisión. Aprobar no registra una salida de dinero."}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={saving || !freezeAllowed || !!configChanged}
+                      onClick={() => setConfirmFreeze(true)}
+                      className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      Aprobar cierre <ArrowRight size={15} aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+                {data.status === "frozen" && data.frozenAt && (
+                  <p className="mt-4 border-t border-slate-100 pt-4 text-xs text-slate-500">
+                    Aprobado el{" "}
+                    {new Date(data.frozenAt).toLocaleDateString("es-EC", {
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                  </p>
+                )}
+              </div>
+            </div>
 
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="font-black text-slate-900">Saldo por socio</h3>
-                  <p className="mt-1 text-xs text-slate-600">Cuotas + interés cobrado + agasajo autorizado − entregas</p>
+                  <h3 className="flex items-center gap-2 font-semibold text-slate-950">
+                    Saldo por socio{" "}
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
+                      {data.members.length}
+                    </span>
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                    Cuotas + interés cobrado + agasajo autorizado − entregas
+                  </p>
                 </div>
-                <input
-                  aria-label="Buscar socio"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Buscar socio"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-2 focus:outline-emerald-600 sm:w-64"
-                />
+                <div className="relative w-full sm:w-64">
+                  <Search
+                    size={16}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-3 text-slate-400"
+                  />
+                  <input
+                    aria-label="Buscar socio"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Buscar socio"
+                    className="min-h-10 w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm placeholder:text-slate-400 focus:outline-2 focus:outline-emerald-600"
+                  />
+                </div>
               </div>
+              {data.status === "draft" && (
+                <div className="flex flex-col gap-1 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-xs leading-relaxed text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+                  <span>
+                    Consulta el detalle y el mensaje previsto desde «Ver
+                    resumen».
+                  </span>
+                  <details className="sm:text-right">
+                    <summary className="cursor-pointer font-medium text-emerald-700 hover:text-emerald-900">
+                      ¿Qué interés se incluye?
+                    </summary>
+                    <p className="mt-2 max-w-xl text-left">
+                      El interés coincide con «Con lo cobrado» del reparto
+                      anual, incluidos sus ajustes. No incluye el interés
+                      pendiente de la proyección.
+                    </p>
+                  </details>
+                </div>
+              )}
               {data.members.some(
                 (member) => member.outstandingDebt > 0.009,
               ) && (
@@ -658,14 +850,23 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                   Hay socios con deudas pendientes. Revísalas antes de entregar.
                 </p>
               )}
-              {data.members.some((member) => (member.suspensionWithheld || 0) > 0) && (
+              {data.members.some(
+                (member) => (member.suspensionWithheld || 0) > 0,
+              ) && (
                 <p className="border-b border-amber-100 bg-amber-50 px-5 py-2 text-xs font-semibold text-amber-950">
-                  La retención de interés a suspendidos se reparte entre activos elegibles. Cuotas y agasajo sin reducción.
+                  La retención de interés a suspendidos se reparte entre activos
+                  elegibles. Cuotas y agasajo sin reducción.
                 </p>
               )}
-              <div className="overflow-x-auto">
-                <table className="min-w-[850px] w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-[11px] font-black uppercase tracking-wider text-slate-500">
+              <p className="border-b border-slate-100 px-5 py-2 text-[11px] text-slate-500 lg:hidden">
+                Desliza la tabla para consultar los importes y las acciones →
+              </p>
+              <div className="overflow-x-auto soma-scrollbar">
+                <table className="min-w-[950px] w-full text-left text-sm">
+                  <caption className="sr-only">
+                    Saldos y estado de devolución por socio del ciclo {year}
+                  </caption>
+                  <thead className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="p-3 pl-5">Socio</th>
                       <th className="p-3 text-right">Cuotas</th>
@@ -681,46 +882,71 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                     {filtered.map((member) => (
                       <tr
                         key={member.userId}
-                        className={`border-t border-slate-100 ${member.status === 'suspended' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50/70'}`}
+                        className={`border-t border-slate-100 ${member.status === "suspended" ? "bg-rose-50/40 hover:bg-rose-50/70" : "hover:bg-slate-50/70"}`}
                       >
-                        <td className="p-3 pl-5 font-semibold text-slate-900">
+                        <td className="min-w-48 p-3 pl-5 font-semibold text-slate-900">
                           {member.fullName}
-                          <span className={`block text-[11px] ${member.status === 'suspended' ? 'font-bold text-rose-700' : 'font-normal text-slate-500'}`}>
-                            {member.status === "suspended" ? "Suspendido" : member.status === "active" ? "Activo" : member.status}
+                          <span
+                            className={`block text-[11px] ${member.status === "suspended" ? "font-bold text-rose-700" : "font-normal text-slate-500"}`}
+                          >
+                            {member.status === "suspended"
+                              ? "Suspendido"
+                              : member.status === "active"
+                                ? "Activo"
+                                : member.status}
                           </span>
-                          {member.status === 'suspended' && onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(member.userId)} className="mt-1 rounded-lg px-2 py-1 text-xs font-bold text-rose-800 underline underline-offset-2 hover:bg-rose-100">Ver detalle de suspensión</button>}
+                          {member.outstandingDebt > 0.009 && (
+                            <span className="mt-1 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                              Deuda: {money(member.outstandingDebt)}
+                            </span>
+                          )}
+                          {member.status === "suspended" &&
+                            onOpenSuspensionDetails && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenSuspensionDetails(member.userId)
+                                }
+                                className="mt-1 rounded-lg px-2 py-1 text-xs font-bold text-rose-800 underline underline-offset-2 hover:bg-rose-100"
+                              >
+                                Ver detalle de suspensión
+                              </button>
+                            )}
                         </td>
-                        <td className="p-3 text-right font-mono tabular-nums">
+                        <td className="p-3 text-right tabular-nums">
                           {money(member.feeRefund)}
                         </td>
-                        <td className="p-3 text-right font-mono tabular-nums">
+                        <td className="p-3 text-right tabular-nums">
                           {money(member.interestRefund)}
-                          {member.status === "suspended" && member.suspensionWithheld !== undefined && (
-                            <span className="mt-1 block font-sans text-[11px] font-semibold text-amber-800">
-                              Retención aplicada · −{money(member.suspensionWithheld)}
-                            </span>
-                          )}
+                          {member.status === "suspended" &&
+                            member.suspensionWithheld !== undefined && (
+                              <span className="mt-1 block font-sans text-[11px] font-semibold text-amber-800">
+                                Retención aplicada · −
+                                {money(member.suspensionWithheld)}
+                              </span>
+                            )}
                           {(member.suspensionRedistribution || 0) > 0 && (
                             <span className="mt-1 block font-sans text-[11px] font-semibold text-emerald-700">
-                              +{money(member.suspensionRedistribution!)} de suspendidos
+                              +{money(member.suspensionRedistribution!)} de
+                              suspendidos
                             </span>
                           )}
                         </td>
-                        <td className="p-3 text-right font-mono tabular-nums">
+                        <td className="p-3 text-right tabular-nums">
                           {money(member.agasajoRefund)}
                         </td>
-                        <td className="p-3 text-right font-mono font-bold tabular-nums">
+                        <td className="p-3 text-right font-semibold tabular-nums">
                           {money(member.entitlement)}
                         </td>
-                        <td className="p-3 text-right font-mono tabular-nums">
+                        <td className="p-3 text-right tabular-nums">
                           {money(member.paid)}
                         </td>
-                        <td className="p-3 text-right font-mono font-bold tabular-nums text-amber-800">
+                        <td className="p-3 text-right font-semibold tabular-nums text-slate-950">
                           {money(member.remaining)}
                         </td>
                         <td className="p-3 pr-5 text-right">
                           <span
-                            className={`block text-xs font-bold ${member.paymentStatus === "paid" ? "text-emerald-700" : "text-slate-600"}`}
+                            className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ${member.paymentStatus === "paid" ? "bg-emerald-50 text-emerald-700" : member.paymentStatus === "partial" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-500"}`}
                           >
                             {paymentLabel[member.paymentStatus]}
                           </span>
@@ -736,7 +962,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                                 setProofPreviewUrl("");
                                 setError("");
                               }}
-                              className="mt-1 text-xs font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
+                              className="mt-2 block w-full rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-700"
                             >
                               Preparar entrega
                             </button>
@@ -746,7 +972,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                               type="button"
                               disabled={!!configChanged}
                               onClick={() => void previewDraft(member)}
-                              className="mt-1 text-xs font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-900 disabled:opacity-40"
+                              className="mt-2 block w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               Ver resumen
                             </button>
@@ -758,21 +984,65 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 </table>
               </div>
               {filtered.length === 0 && (
-                <p className="p-6 text-sm text-slate-500">
-                  No hay socios que coincidan con la búsqueda.
-                </p>
+                <div className="flex flex-col items-center gap-2 p-8 text-center">
+                  <Users
+                    size={24}
+                    aria-hidden="true"
+                    className="text-slate-300"
+                  />
+                  <p className="text-sm font-medium text-slate-700">
+                    {data.members.length
+                      ? "No se encontraron socios"
+                      : "No hay socios en este cierre"}
+                  </p>
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      className="text-xs font-semibold text-emerald-700 hover:underline"
+                    >
+                      Limpiar búsqueda
+                    </button>
+                  )}
+                </div>
               )}
+              <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3 text-[11px] text-slate-500">
+                <span>
+                  {filtered.length} de {data.members.length} socios
+                </span>
+                <span>
+                  {data.status === "draft"
+                    ? "Vista previa · los importes pueden cambiar hasta la aprobación"
+                    : "Importes fijados al aprobar el cierre"}
+                </span>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-3 flex items-center gap-2">
                 <History size={17} className="text-slate-600" />
-                <h3 className="font-black">Historial de entregas</h3>
+                <h3 className="font-semibold">Historial de entregas</h3>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                  {data.payouts.length}
+                </span>
               </div>
               {data.payouts.length === 0 ? (
-                <p className="text-sm text-slate-500">
-                  Todavía no hay entregas registradas.
-                </p>
+                <div className="flex items-center gap-3 rounded-xl border border-dashed border-slate-200 p-4">
+                  <History
+                    size={22}
+                    aria-hidden="true"
+                    className="shrink-0 text-slate-300"
+                  />
+                  <div>
+                    <p className="text-sm font-medium text-slate-600">
+                      Todavía no hay entregas registradas
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Las entregas confirmadas y sus comprobantes aparecerán
+                      aquí.
+                    </p>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-2">
                   {data.payouts.map((payout) => (
@@ -800,30 +1070,62 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                           </p>
                         )}
                         {payout.correctionStatus && (
-                          <p className={`text-xs font-bold ${payout.correctionStatus === "sent" ? "text-emerald-700" : payout.correctionStatus === "failed" ? "text-rose-700" : "text-amber-700"}`}>
-                            Corrección al socio: {payout.correctionStatus === "sent" ? "enviada" : payout.correctionStatus === "failed" ? "fallida" : "pendiente"}{payout.correctionError && ` · ${payout.correctionError}`}
+                          <p
+                            className={`text-xs font-bold ${payout.correctionStatus === "sent" ? "text-emerald-700" : payout.correctionStatus === "failed" ? "text-rose-700" : "text-amber-700"}`}
+                          >
+                            Corrección al socio:{" "}
+                            {payout.correctionStatus === "sent"
+                              ? "enviada"
+                              : payout.correctionStatus === "failed"
+                                ? "fallida"
+                                : "pendiente"}
+                            {payout.correctionError &&
+                              ` · ${payout.correctionError}`}
                           </p>
                         )}
                         {payout.notificationStatus && (
-                          <p className={`mt-1 text-xs font-bold ${payout.notificationStatus === "sent" ? "text-emerald-700" : payout.notificationStatus === "failed" ? "text-rose-700" : "text-amber-700"}`}>
-                            {payout.notificationStatus === "sent" ? "Aviso enviado por WhatsApp" : payout.notificationStatus === "failed" ? `Aviso fallido${payout.notificationError ? `: ${payout.notificationError}` : ""}` : "Aviso pendiente de envío"}
-                            {payout.notificationSentAt && ` · ${new Date(payout.notificationSentAt).toLocaleString("es-EC")}`}
-                            {payout.notificationAttempts > 0 && ` · ${payout.notificationAttempts} ${payout.notificationAttempts === 1 ? "intento" : "intentos"}`}
+                          <p
+                            className={`mt-1 text-xs font-bold ${payout.notificationStatus === "sent" ? "text-emerald-700" : payout.notificationStatus === "failed" ? "text-rose-700" : "text-amber-700"}`}
+                          >
+                            {payout.notificationStatus === "sent"
+                              ? "Aviso enviado por WhatsApp"
+                              : payout.notificationStatus === "failed"
+                                ? `Aviso fallido${payout.notificationError ? `: ${payout.notificationError}` : ""}`
+                                : "Aviso pendiente de envío"}
+                            {payout.notificationSentAt &&
+                              ` · ${new Date(payout.notificationSentAt).toLocaleString("es-EC")}`}
+                            {payout.notificationAttempts > 0 &&
+                              ` · ${payout.notificationAttempts} ${payout.notificationAttempts === 1 ? "intento" : "intentos"}`}
                           </p>
                         )}
                         {payout.notificationMessage && (
                           <details className="mt-1 text-xs text-slate-700">
-                            <summary className="cursor-pointer font-bold text-emerald-800">Ver mensaje registrado</summary>
-                            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 font-sans leading-relaxed">{payout.notificationMessage}</pre>
+                            <summary className="cursor-pointer font-bold text-emerald-800">
+                              Ver mensaje registrado
+                            </summary>
+                            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 font-sans leading-relaxed">
+                              {payout.notificationMessage}
+                            </pre>
                           </details>
                         )}
                         {payout.attempts?.length > 0 && (
                           <details className="mt-1 text-xs text-slate-700">
-                            <summary className="cursor-pointer font-bold text-slate-700">Historial de envíos</summary>
+                            <summary className="cursor-pointer font-bold text-slate-700">
+                              Historial de envíos
+                            </summary>
                             <ol className="mt-2 space-y-1 border-l-2 border-slate-200 pl-3">
                               {payout.attempts.map((attempt) => (
                                 <li key={attempt.id}>
-                                  {new Date(attempt.createdAt).toLocaleString("es-EC")} · {attempt.phone} · {attempt.status === "sent" ? "Enviado" : attempt.status === "queued" ? "En cola" : "Fallido"}{attempt.error && ` · ${attempt.error}`}
+                                  {new Date(attempt.createdAt).toLocaleString(
+                                    "es-EC",
+                                  )}{" "}
+                                  · {attempt.phone} ·{" "}
+                                  {attempt.status === "sent"
+                                    ? "Enviado"
+                                    : attempt.status === "queued"
+                                      ? "En cola"
+                                      : "Fallido"}
+                                  {attempt.error && ` · ${attempt.error}`}
                                 </li>
                               ))}
                             </ol>
@@ -831,30 +1133,41 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
-                      {payout.proofId && (
-                        <a href={`${baseUrl}/payouts/${payout.id}/proof`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs font-bold text-sky-700 hover:underline">
-                          <Paperclip size={13} /> Ver comprobante
-                        </a>
-                      )}
-                      {!payout.reversedAt && payout.notificationStatus === "failed" && (
-                        <button type="button" disabled={saving} onClick={() => void retryNotification(payout)} className="flex items-center gap-1 text-xs font-bold text-amber-800 hover:underline disabled:opacity-50">
-                          <Send size={13} /> Reintentar aviso
-                        </button>
-                      )}
-                      {!payout.reversedAt && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReversing(payout);
-                            setReversalReason("");
-                            setError("");
-                          }}
-                          className="flex items-center gap-1 self-start text-xs font-bold text-rose-700 hover:underline"
-                        >
-                          <RotateCcw size={13} />
-                          Revertir con motivo
-                        </button>
-                      )}
+                        {payout.proofId && (
+                          <a
+                            href={`${baseUrl}/payouts/${payout.id}/proof`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1 text-xs font-bold text-sky-700 hover:underline"
+                          >
+                            <Paperclip size={13} /> Ver comprobante
+                          </a>
+                        )}
+                        {!payout.reversedAt &&
+                          payout.notificationStatus === "failed" && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => void retryNotification(payout)}
+                              className="flex items-center gap-1 text-xs font-bold text-amber-800 hover:underline disabled:opacity-50"
+                            >
+                              <Send size={13} /> Reintentar aviso
+                            </button>
+                          )}
+                        {!payout.reversedAt && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReversing(payout);
+                              setReversalReason("");
+                              setError("");
+                            }}
+                            className="flex items-center gap-1 self-start text-xs font-bold text-rose-700 hover:underline"
+                          >
+                            <RotateCcw size={13} />
+                            Revertir con motivo
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
