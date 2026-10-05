@@ -203,6 +203,8 @@ El rango anual del reporte usa `new Date(year, ...)`, dependiente de la zona hor
 
 El reporte contempla traspasos internos a `loan_interest`, pero no el interés de un `loan_payment` combinado pagado mediante traspaso de ahorro. El propio código identifica este caso residual. Si existe, puede subestimar el interés generado. Esta revisión no cuantificó operaciones afectadas; se debe cubrir antes de conciliar el cierre definitivo.
 
+La consulta de interés pendiente, líneas 894–954 de E6, no restringe el período o vencimiento al año del ciclo. Si un préstamo tiene cuotas en 2027, estas pueden incorporarse a la proyección presentada para 2026. El cierre pagadero toma la vista actual, no ese pendiente, por lo que este hallazgo afecta directamente la proyección y su clasificación, sin demostrar un pago de interés futuro. Debe separarse el pendiente del ciclo del pendiente total del préstamo.
+
 ## 6. Aclaraciones necesarias del propio reglamento
 
 Estas cuestiones deben resolverse documentalmente por la administración/grupo, conforme al artículo 32, antes de convertirlas en reglas automáticas:
