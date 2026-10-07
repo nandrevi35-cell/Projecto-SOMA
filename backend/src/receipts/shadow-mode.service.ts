@@ -454,6 +454,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
              JOIN shadow_voucher_decisions d ON d.intake_id = i.id
              WHERE i.id <> $1
                AND i.phone = $2
+               AND (i.received_at < $6 OR (i.received_at = $6 AND i.id < $1))
                AND i.voucher_id IS NULL
                AND i.dismissed_at IS NULL
                AND d.parsed_transaction_id = $3
@@ -461,7 +462,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                AND d.parsed_amount = $5
              ORDER BY i.received_at ASC
              LIMIT 1`,
-            [intake.id, intake.phone, parsed.transactionId, parsed.bankName || null, parsed.amount],
+            [intake.id, intake.phone, parsed.transactionId, parsed.bankName || null, parsed.amount, intake.received_at || new Date()],
         );
         return res.rows[0]?.id || null;
     }
