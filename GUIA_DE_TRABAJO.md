@@ -245,5 +245,10 @@ Los pagos pendientes de una sola vez o habituales se pueden retirar desde «Requ
 - Los avisos diarios se evalúan a las 09:00 de Ecuador y se recupera la ejecución del día cada cinco minutos entre 09:00 y 20:00. Una simulación queda registrada y no consume la ejecución real. Los avisos ya encolados/enviados no se duplican.
 - `backend/scripts/monitor-receipts-messages.sh` reemplaza `/root/backups/soma_monitor.sh` después de la migración. Supervisa comprobantes, confirmaciones, entregas y programación desde el cron del servidor, aunque el backend esté detenido. Los avisos internos de atención operativa complementan ese registro.
 
-- Para las cuentas enmascaradas de Pichincha, una segunda lectura recupera asteriscos claros que el filtro de marcas de agua había eliminado. Solo añade una cuenta explícitamente enmascarada; conserva monto, referencia y fecha de la primera lectura. No inventa una máscara a partir de cuatro dígitos ni reemplaza una cuenta completa discrepante.
+- Para las cuentas enmascaradas de Pichincha, una segunda lectura recupera asteriscos claros que el filtro de marcas de agua había eliminado. Conserva el campo de cuenta destino impreso, enmascarado o abreviado; mantiene monto, referencia y fecha de la primera lectura. No inventa una máscara a partir de cuatro dígitos ni reemplaza una cuenta completa discrepante.
 - La acción de reintentar vuelve a leer también comprobantes procesados pero sin pago ni descarte, bajo la misma lease. Una fecha bancaria posterior a la recepción sigue requiriendo verificación administrativa documentada; no se desactiva esa guarda por un caso particular.
+
+
+### Cuenta abreviada en comprobantes Pichincha
+
+La configuración de comprobantes permite guardar el nombre completo del titular receptor. Una cuenta de cuatro dígitos sin asteriscos se acepta en Pichincha cuando coincide con el sufijo de la cuenta configurada y el nombre completo del titular coincide (sin distinguir tildes, mayúsculas u orden de palabras). Una cuenta completa discrepante no se convierte en coincidencia por compartir el sufijo. La lectura adicional conserva los cuatro dígitos impresos sin inventar asteriscos. No requiere migración ni altera pagos históricos; configurar el titular receptor por grupo antes de usar esta verificación.

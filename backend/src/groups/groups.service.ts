@@ -275,10 +275,10 @@ export class GroupsService {
         if (!group) throw new BadRequestException('Grupo no encontrado');
         const result = await this.db.query('SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1', [group.id]);
         const config = result.rows[0] || { enabled: false, daily_cap: 30 };
-        return { enabled: config.enabled, dailyCap: config.daily_cap, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '' };
+        return { enabled: config.enabled, dailyCap: config.daily_cap, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '', destinationName: group.modules_config?.receipts?.destinationName ?? '' };
     }
 
-    async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; destinationAccount?: string }, actorId?: string) {
+    async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; destinationAccount?: string; destinationName?: string }, actorId?: string) {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Grupo no encontrado');
         const client = await this.db.getClient();
@@ -291,8 +291,12 @@ export class GroupsService {
                  ON CONFLICT (group_id) DO UPDATE SET enabled = EXCLUDED.enabled, daily_cap = EXCLUDED.daily_cap, updated_at = NOW()`,
                 [group.id, config.enabled, config.dailyCap],
             );
-            if (config.destinationAccount !== undefined) {
-                await client.query(`UPDATE savings_groups SET modules_config = jsonb_set(COALESCE(modules_config, '{}'::jsonb), '{receipts}', jsonb_build_object('destinationAccount', $2::text)) WHERE id = $1`, [group.id, config.destinationAccount]);
+            if (config.destinationAccount !== undefined || config.destinationName !== undefined) {
+                const receiptPatch = {
+                    ...(config.destinationAccount !== undefined ? { destinationAccount: config.destinationAccount } : {}),
+                    ...(config.destinationName !== undefined ? { destinationName: config.destinationName.trim() } : {}),
+                };
+                await client.query(`UPDATE savings_groups SET modules_config = jsonb_set(COALESCE(modules_config, '{}'::jsonb), '{receipts}', COALESCE(modules_config->'receipts', '{}'::jsonb) || $2::jsonb) WHERE id = $1`, [group.id, JSON.stringify(receiptPatch)]);
             }
             await client.query('COMMIT');
             return { success: true };

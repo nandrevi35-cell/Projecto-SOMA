@@ -235,6 +235,15 @@ export function parseReceiptText(text: string): ParsedReceipt {
         }
     }
 
+    // Pichincha's pale destination label/mask is sometimes read as "Cuerracestiro 7 0824".
+    // Keep only the four printed digits from that known destination field. Verification
+    // of the holder and configured full account belongs to AutoApplyService.
+    if (!destinationAccount && /pichincha/i.test(text)) {
+        const destinationLine = cleanLines.find(line => /^(?:cuerr?a|cur+r?a)\s*(?:cestir[ao]|cestino|destino|destira)\b/i.test(line));
+        const suffix = destinationLine?.match(/(?:^|[^\d])(\d{4})\s*$/);
+        if (suffix) destinationAccount = suffix[1];
+    }
+
     // Fallback: bancos que listan nombres de origen/destino sin ninguna etiqueta
     // (ej. app de Banco Guayaquil) — toma las primeras dos líneas que parecen "nombre
     // de persona" y no coinciden con ningún marcador bancario conocido.
