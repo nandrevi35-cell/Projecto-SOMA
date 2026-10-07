@@ -91,7 +91,7 @@ export class AllocationService {
 
         const chargesRes = await runner.query(
             `SELECT c.rules_config, c.id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
-                    c.fine_exempt, c.interest_waived, c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
+                    c.interest_waived, c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
              FROM charges c
              LEFT JOIN loans l ON l.id = c.loan_id
              WHERE c.user_id = $1 AND c.group_id = $2 AND c.status IN ('pending', 'partial')
@@ -208,7 +208,7 @@ export class AllocationService {
 
         const chargesRes = await runner.query(
             `SELECT c.rules_config, c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
-                    c.fine_exempt, c.interest_waived, c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
+                    c.interest_waived, c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
              FROM charges c
              LEFT JOIN loans l ON l.id = c.loan_id
              WHERE c.user_id = ANY($1::uuid[]) AND c.group_id = $2 AND c.status IN ('pending', 'partial')
@@ -320,7 +320,7 @@ export class AllocationService {
         const trueBasePaid = Number(charge.paid_amount || 0) - Number(charge.fine_amount || 0);
         const baseOutstanding = roundCents(Math.max(0, Number(charge.amount) - trueBasePaid));
         let fineOutstanding = 0;
-        if (!charge.interest_waived && baseOutstanding > 0 && checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, fine_exempt:charge.fine_exempt, interest_waived:charge.interest_waived }, now)) {
+        if (!charge.interest_waived && baseOutstanding > 0 && checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, interest_waived:charge.interest_waived }, now)) {
             const config = getFineConfig(charge.type, charge.rules_config ?? groupConfig);
             const loan = charge.loan_amount == null ? null : { amount: charge.loan_amount, interest_rate: charge.loan_interest_rate };
             const fine = calculateFineFromDays(computeFineBase(charge, loan), calculateDaysOverdue(new Date(charge.due_date), now), config);
@@ -331,7 +331,7 @@ export class AllocationService {
             baseOutstandingCents: Math.round(baseOutstanding * 100),
             fineOutstandingCents: Math.round(fineOutstanding * 100),
             totalOutstandingCents: Math.round((baseOutstanding + fineOutstanding) * 100),
-            overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, fine_exempt:charge.fine_exempt, interest_waived:charge.interest_waived }, now),
+            overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, interest_waived:charge.interest_waived }, now),
         };
     }
 

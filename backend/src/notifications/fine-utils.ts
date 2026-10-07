@@ -15,7 +15,6 @@ export interface ChargeLike {
     type: string;
     status: string;
     due_date: string | Date;
-    fine_exempt?: boolean;
     interest_waived?: boolean;
 }
 
@@ -94,7 +93,7 @@ export const ecuadorPeriodKey = (d: Date = new Date()): string => {
 };
 
 export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
-    if (charge.fine_exempt || charge.interest_waived) return false;
+    if (charge.interest_waived) return false;
     if (charge.status !== 'pending' && charge.status !== 'partial') return false;
     if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine' || charge.type === 'loan_capital') return false;
 

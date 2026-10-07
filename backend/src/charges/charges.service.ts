@@ -942,7 +942,7 @@ export class ChargesService implements OnApplicationBootstrap {
             // sobre el mismo charge no se pisen al sumar paid_amount.
             // Se traen todos los campos necesarios para el cálculo de multa.
             const chargeRes = await client.query(
-                `SELECT rules_config, fine_exempt, interest_waived, group_id, amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
+                `SELECT rules_config, interest_waived, group_id, amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
                  FROM charges WHERE id = $1 FOR UPDATE`,
                 [item.id],
             );
@@ -1167,7 +1167,7 @@ export class ChargesService implements OnApplicationBootstrap {
     private async computeLiveFineForCharge(
         client: PoolClient, charge: any, groupId: string, asOf: Date,
     ): Promise<{ base: number; days: number; fineType: string; rule: Record<string, unknown>; calculatedTotal: number; alreadyPaid: number; outstanding: number; sourceType: string; sourceAmount: number; sourceDueDate: string; sourcePeriod: string | null; asOf: string; frozenPeriod: string } | null> {
-        const chargeLike = { type: charge.type, status: 'partial', due_date: charge.due_date,fine_exempt:charge.fine_exempt,interest_waived:charge.interest_waived };
+        const chargeLike = { type: charge.type, status: 'partial', due_date: charge.due_date,interest_waived:charge.interest_waived };
         if (!checkOverdue(chargeLike, asOf)) return null;
 
         const groupRes = await client.query(
