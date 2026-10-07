@@ -62,9 +62,9 @@ describe('destination account recovery',()=>{
         expect(result).toBe(primary+'\nCuenta destino: ******0824');
         expect(result).not.toContain('$999');
     });
-    it('does not invent a mask from bare digits',async()=>{
+    it('preserves four digits from an explicit destination field without inventing a mask',async()=>{
         mockRecognize.mockResolvedValueOnce({data:{text:primary}}).mockResolvedValueOnce({data:{text:'BANCO PICHINCHA\nCuenta destino 0824'}});
-        expect(await new OcrService().extractText('/image.jpg')).toBe(primary);
+        expect(await new OcrService().extractText('/image.jpg')).toBe(primary+'\nCuenta destino: 0824');
     });
     it('keeps a fully specified primary account when another reading differs',async()=>{
         const text=primary+'\nCuenta destino 1234567890';

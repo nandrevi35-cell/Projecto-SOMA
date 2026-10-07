@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved }: { groupId: string; groupSlug: string; onSaved?: () => void }) {
-  const [config, setConfig] = useState<{ enabled: boolean; dailyCap: number; destinationAccount: string } | null>(null);
+  const [config, setConfig] = useState<{ enabled: boolean; dailyCap: number; destinationAccount: string; destinationName: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
@@ -43,11 +43,15 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
       <label className="text-sm font-semibold text-slate-700">Cuenta de destino
         <input type="text" inputMode="numeric" value={config.destinationAccount || ''} onChange={event => setConfig({ ...config, destinationAccount: event.target.value.replace(/[^0-9]/g, '') })} className="mt-1 block w-52 rounded-lg border border-slate-200 p-2" />
       </label>
+      <label className="text-sm font-semibold text-slate-700">Titular de la cuenta receptora
+        <input type="text" maxLength={160} value={config.destinationName || ''} onChange={event => setConfig({ ...config, destinationName: event.target.value })} className="mt-1 block w-72 max-w-full rounded-lg border border-slate-200 p-2" />
+      </label>
       <label className="text-sm font-semibold text-slate-700">Máximo diario
         <input type="number" min={1} max={500} value={config.dailyCap} onChange={event => setConfig({ ...config, dailyCap: Number(event.target.value) })} className="mt-1 block w-28 rounded-lg border border-slate-200 p-2" />
       </label>
       <button type="button" disabled={saving || !Number.isInteger(config.dailyCap) || config.dailyCap < 1 || config.dailyCap > 500} onClick={save} className="min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Guardando…' : 'Guardar'}</button>
     </div>}
+    <p className="mt-4 text-sm text-slate-600">Pichincha puede mostrar solo los últimos cuatro dígitos. Se aceptan cuando coinciden con la cuenta y el nombre completo del titular configurados.</p>
     <p className="mt-4 text-sm text-slate-600">Socios en varios grupos: incluir <code className="font-semibold text-emerald-800">#grupo:{groupSlug}</code> al enviar el comprobante.</p>
   </section>;
 }

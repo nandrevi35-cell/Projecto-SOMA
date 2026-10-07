@@ -288,3 +288,24 @@ describe('masked destination accounts in bank OCR',()=>{
         expect(parsed.originAccount).toBe('1111223333');
     });
 });
+
+
+it('preserves the printed four-digit destination with its recipient name', () => {
+    const parsed = parseReceiptText(PICHINCHA_APP.replace('*** *** 0824', '0824'));
+    expect(parsed.destinationAccount).toBe('0824');
+    expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
+    expect(parsed.amount).toBe(20.5);
+    expect(parsed.transactionId).toBe('40000001');
+});
+
+
+it.each(['Cuerracestiro 7 0824', 'Currracestira 0824', 'Cuerracestira 2 0824'])('recovers the destination suffix from the known pale Pichincha label: %s', label => {
+    const parsed = parseReceiptText(PICHINCHA_APP.replace('Cuenta destino\n*** *** 0824', label));
+    expect(parsed.destinationAccount).toBe('0824');
+    expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
+});
+
+it('does not extract a suffix from a longer account on a corrupted destination line', () => {
+    const parsed = parseReceiptText(PICHINCHA_APP.replace('Cuenta destino\n*** *** 0824', 'Cuerracestiro 9999990824'));
+    expect(parsed.destinationAccount).toBe('');
+});

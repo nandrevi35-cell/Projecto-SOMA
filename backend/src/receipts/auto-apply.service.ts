@@ -58,12 +58,23 @@ export type AutoApplyOutcome =
     | { applied: true; voucherId: string }
     | { applied: false; reason: string };
 
-export function matchesDestinationAccount(detected: string | undefined, expected: string): boolean {
+export function matchesDestinationAccount(detected: string | undefined, expected: string, context?: {
+    bankName?: string; destinationName?: string; expectedName?: string;
+}): boolean {
     const account = (detected || '').replace(/\s|-/g, '');
-    if (/^\d+$/.test(account)) return account === expected;
+    const normalizedExpected = expected.replace(/\s|-/g, '');
+    if (/^\d{4}$/.test(account) && normalizedExpected.length > 4) {
+        // Pichincha may print only four digits, or OCR may omit the pale mask.
+        // Confirm the account holder as well; never treat a different full account as a suffix.
+        const nameTokens = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g)?.sort().join(' ') || '';
+        const expectedName = nameTokens(context?.expectedName || '');
+        return context?.bankName === 'Banco Pichincha' && expectedName.split(' ').length >= 3
+            && expectedName === nameTokens(context?.destinationName || '') && normalizedExpected.endsWith(account);
+    }
+    if (/^\d+$/.test(account)) return account === normalizedExpected;
     // Una cuenta explícitamente enmascarada permite contrastar su sufijo visible.
     const masked = /^[*xX•]+(\d{4,})$/.exec(account);
-    return !!masked && expected.endsWith(masked[1]);
+    return !!masked && normalizedExpected.endsWith(masked[1]);
 }
 
 // Ventana de tolerancia para la fecha impresa en el comprobante contra hoy -- mismo
@@ -217,7 +228,10 @@ export class AutoApplyService {
                 [input.groupId],
             );
             const expectedAccount = String(groupRules.rows[0]?.modules_config?.receipts?.destinationAccount ?? '').replace(/\s|-/g, '');
-            if (!expectedAccount || !matchesDestinationAccount(input.destinationAccount, expectedAccount)) {
+            if (!expectedAccount || !matchesDestinationAccount(input.destinationAccount, expectedAccount, {
+                bankName: input.bankName, destinationName: input.destinationName,
+                expectedName: groupRules.rows[0]?.modules_config?.receipts?.destinationName,
+            })) {
                 await client.query('ROLLBACK');
                 return this.reject(input, 'destination_account_unverified');
             }

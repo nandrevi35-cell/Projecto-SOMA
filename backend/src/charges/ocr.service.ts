@@ -18,14 +18,14 @@ export class OcrService {
             const primaryText = data.text || '';
             const primary = parseReceiptText(primaryText);
             // Light account masks disappear at the threshold that removes watermarks.
-            // A second reading supplies only a visibly masked destination account;
+            // A second reading supplies an explicit destination field, masked or four-digit;
             // the amount, reference and bank date always remain from the primary pass.
             if (primary.bankName === 'Banco Pichincha' && (!primary.destinationAccount || /^\d{1,5}$/.test(primary.destinationAccount))) {
                 const secondaryInput = await this.preprocess(imagePath, 220);
                 const secondary = await Tesseract.recognize(secondaryInput, 'spa');
                 const account = parseReceiptText(secondary.data.text || '').destinationAccount;
                 const normalized = account.replace(/\s|-/g, '');
-                if (/^[*xX•]+\d{4,}$/.test(normalized) && (!primary.destinationAccount || normalized.endsWith(primary.destinationAccount))) {
+                if ((/^[*xX•]+\d{4,}$/.test(normalized) || /^\d{4}$/.test(normalized)) && (!primary.destinationAccount || normalized.endsWith(primary.destinationAccount))) {
                     return `${primaryText}\nCuenta destino: ${normalized}`;
                 }
             }

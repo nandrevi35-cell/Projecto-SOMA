@@ -1,11 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { AutoApplyService, matchesDestinationAccount } from './auto-apply.service';
 
-function makeClient(overrides: Partial<{ memberRows: any[]; dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string; linkedUserIds: string[]; configRows: any[]; destinationAccount: string }> = {}) {
+function makeClient(overrides: Partial<{ memberRows: any[]; dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string; linkedUserIds: string[]; configRows: any[]; destinationAccount: string; destinationName: string }> = {}) {
     const query = jest.fn().mockImplementation((sql: string, params?: any[]) => {
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
         if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
-        if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { receipts: { destinationAccount: overrides.destinationAccount ?? '1234560824' } } }] });
+        if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { receipts: { destinationAccount: overrides.destinationAccount ?? '1234560824', destinationName: overrides.destinationName } } }] });
         if (sql.includes('FROM auto_payment_config')) return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
         if (sql.includes('family_head_id, status')) return Promise.resolve({rows:overrides.memberRows??(params?.[1]||[]).map((user_id:string)=>({user_id,status:'active',family_head_id:user_id==='user-1'?null:'user-1'}))});
         if (sql.includes('FROM group_members')) return Promise.resolve({ rows: (overrides.linkedUserIds ?? []).map((user_id) => ({ user_id })) });
@@ -617,4 +617,30 @@ it('classifies a concurrent bank-reference conflict as a duplicate instead of a 
     const service=new AutoApplyService(makeDb(),makeAllocation(),charges,makeGroups(),queue);
     expect(await service.tryApply(baseInput())).toEqual({applied:false,reason:'duplicate_receipt'});
     expect(queue.enqueue).not.toHaveBeenCalled();
+});
+
+
+describe('Pichincha destination suffix and account holder', () => {
+    const context = { bankName: 'Banco Pichincha', destinationName: 'Andrade Vélez Nixon Josué', expectedName: 'NIXON JOSUE ANDRADE VELEZ' };
+    it('accepts four printed digits with matching full holder name', () => {
+        expect(matchesDestinationAccount('0824', '2208010824', context)).toBe(true);
+    });
+    it.each([
+        { ...context, destinationName: 'Andrade Velez Jonathan Ruben' },
+        { ...context, destinationName: 'Andrade Velez' },
+        { ...context, expectedName: undefined },
+        { ...context, bankName: 'Banco Guayaquil' },
+    ])('does not infer a correct destination from an unmatched holder or bank', invalid => {
+        expect(matchesDestinationAccount('0824', '2208010824', invalid)).toBe(false);
+    });
+    it.each(['0825', '10824', '9999990824'])('does not accept a different suffix or a different full account: %s', account => {
+        expect(matchesDestinationAccount(account, '2208010824', context)).toBe(false);
+    });
+    it('applies a receipt whose mask is omitted after rechecking group configuration under lock', async () => {
+        const client = makeClient({ destinationAccount: '2208010824', destinationName: context.expectedName });
+        const charges = makeCharges();
+        const service = new AutoApplyService(makeDb({ client }), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput({ destinationAccount: '0824', destinationName: context.destinationName, bankName: context.bankName }))).toEqual({ applied: true, voucherId: 'voucher-1' });
+        expect(charges.applyVoucherWithClient).toHaveBeenCalled();
+    });
 });
