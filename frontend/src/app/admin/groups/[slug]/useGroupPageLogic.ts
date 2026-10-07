@@ -620,7 +620,7 @@ export const useGroupPageLogic = () => {
         }
 
         const configuredDestination = groupConfig.receipts?.destinationAccount;
-        const receivingAccount = configuredDestination === undefined ? '2208010824' : String(configuredDestination);
+        const receivingAccount = configuredDestination === undefined ? '' : String(configuredDestination);
         if (receivingAccount && destinationAccount.endsWith(receivingAccount.slice(-4))) {
             destinationAccount = receivingAccount;
         }
