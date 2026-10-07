@@ -4,6 +4,7 @@ import { WhatsAppService } from '../whatsapp.service';
 import { PGlite } from '@electric-sql/pglite';
 import { up } from '../../migrations/1788000000000_receipt-messaging-reliability';
 import { NotificationQueueService } from './notification-queue.service';
+import { ShadowModeService } from '../receipts/shadow-mode.service';
 import { AllocationService } from '../charges/allocation.service';
 
 const user = '00000000-0000-0000-0000-000000000001';
@@ -19,7 +20,8 @@ beforeAll(async () => {
     CREATE TABLE charges(id uuid PRIMARY KEY,user_id uuid,group_id uuid,status text,type text,amount numeric,paid_amount numeric,fine_amount numeric,
       due_date timestamp,loan_id uuid,rules_config jsonb,interest_waived boolean,fine_exempt boolean);
     CREATE TABLE vouchers(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),transaction_id text,bank_name text);
-    CREATE TABLE whatsapp_receipt_intakes(id uuid PRIMARY KEY,processed_at timestamp,voucher_id uuid,dismissed_at timestamp);
+    CREATE TABLE whatsapp_receipt_intakes(id uuid PRIMARY KEY,processed_at timestamp,voucher_id uuid,dismissed_at timestamp,received_at timestamptz,phone text);
+    CREATE TABLE shadow_voucher_decisions(intake_id uuid,parsed_transaction_id text,parsed_bank_name text,parsed_amount numeric);
     CREATE TABLE notification_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),phone text,category text,message text,status text,
       error text,sent_at timestamp,created_at timestamp DEFAULT now(),group_id uuid,closeout_payout_id uuid);
     CREATE TABLE personal_reminder_deliveries(notification_log_id uuid,status text,sent_at timestamp);
@@ -161,4 +163,46 @@ it('does not send one delivery twice when two workers try to claim it', async ()
   expect(
     (await db.query('SELECT state FROM notification_deliveries')).rows[0],
   ).toEqual({ state: 'accepted' });
+});
+
+it('keeps the earliest intake eligible when the same receipt arrives concurrently', async () => {
+  const earlier = '00000000-0000-0000-0000-000000000005',
+    later = '00000000-0000-0000-0000-000000000006';
+  const first = new Date('2026-10-06T14:00:00Z'),
+    second = new Date('2026-10-06T14:00:01Z');
+  await db.query(
+    `INSERT INTO whatsapp_receipt_intakes(id,phone,received_at) VALUES ($1,'0990000001',$3),($2,'0990000001',$4)`,
+    [earlier, later, first, second],
+  );
+  await db.query(
+    `INSERT INTO shadow_voucher_decisions(intake_id,parsed_transaction_id,parsed_bank_name,parsed_amount) VALUES ($1,'bank-ref','Banco',20.5),($2,'bank-ref','Banco',20.5)`,
+    [earlier, later],
+  );
+  const shadow = Object.create(
+    ShadowModeService.prototype,
+  ) as ShadowModeService;
+  Reflect.set(shadow, 'db', db);
+  const service = shadow as unknown as {
+    findEquivalentPendingIntake: (
+      intake: { id: string; phone: string; received_at: Date },
+      parsed: { transactionId: string; bankName: string; amount: number },
+    ) => Promise<string | null>;
+  };
+  const receipt = {
+    transactionId: 'bank-ref',
+    bankName: 'Banco',
+    amount: 20.5,
+  };
+  expect(
+    await service.findEquivalentPendingIntake(
+      { id: earlier, phone: '0990000001', received_at: first },
+      receipt,
+    ),
+  ).toBeNull();
+  expect(
+    await service.findEquivalentPendingIntake(
+      { id: later, phone: '0990000001', received_at: second },
+      receipt,
+    ),
+  ).toBe(earlier);
 });
