@@ -84,7 +84,7 @@ export class AdminCommandsService {
         const periodKey = `${ec.y}-${String(ec.m + 1).padStart(2, '0')}`;
 
         const res = await this.db.query(
-            `SELECT c.rules_config, c.user_id, c.type, c.status, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.fine_exempt,c.interest_waived, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate,
+            `SELECT c.rules_config, c.user_id, c.type, c.status, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.interest_waived, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate,
                     u.first_name, u.second_name, g.id AS group_id, g.name AS group_name, g.modules_config
              FROM charges c
              JOIN users u ON u.id = c.user_id
@@ -101,7 +101,7 @@ export class AdminCommandsService {
         for (const row of res.rows) {
             const remainingBase = roundCents(Number(row.amount) - (Number(row.paid_amount || 0) - Number(row.fine_amount || 0)));
             let fine = 0;
-            if (!row.interest_waived && checkOverdue({ type: row.type, status: row.status, due_date: row.due_date,fine_exempt:row.fine_exempt }, now)) {
+            if (!row.interest_waived && checkOverdue({ type: row.type, status: row.status, due_date: row.due_date,interest_waived:row.interest_waived }, now)) {
                 const days = calculateDaysOverdue(new Date(row.due_date), now);
                 const fineConfig = getFineConfig(row.type, row.rules_config ?? row.modules_config ?? {});
                 const fineBase = computeFineBase(row, row.loan_amount == null ? null : { amount: row.loan_amount, interest_rate: row.loan_interest_rate });

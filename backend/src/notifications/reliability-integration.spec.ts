@@ -18,7 +18,7 @@ beforeAll(async () => {
   await db.exec(`CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE savings_groups(id uuid PRIMARY KEY,modules_config jsonb);
     CREATE TABLE loans(id uuid PRIMARY KEY,user_id uuid,group_id uuid,status text,amount numeric,interest_rate numeric);
     CREATE TABLE charges(id uuid PRIMARY KEY,user_id uuid,group_id uuid,status text,type text,amount numeric,paid_amount numeric,fine_amount numeric,
-      due_date timestamp,loan_id uuid,rules_config jsonb,interest_waived boolean,fine_exempt boolean);
+      due_date timestamp,loan_id uuid,rules_config jsonb,interest_waived boolean);
     CREATE TABLE vouchers(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),transaction_id text,bank_name text);
     CREATE TABLE whatsapp_receipt_intakes(id uuid PRIMARY KEY,processed_at timestamp,voucher_id uuid,dismissed_at timestamp,received_at timestamptz,phone text);
     CREATE TABLE shadow_voucher_decisions(intake_id uuid,parsed_transaction_id text,parsed_bank_name text,parsed_amount numeric);
