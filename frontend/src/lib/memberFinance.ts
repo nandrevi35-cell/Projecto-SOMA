@@ -37,6 +37,7 @@ export interface RawCharge {
     notes?: string | null;
     loan_id?: string | null;
     interest_waived?: boolean;
+    fine_exempt?: boolean;
 }
 
 export interface EnrichedCharge extends RawCharge {

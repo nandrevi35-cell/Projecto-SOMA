@@ -234,7 +234,7 @@ function DiagnosisDetail({
       onSaved();
     } catch {
       setSaveError(
-        "No se pudo reintentar el OCR. El comprobante continúa pendiente de revisión.",
+        "No se pudo reintentar el procesamiento. El comprobante continúa pendiente de revisión.",
       );
     } finally {
       setRetrying(false);
@@ -291,7 +291,7 @@ function DiagnosisDetail({
       ) : (
         <p className="mt-2 text-sm text-slate-600">Diagnóstico no disponible para este comprobante.</p>
       )}
-      {diagnosis?.code === "ocr_service_failure" &&
+      {diagnosis?.category === "system" &&
         !row.processed_at &&
         !row.voucher_id &&
         !row.dismissed_at && (
@@ -301,7 +301,7 @@ function DiagnosisDetail({
             disabled={retrying}
             className="mt-4 min-h-11 rounded-lg border border-rose-300 bg-rose-50 px-4 text-xs font-bold text-rose-800 disabled:opacity-50"
           >
-            {retrying ? "Reintentando OCR…" : "Reintentar lectura OCR"}
+            {retrying ? "Reintentando…" : "Reintentar procesamiento"}
           </button>
         )}
       {row.diagnostic_events?.length ||
@@ -393,7 +393,7 @@ function DiagnosisDetail({
             <p className="mt-2 text-sm text-slate-600">El reintento puede registrar el pago automáticamente. Comprueba que sea el comprobante correcto.</p>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button ref={retryCancelRef} type="button" onClick={() => setConfirmRetry(false)} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
-              <button type="button" onClick={() => void retryOcr()} className="min-h-11 rounded-xl bg-amber-600 px-4 text-sm font-bold text-white hover:bg-amber-700">Reintentar OCR</button>
+              <button type="button" onClick={() => void retryOcr()} className="min-h-11 rounded-xl bg-amber-600 px-4 text-sm font-bold text-white hover:bg-amber-700">Reintentar procesamiento</button>
             </div>
           </div>
         </div>

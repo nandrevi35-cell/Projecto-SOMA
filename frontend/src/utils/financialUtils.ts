@@ -77,6 +77,7 @@ const ecuadorYMD = (d: Date): { y: number; m: number; day: number } => {
  * Returns true only if status is pending/partial AND current date > due date.
  */
 export const checkOverdue = (fee: Fee, currentTime: Date): boolean => {
+    if (fee.fine_exempt || fee.interest_waived) return false;
     if (fee.status !== 'pending' && fee.status !== 'partial') return false;
     if (fee.type === 'adminFee' || fee.type === 'Gestión' || fee.type === 'fine' || fee.type === 'loan_capital') return false; // Admin fees / multas congeladas no generan multa propia
 

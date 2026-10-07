@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Clock, Loader2, Search, Shield, UserCheck, U
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 import { formatMemberName } from '@/lib/memberName';
+import NotificationDeliveryHistory from './NotificationDeliveryHistory';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 
 const displayMemberName = (member: Member) => (formatMemberName(member) || 'Socio').toLowerCase();
@@ -98,6 +99,7 @@ export default function NotificationsPanel({ groupId, cycleYear }: { groupId?: s
                 <Zap className="h-4 w-4" /> Configurar automatización
             </button>
         </div>
+        <NotificationDeliveryHistory groupId={groupId} />
         {showAutomation && <AutomationModal
             cycleYear={cycleYear}
             automation={automation}
