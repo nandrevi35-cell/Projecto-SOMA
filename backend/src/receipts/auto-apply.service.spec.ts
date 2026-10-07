@@ -610,3 +610,11 @@ it('acknowledges an inconsistent bank date for review without registering or con
     expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
     expect(queue.enqueue).toHaveBeenCalledWith('593999999999',expect.stringContaining('Todavía no está registrado'),expect.any(Function),expect.objectContaining({logIds:['log-1']}));
 });
+
+it('classifies a concurrent bank-reference conflict as a duplicate instead of a system failure',async()=>{
+    const error=Object.assign(new Error('Esta referencia bancaria ya está registrada'),{code:'23505'});
+    const charges=makeCharges({applyError:error}),queue=makeNotificationQueue();
+    const service=new AutoApplyService(makeDb(),makeAllocation(),charges,makeGroups(),queue);
+    expect(await service.tryApply(baseInput())).toEqual({applied:false,reason:'duplicate_receipt'});
+    expect(queue.enqueue).not.toHaveBeenCalled();
+});

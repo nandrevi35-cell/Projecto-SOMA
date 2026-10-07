@@ -299,7 +299,7 @@ export class AutoApplyService {
             return { applied: true, voucherId };
         } catch (error) {
             await client.query('ROLLBACK');
-            if (error instanceof ConflictException) {
+            if (error instanceof ConflictException || (error?.code === '23505' && String(error?.message).includes('referencia bancaria'))) {
                 // La comprobación temprana y la del lock cubren el flujo normal. Este
                 // fallback protege una carrera con un registro manual: tampoco es un
                 // caso dudoso para el administrador, sino un reenvío ya aplicado.
@@ -482,7 +482,7 @@ export class AutoApplyService {
     ): Promise<string | null> {
         const existing = await executor.query(
             `SELECT id FROM vouchers
-             WHERE transaction_id = $1 AND COALESCE(bank_name, '') = COALESCE($2, '')
+             WHERE btrim(transaction_id) = btrim($1) AND lower(btrim(COALESCE(bank_name, ''))) = lower(btrim(COALESCE($2, '')))
              LIMIT 1`,
             [transactionId, bankName || null],
         );
