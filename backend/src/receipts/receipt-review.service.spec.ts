@@ -254,7 +254,7 @@ describe('ReceiptReviewService', () => {
     it('permite reprocesar un intake abierto aunque el fallo haya ocurrido antes de guardar una decisión', async () => {
         const db = makeDb([{ '?column?': 1 }]);
         const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
-        expect(await service.canRetryOcrFailure('intake-1')).toBe(true);
+        expect(await service.canRetryProcessing('intake-1')).toBe(true);
         expect(db.query).toHaveBeenCalledWith(expect.stringContaining("voucher_id IS NULL AND dismissed_at IS NULL"), ['intake-1']);
     });
 

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import sharp from 'sharp';
+import { parseReceiptText } from './receipt-parser';
 
 // Wrapper fino sobre tesseract.js server-side -- mismo motor que ya usa el frontend
 // (ReceiptOCRModal.tsx), gratis y sin costo por llamada. Aislado en su propia clase para
@@ -14,7 +15,21 @@ export class OcrService {
         try {
             const input = await this.preprocess(imagePath);
             const { data } = await Tesseract.recognize(input, 'spa');
-            return data.text || '';
+            const primaryText = data.text || '';
+            const primary = parseReceiptText(primaryText);
+            // Light account masks disappear at the threshold that removes watermarks.
+            // A second reading supplies only a visibly masked destination account;
+            // the amount, reference and bank date always remain from the primary pass.
+            if (primary.bankName === 'Banco Pichincha' && (!primary.destinationAccount || /^\d{1,5}$/.test(primary.destinationAccount))) {
+                const secondaryInput = await this.preprocess(imagePath, 220);
+                const secondary = await Tesseract.recognize(secondaryInput, 'spa');
+                const account = parseReceiptText(secondary.data.text || '').destinationAccount;
+                const normalized = account.replace(/\s|-/g, '');
+                if (/^[*xX•]+\d{4,}$/.test(normalized) && (!primary.destinationAccount || normalized.endsWith(primary.destinationAccount))) {
+                    return `${primaryText}\nCuenta destino: ${normalized}`;
+                }
+            }
+            return primaryText;
         } catch (error) {
             this.logger.error(`OCR falló para ${imagePath}: ${error}`);
             throw new Error('El servicio OCR no pudo procesar la imagen', { cause: error });
@@ -27,13 +42,13 @@ export class OcrService {
     // superpone justo al monto y confunde a tesseract -- en un comprobante real de $20.00
     // perfectamente legible a simple vista, el monto no aparecía para nada en el texto
     // crudo sin este preprocesamiento. Con él, tesseract lo lee bien.
-    private async preprocess(imagePath: string): Promise<Buffer | string> {
+    private async preprocess(imagePath: string, threshold = 150): Promise<Buffer | string> {
         try {
             return await sharp(imagePath)
-                .resize({ width: 1200 })
+                .resize({ width: threshold === 220 ? 1600 : 1200 })
                 .grayscale()
                 .normalize()
-                .threshold(150)
+                .threshold(threshold)
                 .png()
                 .toBuffer();
         } catch (error) {

@@ -378,9 +378,9 @@ export class ReceiptReviewService {
         return (res.rowCount ?? 0) > 0;
     }
 
-    async canRetryOcrFailure(intakeId: string): Promise<boolean> {
+    async canRetryProcessing(intakeId: string): Promise<boolean> {
         const res = await this.db.query(`SELECT 1 FROM whatsapp_receipt_intakes
-            WHERE id=$1 AND processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL
+            WHERE id=$1 AND voucher_id IS NULL AND dismissed_at IS NULL
               AND (processing_lease_until IS NULL OR processing_lease_until < NOW())`, [intakeId]);
         return res.rows.length > 0;
     }
