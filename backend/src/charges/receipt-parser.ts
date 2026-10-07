@@ -220,7 +220,7 @@ export function parseReceiptText(text: string): ParsedReceipt {
         }
 
         if (line.includes('cuenta') || (line.includes('mero') && !line.includes('correo'))) {
-            const accRegex = /(\d[\d.\s-]+\d|\*+[-]?\d+|\d+[-]\d+)/;
+            const accRegex = /(\d[\d.\s-]+\d|[*xX•][*xX•\s-]*\d{4,}|\d+[-]\d+)/;
             const accMatch = cleanLines[i].match(accRegex);
             let accVal = accMatch ? accMatch[0].replace(/\s/g, '') : '';
             if (!accVal && cleanLines[i + 1]) {
