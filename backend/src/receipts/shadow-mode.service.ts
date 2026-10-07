@@ -101,8 +101,9 @@ export class ShadowModeService implements OnApplicationBootstrap {
     async processIntake(intakeId: string, manual = false): Promise<void> {
         const claim = await this.db.query(
             `UPDATE whatsapp_receipt_intakes SET processing_lease_until = NOW() + INTERVAL '5 minutes',
-                 processing_attempts = CASE WHEN $2 THEN 1 ELSE processing_attempts + 1 END
-             WHERE id = $1 AND processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL
+                 processing_attempts = CASE WHEN $2 THEN 1 ELSE processing_attempts + 1 END,
+                 processed_at = CASE WHEN $2 THEN NULL ELSE processed_at END
+             WHERE id = $1 AND (processed_at IS NULL OR $2) AND voucher_id IS NULL AND dismissed_at IS NULL
                AND (processing_lease_until IS NULL OR processing_lease_until < NOW())
                AND ($2 OR (processing_attempts < 5 AND next_processing_at <= NOW()))
              RETURNING id, processing_attempts`, [intakeId, manual],

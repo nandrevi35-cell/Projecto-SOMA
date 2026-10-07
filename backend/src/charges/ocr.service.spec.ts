@@ -52,3 +52,24 @@ describe('OcrService.extractText', () => {
         await expect(service.extractText('/app/storage/receipts/x.jpg')).rejects.toThrow('El servicio OCR');
     });
 });
+
+describe('destination account recovery',()=>{
+    beforeEach(()=>{jest.clearAllMocks();mockToBuffer.mockResolvedValue(Buffer.from('image'));});
+    const primary='BANCO PICHINCHA\nTransferencia exitosa\n$ 20,50\nReferencia: 40000001\nFecha: 06/10/2026';
+    it('recovers a faint explicit mask without replacing the financial fields',async()=>{
+        mockRecognize.mockResolvedValueOnce({data:{text:primary}}).mockResolvedValueOnce({data:{text:'BANCO PICHINCHA\n$999,00\nCuenta destino *** *** 0824'}});
+        const result=await new OcrService().extractText('/image.jpg');
+        expect(result).toBe(primary+'\nCuenta destino: ******0824');
+        expect(result).not.toContain('$999');
+    });
+    it('does not invent a mask from bare digits',async()=>{
+        mockRecognize.mockResolvedValueOnce({data:{text:primary}}).mockResolvedValueOnce({data:{text:'BANCO PICHINCHA\nCuenta destino 0824'}});
+        expect(await new OcrService().extractText('/image.jpg')).toBe(primary);
+    });
+    it('keeps a fully specified primary account when another reading differs',async()=>{
+        const text=primary+'\nCuenta destino 1234567890';
+        mockRecognize.mockResolvedValueOnce({data:{text}});
+        expect(await new OcrService().extractText('/image.jpg')).toBe(text);
+        expect(mockRecognize).toHaveBeenCalledTimes(1);
+    });
+});

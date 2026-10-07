@@ -291,8 +291,7 @@ function DiagnosisDetail({
       ) : (
         <p className="mt-2 text-sm text-slate-600">Diagnóstico no disponible para este comprobante.</p>
       )}
-      {diagnosis?.category === "system" &&
-        !row.processed_at &&
+      {diagnosis && ["system", "extraction", "document_review"].includes(diagnosis.category) &&
         !row.voucher_id &&
         !row.dismissed_at && (
           <button

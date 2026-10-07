@@ -79,7 +79,7 @@ export class ReceiptReviewController {
     @Roles('admin')
     @Post(':intakeId/retry-processing')
     async retryProcessing(@Param('intakeId') intakeId: string) {
-        if (!await this.receiptReviewService.canRetryOcrFailure(intakeId)) {
+        if (!await this.receiptReviewService.canRetryProcessing(intakeId)) {
             throw new BadRequestException('Solo se puede reintentar un comprobante sin pago ni descarte');
         }
         await this.shadowModeService.processIntake(intakeId, true);
