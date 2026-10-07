@@ -310,7 +310,9 @@ export class NotificationQueueService
     }
     const payout = await this.db.query(
       `SELECT p.id FROM notification_logs n JOIN annual_closeout_payouts p ON p.id=n.closeout_payout_id
-      WHERE n.delivery_id=$1 AND p.reversed_at IS NOT NULL LIMIT 1`,
+      WHERE n.delivery_id=$1 AND p.reversed_at IS NOT NULL
+      UNION ALL SELECT n.id FROM notification_logs n WHERE n.delivery_id=$1 AND n.receipt_key LIKE 'voucher:%'
+        AND NOT EXISTS (SELECT 1 FROM vouchers v WHERE v.id::text=split_part(n.receipt_key,':',2)) LIMIT 1`,
       [message.id],
     );
     if (

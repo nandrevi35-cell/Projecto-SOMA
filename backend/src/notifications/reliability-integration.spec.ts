@@ -206,3 +206,37 @@ it('keeps the earliest intake eligible when the same receipt arrives concurrentl
     ),
   ).toBe(earlier);
 });
+
+it('cancels a queued payment confirmation when its voucher no longer exists', async () => {
+  const api = {
+    numberExists: jest.fn().mockResolvedValue(true),
+    sendTextWithResult: jest.fn(),
+    findRecentAcceptedMessage: jest.fn(),
+  };
+  const queue = new NotificationQueueService(
+    api as unknown as WhatsAppService,
+    db as unknown as DatabaseService,
+  );
+  await queue.onApplicationShutdown();
+  await queue.enqueue('0990000001', 'pago registrado', () => {});
+  await db.exec(
+    "UPDATE notification_logs SET receipt_key='voucher:00000000-0000-0000-0000-000000000099:0990000001'",
+  );
+  const row = (
+    await db.query<{ id: string }>('SELECT id FROM notification_deliveries')
+  ).rows[0];
+  const job = {
+    id: row.id,
+    phone: '0990000001',
+    text: 'pago registrado',
+    priority: 'high' as const,
+    onResult: jest.fn(),
+  };
+  await (
+    queue as unknown as { dispatch: (message: typeof job) => Promise<void> }
+  ).dispatch(job);
+  expect(api.sendTextWithResult).not.toHaveBeenCalled();
+  expect(
+    (await db.query('SELECT state FROM notification_deliveries')).rows[0],
+  ).toEqual({ state: 'cancelled' });
+});

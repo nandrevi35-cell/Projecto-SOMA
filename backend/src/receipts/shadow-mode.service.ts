@@ -129,7 +129,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
     }
 
     private async notifySystemFailure(intakeId: string): Promise<void> {
-        const result = await this.db.query(`SELECT i.phone, d.matched_user_id, d.matched_group_id
+        const result = await this.db.query(`SELECT i.phone, d.matched_user_id, d.matched_group_id, d.parsed_bank_name, d.parsed_transaction_id
             FROM whatsapp_receipt_intakes i LEFT JOIN shadow_voucher_decisions d ON d.intake_id=i.id
             WHERE i.id=$1 AND i.voucher_id IS NULL`, [intakeId]);
         const row = result.rows[0];
@@ -138,6 +138,9 @@ export class ShadowModeService implements OnApplicationBootstrap {
         if (process.env.ADMIN_WHATSAPP_PHONE) adminPhones.push(process.env.ADMIN_WHATSAPP_PHONE);
         const destinations = [...new Set(adminPhones)].map(phone => ({ phone, admin: true }));
         if (row.matched_user_id) destinations.push({ phone: row.phone, admin: false });
+        const receiptKey = row.parsed_transaction_id
+            ? `${row.matched_group_id}:${row.matched_user_id}:${row.parsed_bank_name || ''}:${row.parsed_transaction_id}`
+            : intakeId;
         for (const destination of destinations) {
             const message = destination.admin
                 ? `SOMA: un comprobante no pudo procesarse. Caso ${intakeId}. Revisar la bandeja de comprobantes; no registrar de nuevo un pago ya aplicado.`
@@ -145,7 +148,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             const inserted = await this.db.query(`INSERT INTO notification_logs (group_id,user_id,phone,category,subtype,message,status,receipt_key)
                 VALUES ($1,$2,$3,'receipt_status','processing_failure',$4,'queued',$5)
                 ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
-                [row.matched_group_id, row.matched_user_id, destination.phone, message, `processing:${intakeId}:${destination.phone}`]);
+                [row.matched_group_id, row.matched_user_id, destination.phone, message, `processing:${receiptKey}:${destination.phone.replace(/\D/g, '').replace(/^0(?=9)/, '593')}`]);
             if (!inserted.rows.length) continue;
             await this.notificationQueue.enqueue(destination.phone, message, async () => {}, { priority: 'high', logIds: [inserted.rows[0].id] });
         }

@@ -791,6 +791,9 @@ export class ChargesService implements OnApplicationBootstrap {
         } catch (error) {
             await client.query('ROLLBACK');
             console.error('Batch payment processing failed:', error);
+            if (error?.code === '23505' && String(error?.message).includes('referencia bancaria')) {
+                throw new ConflictException('Esta referencia bancaria ya está registrada.');
+            }
             throw error;
         } finally {
             client.release();
@@ -857,7 +860,7 @@ export class ChargesService implements OnApplicationBootstrap {
         if (dto.transactionId) {
             const dupRes = await client.query(
                 `SELECT id, amount, date FROM vouchers
-                 WHERE transaction_id = $1 AND COALESCE(bank_name, '') = COALESCE($2, '')
+                 WHERE btrim(transaction_id) = btrim($1) AND lower(btrim(COALESCE(bank_name, ''))) = lower(btrim(COALESCE($2, '')))
                  LIMIT 1`,
                 [dto.transactionId, dto.bankName || null],
             );
