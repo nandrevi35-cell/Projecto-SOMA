@@ -280,3 +280,11 @@ describe('classifyReceipt', () => {
         expect(classification.confidenceScore).toBeLessThan(1);
     });
 });
+
+describe('masked destination accounts in bank OCR',()=>{
+    it.each(['*** *** 0824','***-***-0824','xxxx 0824','•••• 0824'])('preserves the explicit mask and its visible suffix: %s',account=>{
+        const parsed=parseReceiptText(PICHINCHA_APP.replace('*** *** 0824', account));
+        expect(parsed.destinationAccount.replace(/-/g,'')).toMatch(/^[*xX•]+0824$/);
+        expect(parsed.originAccount).toBe('1111223333');
+    });
+});
