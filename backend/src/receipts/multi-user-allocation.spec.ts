@@ -31,8 +31,7 @@ describe('resolveMultiUserAllocation', () => {
         const outcome = await resolveMultiUserAllocation(allocation, 'carolina', 'group-1', 41, [ismael], '20.50 son míos, 20.50 de Ismael');
 
         expect(allocation.buildAllocationFromExplicitAmounts).toHaveBeenCalledWith(
-            [{ userId: 'carolina', amount: 20.5 }, { userId: 'ismael', amount: 20.5 }], 'group-1',
-        );
+            [{ userId: 'carolina', amount: 20.5 }, { userId: 'ismael', amount: 20.5 }], 'group-1', expect.any(Date));
         expect(outcome.allocationResult.strategy).toBe('exact_match');
         expect(outcome.candidateUserIds.sort()).toEqual(['carolina', 'ismael']);
         expect(allocation.buildAllocationForCandidates).not.toHaveBeenCalled();
@@ -94,7 +93,7 @@ describe('resolveMultiUserAllocation', () => {
 
         await resolveMultiUserAllocation(allocation, 'carolina', 'group-1', 41, [ismael, kevin], 'esto incluye la parte de Ismael también');
 
-        expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
+        expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41, expect.any(Date));
     });
 
     it('si ninguna capa calza exacto, devuelve el resultado de la última capa (strategy none) para que el llamador escale a admin', async () => {

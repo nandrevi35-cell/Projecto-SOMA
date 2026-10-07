@@ -69,6 +69,16 @@ export class PhoneResolutionService {
 
         const matches: PhoneMatch[] = [];
         for (const rows of rowsByGroup.values()) {
+            const sharedIds = new Set(rows.map(row => row.user_id));
+            const identityRoots = rows.filter(row => !row.family_head_id || !sharedIds.has(row.family_head_id));
+            if (identityRoots.length > 1) {
+                // A common phone is not proof of one payer or a formal family link.
+                for (const row of identityRoots) matches.push({ userId: row.user_id, groupId: row.group_id,
+                    firstName: row.first_name, lastName: row.second_name, familyHeadId: row.family_head_id,
+                    dependentUserIds: [], formalDependentUserIds: [], dependents: [] });
+                continue;
+            }
+
             // Primario: preferir a quien no depende de nadie más dentro de este mismo
             // conjunto (sin family_head_id, o cuya cabeza de familia no comparte este
             // teléfono); si ninguno o más de uno califica (ej. dos adultos sin

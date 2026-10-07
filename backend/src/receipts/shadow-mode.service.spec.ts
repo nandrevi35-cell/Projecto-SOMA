@@ -13,6 +13,7 @@ N. de comprobante
 
 function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[]; followUpTextRows: any[]; equivalentIntakeRows: any[] }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SET processing_lease_until')) return Promise.resolve({ rows:intakeRows.map(row=>({...row,processing_attempts:1})) });
         if (sql.includes('FROM whatsapp_text_messages')) {
             return Promise.resolve({ rows: overrides.followUpTextRows ?? [] });
         }
@@ -193,7 +194,7 @@ describe('ShadowModeService.processIntake', () => {
 
         await service.processIntake('intake-1');
 
-        expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20.5);
+        expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20.5, expect.any(Date));
         expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
             intakeId: 'intake-1',
             userId: 'user-1',
@@ -202,7 +203,7 @@ describe('ShadowModeService.processIntake', () => {
             transactionId: '40000001',
         }));
 
-        const insertCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions'));
+        const insertCall = db.query.mock.calls.filter(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions')).at(-1);
         expect(insertCall).toBeDefined();
         const params = insertCall[1];
         expect(params[0]).toBe('intake-1'); // intake_id
@@ -212,7 +213,7 @@ describe('ShadowModeService.processIntake', () => {
         expect(params[6]).toBe(20.5); // parsed_amount
         expect(params[10]).toBe('exact_match'); // allocation_strategy
 
-        const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('UPDATE whatsapp_receipt_intakes'));
+        const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('SET processed_at = NOW()'));
         expect(updateCall).toBeDefined();
         expect(updateCall[1]).toEqual(['intake-1']);
     });
@@ -260,7 +261,7 @@ N. de comprobante
         expect(allocation.buildAllocation).not.toHaveBeenCalled();
         expect(autoApply.tryApply).not.toHaveBeenCalled();
 
-        const insertCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions'));
+        const insertCall = db.query.mock.calls.filter(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions')).at(-1);
         expect(insertCall).toBeDefined();
         const params = insertCall[1];
         expect(params[2]).toBeNull(); // matched_user_id -- no se propone nada, aunque el teléfono sí resolvió a Johanna
@@ -277,7 +278,7 @@ N. de comprobante
 
         expect(allocation.buildAllocation).not.toHaveBeenCalled();
 
-        const insertCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions'));
+        const insertCall = db.query.mock.calls.filter(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions')).at(-1);
         const params = insertCall[1];
         expect(params[1]).toBe(0); // phone_match_count
         expect(params[2]).toBeNull(); // matched_user_id
@@ -298,7 +299,7 @@ N. de comprobante
 
         expect(allocation.buildAllocation).not.toHaveBeenCalled();
 
-        const insertCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions'));
+        const insertCall = db.query.mock.calls.filter(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions')).at(-1);
         expect(insertCall[1][1]).toBe(2); // phone_match_count
     });
 
@@ -419,7 +420,7 @@ N. de comprobante
             await service.processIntake('intake-1');
 
             // Nunca incluye a Kevin en la búsqueda -- el caption solo mencionó a Ismael.
-            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5);
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5, expect.any(Date));
         });
 
         it('sin caption ni vínculo formal, no atribuye un sobrante a quienes solo comparten teléfono', async () => {
@@ -469,7 +470,7 @@ N. de comprobante
 
             await service.processIntake('intake-1');
 
-            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5);
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 20.5, expect.any(Date));
         });
     });
 
@@ -488,7 +489,7 @@ N. de comprobante
             await service.processIntake('intake-1');
 
             expect(humanization.getResponse).toHaveBeenCalledWith('receipt_processing_failed', { firstName: 'Jenny' });
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'mock', expect.any(Function), { priority: 'high', delaySeconds: 15 });
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'mock', expect.any(Function), expect.objectContaining({ priority: 'high', delaySeconds: 15 }));
         });
 
         it('escala a un administrador (no pide reenviar de nuevo) si ya hubo una falla previa de OCR para ese teléfono', async () => {
@@ -507,7 +508,7 @@ N. de comprobante
             expect(humanization.getResponse).toHaveBeenCalledWith('receipt_escalated', { firstName: 'Jenny' });
             expect(groups.getGroupAdminPhones).toHaveBeenCalledWith('group-1');
             // 1 mensaje al miembro (593999999999) + 1 al administrador (0991234567)
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Jenny'), expect.any(Function), { priority: 'high' });
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Jenny'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
         });
 
         it('no escala si la falla previa quedó cortada por un comprobante ya registrado con éxito', async () => {
@@ -589,4 +590,17 @@ describe('ShadowModeService.reconcileUnprocessedIntakes (recuperación de intake
         await expect(service.reconcileCron()).resolves.toBeUndefined();
         expect(spy).toHaveBeenCalledWith('intake-b'); // siguió con el siguiente
     });
+});
+
+it('keeps identity and a retryable system diagnosis when allocation fails', async () => {
+    const intake={id:'intake-system',phone:'593999999999',image_path:'/x.jpg',received_at:new Date('2026-07-06T14:00:00Z')};
+    const db=makeDb([intake]);
+    const {ocr,phoneResolution,allocation}=makeCollaborators({matches:[{userId:'user-1',groupId:'group-1',firstName:'Jenny',lastName:'Andrade',dependents:[]}]});
+    allocation.buildAllocation.mockRejectedValue(new Error('column reference ambiguous'));
+    const service=new ShadowModeService(db,ocr as any,phoneResolution as any,allocation as any,makeNotificationQueue(),makeHumanization(),makeAutoApply(),makeGroups());
+    await expect(service.processIntake(intake.id)).rejects.toThrow('column reference ambiguous');
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO shadow_voucher_decisions'),expect.arrayContaining(['user-1','group-1']));
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('SET processing_error = $2'),[intake.id,'column reference ambiguous',120]);
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE shadow_voucher_decisions SET diagnosis'),[intake.id,expect.stringContaining('processing_failure')]);
+    expect(db.query.mock.calls.some(([sql]:[string])=>sql.includes('SET processed_at'))).toBe(false);
 });

@@ -44,13 +44,11 @@ describe('OcrService.extractText', () => {
         expect(mockRecognize).toHaveBeenCalledWith('/app/storage/receipts/x.jpg', 'spa');
     });
 
-    it('devuelve string vacío si tesseract falla, sin lanzar', async () => {
+    it('distingue una caída técnica de un documento ilegible', async () => {
         mockToBuffer.mockResolvedValue(Buffer.from('fake-png'));
         mockRecognize.mockRejectedValue(new Error('tesseract crashed'));
 
         const service = new OcrService();
-        const result = await service.extractText('/app/storage/receipts/x.jpg');
-
-        expect(result).toBe('');
+        await expect(service.extractText('/app/storage/receipts/x.jpg')).rejects.toThrow('El servicio OCR');
     });
 });

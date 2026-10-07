@@ -32,7 +32,7 @@ export class NotificationsService {
                             `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                             [success ? 'sent' : 'failed', error || null, log.id]
                         );
-                    });
+                    }, { logIds: [log.id] });
                 }
             } catch (err) {
                 console.error(`[sendBatch] Falló el recipient ${r.name} (${r.phone}):`, err);
@@ -53,7 +53,7 @@ export class NotificationsService {
             conditions.push(`category = $${params.length}`);
         }
         const res = await this.db.query(
-            `SELECT * FROM notification_logs WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC LIMIT 200`,
+            `SELECT notification_logs.*, d.state AS delivery_state,d.provider_message_id,d.delivered_at,d.read_at FROM notification_logs LEFT JOIN notification_deliveries d ON d.id=notification_logs.delivery_id WHERE ${conditions.join(' AND ')} ORDER BY notification_logs.created_at DESC LIMIT 200`,
             params
         );
         return res.rows;

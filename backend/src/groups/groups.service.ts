@@ -274,8 +274,8 @@ export class GroupsService {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Grupo no encontrado');
         const result = await this.db.query('SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1', [group.id]);
-        const config = result.rows[0] || { enabled: true, daily_cap: 30 };
-        return { enabled: config.enabled, dailyCap: config.daily_cap, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '2208010824' };
+        const config = result.rows[0] || { enabled: false, daily_cap: 30 };
+        return { enabled: config.enabled, dailyCap: config.daily_cap, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '' };
     }
 
     async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; destinationAccount?: string }, actorId?: string) {

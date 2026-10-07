@@ -1,3 +1,5 @@
+import { OperationalMonitorService } from './operational-monitor.service';
+import { WhatsappStatusController } from './whatsapp-status.controller';
 import { Module } from '@nestjs/common';
 import { NotificationsController, SuspendedReminderController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
@@ -10,8 +12,8 @@ import { PersonalReminderService } from './personal-reminder.service';
 
 @Module({
     imports: [TimeModule],
-    controllers: [NotificationsController, SuspendedReminderController],
-    providers: [NotificationsService, NotificationAutomationService, PersonalReminderService, NotificationQueueService, AdminCommandsService, WhatsAppService],
+    controllers: [NotificationsController, SuspendedReminderController, WhatsappStatusController],
+    providers: [OperationalMonitorService, NotificationsService, NotificationAutomationService, PersonalReminderService, NotificationQueueService, AdminCommandsService, WhatsAppService],
     exports: [NotificationQueueService, AdminCommandsService],
 })
 export class NotificationsModule { }

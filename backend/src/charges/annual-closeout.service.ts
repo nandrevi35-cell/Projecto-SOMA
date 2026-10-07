@@ -1018,7 +1018,7 @@ export class AnnualCloseoutService {
           );
           return result.rows.length > 0;
         },
-      },
+      logIds: [notice.id]},
     );
   }
 

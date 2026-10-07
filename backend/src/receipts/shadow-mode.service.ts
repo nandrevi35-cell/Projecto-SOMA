@@ -1,3 +1,4 @@
+import { receiptAllocationDate } from '../charges/payment-date';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
@@ -65,9 +66,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
         await this.reconcileUnprocessedIntakes();
     }
 
-    // Reprocesa intakes atascados, acotado a la ventana [2 días, 2 min]: el borde inferior
-    // evita reintentar para siempre un intake permanentemente roto (imagen corrupta que el
-    // OCR nunca podrá leer); el superior evita pisar uno que justo se está procesando.
+    // Recupera comprobantes de cualquier antigüedad, con cinco intentos y espera entre
+    // ellos. Las leases impiden que dos procesos trabajen sobre la misma recepción.
     // processIntake es idempotente (relee WHERE processed_at IS NULL), así que un doble
     // disparo -- bootstrap + cron -- no duplica nada. Se procesan de a uno para no saturar
     // el OCR. `reconciling` evita que dos corridas se solapen.
@@ -79,7 +79,9 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 `SELECT id FROM whatsapp_receipt_intakes
                  WHERE processed_at IS NULL AND dismissed_at IS NULL
                    AND received_at < NOW() - INTERVAL '2 minutes'
-                   AND received_at > NOW() - INTERVAL '2 days'
+                   AND processing_attempts < 5
+                   AND next_processing_at <= NOW()
+                   AND (processing_lease_until IS NULL OR processing_lease_until < NOW())
                  ORDER BY received_at ASC`,
             );
             if (stuck.rows.length === 0) return;
@@ -96,9 +98,62 @@ export class ShadowModeService implements OnApplicationBootstrap {
         }
     }
 
-    async processIntake(intakeId: string): Promise<void> {
+    async processIntake(intakeId: string, manual = false): Promise<void> {
+        const claim = await this.db.query(
+            `UPDATE whatsapp_receipt_intakes SET processing_lease_until = NOW() + INTERVAL '5 minutes',
+                 processing_attempts = CASE WHEN $2 THEN 1 ELSE processing_attempts + 1 END
+             WHERE id = $1 AND processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL
+               AND (processing_lease_until IS NULL OR processing_lease_until < NOW())
+               AND ($2 OR (processing_attempts < 5 AND next_processing_at <= NOW()))
+             RETURNING id, processing_attempts`, [intakeId, manual],
+        );
+        if (!claim.rows.length) return;
+        try {
+            await this.processClaimedIntake(intakeId);
+            await this.db.query(`UPDATE whatsapp_receipt_intakes SET processing_error = NULL, processing_lease_until = NULL WHERE id = $1`, [intakeId]);
+        } catch (error) {
+            const description = error instanceof Error ? error.message : 'Error de procesamiento';
+            const retrySeconds = Math.min(3600, 60 * 2 ** Number(claim.rows[0].processing_attempts || 1));
+            await this.db.query(`UPDATE whatsapp_receipt_intakes SET processing_error = $2,
+                processing_lease_until = NULL, next_processing_at = NOW() + ($3 * INTERVAL '1 second')
+                WHERE id = $1 AND voucher_id IS NULL`, [intakeId, description.slice(0, 1000), retrySeconds]);
+            await this.recordDiagnosticEvent(intakeId, 'processing', 'failed', 'processing_failure', { retryable: true });
+            await this.db.query(`UPDATE shadow_voucher_decisions SET diagnosis = $2 WHERE intake_id = $1`, [intakeId, JSON.stringify({
+                category: 'system', code: 'processing_failure', summary: 'SOMA no pudo completar el procesamiento',
+                action: 'Revisar el servicio y reintentar este comprobante; no pedir otro pago.', evidence: { retryable: true },
+            })]);
+            await this.notifySystemFailure(intakeId).catch(cause => this.logger.error('No se pudo notificar un fallo de comprobante', cause));
+            throw error;
+        }
+    }
+
+    private async notifySystemFailure(intakeId: string): Promise<void> {
+        const result = await this.db.query(`SELECT i.phone, d.matched_user_id, d.matched_group_id
+            FROM whatsapp_receipt_intakes i LEFT JOIN shadow_voucher_decisions d ON d.intake_id=i.id
+            WHERE i.id=$1 AND i.voucher_id IS NULL`, [intakeId]);
+        const row = result.rows[0];
+        if (!row) return;
+        const adminPhones = row.matched_group_id ? await this.groups.getGroupAdminPhones(row.matched_group_id) : [];
+        if (process.env.ADMIN_WHATSAPP_PHONE) adminPhones.push(process.env.ADMIN_WHATSAPP_PHONE);
+        const destinations = [...new Set(adminPhones)].map(phone => ({ phone, admin: true }));
+        if (row.matched_user_id) destinations.push({ phone: row.phone, admin: false });
+        for (const destination of destinations) {
+            const message = destination.admin
+                ? `SOMA: un comprobante no pudo procesarse. Caso ${intakeId}. Revisar la bandeja de comprobantes; no registrar de nuevo un pago ya aplicado.`
+                : 'Recibimos tu comprobante. SOMA tuvo un problema técnico al validarlo y tu pago sigue en revisión. No necesitas volver a transferir. Te avisaremos cuando quede registrado.';
+            const inserted = await this.db.query(`INSERT INTO notification_logs (group_id,user_id,phone,category,subtype,message,status,receipt_key)
+                VALUES ($1,$2,$3,'receipt_status','processing_failure',$4,'queued',$5)
+                ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+                [row.matched_group_id, row.matched_user_id, destination.phone, message, `processing:${intakeId}:${destination.phone}`]);
+            if (!inserted.rows.length) continue;
+            await this.notificationQueue.enqueue(destination.phone, message, async () => {}, { priority: 'high', logIds: [inserted.rows[0].id] });
+        }
+    }
+
+    private async processClaimedIntake(intakeId: string): Promise<void> {
+
         const intakeRes = await this.db.query(
-            `SELECT id, phone, image_path, caption, received_at FROM whatsapp_receipt_intakes WHERE id = $1 AND processed_at IS NULL`,
+            `SELECT id, phone, image_path, caption, received_at FROM whatsapp_receipt_intakes WHERE id = $1 AND processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL`,
             [intakeId],
         );
         if (intakeRes.rows.length === 0) return; // ya procesado, o no existe -- no hay nada que hacer
@@ -118,6 +173,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             throw error;
         }
         const parsed = parseReceiptText(text);
+        const allocationDate=receiptAllocationDate(parsed.date, new Date(intake.received_at));
         const classification = classifyReceipt(text, parsed);
         const unverifiedDocument = isUnverifiedDocument(text, parsed, classification);
 
@@ -143,6 +199,14 @@ export class ShadowModeService implements OnApplicationBootstrap {
         // siquiera entra a la búsqueda de asignación/autonomía. Se loguea aparte para
         // distinguirlo de un intake que simplemente no matcheó nada.
         const reversedDirection = matches.length === 1 && looksLikeOwnDestination(parsed.destinationName, matches[0]);
+        if (matches.length === 1 && !reversedDirection) {
+            matchedUserId = matches[0].userId;
+            matchedGroupId = matches[0].groupId;
+        }
+        // Save OCR and identity before allocation can fail. The intake remains visible.
+        await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId,
+            null, [], null, text, diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection }));
+
         if (reversedDirection) {
             this.logger.log(`Modo sombra: intake ${intake.id} -> comprobante con dirección invertida (destinatario = remitente de WhatsApp), no se trata como pago entrante`);
         }
@@ -157,7 +221,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             const dependents = matches[0].dependents || [];
 
             let allocationResult: AllocationResult =
-                await this.allocation.buildAllocation(matchedUserId, matchedGroupId, parsed.amount);
+                await this.allocation.buildAllocation(matchedUserId, matchedGroupId, parsed.amount,allocationDate);
             let candidateUserIds = [matchedUserId];
             let typeFilterByUser: Record<string, string[]> | undefined;
             let familyResidualDependentIds: string[] | undefined;
@@ -168,7 +232,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
             if (allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch) {
                 const ownIntent = await resolveOwnTypeHint(
-                    this.allocation, matchedUserId, matchedGroupId, parsed.amount, contextText,
+                    this.allocation, matchedUserId, matchedGroupId, parsed.amount, contextText, allocationDate,
                 );
                 if (ownIntent) {
                     allocationResult = ownIntent.allocationResult;
@@ -185,7 +249,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 if (allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch || hasNamedDependent) {
                     const outcome = await resolveMultiUserAllocation(
                         this.allocation, matchedUserId, matchedGroupId, parsed.amount, dependents, contextText,
-                        matches[0].formalDependentUserIds || [], allocationResult,
+                        matches[0].formalDependentUserIds || [], allocationResult,allocationDate,
                     );
                     if (outcome.allocationResult.strategy === 'exact_match' && !outcome.allocationResult.ambiguousExactMatch) {
                         allocationResult = outcome.allocationResult;
@@ -236,6 +300,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 destinationName: parsed.destinationName || undefined,
                 destinationAccount: parsed.destinationAccount || undefined,
                 receiptDate: parsed.date || undefined,
+                receivedAt: intake.received_at,
                 allocationResult,
                 });
                 autoApplyOutcome = result.applied
@@ -440,7 +505,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            }, { priority: 'high', delaySeconds: Math.min(45, delaySeconds) });
+            }, { priority: 'high', delaySeconds: Math.min(45, delaySeconds) , logIds: [logId]});
 
             // 2da falla consecutiva -- ya no alcanza con avisarle al miembro que un
             // humano lo va a atender, hay que avisarle a un humano de verdad.
@@ -482,7 +547,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            }, { priority: 'high' });
+            }, { priority: 'high' , logIds: [logId]});
         }
     }
 

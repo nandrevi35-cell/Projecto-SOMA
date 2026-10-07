@@ -1,3 +1,4 @@
+import { receiptAllocationDate } from '../charges/payment-date';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
@@ -15,6 +16,7 @@ const REASON_LABELS: Record<string, string> = {
     missing_transaction_id: 'SOMA no pudo identificar el N° de transacción; puede ser un formato no reconocido',
     missing_receipt_date: 'el sistema no pudo identificar la fecha impresa en el comprobante',
     date_out_of_range: 'la fecha del comprobante no coincide con el período actual',
+    family_link_changed: 'el vínculo familiar cambió y debe verificarse antes de asignar el pago',
     destination_account_unverified: 'la cuenta receptora no pudo verificarse contra la configuración del grupo',
     daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
     duplicate_receipt: 'el N° de comprobante ya fue usado antes',
@@ -43,6 +45,7 @@ export interface AutoApplyInput {
     destinationName?: string;
     destinationAccount?: string;
     receiptDate?: string;
+    receivedAt?: Date | string;
     // Asignación ya calculada por ShadowModeService SIN lock, solo para un pre-chequeo
     // rápido que evita tomar el advisory lock cuando ya es obvio que no calificaría
     // (ej. estrategia sequential_fill). La decisión real se vuelve a calcular adentro
@@ -133,7 +136,7 @@ export class AutoApplyService {
         if (!input.receiptDate) {
             return this.reject(input, 'missing_receipt_date');
         }
-        if (!this.isDateWithinProximity(input.receiptDate)) {
+        if (!this.isDateWithinProximity(input.receiptDate, input.receivedAt)) {
             return this.reject(input, 'date_out_of_range');
         }
 
@@ -141,7 +144,7 @@ export class AutoApplyService {
             'SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1',
             [input.groupId],
         );
-        const config = configRes.rows[0] || { enabled: true, daily_cap: 30 };
+        const config = configRes.rows[0] || { enabled: false, daily_cap: 30 };
         if (!config.enabled) {
             // Interruptor de apagado deliberado -- no es un caso dudoso, no se alerta a nadie.
             return { applied: false, reason: 'auto_apply_disabled' };
@@ -160,8 +163,23 @@ export class AutoApplyService {
             // comprobante casi simultáneo de cualquiera de ellos espera acá hasta que
             // este COMMIT/ROLLBACK, y recién ahí lee cargos ya actualizados. Sin esto,
             // ambos podrían decidir aplicar al mismo cargo con datos viejos.
-            for (const uid of [...new Set(candidateUserIds)].sort()) {
+            for (const uid of [...new Set([...candidateUserIds,input.userId])].sort()) {
                 await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
+            }
+
+            const members = await client.query(`SELECT user_id, family_head_id, status FROM group_members
+                WHERE group_id=$1 AND user_id=ANY($2::uuid[]) FOR UPDATE`, [input.groupId,[...new Set([...candidateUserIds,input.userId])]]);
+            const byId = new Map(members.rows.map(row => [row.user_id, row]));
+            const sender = byId.get(input.userId);
+            const candidatesValid = !!sender && ['active','suspended'].includes(sender.status) && candidateUserIds.every(id => {
+                const member = byId.get(id);
+                if (!member || !['active', 'suspended'].includes(member.status)) return false;
+                return id === input.userId || member.family_head_id === input.userId || sender?.family_head_id === id
+                    || (!!sender?.family_head_id && sender.family_head_id === member.family_head_id);
+            });
+            if (!candidatesValid) {
+                await client.query('ROLLBACK');
+                return this.reject(input, 'family_link_changed');
             }
 
             if (input.familyResidualDependentIds?.length) {
@@ -199,7 +217,7 @@ export class AutoApplyService {
                 [input.groupId],
             );
             const expectedAccount = String(groupRules.rows[0]?.modules_config?.receipts?.destinationAccount ?? '').replace(/\s|-/g, '');
-            if (expectedAccount && !matchesDestinationAccount(input.destinationAccount, expectedAccount)) {
+            if (!expectedAccount || !matchesDestinationAccount(input.destinationAccount, expectedAccount)) {
                 await client.query('ROLLBACK');
                 return this.reject(input, 'destination_account_unverified');
             }
@@ -207,7 +225,7 @@ export class AutoApplyService {
                 'SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1 FOR SHARE',
                 [input.groupId],
             );
-            const freshConfig = freshConfigRes.rows[0] || { enabled: true, daily_cap: 30 };
+            const freshConfig = freshConfigRes.rows[0] || { enabled: false, daily_cap: 30 };
             if (!freshConfig.enabled) {
                 await client.query('ROLLBACK');
                 return { applied: false, reason: 'auto_apply_disabled' };
@@ -233,14 +251,14 @@ export class AutoApplyService {
             const freshAllocation = input.familyResidualDependentIds?.length
                 ? await buildFamilyResidualAllocation(
                     this.allocation, input.userId, input.familyResidualDependentIds,
-                    input.groupId, input.amount, new Date(), client,
+                    input.groupId, input.amount, receiptAllocationDate(input.receiptDate), client,
                 )
                 : candidateUserIds.length > 1 || input.typeFilterByUser
                 ? await this.allocation.buildAllocationForCandidates(
-                    candidateUserIds, input.groupId, input.amount, new Date(), client, input.typeFilterByUser,
+                    candidateUserIds, input.groupId, input.amount, receiptAllocationDate(input.receiptDate), client, input.typeFilterByUser,
                 )
                 : await this.allocation.buildAllocation(
-                    input.userId, input.groupId, input.amount, new Date(), client,
+                    input.userId, input.groupId, input.amount, receiptAllocationDate(input.receiptDate), client,
                 );
 
             if (!isUnambiguousMatch(freshAllocation)) {
@@ -256,7 +274,7 @@ export class AutoApplyService {
                 charges: freshAllocation.allocations.map((a) => ({ id: a.chargeId, amount: a.amount, fine: a.fine })),
                 voucherUrl: '',
                 notes: JSON.stringify({ method: 'auto_apply', recordedAt: new Date().toISOString() }),
-                paidAt: new Date().toISOString(),
+                paidAt: receiptAllocationDate(input.receiptDate).toISOString(),
                 transactionId: input.transactionId,
                 originName: input.originName,
                 originAccount: input.originAccount,
@@ -293,13 +311,13 @@ export class AutoApplyService {
             // escala como "caso dudoso" al admin, para no confundir un bug con algo
             // que el admin tenga que decidir; queda igual disponible en Pagos.
             this.logger.error(`Auto-apply falló para intake ${input.intakeId}`, error as Error);
-            return { applied: false, reason: 'internal_error' };
+            throw error;
         } finally {
             client.release();
         }
     }
 
-    private isDateWithinProximity(dateStr: string | undefined): boolean {
+    private isDateWithinProximity(dateStr: string | undefined, receivedAt?: Date | string): boolean {
         if (!dateStr) return false;
         const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
         if (!match) return false;
@@ -308,7 +326,10 @@ export class AutoApplyService {
         const day = Number(match[3]);
         const d = new Date(Date.UTC(year, month - 1, day));
         if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return false;
-        const now = ecuadorYMD(new Date());
+        const now = ecuadorYMD(receivedAt ? new Date(receivedAt) : new Date());
+        // Allow one calendar day for bank/phone timezone differences, never a receipt
+        // dated several days after it reached the system.
+        if (d.getTime() > Date.UTC(now.y, now.m, now.day) + 24 * 60 * 60 * 1000) return false;
         const monthDiff = Math.abs((now.y - year) * 12 + (now.m - (month - 1)));
         return monthDiff <= DATE_PROXIMITY_MONTHS;
     }
@@ -318,10 +339,34 @@ export class AutoApplyService {
     // por WhatsApp con el detalle concreto, en vez de dejarlo en silencio esperando
     // a que el admin lo note solo revisando el panel de Pagos.
     private reject(input: AutoApplyInput, reason: string): AutoApplyOutcome {
+        this.notifyPendingReview(input, reason).catch(err => this.logger.error('No se pudo confirmar la recepción para revisión', err));
         this.escalateToAdmin(input, reason).catch((err) => {
             this.logger.error(`Fallo al escalar a administrador (intake ${input.intakeId})`, err);
         });
         return { applied: false, reason };
+    }
+
+    private async notifyPendingReview(input: AutoApplyInput, reason: string): Promise<void> {
+        const intake = await this.db.query('SELECT phone FROM whatsapp_receipt_intakes WHERE id=$1 AND voucher_id IS NULL AND dismissed_at IS NULL', [input.intakeId]);
+        const phone = intake.rows[0]?.phone;
+        if (!phone) return;
+        const explanations: Record<string, string> = {
+            date_out_of_range: 'La fecha impresa necesita verificación.',
+            destination_account_unverified: 'La cuenta receptora necesita verificación.',
+            missing_transaction_id: 'Falta confirmar la referencia bancaria.',
+            missing_receipt_date: 'Falta confirmar la fecha bancaria.',
+            daily_cap_reached: 'La administración revisará el registro del pago.',
+        };
+        const message = [`*Comprobante recibido · en revisión*`, `Importe: $${input.amount.toFixed(2)}.`,
+            input.transactionId ? `Referencia: ${input.transactionId}.` : null,
+            explanations[reason] || 'Necesitamos confirmar cómo distribuir este importe.',
+            'Todavía no está registrado. No vuelvas a transferir este importe.',
+            'Te avisaremos cuando termine la revisión.'].filter(Boolean).join('\n');
+        const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,phone,category,subtype,message,status,receipt_key)
+            VALUES ($1,$2,$3,'receipt_status','pending_review',$4,'queued',$5)
+            ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+            [input.groupId,input.userId,phone,message,`review:${input.intakeId}`]);
+        if (log.rows.length) await this.notificationQueue.enqueue(phone,message,async()=>{}, { priority:'high',logIds:[log.rows[0].id] });
     }
 
     private async escalateToAdmin(input: AutoApplyInput, reason: string): Promise<void> {
@@ -363,7 +408,7 @@ export class AutoApplyService {
         for (const phone of adminPhones) {
             const logId = await this.insertAdminAlert(input, phone, message, currentPeriodKey, memberName);
             if (!logId) continue; // ya se había alertado este mismo mensaje hoy -- no se repite
-            this.notificationQueue.enqueue(phone, message, this.alertResultCallback(logId), { priority: 'high' });
+            this.notificationQueue.enqueue(phone, message, this.alertResultCallback(logId), { priority: 'high' , logIds: [logId]});
         }
     }
 

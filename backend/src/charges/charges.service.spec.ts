@@ -25,6 +25,7 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
         if (sql.includes('JOIN group_members gm')) {
             return Promise.resolve({ rows: [] });
         }
+        if (sql.includes('INSERT INTO receipt_notification_outbox')) return Promise.resolve({rows:[]});
         if (sql.includes('INSERT INTO vouchers')) {
             return Promise.resolve({ rows: [{ id: 'voucher-1' }] });
         }
@@ -325,114 +326,47 @@ describe('ChargesService.processBatchPayment', () => {
     });
 });
 
-describe('ChargesService.notifyReceiptStatus', () => {
-    function makeDbForNotify(overrides: Partial<{ pending: number; perUserRows: any[]; dependentUsers: Record<string, any> }> = {}) {
-        const perUserRows = overrides.perUserRows ?? [{ user_id: 'user-1', amount: '20', fine_total: '0' }];
-        const dependentUsers = overrides.dependentUsers ?? {};
-        const query = jest.fn().mockImplementation((sql: string, params?: any[]) => {
-            if (sql.includes('FROM whatsapp_receipt_intakes i') && sql.includes('matched_user_id')) {
-                return Promise.resolve({ rows: [{ user_id: 'user-1', phone: '593999999999', first_name: 'Nixon' }] });
-            }
-            if (sql.includes('GROUP BY c.user_id')) {
-                return Promise.resolve({ rows: perUserRows });
-            }
-            if (sql.includes('AS pending')) {
-                return Promise.resolve({ rows: [{ pending: overrides.pending ?? 0 }] });
-            }
-            if (sql.includes('SELECT telefono, first_name FROM users WHERE id')) {
-                const userId = params?.[0];
-                return Promise.resolve({ rows: dependentUsers[userId] ? [dependentUsers[userId]] : [] });
-            }
-            if (sql.includes('INSERT INTO notification_logs')) {
-                return Promise.resolve({ rows: [{ id: 'log-1' }] });
-            }
-            if (sql.includes('UPDATE whatsapp_receipt_intakes SET notified_at')) {
-                return Promise.resolve({ rows: [] });
-            }
-            throw new Error(`Unexpected query: ${sql}`);
+describe('ChargesService.notifyReceiptStatus',()=>{
+    function setup(mode='own',onlyDependent=false,hasPhone=true) {
+        const rows=onlyDependent?[{user_id:'child',amount:'20.5',fine_total:'0'}]:[{user_id:'sender',amount:'20.5',fine_total:'0'},{user_id:'child',amount:'20.5',fine_total:'2'}];
+        const query=jest.fn(async(sql:string)=>{
+            if(sql.includes('FROM whatsapp_receipt_intakes i')) return {rows:[{user_id:'sender',phone:'593999999999',first_name:'Ana',group_name:'Grupo 2026'}]};
+            if(sql.includes('GROUP BY c.user_id')) return {rows};
+            if(sql.includes('FROM group_members gm')) return {rows:[{user_id:'sender',first_name:'Ana',second_name:'Vera',telefono:'0999999999'},
+                {user_id:'child',first_name:'Daniel',second_name:'Vera',family_head_id:'sender',notification_mode:mode,telefono:hasPhone?'0987654321':null}]};
+            if(sql.includes('FROM vouchers')) return {rows:[{transaction_id:'bank-123'}]};
+            if(sql.includes('AS pending')) return {rows:[{pending:0}]};
+            if(sql.includes('INSERT INTO notification_logs')) return {rows:[{id:'log-1'}]};
+            if(sql.includes('UPDATE whatsapp_receipt_intakes')) return {rows:[]};
+            throw new Error(sql);
         });
-        return { query, getClient: jest.fn() } as any;
+        const queue={enqueue:jest.fn().mockResolvedValue(true)};
+        return {query,queue,service:new ChargesService({query} as any,queue as any,{} as any)};
     }
-
-    it('agrega la frase de multa cerrada cuando el pago saldó un cargo con fine_amount > 0', async () => {
-        const db = makeDbForNotify({ pending: 0, perUserRows: [{ user_id: 'user-1', amount: '20', fine_total: '5' }] });
-        const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
-        const notificationQueue = makeNotificationQueue();
-        const service = new ChargesService(db, notificationQueue, humanization as any);
-
-        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
-
-        expect(humanization.getResponse).toHaveBeenCalledWith('receipt_registered_full', expect.objectContaining({
-            amount: 20, paidFineAmount: 5,
-        }));
-        expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'Tu pago fue registrado.', expect.any(Function), { priority: 'high', delaySeconds: 15 });
+    it('acknowledges the sender once with the bank reference and reconciled family total',async()=>{
+        const {service,queue}=setup();await service.notifyReceiptStatus('intake','group','voucher');
+        const own=queue.enqueue.mock.calls.find(row=>row[0]==='593999999999');
+        expect(own[1]).toContain('bank-123');expect(own[1]).toContain('$41.00');
+        expect(own[1]).toContain('Vera - Daniel');expect(own[1]).toContain('multas: $2.00');
+        expect(queue.enqueue).toHaveBeenCalledTimes(2);
     });
-
-    it('no agrega nada si ningún cargo pagado tenía multa', async () => {
-        const db = makeDbForNotify({ pending: 0, perUserRows: [{ user_id: 'user-1', amount: '20', fine_total: '0' }] });
-        const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
-        const notificationQueue = makeNotificationQueue();
-        const service = new ChargesService(db, notificationQueue, humanization as any);
-
-        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
-
-        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
-            '593999999999',
-            'Tu pago fue registrado.',
-            expect.any(Function),
-            { priority: 'high', delaySeconds: 15 },
-        );
+    it('respects head_only and collapses the national/international phone into one delivery',async()=>{
+        const {service,queue}=setup('head_only');await service.notifyReceiptStatus('intake','group','voucher');
+        expect(queue.enqueue).toHaveBeenCalledTimes(1);
     });
-
-    it('notifica también al dependiente cuyo cargo se pagó en el mismo comprobante, con su propio monto y aclarando quién pagó', async () => {
-        const db = makeDbForNotify({
-            pending: 0,
-            perUserRows: [
-                { user_id: 'user-1', amount: '20.50', fine_total: '0' },
-                { user_id: 'user-2', amount: '20.50', fine_total: '0' },
-            ],
-            dependentUsers: { 'user-2': { telefono: '0987654321', first_name: 'Ismael' } },
-        });
-        const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
-        const notificationQueue = makeNotificationQueue();
-        const service = new ChargesService(db, notificationQueue, humanization as any);
-
-        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
-
-        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
-            '593999999999',
-            'Tu pago fue registrado.',
-            expect.any(Function),
-            { priority: 'high', delaySeconds: 15 },
-        );
-        expect(humanization.getResponse).toHaveBeenCalledWith('receipt_registered_full', expect.objectContaining({
-            firstName: 'Ismael', amount: 20.5, paidBy: 'Nixon',
-        }));
-        expect(notificationQueue.enqueue).toHaveBeenCalledWith('0987654321', 'Tu pago fue registrado.', expect.any(Function), { priority: 'high', delaySeconds: 15 });
+    it('acknowledges the sender even when only dependent charges were paid',async()=>{
+        const {service,queue}=setup('own',true);await service.notifyReceiptStatus('intake','group','voucher');
+        expect(queue.enqueue.mock.calls.some(row=>row[0]==='593999999999')).toBe(true);
+        expect(queue.enqueue.mock.calls.every(row=>row[1].includes('$20.50'))).toBe(true);
     });
-
-    it('si el dependiente no tiene teléfono propio registrado, no intenta notificarle (pero sí al remitente)', async () => {
-        const db = makeDbForNotify({
-            pending: 0,
-            perUserRows: [
-                { user_id: 'user-1', amount: '20.50', fine_total: '0' },
-                { user_id: 'user-2', amount: '20.50', fine_total: '0' },
-            ],
-            dependentUsers: {},
-        });
-        const humanization = { getResponse: jest.fn().mockReturnValue({ text: 'Tu pago fue registrado.', delaySeconds: 15, type: 'receipt_registered_full' }) };
-        const notificationQueue = makeNotificationQueue();
-        const service = new ChargesService(db, notificationQueue, humanization as any);
-
-        await service.notifyReceiptStatus('intake-1', 'group-1', 'voucher-1');
-
-        expect(notificationQueue.enqueue).toHaveBeenCalledTimes(1);
-        expect(notificationQueue.enqueue).toHaveBeenCalledWith(
-            '593999999999',
-            'Tu pago fue registrado.',
-            expect.any(Function),
-            { priority: 'high', delaySeconds: 15 },
-        );
+    it('does not send directly to a dependent without a phone',async()=>{
+        const {service,queue}=setup('own',false,false);await service.notifyReceiptStatus('intake','group','voucher');
+        expect(queue.enqueue).toHaveBeenCalledTimes(1);
+    });
+    it('does not mark notification generation complete when durable persistence fails',async()=>{
+        const {service,queue,query}=setup();queue.enqueue.mockResolvedValue(false);
+        await expect(service.notifyReceiptStatus('intake','group','voucher')).rejects.toThrow('persistir');
+        expect(query.mock.calls.some(row=>row[0].includes('SET notified_at'))).toBe(false);
     });
 });
 
@@ -580,7 +514,7 @@ describe('ChargesService.deleteVoucherById', () => {
             '593999999999',
             expect.stringContaining('Comprobante duplicado'),
             expect.any(Function),
-            { priority: 'high' },
+            expect.objectContaining({ priority: 'high' }),
         );
     });
 

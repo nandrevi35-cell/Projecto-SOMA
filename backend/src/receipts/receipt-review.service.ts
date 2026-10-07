@@ -1,3 +1,4 @@
+import { receiptAllocationDate } from '../charges/payment-date';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AllocationService } from '../charges/allocation.service';
 import { parseReceiptText } from '../charges/receipt-parser';
@@ -95,7 +96,7 @@ export class ReceiptReviewService {
     // la lista.
     async getPendingForMember(groupId: string, userId: string): Promise<PendingReceiptDetail[]> {
         const res = await this.db.query(
-            `SELECT d.raw_ocr_text, i.id AS intake_id, i.image_path, i.phone
+            `SELECT d.raw_ocr_text, i.id AS intake_id, i.image_path, i.phone, i.received_at
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.matched_user_id = $2
@@ -120,8 +121,9 @@ export class ReceiptReviewService {
         // origin/destination name/account), y así se evita duplicar el almacenamiento.
         const parsed = parseReceiptText(row.raw_ocr_text || '');
 
+        const allocationDate = receiptAllocationDate(parsed.date, row.received_at ? new Date(row.received_at) : new Date());
         const ownAllocation = parsed.amount !== undefined
-            ? await this.allocation.buildAllocation(userId, groupId, parsed.amount)
+            ? await this.allocation.buildAllocation(userId, groupId, parsed.amount, allocationDate)
             : { strategy: 'none' as const, allocations: [], leftoverAmount: 0, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null };
         let allocationResult = ownAllocation;
         let familyBreakdown: PendingReceiptDetail['allocation']['familyBreakdown'];
@@ -131,7 +133,7 @@ export class ReceiptReviewService {
             const formalIds = match?.formalDependentUserIds || [];
             if (formalIds.length > 0) {
                 const family = await buildFamilyResidualAllocation(
-                    this.allocation, userId, formalIds, groupId, parsed.amount,
+                    this.allocation, userId, formalIds, groupId, parsed.amount, allocationDate,
                 );
                 if (family.strategy === 'exact_match') allocationResult = family;
                 // amount ya incluye la multa; sumarla otra vez inflaría el desglose.
@@ -176,7 +178,10 @@ export class ReceiptReviewService {
                 d.receipt_type, d.confidence_score, d.parsed_amount, d.parsed_date,
                 d.parsed_bank_name, d.parsed_transaction_id, d.allocation_strategy,
                 d.proposed_allocations, d.leftover_amount, d.decided_at,
-                COALESCE(d.diagnosis, (
+                CASE WHEN i.processing_error IS NOT NULL THEN jsonb_build_object(
+                    'category','system','code','processing_failure','summary','SOMA no pudo completar el procesamiento',
+                    'action','Reintentar este comprobante; no solicitar otro pago.','evidence',jsonb_build_object('attempts',i.processing_attempts))
+                ELSE COALESCE(d.diagnosis, (
                     SELECT jsonb_build_object(
                         'category', 'system', 'code', 'ocr_service_failure',
                         'summary', 'El motor OCR falló antes de extraer datos',
@@ -186,7 +191,7 @@ export class ReceiptReviewService {
                     FROM receipt_diagnostic_events e
                     WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'
                     ORDER BY e.created_at DESC LIMIT 1
-                )) AS diagnosis,
+                )) END AS diagnosis,
                 d.auto_apply_reason, d.reviewed_cause, d.reviewed_note, d.reviewed_by, d.reviewed_at,
                 d.raw_ocr_text,
                 (SELECT COALESCE(json_agg(json_build_object(
@@ -225,13 +230,13 @@ export class ReceiptReviewService {
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1
                                      AND COALESCE(d.diagnosis->>'category', '') NOT IN ('not_incoming', 'duplicate')) AS pending,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND (d.phone_match_count IS NULL OR d.phone_match_count <> 1)
-                                     AND (d.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM receipt_diagnostic_events e WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'))) AS unidentified,
+                                     AND i.processing_error IS NULL AND (d.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM receipt_diagnostic_events e WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'))) AS unidentified,
                     count(*) FILTER (WHERE i.dismissed_by = 'auto') AS duplicates,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1 AND d.parsed_amount IS NULL) AS unreadable,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.diagnosis->>'category' = 'allocation') AS allocation_review,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.diagnosis->>'category' = 'operational') AS operational,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND
-                                     (d.diagnosis->>'category' = 'system' OR (d.id IS NULL AND EXISTS (
+                                     (i.processing_error IS NOT NULL OR d.diagnosis->>'category' = 'system' OR (d.id IS NULL AND EXISTS (
                                         SELECT 1 FROM receipt_diagnostic_events e WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'
                                      )))) AS system_failures
                  FROM whatsapp_receipt_intakes i
@@ -374,14 +379,9 @@ export class ReceiptReviewService {
     }
 
     async canRetryOcrFailure(intakeId: string): Promise<boolean> {
-        const res = await this.db.query(
-            `SELECT 1 FROM whatsapp_receipt_intakes i
-             WHERE i.id = $1 AND i.processed_at IS NULL AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
-               AND EXISTS (SELECT 1 FROM receipt_diagnostic_events e
-                           WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure')
-             LIMIT 1`,
-            [intakeId],
-        );
+        const res = await this.db.query(`SELECT 1 FROM whatsapp_receipt_intakes
+            WHERE id=$1 AND processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL
+              AND (processing_lease_until IS NULL OR processing_lease_until < NOW())`, [intakeId]);
         return res.rows.length > 0;
     }
 
@@ -407,6 +407,7 @@ export class ReceiptReviewService {
 
         const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone, caption, received_at: receivedAt } = res.rows[0];
         const parsed = parseReceiptText(rawText || '');
+        const allocationDate=receiptAllocationDate(parsed.date);
         if (parsed.amount === undefined) {
             await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'no_amount_parsed' });
             return { applied: false, reason: 'no_amount_parsed' };
@@ -429,7 +430,7 @@ export class ReceiptReviewService {
         // como el de Carolina Vera (paga la suya + la de un dependiente) seguiría
         // fallando igual que la primera vez. Ver resolveMultiUserAllocation para el
         // orden de prioridad de las pistas de texto (caption o mensaje aparte).
-        let allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount);
+        let allocationResult = await this.allocation.buildAllocation(userId, groupId, parsed.amount,allocationDate);
         let candidateUserIds = [userId];
         let typeFilterByUser: Record<string, string[]> | undefined;
         let familyResidualDependentIds: string[] | undefined;
@@ -450,7 +451,7 @@ export class ReceiptReviewService {
             if (dependents.length > 0) {
                 const outcome = await resolveMultiUserAllocation(
                     this.allocation, userId, groupId, parsed.amount, dependents, contextText,
-                    match?.formalDependentUserIds || [], allocationResult,
+                    match?.formalDependentUserIds || [], allocationResult,allocationDate,
                 );
                 if (outcome.allocationResult.strategy === 'exact_match' && !outcome.allocationResult.ambiguousExactMatch) {
                     allocationResult = outcome.allocationResult;
@@ -476,6 +477,7 @@ export class ReceiptReviewService {
             destinationName: parsed.destinationName || undefined,
             destinationAccount: parsed.destinationAccount || undefined,
             receiptDate: parsed.date || undefined,
+            receivedAt,
             allocationResult,
         });
         await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', allocationResult, result);
