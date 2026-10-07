@@ -17,7 +17,7 @@ export class OcrService {
             return data.text || '';
         } catch (error) {
             this.logger.error(`OCR falló para ${imagePath}: ${error}`);
-            return '';
+            throw new Error('El servicio OCR no pudo procesar la imagen', { cause: error });
         }
     }
 

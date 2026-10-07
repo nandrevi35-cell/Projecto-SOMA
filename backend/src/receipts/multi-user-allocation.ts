@@ -73,6 +73,7 @@ export async function resolveMultiUserAllocation(
     contextText: string,
     formalDependentUserIds: string[] = [],
     ownAllocation?: AllocationResult,
+    now:Date=new Date(),
 ): Promise<MultiUserAllocationOutcome> {
     const hints = parsePaymentTextHints(contextText, senderUserId, dependents);
 
@@ -88,7 +89,7 @@ export async function resolveMultiUserAllocation(
         const sum = roundCents([...amountByOwner.values()].reduce((s, v) => s + v, 0));
         if (Math.abs(sum - roundCents(amount)) < 0.005) {
             const explicitHints = [...amountByOwner.entries()].map(([userId, hintAmount]) => ({ userId, amount: hintAmount }));
-            const explicitResult = await allocation.buildAllocationFromExplicitAmounts(explicitHints, groupId);
+            const explicitResult = await allocation.buildAllocationFromExplicitAmounts(explicitHints, groupId,now);
             if (explicitResult.strategy === 'exact_match') {
                 return { allocationResult: explicitResult, candidateUserIds: [...amountByOwner.keys()] };
             }
@@ -105,7 +106,7 @@ export async function resolveMultiUserAllocation(
         if (dependentIdsWithTypeHint.length > 0) {
             const candidateUserIds = [senderUserId, ...dependentIdsWithTypeHint];
             const typeResult = await allocation.buildAllocationForCandidates(
-                candidateUserIds, groupId, amount, new Date(), undefined, typeFilterByUser,
+                candidateUserIds, groupId, amount, now, undefined, typeFilterByUser,
             );
             if (typeResult.strategy === 'exact_match') {
                 return { allocationResult: typeResult, candidateUserIds, typeFilterByUser };
@@ -120,7 +121,7 @@ export async function resolveMultiUserAllocation(
     if (mentioned.length === 0) {
         if (formalDependentUserIds.length > 0) {
             const familyResidual = await buildFamilyResidualAllocation(
-                allocation, senderUserId, formalDependentUserIds, groupId, amount,
+                allocation, senderUserId, formalDependentUserIds, groupId, amount,now,
             );
             if (familyResidual.strategy === 'exact_match') {
                 return {
@@ -133,12 +134,12 @@ export async function resolveMultiUserAllocation(
         // Si el excedente no encaja de forma única, o solo comparten teléfono,
         // NO escoger otra combinación que sacrifique cargos vigentes del líder.
         return {
-            allocationResult: ownAllocation ?? await allocation.buildAllocation(senderUserId, groupId, amount),
+            allocationResult: ownAllocation ?? await allocation.buildAllocation(senderUserId, groupId, amount,now),
             candidateUserIds: [senderUserId],
         };
     }
     const dependentUserIds = (mentioned.length > 0 ? mentioned : dependents).map((d) => d.userId);
     const candidateUserIds = [senderUserId, ...dependentUserIds];
-    const fallbackResult = await allocation.buildAllocationForCandidates(candidateUserIds, groupId, amount);
+    const fallbackResult = await allocation.buildAllocationForCandidates(candidateUserIds, groupId, amount,now);
     return { allocationResult: fallbackResult, candidateUserIds };
 }

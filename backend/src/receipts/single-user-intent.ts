@@ -16,6 +16,7 @@ export async function resolveOwnTypeHint(
   groupId: string,
   amount: number,
   contextText: string,
+  now:Date=new Date(),
 ): Promise<OwnIntentAllocation | null> {
   const ownHints = parsePaymentTextHints(contextText, userId, []).filter(
     (hint) => hint.ownerUserId === userId && hint.chargeTypes.length > 0,
@@ -31,7 +32,7 @@ export async function resolveOwnTypeHint(
     [userId],
     groupId,
     amount,
-    new Date(),
+    now,
     undefined,
     typeFilterByUser,
   );

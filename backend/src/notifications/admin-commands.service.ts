@@ -70,7 +70,7 @@ export class AdminCommandsService {
                 `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                 [success ? 'sent' : 'failed', error || null, logId],
             );
-        }, { priority: 'high' });
+        }, { priority: 'high' , logIds: [logId]});
     }
 
     // "Pendientes": todo lo que quedó sin pagar del PERÍODO ACTUAL (mes calendario en
@@ -84,11 +84,12 @@ export class AdminCommandsService {
         const periodKey = `${ec.y}-${String(ec.m + 1).padStart(2, '0')}`;
 
         const res = await this.db.query(
-            `SELECT c.rules_config, c.user_id, c.type, c.status, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.interest_waived,
+            `SELECT c.rules_config, c.user_id, c.type, c.status, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.fine_exempt,c.interest_waived, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate,
                     u.first_name, u.second_name, g.id AS group_id, g.name AS group_name, g.modules_config
              FROM charges c
              JOIN users u ON u.id = c.user_id
              JOIN savings_groups g ON g.id = c.group_id
+             LEFT JOIN loans l ON l.id = c.loan_id
              WHERE c.period = $1 AND c.status IN ('pending', 'partial')
              ORDER BY g.name, u.first_name`,
             [periodKey],
@@ -100,15 +101,11 @@ export class AdminCommandsService {
         for (const row of res.rows) {
             const remainingBase = roundCents(Number(row.amount) - (Number(row.paid_amount || 0) - Number(row.fine_amount || 0)));
             let fine = 0;
-            // Simplificación deliberada para este resumen: computeFineBase sin el préstamo
-            // asociado cae a remainingBase para loan_payment legado (en vez del interés
-            // teórico) -- aceptable acá porque es un total informativo, no el monto exacto
-            // a cobrar (ese siempre sale de charges.service.ts al registrar el pago real).
-            if (!row.interest_waived && checkOverdue({ type: row.type, status: row.status, due_date: row.due_date }, now)) {
+            if (!row.interest_waived && checkOverdue({ type: row.type, status: row.status, due_date: row.due_date,fine_exempt:row.fine_exempt }, now)) {
                 const days = calculateDaysOverdue(new Date(row.due_date), now);
                 const fineConfig = getFineConfig(row.type, row.rules_config ?? row.modules_config ?? {});
-                const fineBase = computeFineBase(row, null);
-                fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
+                const fineBase = computeFineBase(row, row.loan_amount == null ? null : { amount: row.loan_amount, interest_rate: row.loan_interest_rate });
+                fine = Math.max(0, roundCents(calculateFineFromDays(fineBase, days, fineConfig) - Number(row.fine_amount || 0)));
             }
             const owed = roundCents(remainingBase + fine);
             if (owed <= 0) continue;

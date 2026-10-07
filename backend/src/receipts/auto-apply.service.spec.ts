@@ -1,12 +1,13 @@
 import { ConflictException } from '@nestjs/common';
 import { AutoApplyService, matchesDestinationAccount } from './auto-apply.service';
 
-function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string; linkedUserIds: string[]; configRows: any[]; destinationAccount: string }> = {}) {
-    const query = jest.fn().mockImplementation((sql: string) => {
+function makeClient(overrides: Partial<{ memberRows: any[]; dailyCount: number; duplicateAlreadyAlerted: boolean; duplicateVoucherId: string; linkedUserIds: string[]; configRows: any[]; destinationAccount: string }> = {}) {
+    const query = jest.fn().mockImplementation((sql: string, params?: any[]) => {
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
         if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
-        if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { receipts: { destinationAccount: overrides.destinationAccount ?? '' } } }] });
+        if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { receipts: { destinationAccount: overrides.destinationAccount ?? '1234560824' } } }] });
         if (sql.includes('FROM auto_payment_config')) return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
+        if (sql.includes('family_head_id, status')) return Promise.resolve({rows:overrides.memberRows??(params?.[1]||[]).map((user_id:string)=>({user_id,status:'active',family_head_id:user_id==='user-1'?null:'user-1'}))});
         if (sql.includes('FROM group_members')) return Promise.resolve({ rows: (overrides.linkedUserIds ?? []).map((user_id) => ({ user_id })) });
         if (sql.includes('FROM vouchers') && sql.includes('transaction_id')) return Promise.resolve({ rows: overrides.duplicateVoucherId ? [{ id: overrides.duplicateVoucherId }] : [] });
         if (sql.includes('count(*)::int AS n FROM vouchers')) return Promise.resolve({ rows: [{ n: overrides.dailyCount ?? 0 }] });
@@ -18,10 +19,11 @@ function makeClient(overrides: Partial<{ dailyCount: number; duplicateAlreadyAle
     return { query, release: jest.fn() };
 }
 
-function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; alreadyAlertedToday: boolean; duplicateVoucherId: string }> = {}) {
+function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; pendingPhone: string; alreadyAlertedToday: boolean; duplicateVoucherId: string }> = {}) {
     const client = overrides.client ?? makeClient();
     return {
         query: jest.fn().mockImplementation((sql: string) => {
+            if (sql.includes('SELECT phone FROM whatsapp_receipt_intakes')) return Promise.resolve({rows:overrides.pendingPhone?[{phone:overrides.pendingPhone}]:[]});
             if (sql.includes('FROM auto_payment_config')) {
                 return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
             }
@@ -104,6 +106,7 @@ function baseInput(overrides: any = {}) {
         amount: 20,
         transactionId: '40000001',
         bankName: 'Banco Pichincha',
+        destinationAccount: '****0824',
         receiptDate: TODAY,
         allocationResult: {
             allocations: [{ chargeId: 'charge-1', amount: 20, fine: 0 }],
@@ -556,8 +559,8 @@ describe('AutoApplyService.tryApply', () => {
 
             expect(groups.getGroupAdminPhones).toHaveBeenCalledWith('group-1');
             expect(notificationQueue.enqueue).toHaveBeenCalledTimes(2);
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Nixon'), expect.any(Function), { priority: 'high' });
-            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0997654321', expect.stringContaining('Nixon'), expect.any(Function), { priority: 'high' });
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Nixon'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('0997654321', expect.stringContaining('Nixon'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
         });
 
         it('no alerta a nadie cuando la autonomía está apagada a propósito (auto_apply_disabled)', async () => {
@@ -596,4 +599,14 @@ describe('cuenta receptora', () => {
     it.each(['****123', 'otro10824', '1232208010824', ''])('no interpreta como coincidencia una extracción insegura: %s', (account) => {
         expect(matchesDestinationAccount(account, '2208010824')).toBe(false);
     });
+});
+
+it('acknowledges an inconsistent bank date for review without registering or confirming a payment', async()=>{
+    const charges=makeCharges(),queue=makeNotificationQueue();
+    const service=new AutoApplyService(makeDb({pendingPhone:'593999999999'}),makeAllocation(),charges,makeGroups(),queue);
+    const result=await service.tryApply(baseInput({receiptDate:'2026-10-05',receivedAt:'2026-10-03T13:06:04Z'}));
+    await flushMicrotasks();
+    expect(result).toEqual({applied:false,reason:'date_out_of_range'});
+    expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+    expect(queue.enqueue).toHaveBeenCalledWith('593999999999',expect.stringContaining('Todavía no está registrado'),expect.any(Function),expect.objectContaining({logIds:['log-1']}));
 });

@@ -149,7 +149,7 @@ describe('ReceiptReviewService', () => {
 
             const result = await service.getPendingForMember('group-1', 'user-1');
 
-            expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20.5);
+            expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20.5, expect.any(Date));
             expect(result).toHaveLength(1);
             expect(result[0]).toMatchObject({
                 intakeId: 'intake-1',
@@ -251,11 +251,11 @@ describe('ReceiptReviewService', () => {
         ]);
     });
 
-    it('permite reintentar OCR solo cuando hay un evento de fallo y el intake sigue abierto', async () => {
+    it('permite reprocesar un intake abierto aunque el fallo haya ocurrido antes de guardar una decisión', async () => {
         const db = makeDb([{ '?column?': 1 }]);
         const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
         expect(await service.canRetryOcrFailure('intake-1')).toBe(true);
-        expect(db.query).toHaveBeenCalledWith(expect.stringContaining("reason_code = 'ocr_service_failure'"), ['intake-1']);
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining("voucher_id IS NULL AND dismissed_at IS NULL"), ['intake-1']);
     });
 
     describe('retryAutoApply', () => {
@@ -279,7 +279,7 @@ describe('ReceiptReviewService', () => {
 
             const result = await service.retryAutoApply('intake-1');
 
-            expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 80);
+            expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 80, expect.any(Date));
             expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({
                 intakeId: 'intake-1',
                 userId: 'user-1',
@@ -411,7 +411,7 @@ describe('ReceiptReviewService', () => {
 
             await service.retryAutoApply('intake-1');
 
-            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41, expect.any(Date));
         });
 
         it('si no hay caption pero llegó un mensaje de texto suelto correlacionado (ver getContextText), también lo usa', async () => {
@@ -452,7 +452,7 @@ describe('ReceiptReviewService', () => {
 
             await service.retryAutoApply('intake-1');
 
-            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41);
+            expect(allocation.buildAllocationForCandidates).toHaveBeenCalledWith(['carolina', 'ismael'], 'group-1', 41, expect.any(Date));
         });
     });
 });

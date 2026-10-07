@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
@@ -103,7 +104,7 @@ export interface AutomationConfig {
 }
 
 @Injectable()
-export class NotificationAutomationService {
+export class NotificationAutomationService implements OnApplicationBootstrap {
     private readonly logger = new Logger(NotificationAutomationService.name);
 
     constructor(
@@ -127,17 +128,45 @@ export class NotificationAutomationService {
         return { year: get('year'), month0: get('month') - 1, day: get('day') };
     }
 
-    @Cron('0 9 * * *', { name: 'notifications-daily-automation', timeZone: 'America/Guayaquil' })
-    async handleDailyCron() {
-        this.logger.log('Running daily notification automation check...');
-        const res = await this.db.query(`SELECT * FROM notification_automation_config WHERE enabled = true`);
-        for (const config of res.rows as AutomationConfig[]) {
-            try {
-                await this.evaluateGroup(config.group_id, config);
-            } catch (err) {
-                this.logger.error(`Automation failed for group ${config.group_id}:`, err);
+    async onApplicationBootstrap(): Promise<void> {
+        await this.catchUpScheduledNotifications();
+    }
+
+    @Cron('*/5 * * * *', { name:'notification-schedule-catch-up',timeZone:'America/Guayaquil' })
+    async catchUpScheduledNotifications(): Promise<void> {
+        const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
+        // Recover today's schedule after downtime or leaving simulation; avoid night sends.
+        if (hour<9 || hour>=20) return;
+        await this.runScheduled('catch_up');
+        await this.handleWeeklySuspendedDebtReminder();
+    }
+
+    @Cron('0 9 * * *', { name:'notifications-daily-automation',timeZone:'America/Guayaquil' })
+    async handleDailyCron() { await this.runScheduled('scheduled'); }
+
+    private async runScheduled(origin:string):Promise<void> {
+        try {
+            const res=await this.db.query(`SELECT * FROM notification_automation_config WHERE enabled=true`);
+            for (const config of res.rows as AutomationConfig[]) {
+                const job=await this.db.query(`INSERT INTO notification_automation_runs(group_id,run_day,origin,state,lease_until)
+                    VALUES ($1,(NOW() AT TIME ZONE 'America/Guayaquil')::date,$2,'running',NOW()+INTERVAL '5 minutes')
+                    ON CONFLICT(group_id,run_day,kind) DO UPDATE SET state='running',origin=EXCLUDED.origin,lease_until=EXCLUDED.lease_until
+                    WHERE notification_automation_runs.state IN ('failed','simulated') OR
+                      (notification_automation_runs.state='running' AND notification_automation_runs.lease_until<NOW()) RETURNING group_id`, [config.group_id,origin]);
+                if (!job.rows.length) continue;
+                try {
+                    const result=await this.evaluateGroup(config.group_id,config);
+                    await this.db.query(`UPDATE notification_automation_runs SET state=$2,evaluated=$3,queued=$4,
+                        completed_at=NOW(),lease_until=NULL,error=NULL WHERE group_id=$1 AND kind='daily'
+                        AND run_day=(NOW() AT TIME ZONE 'America/Guayaquil')::date`,
+                        [config.group_id,config.dry_run?'simulated':'completed',result.evaluated,result.sent]);
+                } catch (cause) {
+                    await this.db.query(`UPDATE notification_automation_runs SET state='failed',error=$2,lease_until=NULL
+                        WHERE group_id=$1 AND kind='daily' AND run_day=(NOW() AT TIME ZONE 'America/Guayaquil')::date`,
+                        [config.group_id,cause instanceof Error?cause.message:'Error de automatización']);
+                }
             }
-        }
+        } catch (cause) { this.logger.error('Falló la evaluación de avisos programados',cause); }
     }
 
     // Lunes-a-lunes en hora de Ecuador, como instante UTC -- mismo patrón que dayStart/
@@ -216,7 +245,7 @@ export class NotificationAutomationService {
         for (const c of candidates) {
             const alreadySent = await this.db.query(
                 `SELECT 1 FROM notification_logs
-                 WHERE user_id = $1 AND category = 'payment_reminder' AND subtype = 'suspended_capital_weekly' AND group_id = $4
+                 WHERE user_id = $1 AND category = 'payment_reminder' AND subtype = 'suspended_capital_weekly' AND status IN ('queued', 'sent') AND group_id = $4
                    AND created_at >= $2 AND created_at < $3
                  LIMIT 1`,
                 [c.userId, weekStart, weekEnd, c.groupId],
@@ -234,9 +263,10 @@ export class NotificationAutomationService {
             });
 
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status)
-                 VALUES ($1, $2, $3, $4, 'payment_reminder', 'suspended_capital_weekly', $5, 'queued') RETURNING id`,
-                [c.groupId, c.userId, c.firstName, c.phone, message],
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
+                 VALUES ($1, $2, $3, $4, 'payment_reminder', 'suspended_capital_weekly', $5, 'queued', $6)
+                 ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+                [c.groupId, c.userId, c.firstName, c.phone, message, `weekly:${c.groupId}:${c.userId}:${weekStart.toISOString()}`],
             );
             const logId = logRes.rows[0].id;
 
@@ -245,7 +275,7 @@ export class NotificationAutomationService {
                     `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                     [success ? 'sent' : 'failed', error || null, logId],
                 );
-            });
+            }, { logIds: [logId] });
             sent++;
         }
 
@@ -326,7 +356,23 @@ export class NotificationAutomationService {
     }
 
     private async evaluateGroup(groupId: string, config: AutomationConfig, force = false, userIds?: string[], ignoreDedup = false) {
-        const { evaluated, currentMonthKey, messages, fineSummary, groupName } = await this.resolveMessages(groupId, config, force, userIds, ignoreDedup);
+        const client=await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`notification-group:${groupId}`]);
+            const result=await this.evaluateGroupLocked(groupId,config,force,userIds,ignoreDedup,client);
+            await client.query('COMMIT');
+            void this.queue.recoverPending();
+            if (result.fineSummary && result.groupName) await this.sendFineSummaryToAdmin(groupId,result.groupName,result.fineSummary);
+            const {fineSummary:_summary,groupName:_name,...response}=result as any;
+            return response;
+        } catch (cause) { await client.query('ROLLBACK'); throw cause; }
+        finally { client.release(); }
+    }
+
+    private async evaluateGroupLocked(groupId: string, config: AutomationConfig, force = false, userIds?: string[], ignoreDedup = false, client?:PoolClient) {
+        const runner=client||this.db;
+        const { evaluated, currentMonthKey, messages, fineSummary, groupName } = await this.resolveMessages(groupId, config, force, userIds, ignoreDedup,runner);
 
         if (config.dry_run) return { evaluated, sent: 0, preview: messages.map(m => m.message) };
 
@@ -334,7 +380,7 @@ export class NotificationAutomationService {
         for (const m of messages) {
             const logIds: string[] = [];
             for (const contributor of m.contributors) {
-                const logRes = await this.db.query(
+                const logRes = await runner.query(
                     `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, period, message, status, notice_kind)
                      VALUES ($1, $2, $3, $4, 'consolidated', $5, $6, 'queued', $7) RETURNING id`,
                     [groupId, contributor.debtorUserId, contributor.debtorFirstName, m.phone, currentMonthKey, m.message, contributor.noticeKind]
@@ -342,21 +388,22 @@ export class NotificationAutomationService {
                 logIds.push(logRes.rows[0].id);
             }
 
-            this.queue.enqueue(m.phone, m.message, async (success, error) => {
+            const persisted = await this.queue.enqueue(m.phone, m.message, async (success, error) => {
                 for (const logId of logIds) {
                     await this.db.query(
                         `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                         [success ? 'sent' : 'failed', error || null, logId]
                     );
                 }
-            });
+            }, { logIds: logIds,client,deferDispatch:true });
+            if (!persisted) throw new Error('No se pudo guardar el aviso familiar');
             sent += m.contributors.length;
         }
 
-        await this.sendFineSummaryToAdmin(groupId, groupName, fineSummary);
+
 
         this.logger.log(`Automation evaluated group ${groupId}: ${evaluated} members with debt, ${sent} notifications queued.`);
-        return { evaluated, sent };
+        return { evaluated, sent, fineSummary,groupName };
     }
 
     // Un único WhatsApp al admin (ADMIN_WHATSAPP_PHONE) el día que se generan multas
@@ -401,7 +448,7 @@ export class NotificationAutomationService {
                 `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                 [success ? 'sent' : 'failed', error || null, logId],
             );
-        }, { priority: 'high' });
+        }, { priority: 'high' , logIds: [logId]});
     }
 
     /**
@@ -410,7 +457,8 @@ export class NotificationAutomationService {
      * destinatario -- SIN tocar la base de datos ni la cola de envío. Reutilizado tanto por
      * el envío real (`evaluateGroup`) como por la vista previa (`previewGroup`).
      */
-    private async resolveMessages(groupId: string, config: AutomationConfig, force = false, userIds?: string[], ignoreDedup = false) {
+    private async resolveMessages(groupId: string, config: AutomationConfig, force = false, userIds?: string[], ignoreDedup = false,
+        runner:Pick<DatabaseService,'query'>=this.db) {
         // Hora REAL de Ecuador, nunca el reloj simulado: así al simular fechas para otras
         // pruebas no se disparan envíos de WhatsApp sin querer.
         const currentTime = new Date();
@@ -426,20 +474,20 @@ export class NotificationAutomationService {
         // El bloque de recordatorio de pago sale en cualquiera de los días fijos elegidos.
         const includePaymentBlock = force || anchors.includes(dayOfMonth);
 
-        const groupRes = await this.db.query(`SELECT name, modules_config FROM savings_groups WHERE id = $1`, [groupId]);
+        const groupRes = await runner.query(`SELECT name, modules_config FROM savings_groups WHERE id = $1`, [groupId]);
         if (groupRes.rows.length === 0) return { evaluated: 0, currentMonthKey, messages: [] as ResolvedMessage[], fineSummary: [] as FineSummaryEntry[], groupName: '' };
         const groupConfig = groupRes.rows[0].modules_config || {};
         const groupName: string = groupRes.rows[0].name || '';
 
-        const chargesRes = await this.db.query(
+        const chargesRes = await runner.query(
             `SELECT c.rules_config, c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
-                    c.interest_waived,
+                    c.fine_exempt, c.interest_waived,
                     u.first_name, u.telefono,
                     l.amount as loan_amount, l.interest_rate as loan_interest_rate
              FROM charges c
              JOIN users u ON u.id = c.user_id
              LEFT JOIN loans l ON l.id = c.loan_id
-             WHERE c.group_id = $1 AND c.status != 'paid' AND c.period <= $2`,
+             WHERE c.group_id = $1 AND c.status IN ('pending', 'partial') AND c.period <= $2`,
             [groupId, currentMonthKey]
         );
 
@@ -459,14 +507,14 @@ export class NotificationAutomationService {
         // freezeFineCharge en charges.service.ts): ya no acumula más multa
         // (checkOverdue devuelve false para type='fine') pero sigue siendo
         // deuda real que debe aparecer en los recordatorios de pago.
-        const isNotifiableType = (t: string) => t === 'fee' || t === 'loan_payment' || t === 'loan_capital' || t === 'loan_interest' || t === 'fine';
+        const isNotifiableType = (t: string) => t === 'agasajo' || t === 'adminFee' || t === 'admin_fee' || t === 'fee' || t === 'loan_payment' || t === 'loan_capital' || t === 'loan_interest' || t === 'fine';
 
         const userIdFilter = userIds && userIds.length > 0 ? new Set(userIds) : null;
 
         // Info de cada socio del grupo (teléfono, jefe de familia y modo de notificación) en
         // una sola consulta -- se necesita tanto para el dueño de la deuda como para su
         // eventual jefe de familia (que puede no tener cargos propios este mes).
-        const membersRes = await this.db.query(
+        const membersRes = await runner.query(
             `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode, gm.status
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              WHERE gm.group_id = $1`,
@@ -484,7 +532,7 @@ export class NotificationAutomationService {
                 familyHeadId: row.family_head_id,
                 mode: row.notification_mode || 'own',
             });
-            if (row.status === 'suspended') suspendedIds.add(row.user_id);
+            if (row.status !== 'active') suspendedIds.add(row.user_id);
         }
 
         interface Candidate { userId: string; firstName: string; items: DebtLine[]; noticeKind: string; }
@@ -508,7 +556,7 @@ export class NotificationAutomationService {
                     dueShort: c.due_date ? formatDueShort(c.due_date) : undefined,
                 };
 
-                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date };
+                const chargeLike: ChargeLike = { type: c.type, status: c.status, due_date: c.due_date, fine_exempt:c.fine_exempt,interest_waived:c.interest_waived };
                 if (!checkOverdue(chargeLike, currentTime)) {
                     (isNotifiableType(c.type) ? paymentItems : infoItems).push(line);
                     continue;
@@ -518,7 +566,7 @@ export class NotificationAutomationService {
                 const base = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
                 const days = calculateDaysOverdue(new Date(c.due_date), currentTime);
                 const fineConfig = getFineConfig(c.type, c.rules_config ?? groupConfig);
-                const fine = calculateFineFromDays(base, days, fineConfig);
+                const fine = c.interest_waived ? 0 : Math.max(0, calculateFineFromDays(base, days, fineConfig) - Number(c.fine_amount || 0));
 
                 if (fine <= 0) {
                     (isNotifiableType(c.type) ? paymentItems : infoItems).push(line);
@@ -549,8 +597,8 @@ export class NotificationAutomationService {
             if (!ignoreDedup) {
                 const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
                 const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-                const dupRes = await this.db.query(
-                    `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND created_at >= $3 AND created_at < $4 LIMIT 1`,
+                const dupRes = await runner.query(
+                    `SELECT 1 FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND status IN ('queued', 'sent') AND created_at >= $3 AND created_at < $4 LIMIT 1`,
                     [groupId, userId, dayStart, dayEnd]
                 );
                 if (dupRes.rows.length > 0) continue;
@@ -622,7 +670,7 @@ export class NotificationAutomationService {
             //
             // El reenvío manual no borra registros. La variante cuenta todo el historial
             // del mes, de modo que la vista previa coincida con el envío real.
-            const priorRes = await this.db.query(
+            const priorRes = await runner.query(
                 `SELECT count(*)::int AS n FROM notification_logs WHERE group_id = $1 AND user_id = $2 AND category = 'consolidated' AND period = $3`,
                 [groupId, recipientUserId, currentMonthKey],
             );

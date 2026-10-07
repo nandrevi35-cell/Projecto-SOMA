@@ -119,9 +119,9 @@ describe('PhoneResolutionService.findByPhone', () => {
 
         const result = await service.findByPhone('593999999999');
 
-        expect(result).toHaveLength(1);
-        expect(result[0].userId).toBe('ana'); // 'ana' < 'zoe' alfabéticamente, elección determinística
-        expect(result[0].dependentUserIds).toEqual(['zoe']);
+        expect(result).toHaveLength(2);
+        expect(result.map(row=>row.userId).sort()).toEqual(['ana','zoe']);
+        expect(result.every(row=>row.dependentUserIds.length===0)).toBe(true);
     });
 
     it('devuelve múltiples matches si el mismo teléfono pertenece a más de un grupo (caso ambiguo)', async () => {

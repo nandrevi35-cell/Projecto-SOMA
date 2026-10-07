@@ -1,374 +1,466 @@
-import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnApplicationShutdown,
+} from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import type { PoolClient } from 'pg';
+import { randomUUID } from 'crypto';
 import { WhatsAppService } from '../whatsapp.service';
 import { DatabaseService } from '../database.service';
 
 export interface EnqueueOptions {
-    // 'high' salta al frente de la cola en vez de ir al final -- para mensajes que
-    // responden a algo que el usuario acaba de hacer (estado de comprobante), que no
-    // deberían quedar atrás de un envío masivo de recordatorios ya encolado.
-    priority?: 'high' | 'normal';
-    // Delay "de tipeo" ya calculado (ej. HumanizationService.getResponse) -- si se
-    // pasa, reemplaza el rango aleatorio general de la cola para ESTE mensaje puntual.
-    delaySeconds?: number;
+  priority?: 'high' | 'normal';
+  delaySeconds?: number;
+  logIds?: string[];
+  reconcileSince?: Date;
+  client?: PoolClient;
+  deferDispatch?: boolean;
+}
+type Media = {
+  content: Buffer;
+  mimeType: 'image/jpeg' | 'image/png' | 'application/pdf';
+  fileName: string;
+};
+type Callback = (success: boolean, error?: string) => Promise<void> | void;
+interface Message {
+  id: string;
+  phone: string;
+  text: string;
+  priority: 'high' | 'normal';
+  delaySeconds?: number;
+  media?: Media;
+  onResult: Callback;
+  shouldSend?: () => Promise<boolean>;
 }
 
-interface QueuedMessage {
-    phone: string;
-    text: string;
-    onResult: (success: boolean, error?: string) => Promise<void> | void;
-    delaySeconds?: number;
-    enqueuedAt: number;
-    priority: 'high' | 'normal';
-    media?: { content: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'application/pdf'; fileName: string };
-    shouldSend?: () => Promise<boolean>;
-}
-
-// Si un mensaje de alta prioridad tarda más de esto entre que se encola y que
-// efectivamente se envía, se loggea para poder ajustar (ver Fase 8F) -- no bloquea ni
-// altera el envío, es solo visibilidad.
-const HIGH_PRIORITY_LATENCY_WARN_MS = 3 * 60 * 1000;
-
+/** PostgreSQL is the delivery queue; memory only holds the next jobs to dispatch. */
 @Injectable()
-export class NotificationQueueService implements OnApplicationBootstrap, OnApplicationShutdown {
-    private readonly logger = new Logger(NotificationQueueService.name);
-    private queue: QueuedMessage[] = [];
-    private isProcessing = false;
-    private shuttingDown = false;
-    // Promesa del envío+callback actualmente en curso (no de toda la cola) -- en un
-    // apagado ordenado solo hace falta esperar a que ESTE termine (segundos), no
-    // drenar el resto de la cola (podría tardar minutos); lo que quede sin procesar
-    // sigue en 'queued' y se reconcilia solo al reiniciar (ver reconcileStuckMessages).
-    private currentSendPromise: Promise<void> | null = null;
-    private startupReconciliationTimer: NodeJS.Timeout | null = null;
-    private readonly reconciledAtStartup = new Set<string>();
+export class NotificationQueueService
+  implements OnApplicationBootstrap, OnApplicationShutdown
+{
+  private readonly logger = new Logger(NotificationQueueService.name);
+  private queue: Message[] = [];
+  private scheduled = new Set<string>();
+  private isProcessing = false;
+  private shuttingDown = false;
+  private currentSendPromise: Promise<void> | null = null;
+  private recovering = false;
+  private sentToday = 0;
+  private dayKey = '';
+  private processedSinceBreak = 0;
+  private consecutiveFailures = 0;
+  private pausedUntil = 0;
 
-    // ── Parámetros de ritmo "balanceado" (anti-baneo) ──
-    private readonly MIN_DELAY_S = 20;              // pausa mínima entre mensajes
-    private readonly MAX_DELAY_S = 90;              // pausa máxima entre mensajes
-    private readonly DAILY_CAP = 100;               // tope de envíos por día (techo de seguridad)
-    private readonly MAX_CONSEC_FAILURES = 5;       // cortacircuitos: fallos seguidos antes de pausar
-    private readonly PAUSE_MS = 10 * 60 * 1000;     // pausa del cortacircuitos (10 min)
-    private readonly BREAK_EVERY = 12;              // cada ~N mensajes, una pausa larga tipo "descanso"
+  constructor(
+    private whatsapp: WhatsAppService,
+    private db: DatabaseService,
+  ) {}
 
-    // Estado del ritmo
-    private sentToday = 0;
-    private dayKey = '';
-    private consecutiveFailures = 0;
-    private pausedUntil = 0;
-    private processedSinceBreak = 0;
+  async onApplicationBootstrap(): Promise<void> {
+    await this.recoverPending();
+  }
+  async onApplicationShutdown(): Promise<void> {
+    this.shuttingDown = true;
+    if (this.currentSendPromise) await this.currentSendPromise;
+  }
 
-    constructor(private whatsapp: WhatsAppService, private db: DatabaseService) { }
+  enqueue(
+    phone: string,
+    text: string,
+    onResult: Callback,
+    options: EnqueueOptions = {},
+  ): Promise<boolean> {
+    return this.persist(phone, text, onResult, options);
+  }
+  enqueueMedia(
+    phone: string,
+    text: string,
+    media: Media,
+    onResult: Callback,
+    options: EnqueueOptions & { shouldSend?: () => Promise<boolean> } = {},
+  ): Promise<boolean> {
+    return this.persist(
+      phone,
+      text,
+      onResult,
+      options,
+      media,
+      options.shouldSend,
+    );
+  }
 
-    // Caso real en producción: un reinicio del backend a mitad de un envío dejó
-    // notification_logs en 'queued' para siempre aunque Evolution API ya había
-    // entregado el mensaje (el mensaje SÍ llegó, solo la escritura a la base quedó
-    // cortada). Al arrancar, para cada fila atascada se consulta el historial real de
-    // WhatsApp: si ya se entregó, se reconcilia sin reenviar; si no, se reencola de
-    // verdad -- nunca se asume nada a ciegas.
-    async onApplicationBootstrap(): Promise<void> {
-        const startedAt = new Date();
-        await this.restoreDailyCount().catch((err) => {
-            this.logger.error('No se pudo restaurar el contador diario de WhatsApp', err);
-        });
-        this.reconcileStuckMessages(startedAt).catch((err) => {
-            this.logger.error('Fallo al reconciliar notificaciones atascadas al arrancar', err);
-        });
-        // Incluye avisos creados poco antes de un reinicio, una vez que ya no pueden
-        // pertenecer a la cola viva del proceso anterior. Excluye los creados aquí.
-        this.startupReconciliationTimer = setTimeout(() => {
-            this.reconcileStuckMessages(startedAt).catch((err) =>
-                this.logger.error('Fallo al reconciliar avisos recientes tras el arranque', err));
-            this.startupReconciliationTimer = null;
-        }, 3 * 60 * 1000);
-        this.startupReconciliationTimer.unref();
-    }
-
-    private async restoreDailyCount(): Promise<void> {
-        const today = this.ecuadorDayKey();
-        const result = await this.db.query(
-            `SELECT COUNT(*)::int AS count FROM notification_logs
-             WHERE status = 'sent'
-               AND (sent_at AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil')::date = $1::date`,
-            [today],
+  private async persist(
+    phone: string,
+    text: string,
+    onResult: Callback,
+    options: EnqueueOptions,
+    media?: Media,
+    shouldSend?: () => Promise<boolean>,
+  ): Promise<boolean> {
+    try {
+      const runner = options.client || this.db;
+      const logIds = options.logIds || [];
+      const sourceKey = logIds.length
+        ? `log:${[...logIds].sort()[0]}`
+        : `message:${randomUUID()}`;
+      const result = await runner.query(
+        `WITH delivery AS (
+        INSERT INTO notification_deliveries(source_key,phone,message,media,priority,created_at,attempts)
+        VALUES ($1,$2,$3,$4,$5,COALESCE($7::timestamptz,NOW()),CASE WHEN $7::timestamptz IS NULL THEN 0 ELSE 1 END) ON CONFLICT (source_key) DO UPDATE SET source_key=EXCLUDED.source_key RETURNING *
+      ), linked AS (
+        UPDATE notification_logs SET delivery_id=delivery.id FROM delivery WHERE notification_logs.id=ANY($6::uuid[]) RETURNING notification_logs.id
+      ) SELECT * FROM delivery`,
+        [
+          sourceKey,
+          phone,
+          text,
+          media
+            ? JSON.stringify({
+                content: media.content.toString('base64'),
+                mimeType: media.mimeType,
+                fileName: media.fileName,
+              })
+            : null,
+          options.priority || 'normal',
+          logIds,
+          options.reconcileSince || null,
+        ],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error('No se pudo guardar la entrega');
+      if (!logIds.length)
+        await runner.query(
+          `INSERT INTO notification_logs(phone,category,message,status,delivery_id)
+        VALUES ($1,'custom',$2,'queued',$3)`,
+          [phone, text, row.id],
         );
-        this.dayKey = today;
-        this.sentToday = Number(result.rows[0]?.count) || 0;
+      if (!options.deferDispatch && ['queued', 'retry'].includes(row.state))
+        this.schedule({
+          id: row.id,
+          phone: row.phone,
+          text: row.message,
+          onResult,
+          media,
+          shouldSend,
+          priority: options.priority || 'normal',
+          delaySeconds: options.delaySeconds,
+        });
+      return true;
+    } catch (cause) {
+      // Existing notification_logs remain visible and the periodic recovery links them.
+      this.logger.error('No se pudo persistir una entrega de WhatsApp', cause);
+      return false;
     }
+  }
 
-    async onApplicationShutdown(signal?: string): Promise<void> {
-        this.shuttingDown = true;
-        if (this.startupReconciliationTimer) clearTimeout(this.startupReconciliationTimer);
-        if (this.currentSendPromise) {
-            this.logger.warn(`Apagado ordenado (${signal || 'sin señal'}): esperando a que termine el envío en curso antes de salir...`);
-            await this.currentSendPromise;
+  private schedule(message: Message) {
+    if (this.shuttingDown || this.scheduled.has(message.id)) return;
+    this.scheduled.add(message.id);
+    // FIFO within each priority; do not reverse earlier receipt confirmations.
+    const position =
+      message.priority === 'high'
+        ? this.queue.findIndex((item) => item.priority === 'normal')
+        : -1;
+    if (position < 0) this.queue.push(message);
+    else this.queue.splice(position, 0, message);
+    if (!this.isProcessing) void this.processQueue();
+  }
+
+  @Cron('*/1 * * * *', { name: 'recover-whatsapp-deliveries' })
+  async recoverPending(): Promise<void> {
+    if (this.recovering || this.shuttingDown) return;
+    this.recovering = true;
+    try {
+      // Recover logs created before persistence (or by the previous application).
+      // Only consolidated contributor rows represent one physical family message.
+      const orphaned = await this.db
+        .query(`SELECT phone,message,closeout_payout_id,array_agg(id ORDER BY id) AS log_ids,min(created_at) AS first_created_at
+        FROM notification_logs WHERE status='queued' AND delivery_id IS NULL AND created_at < NOW()-INTERVAL '3 minutes'
+        GROUP BY phone,message,closeout_payout_id,
+          CASE WHEN category='consolidated' THEN coalesce(group_id::text,'') || ':' || created_at::date::text ELSE id::text END`);
+      for (const row of orphaned.rows) {
+        let media: Media | undefined;
+        if (row.closeout_payout_id) {
+          const proof = await this.db.query(
+            'SELECT content,mime_type,file_name FROM annual_closeout_payout_proofs WHERE payout_id=$1',
+            [row.closeout_payout_id],
+          );
+          if (!proof.rows.length) continue;
+          media = {
+            content: proof.rows[0].content,
+            mimeType: proof.rows[0].mime_type,
+            fileName: proof.rows[0].file_name,
+          };
         }
-    }
-
-    private async reconcileStuckMessages(before: Date): Promise<void> {
-        const stuck = await this.db.query(
-            `SELECT id, phone, message, created_at, closeout_payout_id FROM notification_logs
-             WHERE status = 'queued' AND created_at < NOW() - INTERVAL '2 minutes'
-               AND created_at < $1`,
-            [before],
+        await this.persist(
+          row.phone,
+          row.message,
+          async () => {},
+          {
+            priority: 'high',
+            logIds: row.log_ids,
+            reconcileSince: new Date(row.first_created_at),
+          },
+          media,
         );
-        if (stuck.rows.length === 0) return;
-
-        this.logger.warn(`${stuck.rows.length} notificación(es) quedaron en 'queued' (probable reinicio a mitad de envío) -- reconciliando contra el historial de WhatsApp.`);
-
-        for (const row of stuck.rows) {
-            if (this.reconciledAtStartup.has(row.id)) continue;
-            this.reconciledAtStartup.add(row.id);
-            const alreadyDelivered = await this.whatsapp.findRecentDeliveredMessage(
-                row.phone, row.message, new Date(row.created_at).getTime(),
-            );
-            if (alreadyDelivered) {
-                await this.db.query(
-                    `UPDATE notification_logs SET status = 'sent', sent_at = NOW() WHERE id = $1`,
-                    [row.id],
-                );
-                if (row.closeout_payout_id) {
-                    await this.db.query(
-                        `UPDATE annual_closeout_delivery_attempts SET status = 'sent', completed_at = NOW()
-                         WHERE id = (SELECT id FROM annual_closeout_delivery_attempts
-                                     WHERE payout_id = $1 ORDER BY created_at DESC LIMIT 1)`,
-                        [row.closeout_payout_id],
-                    );
-                }
-                await this.db.query(
-                    `UPDATE personal_reminder_deliveries SET status = 'sent', sent_at = COALESCE(sent_at, NOW())
-                     WHERE notification_log_id = $1`,
-                    [row.id],
-                );
-                this.logger.log(`Notificación ${row.id} ya se había entregado -- reconciliada sin reenviar.`);
-            } else {
-                this.logger.log(`Notificación ${row.id} nunca se entregó -- reencolando.`);
-                const onResult = async (success: boolean, error?: string) => {
-                    try {
-                        // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent'
-                        // -- Postgres deduce dos tipos distintos para el mismo parámetro
-                        // (varchar de la columna vs. text del literal) y tira "inconsistent
-                        // types deduced for parameter $1". El booleano `success` va aparte.
-                        await this.db.query(
-                            `UPDATE notification_logs
-                             SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
-                             WHERE id = $3`,
-                            [success ? 'sent' : 'failed', error || null, row.id, success],
-                        );
-                        if (row.closeout_payout_id) {
-                            await this.db.query(
-                                `UPDATE annual_closeout_delivery_attempts SET status = $1, error = $2, completed_at = NOW()
-                                 WHERE id = (SELECT id FROM annual_closeout_delivery_attempts
-                                             WHERE payout_id = $3 ORDER BY created_at DESC LIMIT 1)`,
-                                [success ? 'sent' : 'failed', error || null, row.closeout_payout_id],
-                            );
-                        }
-                        await this.db.query(
-                            `UPDATE personal_reminder_deliveries
-                             SET status = $1, sent_at = CASE WHEN $3 THEN COALESCE(sent_at, NOW()) ELSE sent_at END
-                             WHERE notification_log_id = $2`,
-                            [success ? 'sent' : 'failed', row.id, success],
-                        );
-                    } catch (err) {
-                        this.logger.error(`No se pudo actualizar notification_logs ${row.id} tras reintento`, err as Error);
-                    }
-                };
-                if (row.closeout_payout_id) {
-                    const proof = await this.db.query(
-                        `SELECT content, mime_type, file_name FROM annual_closeout_payout_proofs WHERE payout_id = $1`,
-                        [row.closeout_payout_id],
-                    );
-                    if (!proof.rows.length) {
-                        await onResult(false, 'Comprobante no disponible');
-                        continue;
-                    }
-                    this.enqueueMedia(row.phone, row.message, {
-                        content: proof.rows[0].content,
-                        mimeType: proof.rows[0].mime_type,
-                        fileName: proof.rows[0].file_name,
-                    }, onResult, {
-                        priority: 'high',
-                        shouldSend: async () => {
-                            const payout = await this.db.query(
-                                `SELECT 1 FROM annual_closeout_payouts WHERE id = $1 AND reversed_at IS NULL`,
-                                [row.closeout_payout_id],
-                            );
-                            return payout.rows.length > 0;
-                        },
-                    });
-                } else {
-                    this.enqueue(row.phone, row.message, onResult, { priority: 'high' });
-                }
-            }
-        }
+      }
+      await this.db
+        .query(`UPDATE notification_deliveries SET state='review',lease_until=NULL,error='Se agotaron los intentos; requiere revisión'
+        WHERE attempts>=5 AND state IN ('retry','processing') AND (lease_until IS NULL OR lease_until<NOW())`);
+      await this.db
+        .query(`UPDATE notification_logs n SET status='sent',sent_at=coalesce(n.sent_at,d.accepted_at)
+        FROM notification_deliveries d WHERE n.delivery_id=d.id AND n.status='queued' AND d.state IN ('accepted','delivered','read')`);
+      const result = await this.db.query(`SELECT * FROM notification_deliveries
+        WHERE state IN ('queued','retry','processing') AND next_attempt_at<=NOW()
+          AND (lease_until IS NULL OR lease_until<NOW()) AND attempts<5
+        ORDER BY CASE WHEN priority='high' THEN 0 ELSE 1 END,created_at LIMIT 100`);
+      for (const row of result.rows)
+        this.schedule({
+          id: row.id,
+          phone: row.phone,
+          text: row.message,
+          priority: row.priority,
+          media: row.media
+            ? {
+                ...row.media,
+                content: Buffer.from(row.media.content, 'base64'),
+              }
+            : undefined,
+          onResult: async () => {},
+          delaySeconds: row.priority === 'high' ? 5 : undefined,
+        });
+      await this.restoreDailyCount();
+    } catch (cause) {
+      this.logger.error('No se pudo recuperar la cola de WhatsApp', cause);
+    } finally {
+      this.recovering = false;
     }
+  }
 
-    /**
-     * Encola un mensaje. Se procesan de uno en uno con pausas aleatorias, simulación de
-     * "escribiendo", validación del número y cortacircuitos, para comportarse como una
-     * persona y no como un bot ante los sistemas anti-spam de WhatsApp.
-     */
-    enqueue(phone: string, text: string, onResult: QueuedMessage['onResult'], options: EnqueueOptions = {}) {
-        const message: QueuedMessage = {
-            phone,
-            text,
-            onResult,
-            delaySeconds: options.delaySeconds,
-            enqueuedAt: Date.now(),
-            priority: options.priority || 'normal',
-        };
-        if (options.priority === 'high') {
-            this.queue.unshift(message);
-        } else {
-            this.queue.push(message);
-        }
-        this.logger.log(`Notification queued for ${phone} (${message.priority}). Queue size: ${this.queue.length}`);
-        if (!this.isProcessing) this.processQueue();
-    }
+  private async restoreDailyCount() {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Guayaquil',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const result = await this.db.query(
+      `SELECT COUNT(*)::int AS count FROM notification_deliveries
+      WHERE accepted_at IS NOT NULL AND (accepted_at AT TIME ZONE 'America/Guayaquil')::date=$1::date`,
+      [today],
+    );
+    this.dayKey = today;
+    this.sentToday = Number(result.rows[0]?.count || 0);
+  }
 
-    enqueueMedia(phone: string, text: string, media: NonNullable<QueuedMessage['media']>, onResult: QueuedMessage['onResult'], options: EnqueueOptions & { shouldSend?: () => Promise<boolean> } = {}) {
-        const message: QueuedMessage = {
-            phone, text, media, onResult, delaySeconds: options.delaySeconds,
-            enqueuedAt: Date.now(), priority: options.priority || 'normal', shouldSend: options.shouldSend,
-        };
-        if (message.priority === 'high') this.queue.unshift(message);
-        else this.queue.push(message);
-        if (!this.isProcessing) this.processQueue();
-    }
-
-    private ecuadorDayKey(): string {
-        return new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
-        }).format(new Date());
-    }
-
-    private resetDailyIfNeeded() {
-        const today = this.ecuadorDayKey();
-        if (today !== this.dayKey) {
-            this.dayKey = today;
-            this.sentToday = 0;
-        }
-    }
-
-    private async processQueue() {
-        if (this.queue.length === 0) {
-            this.isProcessing = false;
-            this.logger.log('Notification queue empty. Processing stopped.');
-            return;
-        }
-        this.isProcessing = true;
-
-        // Cortacircuitos: si venimos de muchos fallos seguidos (instance caído/baneado),
-        // pausamos para no seguir golpeando.
-        const now = Date.now();
-        if (now < this.pausedUntil) {
-            const wait = this.pausedUntil - now;
-            this.logger.warn(`Queue en pausa por fallos consecutivos. Reintentando en ${Math.round(wait / 1000)}s.`);
-            await this.delay(wait);
-        }
-
-        this.resetDailyIfNeeded();
-
-        // Tope diario: descarta el resto del día (el cron los reevaluará mañana).
-        if (this.sentToday >= this.DAILY_CAP) {
-            this.logger.warn(`Tope diario (${this.DAILY_CAP}) alcanzado. Se descartan ${this.queue.length} mensajes pendientes hasta mañana.`);
-            const rest = this.queue.splice(0);
-            for (const m of rest) await m.onResult(false, `Tope diario de envíos (${this.DAILY_CAP}) alcanzado`);
-            this.isProcessing = false;
-            return;
-        }
-
+  private async processQueue(): Promise<void> {
+    this.isProcessing = true;
+    try {
+      while (this.queue.length && !this.shuttingDown) {
         const message = this.queue.shift()!;
-
-        if (message.priority === 'high') {
-            const waited = Date.now() - message.enqueuedAt;
-            if (waited > HIGH_PRIORITY_LATENCY_WARN_MS) {
-                this.logger.warn(`Mensaje de alta prioridad para ${message.phone} tardó ${Math.round(waited / 1000)}s en cola antes de empezar a procesarse (umbral: ${HIGH_PRIORITY_LATENCY_WARN_MS / 1000}s).`);
-            }
-        }
-
-        // Pausa entre mensajes; cada cierto número, un "descanso" más largo (más humano).
-        // Si el mensaje ya trae su propio delay "de tipeo" calculado (Fase 8F, ej.
-        // HumanizationService), se usa ese en vez del rango aleatorio general -- sigue
-        // siendo humanizado, pero acotado a esta categoría en particular.
-        let delaySec = message.delaySeconds ?? this.getRandomInt(this.MIN_DELAY_S, this.MAX_DELAY_S);
-        this.processedSinceBreak++;
-        if (this.processedSinceBreak >= this.BREAK_EVERY) {
-            this.processedSinceBreak = 0;
-            delaySec += this.getRandomInt(60, 180);
-            this.logger.log(`Descanso largo antes del próximo envío (${delaySec}s).`);
-        }
-        this.logger.log(`Esperando ${delaySec}s antes de enviar a ${message.phone}...`);
-        await this.delay(delaySec * 1000);
-
-        // No arrancar el envío (la parte que hay que proteger de un apagado a mitad de
-        // camino) si ya se pidió apagar el proceso -- este mensaje queda en 'queued' tal
-        // cual, y se reconcilia solo al reiniciar (ver reconcileStuckMessages). Es
-        // preferible eso a arrancar algo que no vamos a poder terminar de registrar.
-        if (this.shuttingDown) {
-            this.isProcessing = false;
-            return;
-        }
-
-        this.currentSendPromise = this.sendAndRecord(message);
-        await this.currentSendPromise;
-        this.currentSendPromise = null;
-
-        this.processQueue();
-    }
-
-    // Sección crítica: desde acá hasta que message.onResult() termina de escribir en
-    // notification_logs es la ventana que onApplicationShutdown() espera antes de
-    // dejar morir el proceso -- si Evolution API ya entregó el mensaje, hay que darle
-    // tiempo a esto de anotarlo, si no la fila queda en 'queued' para siempre aunque
-    // el mensaje sí haya salido (caso real encontrado en producción).
-    private async sendAndRecord(message: QueuedMessage): Promise<void> {
         try {
-            if (message.shouldSend && !(await message.shouldSend())) {
-                await message.onResult(false, 'Entrega revertida antes del envío');
-                return;
-            }
-            // No enviar a números que no están en WhatsApp (protege la reputación).
-            const exists = await this.whatsapp.numberExists(message.phone);
-            if (!exists) {
-                await message.onResult(false, 'El número no está registrado en WhatsApp');
-                this.logger.warn(`${message.phone} no está en WhatsApp. Omitido.`);
-                return;
-            }
-
-            const success = message.media
-                ? await this.whatsapp.sendMedia(message.phone, message.text, message.media)
-                : await this.whatsapp.sendText(message.phone, message.text);
-            if (success) {
-                this.sentToday++;
-                this.consecutiveFailures = 0;
-            } else {
-                this.consecutiveFailures++;
-            }
-            await message.onResult(success, success ? undefined : 'Evolution API rechazó el envío');
-            this.logger.log(`Notification ${success ? 'sent' : 'failed'} for ${message.phone}. Hoy: ${this.sentToday}/${this.DAILY_CAP}. Restantes: ${this.queue.length}`);
-        } catch (error) {
-            this.consecutiveFailures++;
-            await message.onResult(false, error instanceof Error ? error.message : String(error));
-            this.logger.error(`Failed to send notification to ${message.phone}:`, error);
+          const priorityDelay =
+            message.priority === 'high'
+              ? 5
+              : 20 + Math.floor(Math.random() * 71);
+          let seconds = message.delaySeconds ?? priorityDelay;
+          if (message.priority !== 'high' && ++this.processedSinceBreak >= 12) {
+            this.processedSinceBreak = 0;
+            seconds += 60 + Math.floor(Math.random() * 121);
+          }
+          if (Date.now() < this.pausedUntil)
+            seconds += Math.ceil((this.pausedUntil - Date.now()) / 1000);
+          await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+          if (this.shuttingDown) break;
+          this.currentSendPromise = this.dispatch(message);
+          await this.currentSendPromise;
+        } catch (cause) {
+          this.logger.error('La entrega se recuperará desde PostgreSQL', cause);
+        } finally {
+          this.currentSendPromise = null;
+          this.scheduled.delete(message.id);
         }
-
-        // Si acumulamos demasiados fallos seguidos, activamos el cortacircuitos.
-        if (this.consecutiveFailures >= this.MAX_CONSEC_FAILURES) {
-            this.pausedUntil = Date.now() + this.PAUSE_MS;
-            this.consecutiveFailures = 0;
-            this.logger.error(`⚠️ ${this.MAX_CONSEC_FAILURES} fallos seguidos: pausando envíos ${this.PAUSE_MS / 60000} min (¿instance desconectado o baneado?).`);
-        }
+      }
+    } finally {
+      this.isProcessing = false;
     }
+  }
 
-    private delay(ms: number): Promise<void> {
-        return new Promise(resolve => setTimeout(resolve, ms));
+  private async dispatch(message: Message): Promise<void> {
+    // One worker owns a physical message. A crash expires the lease for recovery.
+    const claimed = await this.db.query(
+      `UPDATE notification_deliveries SET state='processing',lease_until=NOW()+INTERVAL '5 minutes',attempts=attempts+1
+      WHERE id=$1 AND state IN ('queued','retry','processing') AND next_attempt_at<=NOW()
+        AND (lease_until IS NULL OR lease_until<NOW()) AND attempts<5 RETURNING *`,
+      [message.id],
+    );
+    const job = claimed.rows[0];
+    if (!job) return;
+    await this.restoreDailyCount();
+    if (this.sentToday >= 100) {
+      await this.db.query(
+        `UPDATE notification_deliveries SET state='queued',attempts=attempts-1,lease_until=NULL,
+        next_attempt_at=((NOW() AT TIME ZONE 'America/Guayaquil')::date+1+TIME '09:00') AT TIME ZONE 'America/Guayaquil',
+        error='Aplazado por límite diario' WHERE id=$1`,
+        [message.id],
+      );
+      return;
     }
+    const payout = await this.db.query(
+      `SELECT p.id FROM notification_logs n JOIN annual_closeout_payouts p ON p.id=n.closeout_payout_id
+      WHERE n.delivery_id=$1 AND p.reversed_at IS NOT NULL LIMIT 1`,
+      [message.id],
+    );
+    if (
+      payout.rows.length ||
+      (message.shouldSend && !(await message.shouldSend()))
+    ) {
+      await this.finish(
+        message,
+        false,
+        'Entrega revertida antes del envío',
+        null,
+        true,
+      );
+      return;
+    }
+    let result: { success: boolean; error?: string; id?: string | null };
+    let terminal = false;
+    try {
+      const previous =
+        job.attempts > 1
+          ? await this.whatsapp.findRecentAcceptedMessage(
+              message.phone,
+              message.text,
+              new Date(job.created_at).getTime(),
+            )
+          : null;
+      if (previous) result = { success: true, id: previous.id };
+      else if (!(await this.whatsapp.numberExists(message.phone))) {
+        result = {
+          success: false,
+          error: 'El número no está registrado en WhatsApp',
+        };
+        terminal = true;
+      } else
+        result = message.media
+          ? await this.whatsapp.sendMediaWithResult(
+              message.phone,
+              message.text,
+              message.media,
+            )
+          : await this.whatsapp.sendTextWithResult(message.phone, message.text);
+    } catch (cause) {
+      result = {
+        success: false,
+        error: cause instanceof Error ? cause.message : String(cause),
+      };
+    }
+    // A bookkeeping failure after acceptance must never turn into a resend.
+    await this.finish(
+      message,
+      result.success,
+      result.error,
+      result.id,
+      terminal,
+    );
+  }
 
-    private getRandomInt(min: number, max: number): number {
-        return Math.floor(Math.random() * (max - min + 1)) + min;
+  private async finish(
+    message: Message,
+    success: boolean,
+    error?: string,
+    providerId?: string | null,
+    terminal = false,
+  ) {
+    const completed = await this.db.query(
+      `UPDATE notification_deliveries SET state=CASE WHEN $2 THEN 'accepted'
+        WHEN $5 AND $3='Entrega revertida antes del envío' THEN 'cancelled' WHEN $5 OR attempts>=5 THEN 'review' ELSE 'retry' END,provider_message_id=coalesce($4,provider_message_id),
+        error=$3,lease_until=NULL,accepted_at=CASE WHEN $2 THEN coalesce(accepted_at,NOW()) ELSE accepted_at END,
+        next_attempt_at=NOW()+(LEAST(3600,60*power(2,attempts)) * INTERVAL '1 second') WHERE id=$1 AND state NOT IN ('accepted','delivered','read') RETURNING state`,
+      [message.id, success, error || null, providerId || null, terminal],
+    );
+    if (!completed.rows.length) return;
+    const finalFailure = terminal || completed.rows[0].state === 'review';
+    await this.db.query(
+      `UPDATE notification_logs SET status=$2,error=$3,
+      sent_at=CASE WHEN $4 THEN coalesce(sent_at,NOW()) ELSE sent_at END WHERE delivery_id=$1`,
+      [
+        message.id,
+        success ? 'sent' : finalFailure ? 'failed' : 'queued',
+        error || null,
+        success,
+      ],
+    );
+    await this.db.query(
+      `UPDATE personal_reminder_deliveries SET status=$2,
+      sent_at=CASE WHEN $3 THEN coalesce(sent_at,NOW()) ELSE sent_at END WHERE notification_log_id IN
+      (SELECT id FROM notification_logs WHERE delivery_id=$1)`,
+      [
+        message.id,
+        success ? 'sent' : finalFailure ? 'failed' : 'queued',
+        success,
+      ],
+    );
+    await this.db.query(
+      `UPDATE annual_closeout_delivery_attempts SET status=$2,error=$3,completed_at=NOW()
+      WHERE id IN (SELECT DISTINCT ON (a.payout_id) a.id FROM annual_closeout_delivery_attempts a
+        JOIN notification_logs n ON n.closeout_payout_id=a.payout_id WHERE n.delivery_id=$1 ORDER BY a.payout_id,a.created_at DESC)`,
+      [message.id, success ? 'sent' : 'failed', error || null],
+    );
+    if (success) {
+      this.sentToday++;
+      this.consecutiveFailures = 0;
+    } else if (++this.consecutiveFailures >= 5) {
+      this.pausedUntil = Date.now() + 600000;
+      this.consecutiveFailures = 0;
     }
+    // Preserve accepted result even if a caller's secondary bookkeeping fails.
+    try {
+      if (success || terminal || completed.rows[0]?.state === 'review')
+        await message.onResult(success, error);
+    } catch (cause) {
+      this.logger.error(
+        'Falló el registro complementario de una entrega',
+        cause,
+      );
+    }
+    if (providerId)
+      await this.syncProviderStatus(providerId).catch((cause) =>
+        this.logger.error('Acuse pendiente de reconciliación', cause),
+      );
+  }
 
-    getQueueSize(): number {
-        return this.queue.length;
-    }
+  async recordProviderStatus(messageId: string, status: string): Promise<void> {
+    const level =
+      status === 'READ' || status === 'PLAYED'
+        ? 3
+        : status === 'DELIVERY_ACK'
+          ? 2
+          : status === 'SERVER_ACK'
+            ? 1
+            : 0;
+    await this.db.query(
+      `INSERT INTO whatsapp_delivery_events(message_id,status,level) VALUES ($1,$2,$3)
+      ON CONFLICT(message_id) DO UPDATE SET status=EXCLUDED.status,level=EXCLUDED.level,event_at=NOW()
+      WHERE whatsapp_delivery_events.level<=EXCLUDED.level`,
+      [messageId, status, level],
+    );
+    await this.syncProviderStatus(messageId);
+  }
+  private async syncProviderStatus(messageId: string) {
+    await this.db.query(
+      `UPDATE notification_deliveries d SET state=CASE WHEN e.level>=3 THEN 'read' WHEN e.level>=2 THEN 'delivered' ELSE d.state END,
+      delivered_at=CASE WHEN e.level>=2 THEN coalesce(d.delivered_at,e.event_at) ELSE d.delivered_at END,
+      read_at=CASE WHEN e.level>=3 THEN coalesce(d.read_at,e.event_at) ELSE d.read_at END,
+      error=CASE WHEN e.status='ERROR' AND d.delivered_at IS NULL THEN 'El proveedor notificó un error de entrega' ELSE d.error END
+      FROM whatsapp_delivery_events e WHERE d.provider_message_id=e.message_id AND e.message_id=$1`,
+      [messageId],
+    );
+  }
+  getQueueSize() {
+    return this.queue.length;
+  }
 }

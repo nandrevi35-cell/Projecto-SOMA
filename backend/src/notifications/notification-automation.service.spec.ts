@@ -38,11 +38,11 @@ function makeDb(overrides: Partial<{ candidateRows: any[]; alreadySentUserIds: s
         }
         throw new Error(`Unexpected query: ${sql}`);
     });
-    return { query } as any;
+    return {query,getClient:jest.fn().mockResolvedValue({query:jest.fn(async(sql:string,params:any[])=>/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)||sql.includes('pg_advisory_xact_lock')?{rows:[]}:query(sql,params)),release:jest.fn()})} as any;
 }
 
 function makeQueue() {
-    return { enqueue: jest.fn() } as any;
+    return { enqueue: jest.fn().mockResolvedValue(true),recoverPending:jest.fn().mockResolvedValue(undefined) } as any;
 }
 
 describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
@@ -126,7 +126,7 @@ describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
         const result = await service.runSuspendedDebtReminder('group-2');
 
         expect(result).toEqual({ evaluated: 1, sent: 1 });
-        expect(queue.enqueue).toHaveBeenCalledWith('0991782113', expect.any(String), expect.any(Function));
+        expect(queue.enqueue).toHaveBeenCalledWith('0991782113', expect.any(String), expect.any(Function), expect.objectContaining({logIds:expect.any(Array)}));
     });
 });
 
@@ -256,7 +256,7 @@ function makeFullDb(overrides: Partial<{
         }
         throw new Error(`Unexpected query: ${sql}`);
     });
-    return { query } as any;
+    return {query,getClient:jest.fn().mockResolvedValue({query:jest.fn(async(sql:string,params:any[])=>/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)||sql.includes('pg_advisory_xact_lock')?{rows:[]}:query(sql,params)),release:jest.fn()})} as any;
 }
 
 describe('NotificationAutomationService admin fine summary', () => {
@@ -284,7 +284,7 @@ describe('NotificationAutomationService admin fine summary', () => {
         expect(adminMessage).toContain('$5.00'); // fineType fixed, fineAmount 5
         expect(adminMessage).toContain('1 persona con multas');
         expect(adminMessage).toContain('Total calculado: $5.00');
-        expect(options).toEqual({ priority: 'high' });
+        expect(options).toMatchObject({ priority: 'high',logIds:expect.any(Array) });
     });
 
     it('no manda resumen al admin si nadie tiene multa fresca hoy (solo recordatorio de pago)', async () => {

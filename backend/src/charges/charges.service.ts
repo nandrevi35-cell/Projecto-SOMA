@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { HumanizationService } from '../humanization/humanization.service';
@@ -38,7 +39,7 @@ export interface BatchPaymentInput {
 }
 
 @Injectable()
-export class ChargesService {
+export class ChargesService implements OnApplicationBootstrap {
     private readonly logger = new Logger(ChargesService.name);
 
     constructor(
@@ -46,6 +47,32 @@ export class ChargesService {
         private notificationQueue: NotificationQueueService,
         private humanization: HumanizationService,
     ) { }
+
+    async onApplicationBootstrap(): Promise<void> {
+        await this.dispatchReceiptNotifications();
+    }
+
+    @Cron('*/1 * * * *', { name: 'receipt-confirmation-outbox' })
+    async dispatchReceiptNotifications(): Promise<void> {
+        try {
+            const jobs = await this.db.query(`WITH pending AS (
+                SELECT voucher_id FROM receipt_notification_outbox WHERE completed_at IS NULL AND attempts<5
+                  AND next_attempt_at<=NOW() AND (lease_until IS NULL OR lease_until<NOW())
+                ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED
+              ) UPDATE receipt_notification_outbox o SET attempts=attempts+1,lease_until=NOW()+INTERVAL '5 minutes'
+                FROM pending p WHERE o.voucher_id=p.voucher_id RETURNING o.*`);
+            for (const job of jobs.rows) {
+                try {
+                    await this.notifyReceiptStatus(job.intake_id,job.group_id,job.voucher_id);
+                    await this.db.query(`UPDATE receipt_notification_outbox SET completed_at=NOW(),lease_until=NULL,error=NULL WHERE voucher_id=$1`, [job.voucher_id]);
+                } catch (cause) {
+                    await this.db.query(`UPDATE receipt_notification_outbox SET lease_until=NULL,error=$2,
+                        next_attempt_at=NOW()+(LEAST(3600,60*power(2,attempts))*INTERVAL '1 second') WHERE voucher_id=$1`,
+                        [job.voucher_id,cause instanceof Error?cause.message:'Error generando confirmación']);
+                }
+            }
+        } catch (cause) { this.logger.error('No se pudo recuperar las confirmaciones de pago',cause); }
+    }
 
     async createBulkCharges(charges: any[]) {
         if (!charges.length) return { created: 0, charges: [] };
@@ -555,7 +582,7 @@ export class ChargesService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            }, { priority: 'high' });
+            }, { priority: 'high' , logIds: [logId]});
         } catch (error) {
             this.logger.error(`notifyVoucherDeleted falló para usuario ${userId}`, error as Error);
         }
@@ -670,7 +697,7 @@ export class ChargesService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
-            }, { priority: 'high' });
+            }, { priority: 'high' , logIds: [logId]});
 
             return { success: true };
         } catch (error) {
@@ -905,13 +932,17 @@ export class ChargesService {
             ]
         );
         const voucherId = vRes.rows[0].id;
+        if (dto.intakeId && dto.groupId) await client.query(
+            `INSERT INTO receipt_notification_outbox(voucher_id,intake_id,group_id) VALUES ($1,$2,$3)`,
+            [voucherId,dto.intakeId,dto.groupId]);
+
 
         for (const item of dto.charges) {
             // FOR UPDATE: bloquea la fila para que dos pagos en lote concurrentes
             // sobre el mismo charge no se pisen al sumar paid_amount.
             // Se traen todos los campos necesarios para el cálculo de multa.
             const chargeRes = await client.query(
-                `SELECT rules_config, group_id, amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
+                `SELECT rules_config, fine_exempt, interest_waived, group_id, amount, paid_amount, fine_amount, type, loan_id, due_date, period, user_id
                  FROM charges WHERE id = $1 FOR UPDATE`,
                 [item.id],
             );
@@ -1035,9 +1066,9 @@ export class ChargesService {
     // dependiente a su cargo en el mismo mensaje, ver AllocationService.
     // buildAllocationForCandidates) -- por eso se agrupa por el dueño REAL de cada
     // cargo (voucher_allocations -> charges.user_id) en vez de asumir que todo el
-    // monto es "el pago" del remitente del intake. Nunca lanza: un problema acá
-    // (identidad no resuelta, número inválido) no debe afectar el pago que ya se
-    // aplicó y confirmó con éxito. Público -- AutoApplyService (Fase 8B) lo reusa tal
+    // monto es "el pago" del remitente del intake. Se invoca después del COMMIT;
+    // los errores los recupera el outbox sin revertir el registro financiero.
+    // Público -- AutoApplyService (Fase 8B) lo reusa tal
     // cual tras aplicar un pago automático, mismo mensaje que un pago manual.
     async notifyReceiptStatus(intakeId: string, groupId: string, voucherId: string): Promise<void> {
         try {
@@ -1050,10 +1081,10 @@ export class ChargesService {
                  WHERE i.id = $1`,
                 [intakeId, groupId],
             );
-            if (identityRes.rows.length === 0) return;
+            if (identityRes.rows.length === 0) throw new Error('Identidad de comprobante pendiente');
 
             const { user_id: senderId, phone: senderPhone, first_name: senderFirstName, group_name: groupName } = identityRes.rows[0];
-            if (!senderId || !senderPhone) return; // sin identidad clara, no hay a quién avisar
+            if (!senderId || !senderPhone) throw new Error('Destinatario de confirmación pendiente'); // sin identidad clara, no hay a quién avisar
 
             const perUserRes = await this.db.query(
                 `SELECT c.user_id,
@@ -1065,102 +1096,66 @@ export class ChargesService {
                  GROUP BY c.user_id`,
                 [voucherId],
             );
-            if (perUserRes.rows.length === 0) return;
+            if (perUserRes.rows.length === 0) throw new Error('Comprobante sin asignaciones para confirmar');
 
             const currentPeriodKey = ecuadorPeriodKey();
 
+            const members = await this.db.query(`SELECT gm.user_id,gm.family_head_id,gm.notification_mode,u.first_name,u.second_name,u.telefono
+                FROM group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.group_id=$1`, [groupId]);
+            const memberById = new Map(members.rows.map(row => [row.user_id,row]));
+            const recipients = new Map<string,{ userId:string; firstName:string; phone:string; contributions:Map<string,any> }>();
+            const add = (userId:string,phone:string|undefined,firstName:string,contribution:any) => {
+                if (!phone) return;
+                // Collapse national/international representations of one physical phone.
+                const normalized=phone.replace(/\D/g,'').replace(/^0(?=9)/,'593');
+                let recipient=recipients.get(normalized);
+                if (!recipient) { recipient={userId,firstName,phone,contributions:new Map()}; recipients.set(normalized,recipient); }
+                recipient.contributions.set(contribution.user_id,contribution);
+            };
             for (const row of perUserRes.rows) {
-                const userId = row.user_id as string;
-                const isSender = userId === senderId;
-                const paidAmount = roundCents(Number(row.amount));
-                const fineClosedAmount = roundCents(Number(row.fine_total));
-
-                let phone = senderPhone;
-                let firstName = senderFirstName;
-                if (!isSender) {
-                    const dependentRes = await this.db.query('SELECT telefono, first_name FROM users WHERE id = $1', [userId]);
-                    phone = dependentRes.rows[0]?.telefono;
-                    firstName = dependentRes.rows[0]?.first_name;
-                    if (!phone) continue; // dependiente sin teléfono propio registrado -- no hay a quién avisarle directo
+                const member=memberById.get(row.user_id);
+                const mode=member?.notification_mode||'own';
+                if (row.user_id===senderId) add(senderId,senderPhone,senderFirstName,row);
+                else {
+                    if (mode==='own'||mode==='both') add(row.user_id,member?.telefono,member?.first_name||'Socio',row);
+                    const head=memberById.get(member?.family_head_id);
+                    if ((mode==='head_only'||mode==='both') && head) add(head.user_id,head.telefono,head.first_name,row);
                 }
-
-                const pendingRes = await this.db.query(
-                    // Suma el pendiente real de cada cargo:
-                    // - Para cargos normales (fee, loan_capital, etc.): amount - (paid_amount - fine_amount)
-                    //   porque paid_amount puede incluir fine_amount ya cobrado (settlement de ahorro).
-                    // - Para cargos type='fine' (multa congelada): su amount completo ES la deuda;
-                    //   fine_amount siempre es 0 en ellos, así que la fórmula da lo mismo,
-                    //   pero se deja CASE explícito para documentar la intención y evitar
-                    //   que un futuro cambio rompa este invariante silenciosamente.
-                    // Incluye todos los tipos pendientes, incluido 'fine' (multa congelada
-                    // al pagar base de cargo vencido -- ver freezeFineCharge).
-                    `SELECT COALESCE(SUM(
-                         CASE WHEN c.type = 'fine'
-                              THEN c.amount - COALESCE(c.paid_amount, 0)
-                              ELSE c.amount - (COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0))
-                         END
-                     ), 0) AS pending
-                     FROM charges c
-                     WHERE c.user_id = $1 AND c.group_id = $2
-                       AND c.status IN ('pending', 'partial')
-                       AND c.period <= $3`,
-                    [userId, groupId, currentPeriodKey],
-                );
-                const pendingAmount = roundCents(Number(pendingRes.rows[0].pending));
-
-                // Además del pendiente total, ver si HAY específicamente una multa
-                // congelada pendiente (type='fine') para añadirla al mensaje de forma
-                // explícita cuando la notificación dice "parcial".
-                const pendingFineRes = await this.db.query(
-                    `SELECT COALESCE(SUM(amount - COALESCE(paid_amount, 0)), 0) AS pending_fine
-                     FROM charges
-                     WHERE user_id = $1 AND group_id = $2
-                       AND type = 'fine' AND status IN ('pending', 'partial')
-                       AND period <= $3`,
-                    [userId, groupId, currentPeriodKey],
-                );
-                const pendingFineAmount = roundCents(Number(pendingFineRes.rows[0].pending_fine));
-
-                const subtype = pendingAmount > 0 ? 'receipt_registered_partial' : 'receipt_registered_full';
-                const { text, delaySeconds } = this.humanization.getResponse(subtype, {
-                    firstName: firstName?.trim() || 'Usuario',
-                    amount: paidAmount,
-                    pendingAmount: pendingAmount > 0 ? pendingAmount : undefined,
-                    paidFineAmount: fineClosedAmount,
-                    pendingFineAmount: pendingFineAmount,
-                    paidBy: isSender ? undefined : senderFirstName?.trim() || 'un familiar',
-                    groupName,
+                // The person who supplied the receipt always gets one complete acknowledgment.
+                add(senderId,senderPhone,senderFirstName,row);
+            }
+            const voucher = await this.db.query('SELECT transaction_id,receipt_date FROM vouchers WHERE id=$1',[voucherId]);
+            for (const recipient of recipients.values()) {
+                const contributions=[...recipient.contributions.values()];
+                const paidAmount=roundCents(contributions.reduce((sum,row)=>sum+Number(row.amount),0));
+                const pending = await this.db.query(`SELECT COALESCE(SUM(amount-(COALESCE(paid_amount,0)-COALESCE(fine_amount,0))),0) AS pending
+                    FROM charges WHERE group_id=$1 AND user_id=ANY($2::uuid[]) AND status IN ('pending','partial') AND period<=$3`,
+                    [groupId,contributions.map(row=>row.user_id),currentPeriodKey]);
+                const pendingAmount=roundCents(Number(pending.rows[0]?.pending||0));
+                const lines=contributions.map(row=>{
+                    const member=memberById.get(row.user_id);
+                    const name=member?`${member.second_name||''} - ${member.first_name}`.trim():'Socio';
+                    return `• ${name}: $${Number(row.amount).toFixed(2)}`;
                 });
-
-                const logRes = await this.db.query(
-                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
-                     VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', $6, $7) RETURNING id`,
-                    [groupId, userId, firstName || null, phone, text, subtype, currentPeriodKey],
-                );
-                const logId = logRes.rows[0].id;
-
-                this.notificationQueue.enqueue(phone, text, async (success, error) => {
-                    try {
-                        // $1 reusado en SET status = $1 y en CASE WHEN $1 = 'sent' le hacía
-                        // deducir a Postgres dos tipos distintos para el mismo parámetro
-                        // (varchar de la columna vs. text del literal comparado) y tiraba
-                        // "inconsistent types deduced for parameter $1" -- por eso el
-                        // booleano `success` va aparte, sin reusar el parámetro de texto.
-                        await this.db.query(
-                            `UPDATE notification_logs
-                             SET status = $1, error = $2, sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END
-                             WHERE id = $3`,
-                            [success ? 'sent' : 'failed', error || null, logId, success],
-                        );
-                    } catch (err) {
-                        this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
-                    }
-                }, { priority: 'high', delaySeconds: Math.min(45, delaySeconds) });
+                const text=[`Hola, ${recipient.firstName?.trim()||'Socio'}.`, `*Pago registrado*`, groupName,
+                    voucher.rows[0]?.transaction_id?`Comprobante: ${voucher.rows[0].transaction_id}`:null,
+                    `*Importe registrado: $${paidAmount.toFixed(2)}*`,...lines,
+                    contributions.some(row=>Number(row.fine_total)>0)?`Del importe registrado, multas: $${roundCents(contributions.reduce((sum,row)=>sum+Number(row.fine_total||0),0)).toFixed(2)}.`:null,
+                    `Saldo pendiente registrado de estos socios: $${pendingAmount.toFixed(2)}.`,
+                    'El saldo incluye obligaciones hasta el mes actual; no incluye cuotas futuras.'].filter(Boolean).join('\n');
+                const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,member_name,phone,category,message,status,subtype,period,receipt_key)
+                    VALUES ($1,$2,$3,$4,'receipt_status',$5,'queued',$6,$7,$8)
+                    ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO UPDATE SET receipt_key=EXCLUDED.receipt_key RETURNING id`,
+                    [groupId,recipient.userId,recipient.firstName,recipient.phone,text,pendingAmount>0?'receipt_registered_partial':'receipt_registered_full',
+                    currentPeriodKey,`voucher:${voucherId}:${recipient.phone.replace(/\D/g,'').replace(/^0(?=9)/,'593')}`]);
+                const saved=await this.notificationQueue.enqueue(recipient.phone,text,async()=>{}, { priority:'high',delaySeconds:5,logIds:[log.rows[0].id] });
+                if (saved===false) throw new Error('No se pudo persistir la confirmación de pago');
             }
 
             await this.db.query('UPDATE whatsapp_receipt_intakes SET notified_at = NOW() WHERE id = $1', [intakeId]);
         } catch (error) {
             this.logger.error(`notifyReceiptStatus falló para intake ${intakeId}`, error as Error);
+            throw error;
         }
     }
 
@@ -1172,7 +1167,7 @@ export class ChargesService {
     private async computeLiveFineForCharge(
         client: PoolClient, charge: any, groupId: string, asOf: Date,
     ): Promise<{ base: number; days: number; fineType: string; rule: Record<string, unknown>; calculatedTotal: number; alreadyPaid: number; outstanding: number; sourceType: string; sourceAmount: number; sourceDueDate: string; sourcePeriod: string | null; asOf: string; frozenPeriod: string } | null> {
-        const chargeLike = { type: charge.type, status: 'partial', due_date: charge.due_date };
+        const chargeLike = { type: charge.type, status: 'partial', due_date: charge.due_date,fine_exempt:charge.fine_exempt,interest_waived:charge.interest_waived };
         if (!checkOverdue(chargeLike, asOf)) return null;
 
         const groupRes = await client.query(

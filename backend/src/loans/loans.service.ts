@@ -215,7 +215,7 @@ export class LoansService {
                 } catch (err) {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId} (plan de préstamo)`, err as Error);
                 }
-            }, { priority: 'high' });
+            }, { priority: 'high' , logIds: [logId]});
         } catch (error) {
             this.logger.error(`notifyLoanPlan falló para préstamo ${loanId}`, error as Error);
         }

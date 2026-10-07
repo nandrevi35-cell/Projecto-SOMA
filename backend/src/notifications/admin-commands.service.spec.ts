@@ -100,7 +100,7 @@ describe('AdminCommandsService.tryHandle', () => {
         expect(queue.enqueue).toHaveBeenCalledTimes(1);
         const [phone, , , options] = queue.enqueue.mock.calls[0];
         expect(phone).toBe(ADMIN_INTL);
-        expect(options).toEqual({ priority: 'high' });
+        expect(options).toMatchObject({ priority: 'high',logIds:['log-1'] });
     });
 
     it('suma el pendiente real (base - pagado) por socio y arma el total del mes', async () => {
