@@ -17,7 +17,7 @@ const REASON_LABELS: Record<string, string> = {
     missing_receipt_date: 'el sistema no pudo identificar la fecha impresa en el comprobante',
     date_out_of_range: 'la fecha del comprobante no coincide con el período actual',
     family_link_changed: 'el vínculo familiar cambió y debe verificarse antes de asignar el pago',
-    destination_account_unverified: 'la cuenta receptora no pudo verificarse contra la configuración del grupo',
+    destination_account_unverified: 'la cuenta o el titular receptor no pudieron verificarse contra la configuración del grupo',
     daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
     duplicate_receipt: 'el N° de comprobante ya fue usado antes',
 };
@@ -66,10 +66,23 @@ export function matchesDestinationAccount(detected: string | undefined, expected
     if (/^\d{4}$/.test(account) && normalizedExpected.length > 4) {
         // Pichincha may print only four digits, or OCR may omit the pale mask.
         // Confirm the account holder as well; never treat a different full account as a suffix.
-        const nameTokens = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g)?.sort().join(' ') || '';
-        const expectedName = nameTokens(context?.expectedName || '');
-        return context?.bankName === 'Banco Pichincha' && expectedName.split(' ').length >= 3
-            && expectedName === nameTokens(context?.destinationName || '') && normalizedExpected.endsWith(account);
+        const nameTokens = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g) || [];
+        const expectedTokens = nameTokens(context?.expectedName || '');
+        const printedName = context?.destinationName || '';
+        const printedTokens = nameTokens(printedName);
+        if (context?.bankName !== 'Banco Pichincha' || expectedTokens.length < 3 || !normalizedExpected.endsWith(account)) return false;
+        if ([...expectedTokens].sort().join(' ') === [...printedTokens].sort().join(' ')) return true;
+        // La app muestra el último nombre abreviado con puntos suspensivos. Exigir
+        // tres palabras completas y que el fragmento final sea el único nombre
+        // restante del titular evita aceptar una simple coincidencia de apellido.
+        if (!/(?:\.{2,}|…)$/.test(printedName) || printedTokens.length < 4 || printedTokens.length !== expectedTokens.length) return false;
+        const remaining = [...expectedTokens];
+        for (const token of printedTokens.slice(0, -1)) {
+            const index = remaining.indexOf(token);
+            if (index < 0) return false;
+            remaining.splice(index, 1);
+        }
+        return remaining.length === 1 && remaining[0].startsWith(printedTokens[printedTokens.length - 1]);
     }
     if (/^\d+$/.test(account)) return account === normalizedExpected;
     // Una cuenta explícitamente enmascarada permite contrastar su sufijo visible.
@@ -366,7 +379,7 @@ export class AutoApplyService {
         if (!phone) return;
         const explanations: Record<string, string> = {
             date_out_of_range: 'La fecha impresa necesita verificación.',
-            destination_account_unverified: 'La cuenta receptora necesita verificación.',
+            destination_account_unverified: 'La cuenta o el titular receptor necesitan verificación.',
             missing_transaction_id: 'Falta confirmar la referencia bancaria.',
             missing_receipt_date: 'Falta confirmar la fecha bancaria.',
             daily_cap_reached: 'La administración revisará el registro del pago.',

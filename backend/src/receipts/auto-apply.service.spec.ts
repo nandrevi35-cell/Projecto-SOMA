@@ -625,6 +625,12 @@ describe('Pichincha destination suffix and account holder', () => {
     it('accepts four printed digits with matching full holder name', () => {
         expect(matchesDestinationAccount('0824', '2208010824', context)).toBe(true);
     });
+    it('accepts the printed Pichincha abbreviation only when the remaining initial matches the configured holder', () => {
+        expect(matchesDestinationAccount('0824', '2208010824', { ...context, destinationName: 'Andrade Velez Nixon J...' })).toBe(true);
+        expect(matchesDestinationAccount('0824', '2208010824', { ...context, destinationName: 'Andrade Velez Nixon P...' })).toBe(false);
+        expect(matchesDestinationAccount('0824', '2208010824', { ...context, destinationName: 'Andrade Velez J...' })).toBe(false);
+        expect(matchesDestinationAccount('0824', '2208010824', { ...context, destinationName: 'Andrade Velez Jonathan J...' })).toBe(false);
+    });
     it.each([
         { ...context, destinationName: 'Andrade Velez Jonathan Ruben' },
         { ...context, destinationName: 'Andrade Velez' },
@@ -642,5 +648,12 @@ describe('Pichincha destination suffix and account holder', () => {
         const service = new AutoApplyService(makeDb({ client }), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
         expect(await service.tryApply(baseInput({ destinationAccount: '0824', destinationName: context.destinationName, bankName: context.bankName }))).toEqual({ applied: true, voucherId: 'voucher-1' });
         expect(charges.applyVoucherWithClient).toHaveBeenCalled();
+    });
+    it('can apply a receipt with the abbreviated Pichincha holder after the same locked recheck', async () => {
+        const client = makeClient({ destinationAccount: '2208010824', destinationName: context.expectedName });
+        const charges = makeCharges();
+        const service = new AutoApplyService(makeDb({ client }), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput({ destinationAccount: '0824', destinationName: 'Andrade Velez Nixon J...', bankName: context.bankName }))).toEqual({ applied: true, voucherId: 'voucher-1' });
+        expect(charges.applyVoucherWithClient).toHaveBeenCalledTimes(1);
     });
 });

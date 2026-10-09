@@ -23,10 +23,13 @@ export class OcrService {
             if (primary.bankName === 'Banco Pichincha' && (!primary.destinationAccount || /^\d{1,5}$/.test(primary.destinationAccount))) {
                 const secondaryInput = await this.preprocess(imagePath, 220);
                 const secondary = await Tesseract.recognize(secondaryInput, 'spa');
-                const account = parseReceiptText(secondary.data.text || '').destinationAccount;
+                const secondaryParsed = parseReceiptText(secondary.data.text || '');
+                const account = secondaryParsed.destinationAccount;
                 const normalized = account.replace(/\s|-/g, '');
                 if ((/^[*xX•]+\d{4,}$/.test(normalized) || /^\d{4}$/.test(normalized)) && (!primary.destinationAccount || normalized.endsWith(primary.destinationAccount))) {
-                    return `${primaryText}\nCuenta destino: ${normalized}`;
+                    const recipient = !primary.destinationName && /(?:\.{2,}|…)$/.test(secondaryParsed.destinationName)
+                        ? `\nNombre: ${secondaryParsed.destinationName}` : '';
+                    return `${primaryText}\nCuenta destino: ${normalized}${recipient}`;
                 }
             }
             return primaryText;

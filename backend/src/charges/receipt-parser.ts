@@ -172,6 +172,10 @@ const KNOWN_BANK_MARKERS = ['pichincha', 'guayaquil', 'produbanco', 'pacífico',
 // validar que lo que sigue a "De "/"A " realmente sea un nombre y no una frase.
 const NAME_WORDS = /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){0,3}$/;
 const BARE_NAME_LINE = /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,3}$/;
+// Pichincha recorta el último nombre en pantalla ("A Andrade Velez Nixon J...").
+// Conservar esa abreviatura explícita permite contrastarla después con el titular
+// configurado; nunca se completa aquí un nombre que no figure en el comprobante.
+const PICHINCHA_TRUNCATED_RECIPIENT = /^((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{1,}\s+){3,}[A-ZÁÉÍÓÚÑ][a-záéíóúñ]*)(?:\.{2,}|…)$/;
 
 export function parseReceiptText(text: string): ParsedReceipt {
     const cleanLines = text.split('\n').map((l) => l.trim()).filter((l) => l);
@@ -182,6 +186,11 @@ export function parseReceiptText(text: string): ParsedReceipt {
 
     let originName = '';
     let destinationName = '';
+    if (lowerText.includes('pichincha')) {
+        const recipientLine = cleanLines.find((line) => /^a\s+/i.test(line));
+        const printedName = recipientLine?.replace(/^a\s+/i, '').trim() || '';
+        if (PICHINCHA_TRUNCATED_RECIPIENT.test(printedName)) destinationName = printedName;
+    }
     let originAccount = '';
     let destinationAccount = '';
     let currentContext: 'origin' | 'destination' | 'unknown' = 'unknown';
