@@ -66,6 +66,12 @@ describe('destination account recovery',()=>{
         mockRecognize.mockResolvedValueOnce({data:{text:primary}}).mockResolvedValueOnce({data:{text:'BANCO PICHINCHA\nCuenta destino 0824'}});
         expect(await new OcrService().extractText('/image.jpg')).toBe(primary+'\nCuenta destino: 0824');
     });
+    it('adds the printed abbreviated recipient from a clearer Pichincha pass', async()=>{
+        const first = primary + '\nA Andrade Velez Nixon |...\nCuenta cestiro 2 0824';
+        const second = 'BANCO PICHINCHA\nA Andrade Velez Nixon J...\nCuenta destino 0d 0824';
+        mockRecognize.mockResolvedValueOnce({data:{text:first}}).mockResolvedValueOnce({data:{text:second}});
+        expect(await new OcrService().extractText('/image.jpg')).toBe(first+'\nCuenta destino: 0824\nNombre: Andrade Velez Nixon J...');
+    });
     it('keeps a fully specified primary account when another reading differs',async()=>{
         const text=primary+'\nCuenta destino 1234567890';
         mockRecognize.mockResolvedValueOnce({data:{text}});

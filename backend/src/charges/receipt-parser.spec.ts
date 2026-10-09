@@ -298,6 +298,25 @@ it('preserves the printed four-digit destination with its recipient name', () =>
     expect(parsed.transactionId).toBe('40000001');
 });
 
+it('recovers a Pichincha recipient abbreviated in the second OCR pass without inventing the missing name', () => {
+    const text = `BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 41.00
+A Andrade Velez Nixon |...
+El 08 de octubre de 2026
+De Delgado Estrella Mari...
+Cuenta cestiro 2 0824
+N ce comprobante 75967069
+Cuenta destino: 0824
+Nombre: Andrade Velez Nixon J...`;
+    const parsed = parseReceiptText(text);
+    expect(parsed.destinationAccount).toBe('0824');
+    expect(parsed.destinationName).toBe('Andrade Velez Nixon J...');
+    expect(parsed.amount).toBe(41);
+    expect(parsed.date).toBe('2026-10-08');
+    expect(parsed.transactionId).toBe('75967069');
+});
+
 
 it.each(['Cuerracestiro 7 0824', 'Currracestira 0824', 'Cuerracestira 2 0824'])('recovers the destination suffix from the known pale Pichincha label: %s', label => {
     const parsed = parseReceiptText(PICHINCHA_APP.replace('Cuenta destino\n*** *** 0824', label));

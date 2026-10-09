@@ -68,8 +68,8 @@ export function diagnoseReceipt(
     return diagnosis(
       'document_review',
       'destination_account_unverified',
-      'Cuenta receptora pendiente de verificación',
-      'Contrastar la cuenta del comprobante con la cuenta receptora del grupo.',
+      'Cuenta o titular receptor pendientes de verificación',
+      'Contrastar el sufijo y el titular impresos con la configuración del grupo.',
       evidence,
     );
   }
