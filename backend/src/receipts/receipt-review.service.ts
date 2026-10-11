@@ -405,9 +405,12 @@ export class ReceiptReviewService {
             throw new NotFoundException('Comprobante no encontrado, ya resuelto o descartado');
         }
 
-        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone, caption, received_at: receivedAt } = res.rows[0];
+        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone, caption, received_at: receivedAt } = res.rows[0] as {
+            matched_user_id: string; matched_group_id: string; raw_ocr_text: string | null;
+            phone: string; caption: string | null; received_at: Date;
+        };
         const parsed = parseReceiptText(rawText || '');
-        const allocationDate=receiptAllocationDate(parsed.date);
+        const allocationDate=receiptAllocationDate(parsed.date, receivedAt ? new Date(receivedAt) : new Date());
         if (parsed.amount === undefined) {
             await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'no_amount_parsed' });
             return { applied: false, reason: 'no_amount_parsed' };
@@ -419,9 +422,10 @@ export class ReceiptReviewService {
             await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'identity_changed' }, false, phoneMatches.length);
             return { applied: false, reason: 'identity_changed' };
         }
-        if (matchedPhone && looksLikeOwnDestination(parsed.destinationName, matchedPhone)) {
+        if (matchedPhone && looksLikeOwnDestination(parsed.destinationName, matchedPhone)
+            && !await this.autoApply.isVerifiedGroupDestination(groupId, parsed)) {
             await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'reversed_direction' }, true);
-            return { applied: false, reason: 'reversed_direction' };
+            return this.autoApply.requestReview({ intakeId, userId, groupId, amount: parsed.amount, transactionId: parsed.transactionId }, 'reversed_direction');
         }
 
         // Mismo criterio que ShadowModeService.processIntake: si el pago propio no
@@ -440,7 +444,7 @@ export class ReceiptReviewService {
         const contextText = needsContext ? await getContextText(this.db, phone, receivedAt, caption) : '';
 
         if (allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch) {
-            const ownIntent = await resolveOwnTypeHint(this.allocation, userId, groupId, parsed.amount, contextText);
+            const ownIntent = await resolveOwnTypeHint(this.allocation, userId, groupId, parsed.amount, contextText, allocationDate);
             if (ownIntent) {
                 allocationResult = ownIntent.allocationResult;
                 typeFilterByUser = ownIntent.typeFilterByUser;

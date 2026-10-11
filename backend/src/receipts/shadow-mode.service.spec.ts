@@ -55,7 +55,11 @@ function makeHumanization() {
 }
 
 function makeAutoApply(outcome: { applied: boolean; reason?: string; voucherId?: string } = { applied: false, reason: 'missing_transaction_id' }) {
-    return { tryApply: jest.fn().mockResolvedValue(outcome) } as any;
+    return {
+        tryApply: jest.fn().mockResolvedValue(outcome),
+        isVerifiedGroupDestination: jest.fn().mockResolvedValue(false),
+        requestReview: jest.fn().mockImplementation((_, reason) => Promise.resolve({ applied: false, reason })),
+    } as any;
 }
 
 function makeGroups(adminPhones: string[] = []) {
@@ -89,6 +93,22 @@ function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult
 }
 
 describe('ShadowModeService.processIntake', () => {
+    it('accepts the receiver account holder paying their own contribution when the group destination is verified', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', received_at: new Date('2026-10-10T19:17:23Z') }]);
+        const { ocr, phoneResolution, allocation } = makeCollaborators({
+            receiptText: SAMPLE_RECEIPT_TEXT.replace('De Andrade Leones Jenny Maribel', 'De Andrade Velez Nixon Josue') + '\nCuenta destino: ***0824',
+            matches: [{ userId: 'nixon', groupId: 'group-1', firstName: 'Nixon', lastName: 'Andrade', dependents: [] }],
+        });
+        const autoApply = makeAutoApply({ applied: true, voucherId: 'voucher-1' });
+        autoApply.isVerifiedGroupDestination.mockResolvedValue(true);
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups());
+        await service.processIntake('intake-1');
+        expect(autoApply.isVerifiedGroupDestination).toHaveBeenCalledWith('group-1', expect.objectContaining({ destinationAccount: '***0824' }));
+        expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'nixon', groupId: 'group-1' }));
+        expect(autoApply.requestReview).not.toHaveBeenCalled();
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE shadow_voucher_decisions SET diagnosis'), expect.arrayContaining([expect.stringContaining('auto_applied')]));
+    });
+
     it('uses a group explicitly attached to the receipt without choosing another membership', async () => {
         const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption: '#grupo:ciclo-2027', received_at: new Date() }]);
         const { ocr, phoneResolution, allocation } = makeCollaborators();
@@ -264,8 +284,9 @@ N. de comprobante
         const insertCall = db.query.mock.calls.filter(([sql]: [string]) => sql.includes('INSERT INTO shadow_voucher_decisions')).at(-1);
         expect(insertCall).toBeDefined();
         const params = insertCall[1];
-        expect(params[2]).toBeNull(); // matched_user_id -- no se propone nada, aunque el teléfono sí resolvió a Johanna
-        expect(params[3]).toBeNull(); // matched_group_id
+        expect(params[2]).toBe('johanna-1'); // identidad conservada para revisión y aviso
+        expect(params[3]).toBe('group-1');
+        expect(autoApply.requestReview).toHaveBeenCalledWith(expect.objectContaining({ userId: 'johanna-1', amount: 399.59 }), 'reversed_direction');
         expect(params[10]).toBeNull(); // allocation_strategy
     });
 

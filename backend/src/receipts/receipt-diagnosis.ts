@@ -87,8 +87,8 @@ export function diagnoseReceipt(
     return diagnosis(
       'not_incoming',
       'reversed_direction',
-      'El titular figura como destinatario, no como pagador',
-      'Verificar si es un desembolso u otra operación; no registrarlo como ingreso.',
+      'Dirección de transferencia pendiente de verificar',
+      'Contrastar la cuenta receptora del grupo y verificar si es un desembolso u otra operación antes de registrarlo como ingreso.',
       evidence,
     );
   }

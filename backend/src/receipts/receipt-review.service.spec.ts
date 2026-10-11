@@ -27,7 +27,11 @@ function makeAllocation(overrides: any = {}, multiOverrides: any = {}) {
 }
 
 function makeAutoApply(outcome: any = { applied: true, voucherId: 'voucher-1' }) {
-    return { tryApply: jest.fn().mockResolvedValue(outcome) } as any;
+    return {
+        tryApply: jest.fn().mockResolvedValue(outcome),
+        isVerifiedGroupDestination: jest.fn().mockResolvedValue(false),
+        requestReview: jest.fn().mockImplementation((_, reason) => Promise.resolve({ applied: false, reason })),
+    } as any;
 }
 
 function makePhoneResolution(matches: any[] = []) {
@@ -268,6 +272,21 @@ describe('ReceiptReviewService', () => {
             'De Andrade Velez Nixon Josue',
             'N co comprobarie 26139426',
         ].join('\n');
+
+        it('retries an own contribution by the configured receiver without selecting charges after the original reception', async () => {
+            const receivedAt = new Date('2026-10-31T19:17:23Z');
+            const text = RECEIPT_TEXT_FIXED.replace('06 de julio', '02 de noviembre') + '\nCuenta destino: ***0824';
+            const db = makeDb([{ matched_user_id: 'nixon', matched_group_id: 'group-1', raw_ocr_text: text, phone: '593999999999', received_at: receivedAt }]);
+            const autoApply = makeAutoApply();
+            autoApply.isVerifiedGroupDestination.mockResolvedValue(true);
+            const allocation = makeAllocation();
+            const phones = makePhoneResolution([{ userId: 'nixon', groupId: 'group-1', firstName: 'Nixon', lastName: 'Andrade', dependents: [] }]);
+            const service = new ReceiptReviewService(db, allocation, autoApply, phones);
+            expect(await service.retryAutoApply('intake-1')).toEqual({ applied: true, voucherId: 'voucher-1' });
+            expect(allocation.buildAllocation).toHaveBeenCalledWith('nixon', 'group-1', 80, receivedAt);
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'nixon', receiptDate: '2026-11-02', receivedAt }));
+            expect(autoApply.requestReview).not.toHaveBeenCalled();
+        });
 
         it('re-parsea el texto guardado con el parser actual y reintenta tryApply con el resultado', async () => {
             const db = makeDb([

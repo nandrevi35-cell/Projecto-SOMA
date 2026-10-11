@@ -1,5 +1,6 @@
 /** A bank receipt usually has a date, not an exact hour. Noon in Ecuador preserves
- * that calendar day; current time caps a future date attributed to a phone timezone. */
+ * that calendar day; the reception time caps a later bank settlement date so it
+ * cannot select future charges or add fines during a processing delay. */
 export function receiptAllocationDate(
   value?: string,
   fallback = new Date(),

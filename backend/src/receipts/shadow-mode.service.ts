@@ -162,7 +162,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         );
         if (intakeRes.rows.length === 0) return; // ya procesado, o no existe -- no hay nada que hacer
 
-        const intake = intakeRes.rows[0];
+        const intake = intakeRes.rows[0] as { id: string; phone: string; image_path: string; caption: string | null; received_at: Date };
 
         let text: string;
         try {
@@ -198,12 +198,14 @@ export class ShadowModeService implements OnApplicationBootstrap {
         let shadowDecisionSaved = false;
         let duplicateOfIntakeId: string | null = null;
 
-        // Comprobante con el destinatario y el remitente al revés (ver
-        // looksLikeOwnDestination) -- no es un pago entrante de este socio, así que ni
-        // siquiera entra a la búsqueda de asignación/autonomía. Se loguea aparte para
-        // distinguirlo de un intake que simplemente no matcheó nada.
-        const reversedDirection = matches.length === 1 && looksLikeOwnDestination(parsed.destinationName, matches[0]);
-        if (matches.length === 1 && !reversedDirection) {
+        // Ser destinatario no descarta el aporte propio del titular de la cuenta
+        // del grupo. Exigir la cuenta configurada; los desembolsos a otras cuentas
+        // siguen fuera de la asignación automática y quedan para revisión con aviso.
+        const ownDestination = matches.length === 1 && looksLikeOwnDestination(parsed.destinationName, matches[0]);
+        const reversedDirection = ownDestination && !await this.autoApply.isVerifiedGroupDestination(matches[0].groupId, parsed);
+        // Identidad y dirección del dinero son hechos distintos. Conservar el socio
+        // permite mostrar el comprobante y avisar incluso cuando exige revisión.
+        if (matches.length === 1) {
             matchedUserId = matches[0].userId;
             matchedGroupId = matches[0].groupId;
         }
@@ -320,6 +322,11 @@ export class ShadowModeService implements OnApplicationBootstrap {
             // Tampoco se alerta por una captura ajena cuando el OCR ni siquiera
             // halló una cifra: no hay evidencia de que haya fallado un comprobante.
             autoApplyOutcome = { applied: false, reason: 'document_unverified' };
+        } else if (reversedDirection && parsed.amount !== undefined) {
+            autoApplyOutcome = await this.autoApply.requestReview({
+                intakeId: intake.id, userId: matches[0].userId, groupId: matches[0].groupId,
+                amount: parsed.amount, transactionId: parsed.transactionId,
+            }, 'reversed_direction');
         } else if (matches.length === 1 && parsed.amount === undefined) {
             // El teléfono SÍ resuelve a un único miembro pero el OCR no logró extraer
             // un monto -- falla de procesamiento genuina (no un problema de identidad,

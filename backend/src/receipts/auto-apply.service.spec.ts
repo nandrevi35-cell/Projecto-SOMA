@@ -19,10 +19,11 @@ function makeClient(overrides: Partial<{ memberRows: any[]; dailyCount: number; 
     return { query, release: jest.fn() };
 }
 
-function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; pendingPhone: string; alreadyAlertedToday: boolean; duplicateVoucherId: string }> = {}) {
+function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; destinationAccount: string; destinationName: string; pendingPhone: string; alreadyAlertedToday: boolean; duplicateVoucherId: string }> = {}) {
     const client = overrides.client ?? makeClient();
     return {
         query: jest.fn().mockImplementation((sql: string) => {
+            if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { receipts: { destinationAccount: overrides.destinationAccount ?? '2208010824', destinationName: overrides.destinationName ?? 'Andrade Velez Nixon Josue' } } }] });
             if (sql.includes('SELECT phone FROM whatsapp_receipt_intakes')) return Promise.resolve({rows:overrides.pendingPhone?[{phone:overrides.pendingPhone}]:[]});
             if (sql.includes('FROM auto_payment_config')) {
                 return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
@@ -120,6 +121,44 @@ function baseInput(overrides: any = {}) {
 }
 
 describe('AutoApplyService.tryApply', () => {
+    it.each([
+        ['sábado a lunes', '2026-10-10T19:17:23Z', '2026-10-12'],
+        ['domingo a lunes', '2026-10-11T19:17:23Z', '2026-10-12'],
+        ['feriado y fin de semana', '2026-10-09T19:17:23Z', '2026-10-12'],
+        ['feriados consecutivos', '2026-12-24T19:17:23Z', '2026-12-28'],
+        ['cambio de mes', '2026-10-31T19:17:23Z', '2026-11-02'],
+        ['cambio de año', '2026-12-31T19:17:23Z', '2027-01-04'],
+        ['límite de siete días', '2026-10-09T19:17:23Z', '2026-10-16'],
+    ])('accepts a nearby bank settlement date (%s) while keeping allocation anchored to reception', async (_, receivedAt, receiptDate) => {
+        const charges = makeCharges();
+        const allocation = makeAllocation();
+        const service = new AutoApplyService(makeDb(), allocation, charges, makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput({ receivedAt, receiptDate }))).toEqual({ applied: true, voucherId: 'voucher-1' });
+        expect(allocation.buildAllocation).toHaveBeenCalledWith('user-1', 'group-1', 20, new Date(receivedAt), expect.anything());
+        expect(charges.applyVoucherWithClient).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ receiptDate, paidAt: new Date(receivedAt).toISOString() }));
+    });
+
+    it('validates the receiver against group configuration rather than a privileged role or name alone', async () => {
+        const service = new AutoApplyService(makeDb(), makeAllocation(), makeCharges(), makeGroups(), makeNotificationQueue());
+        const receiver = { bankName: 'Banco Pichincha', destinationName: 'Andrade Velez Nixon Josue' };
+        expect(await service.isVerifiedGroupDestination('group-1', { ...receiver, destinationAccount: '***0824' })).toBe(true);
+        expect(await service.isVerifiedGroupDestination('group-1', { ...receiver, destinationAccount: '0824' })).toBe(true);
+        expect(await service.isVerifiedGroupDestination('group-1', { ...receiver, destinationAccount: '2209691515' })).toBe(false);
+        expect(await service.isVerifiedGroupDestination('group-1', { ...receiver, destinationAccount: undefined })).toBe(false);
+    });
+
+    it('queues review notices for the sender and administrators without registering an outgoing transfer', async () => {
+        const charges = makeCharges();
+        const queue = makeNotificationQueue();
+        const db = makeDb({ pendingPhone: '593999999999' });
+        const service = new AutoApplyService(db, makeAllocation(), charges, makeGroups(['593988888888']), queue);
+        expect(await service.requestReview(baseInput(), 'reversed_direction')).toEqual({ applied: false, reason: 'reversed_direction' });
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+        expect(queue.enqueue).toHaveBeenCalledWith('593999999999', expect.stringContaining('dirección de la transferencia'), expect.any(Function), expect.objectContaining({ logIds: ['log-1'] }));
+        expect(queue.enqueue).toHaveBeenCalledWith('593988888888', expect.stringContaining('cuenta receptora del grupo'), expect.any(Function), expect.objectContaining({ logIds: ['log-dup'] }));
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (receipt_key)'), expect.arrayContaining(['review:intake-1']));
+    });
+
     it('aplica el pago cuando se cumplen todos los criterios', async () => {
         const db = makeDb();
         const allocation = makeAllocation();
@@ -604,7 +643,7 @@ describe('cuenta receptora', () => {
 it('acknowledges an inconsistent bank date for review without registering or confirming a payment', async()=>{
     const charges=makeCharges(),queue=makeNotificationQueue();
     const service=new AutoApplyService(makeDb({pendingPhone:'593999999999'}),makeAllocation(),charges,makeGroups(),queue);
-    const result=await service.tryApply(baseInput({receiptDate:'2026-10-05',receivedAt:'2026-10-03T13:06:04Z'}));
+    const result=await service.tryApply(baseInput({receiptDate:'2026-10-12',receivedAt:'2026-10-03T13:06:04Z'}));
     await flushMicrotasks();
     expect(result).toEqual({applied:false,reason:'date_out_of_range'});
     expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
