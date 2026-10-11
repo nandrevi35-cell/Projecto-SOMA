@@ -1,7 +1,8 @@
 import { normalize } from './dependent-mention';
 import type { PhoneMatch } from './phone-resolution.service';
 
-/** A receipt addressed to its WhatsApp sender is not evidence of an incoming payment. */
+/** The sender being named as receiver requires checking the group's destination
+ * account; the name alone also matches a receiver account holder paying their fees. */
 export function looksLikeOwnDestination(
   destinationName: string | undefined,
   member: PhoneMatch,
