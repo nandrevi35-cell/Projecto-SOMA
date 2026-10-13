@@ -548,8 +548,35 @@ docker inspect --format '{{.State.Health.Status}}' <contenedor-backend>   # → 
 
 ### 4.7 Vincular WhatsApp — **punto de no retorno**
 
+> ## ⚠️ No hace falta escanear el QR para robarle la sesión a producción
+>
+> **Descubierto en el ensayo del 2026-10-13, por poco.** Evolution corre con
+> `DATABASE_ENABLED=true` y `DATABASE_SAVE_DATA_INSTANCE=true`, así que **las credenciales
+> de la sesión de WhatsApp viven dentro de `evolution_db`**, no solo en el volumen de
+> instancias. Consecuencia: en cuanto restauras ese dump y **arrancas `evolution-api`, se
+> reconecta solo** — sin QR, sin que nadie haga nada — y le quita la sesión al VPS, que es
+> el que está atendiendo a los socios.
+>
+> En el ensayo la instancia pasó a `state: "connecting"` a los segundos de levantar el
+> contenedor. Se detuvo antes de que completara y producción siguió en `open`, pero por
+> poco margen.
+>
+> **Por eso `evolution-api` está detrás de un `profile` de compose** y no arranca con un
+> `docker compose up -d` normal ni al reiniciar el servidor:
+>
+> ```bash
+> docker compose --profile whatsapp up -d   # el ÚNICO modo de levantarlo, a propósito
+> ```
+>
+> Regla para el ensayo en seco: **restaurar `evolution_db` sí, arrancar `evolution-api`
+> nunca** — hasta el día del corte.
+
 Un número de WhatsApp admite **una sola sesión activa**. Al vincular el nuevo servidor, el
 VPS viejo **se desconecta**. Después de este paso el rollback ya no es gratis.
+
+Dado lo anterior, el orden del corte es: **primero apagar Evolution en el VPS**, y recién
+entonces levantar el del servidor nuevo. Si los dos están vivos a la vez, se pelean la
+sesión y el resultado es impredecible.
 
 Antes de vincular, confirmar que Evolution arrancó con su DB restaurada y que la instancia
 `SOMA` aparece.
