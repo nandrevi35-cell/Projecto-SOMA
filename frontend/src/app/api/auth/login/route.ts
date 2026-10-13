@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { backendFetch } from '@/lib/backendFetch';
+import { sessionCookieOptions } from '@/lib/sessionCookie';
 
 export async function POST(request: Request) {
     try {
@@ -25,10 +26,7 @@ export async function POST(request: Request) {
             });
 
             cookieStore.set('soma_session', sessionData, {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
-                path: '/',
+                ...sessionCookieOptions(),
                 maxAge: 60 * 60 * 24 // 24 hours (Auto-logout will handle short term idle)
             });
         }

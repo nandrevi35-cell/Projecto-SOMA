@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { backendFetch } from './backendFetch';
+import { sessionCookieOptions } from './sessionCookie';
 
 export function managementTarget(value: string): boolean {
   return (
@@ -73,10 +74,7 @@ export async function mobileSession(request: Request): Promise<Response> {
       headers: { ...headers, Location: target },
     });
     const options = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax' as const,
-      path: '/',
+      ...sessionCookieOptions(),
       maxAge: Math.min(86400, Math.floor(claims.exp - Date.now() / 1000)),
     };
     response.cookies.set(
