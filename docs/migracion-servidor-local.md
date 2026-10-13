@@ -268,15 +268,73 @@ La integración GitHub App de Dokploy funciona porque GitHub hace un POST **entr
 panel en cada push. En la LAN ese webhook no puede llegar: **los push a `dev` dejan de
 desplegarse solos**.
 
-Solución incluida: **`scripts/dokploy-deploy-poller.sh`** invierte la dirección. Consulta
-GitHub con `git ls-remote` (saliente, siempre funciona) y, al detectar un commit nuevo en
-`dev`, dispara el deploy llamando a los webhooks **locales** de Dokploy.
+La clave para resolverlo: cualquier mecanismo sirve mientras la conexión sea **saliente**
+desde el servidor. Hay dos caminos, y conviene elegir uno solo (los dos juntos disparan el
+deploy dos veces).
+
+#### Opción A — Runner self-hosted de GitHub Actions ✅ recomendada
+
+Un runner de GitHub Actions instalado en el PC se conecta **saliente** a GitHub y se queda
+esperando trabajo. GitHub le entrega el job por esa misma conexión: no hace falta ningún
+puerto abierto, ni dominio, ni túnel.
+
+Es mejor que el poller por tres razones concretas:
+
+1. **Es instantáneo y por evento**, no cada N minutos.
+2. **Permite condicionar el deploy a que CI pase.** Hoy Dokploy despliega directo del push
+   **sin ningún gate** — un commit que rompe el build llega a producción igual. Con el
+   runner, el job de deploy lleva `needs: [backend, frontend]` y un CI rojo simplemente no
+   despliega. Esto es una mejora real sobre la configuración actual, no solo un reemplazo.
+3. **Los logs del deploy quedan en la UI de GitHub**, junto al resto del CI.
+
+GitHub desaconseja runners self-hosted en repos **públicos** (un PR desde un fork podría
+ejecutar código arbitrario en tu máquina). `Projecto-SOMA` es **privado**, así que ese
+riesgo no aplica.
+
+Instalación (en el PC servidor, con un usuario **sin** privilegios de root):
+
+```bash
+# GitHub -> repo -> Settings -> Actions -> Runners -> New self-hosted runner
+# Copiar los comandos que muestra ahí (incluyen el token de registro, que caduca).
+# Al configurarlo, asignarle la etiqueta: soma-local
+sudo ./svc.sh install    # que arranque solo con el sistema
+sudo ./svc.sh start
+```
+
+Job a añadir en `.github/workflows/ci.yml` **una vez que el runner esté registrado** (antes
+no: un job apuntando a un runner inexistente queda encolado para siempre en cada push):
+
+```yaml
+  deploy:
+    name: Deploy (servidor local)
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: [self-hosted, soma-local]
+    steps:
+      - name: Disparar el redeploy en Dokploy
+        env:
+          BACKEND: ${{ secrets.DOKPLOY_WEBHOOK_BACKEND }}
+          FRONTEND: ${{ secrets.DOKPLOY_WEBHOOK_FRONTEND }}
+        run: |
+          curl -fsS --max-time 30 -X POST "$BACKEND"
+          curl -fsS --max-time 30 -X POST "$FRONTEND"
+```
+
+`mobile` queda fuera de `needs` a propósito: el APK está fuera de alcance y su fallo no
+debe bloquear el despliegue de la web. Los dos webhooks se copian de Dokploy → servicio →
+Deployments → Webhook URL, y se guardan como **secrets del repo** (son URL locales, pero
+quien las tenga puede disparar un deploy).
+
+#### Opción B — Poller por cron (fallback)
+
+Si no quieres un runner en la máquina, **`scripts/dokploy-deploy-poller.sh`** invierte la
+dirección igual: consulta GitHub con `git ls-remote` y, al ver un commit nuevo en `dev`,
+dispara los webhooks locales de Dokploy.
 
 ```bash
 install -m 700 -d /root/soma-deploy
 install -m 700 scripts/dokploy-deploy-poller.sh /root/soma-deploy/
-# Crear /root/soma-deploy/poller.conf (chmod 600) con REPO_URL, BRANCH y los dos
-# WEBHOOK_* que copias de Dokploy -> servicio -> Deployments -> Webhook URL.
+# Crear /root/soma-deploy/poller.conf (chmod 600) con REPO_URL, BRANCH y los dos WEBHOOK_*
 /root/soma-deploy/dokploy-deploy-poller.sh --status   # probar sin desplegar
 ```
 
@@ -285,8 +343,10 @@ install -m 700 scripts/dokploy-deploy-poller.sh /root/soma-deploy/
 ```
 
 Si un disparo falla, **no** registra el SHA: reintenta en el siguiente ciclo en vez de dar
-por desplegado un commit que nunca se construyó. Disparar el build no acredita que
-terminó: verificar en el panel, igual que antes.
+por desplegado un commit que nunca se construyó. No tiene gate de CI: despliega lo que haya
+en `dev`, igual que Dokploy hoy.
+
+En ambos casos, disparar el build no acredita que terminó: verificar en el panel.
 
 ---
 
