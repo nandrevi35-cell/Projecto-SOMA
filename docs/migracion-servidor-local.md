@@ -581,11 +581,29 @@ sesión y el resultado es impredecible.
 Antes de vincular, confirmar que Evolution arrancó con su DB restaurada y que la instancia
 `SOMA` aparece.
 
-1. Abrir `http://evolution.lan/manager/` con la API key del vault.
-2. Instancia **SOMA** → Conectar → escanear el QR con el número de SOMA.
-3. Verificar que el webhook de la instancia apunte al n8n **nuevo** y que el workflow esté
-   **activo**. Los hosts internos cambiaron: revisar la URL, no asumir que el dump la dejó
-   correcta.
+1. **El QR probablemente no hace falta.** En el corte real (2026-10-13) Evolution levantó
+   con la `evolution_db` restaurada y pasó a `open` **por sí solo en menos de 10 segundos**,
+   sin escanear nada: la sesión viaja en el dump. Ten el teléfono a mano por si acaso, pero
+   lo normal es que reconecte directo. Si hiciera falta: Manager en
+   `http://192.168.0.196:8080/manager/` con la API key del vault → instancia **SOMA** →
+   Conectar → escanear.
+2. **Corregir el webhook de la instancia — esto SÍ hace falta siempre.** El dump lo trae
+   apuntando al nombre interno del servidor viejo (`app-parse-neural-transmitter-lovj2v`),
+   que en el destino no existe. Si no se corrige, los comprobantes entrantes y la
+   verificación de cédula **se pierden en silencio**: Evolution recibe el mensaje y lo
+   reenvía a un host inexistente, sin error visible en ninguna pantalla.
+
+   ```bash
+   curl -X POST "http://localhost:8080/webhook/set/SOMA" \
+     -H "apikey: <EVOLUTION_API_KEY>" -H "Content-Type: application/json" \
+     -d '{"webhook":{"enabled":true,"url":"http://n8n:5678/webhook/SOMA",
+          "webhookByEvents":false,"webhookBase64":false,
+          "events":["MESSAGES_UPSERT","MESSAGES_UPDATE"]}}'
+   ```
+
+   Verificar con `GET /webhook/find/SOMA` y comprobar que n8n responde desde Evolution:
+   `docker exec evolution-api wget -qO- http://n8n:5678/healthz`.
+3. Confirmar que el workflow de n8n siga **activo**.
 4. Habilitar `MESSAGES_UPDATE` en Evolution, conservando la configuración existente — lo
    necesitan los acuses `delivered`/`read` del panel de notificaciones.
 
