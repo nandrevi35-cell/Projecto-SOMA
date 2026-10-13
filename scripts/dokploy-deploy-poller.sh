@@ -89,9 +89,21 @@ trigger() {
     log "  $name: sin webhook configurado, se omite"
     return 0
   fi
-  local code
-  code="$(curl -fsS -o /dev/null -w '%{http_code}' -X POST --max-time 30 "$url" 2>/dev/null)" \
-    || { log "  $name: FALLÓ el disparo (http=${code:-sin-respuesta})"; return 1; }
+  # Dokploy valida la rama con extractBranchName(headers, body). Sin la cabecera de
+  # proveedor no sabe interpretar el cuerpo y responde 301 "Branch Not Match" sin
+  # desplegar -- y como 301 no es error para curl, el fallo pasaría desapercibido.
+  # Por eso se exige explícitamente un 200.
+  local code body
+  code="$(curl -sS -o /tmp/dokploy-resp.$$ -w '%{http_code}' --max-time 60 \
+    -X POST "$url" \
+    -H 'Content-Type: application/json' \
+    -H 'x-github-event: push' \
+    -d "{\"ref\":\"refs/heads/$BRANCH\"}" 2>/dev/null)" || code=""
+  body="$(cat /tmp/dokploy-resp.$$ 2>/dev/null)"; rm -f /tmp/dokploy-resp.$$
+  if [ "$code" != "200" ]; then
+    log "  $name: FALLÓ el disparo (http=${code:-sin-respuesta}) $body"
+    return 1
+  fi
   log "  $name: deploy disparado (http=$code)"
 }
 
