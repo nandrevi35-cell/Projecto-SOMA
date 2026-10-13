@@ -50,6 +50,44 @@ jobs:
           # el runtime real usa las de Dokploy.
           NEXT_TELEMETRY_DISABLED: '1'
 
+  deploy:
+    name: Deploy (servidor local)
+    # Corre en el runner self-hosted del propio servidor. La GitHub App de Dokploy no
+    # sirve ahi: depende de un webhook ENTRANTE y el servidor esta en una red local sin
+    # URL publica. El runner invierte la direccion -- se conecta saliente a GitHub y
+    # recibe el job por esa misma conexion.
+    #
+    # `needs` es el verdadero cambio de fondo: antes Dokploy desplegaba directo del push
+    # sin ningun gate, asi que un commit que rompia el build llegaba igual a produccion.
+    # Ahora un CI rojo no despliega. `mobile` queda fuera a proposito: el APK esta fuera
+    # de alcance y su fallo no debe frenar la web.
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: [self-hosted, soma-local]
+    steps:
+      - name: Disparar el redespliegue en Dokploy
+        env:
+          BACKEND: ${{ secrets.DOKPLOY_WEBHOOK_BACKEND }}
+          FRONTEND: ${{ secrets.DOKPLOY_WEBHOOK_FRONTEND }}
+        run: |
+          set -euo pipefail
+          # Dokploy valida la rama con extractBranchName(headers, body): sin la cabecera
+          # de proveedor no sabe interpretar el cuerpo y responde 301 "Branch Not Match"
+          # sin desplegar nada -- y un 301 no es un error para curl, asi que el fallo
+          # pasaria desapercibido. De ahi el -f y la comprobacion del 200.
+          disparar() {
+            local nombre="$1" url="$2" code
+            code=$(curl -sS -o /tmp/resp -w '%{http_code}' --max-time 60 \
+              -X POST "$url" \
+              -H 'Content-Type: application/json' \
+              -H 'x-github-event: push' \
+              -d '{"ref":"refs/heads/dev"}')
+            echo "$nombre -> http=$code $(cat /tmp/resp)"
+            [ "$code" = "200" ] || { echo "::error::$nombre no se desplego"; return 1; }
+          }
+          disparar backend  "$BACKEND"
+          disparar frontend "$FRONTEND"
+
   mobile:
     name: Mobile (lint + types + test + export)
     runs-on: ubuntu-latest
