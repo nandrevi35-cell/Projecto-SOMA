@@ -231,6 +231,35 @@ sudo apt update && sudo apt upgrade -y
 curl -sSL https://dokploy.com/install.sh | sudo sh
 ```
 
+**Instalado y verificado el 2026-10-13 sobre Ubuntu 26.04 LTS (`resolute`)** — Dokploy
+v0.30.8, Docker 29.9.0, Swarm activo. El instalador **no comprueba la versión de Ubuntu**
+(solo que sea Linux, no macOS, no dentro de un contenedor, y que los puertos 80/443/3000
+estén libres), así que no hace falta degradar a 24.04.
+
+⚠️ **Pero su instalador falla en Ubuntu 26.04 por una razón distinta:** fija una versión
+exacta de Docker (`28.5.0`) que no está publicada para `resolute` — el repo solo tiene
+29.x. El script aborta con `ERROR: '28.5.0' not found amongst apt-cache madison results`,
+deja Docker sin instalar y luego muere en `docker: not found / Failed to initialize Docker
+Swarm`. Además deja los paquetes **retenidos** (`apt-mark hold`), lo que bloquea un intento
+posterior. La salida es instalar Docker a mano y volver a correr el instalador, que al
+detectar Docker presente se salta ese paso:
+
+```bash
+sudo apt-mark unhold docker-ce docker-ce-cli docker-ce-rootless-extras
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo sh /tmp/dokploy-install.sh   # ahora sí completa
+```
+
+**Disco:** si instalaste Ubuntu Server con particionado guiado LVM, revisa `df -h /` antes
+de seguir. El instalador asigna solo ~100 GB al volumen raíz y deja el resto del disco sin
+asignar (pasó acá: 100 GB de un disco de 1 TB). Se arregla en caliente, sin reiniciar y sin
+riesgo para los datos:
+
+```bash
+sudo lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
+sudo resize2fs /dev/ubuntu-vg/ubuntu-lv
+```
+
 La zona horaria no cambia la lógica financiera — el código usa `Intl.DateTimeFormat` con
 `timeZone: 'America/Guayaquil'` explícito — pero alinea los crons del host (el backup de
 las 3am) y evita confusión al leer logs.
