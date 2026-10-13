@@ -107,9 +107,16 @@ ahorro comunitaria. Vale decidirlo con los ojos abiertos:
 | `evolution-api` | App (imagen Docker) | Gateway WhatsApp | Recrear + restaurar DB |
 | `n8n` | App (imagen Docker) | Automatización | Recrear + importar workflows |
 
-Los nombres internos reales (`postgres-copy-online-program-arl6f2`, etc.) están en el
-vault, pero **verifícalos con el script de §3.1** antes de confiar en ellos: el vault está
-fechado 2026-06-25 y ya tiene datos atrasados.
+El inventario ya se corrió (2026-10-13) y **`SECRETS_VAULT.md` tiene ahora el mapa completo
+de nombres internos Swarm → servicio**, que es el insumo principal: los nombres que genera
+Dokploy son aleatorios y no se parecen al servicio (el backend es
+`app-index-digital-driver-zv1w89`, el frontend `app-connect-virtual-alarm-o13yau`).
+
+⚠️ **Trampa confirmada con el Redis de Evolution.** Hay dos: Evolution usa de verdad
+`evolution-redis-nopass` (`redis:7-alpine`, **sin password**), mientras que
+`redis-calculate-bluetooth-bandwidth-9keccg` — el que el vault viejo señalaba como «el»
+Redis de Evolution — quedó **huérfano**. Recrear el equivocado en el servidor nuevo deja a
+Evolution sin caché apuntando a un host inexistente.
 
 ### 1.2 Estado persistente fuera de Postgres
 
@@ -178,9 +185,21 @@ internas cambian.
 
 ### 1.5 Cosas que NO son de SOMA y hay que decidir aparte
 
-- **`/root/resourcepacks`** — proyecto personal de Minecraft, corriendo en el mismo VPS
-  (el vault lo marca «no tocar»). Si das de baja el VPS, **ese proyecto muere con él**.
-  Migrarlo también o aceptar perderlo: decisión pendiente.
+- **Hay al menos dos aplicaciones ajenas más corriendo en ese VPS**, por docker-compose
+  fuera de Dokploy — el vault viejo decía que lo único ajeno era un resource pack de
+  Minecraft, y **era falso**:
+
+  | Proyecto | Contenedores |
+  | --- | --- |
+  | `uti-rag-zw5smn` | `fastapi`, `frontend`, `celery_worker`, `redis` |
+  | `expoflores-app-qecgin` | `frontend`, `backend`, `db` |
+  | `baktest-pg` | contenedor suelto de Postgres |
+
+  **Dar de baja el VPS no es solo apagar SOMA.** Hay que decidir qué pasa con esos dos
+  proyectos antes de cancelarlo. Esta migración no los cubre.
+- **Respaldos de env en texto plano en `/root`** del VPS (`backend-env.json`,
+  `evolution-env.json`, `n8n-env.json`, `frontend-env.json`): contienen secretos. Borrarlos
+  o moverlos fuera del servidor.
 - **Keystore Android** en `~/.local/share/soma/mobile-signing/` (máquina de desarrollo, no
   el servidor). Aunque el APK quede fuera de alcance, **respáldalo cifrado**: es lo único
   que permitiría volver a publicar una actualización compatible si algún día se retoma.
