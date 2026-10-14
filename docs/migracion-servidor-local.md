@@ -604,6 +604,36 @@ Antes de vincular, confirmar que Evolution arrancó con su DB restaurada y que l
    Verificar con `GET /webhook/find/SOMA` y comprobar que n8n responde desde Evolution:
    `docker exec evolution-api wget -qO- http://n8n:5678/healthz`.
 3. Confirmar que el workflow de n8n siga **activo**.
+4. **Corregir también las URL de los nodos DENTRO del flujo de n8n — esto se pasó por alto
+   en el corte real y costó mensajes.** El dump trae los 8 nodos HTTP apuntando a los
+   nombres internos del VPS (`app-index-digital-driver-zv1w89` para el backend y
+   `app-bypass-cross-platform-firewall-2xp4ap` para Evolution), que en el destino no
+   existen. Síntoma: n8n registra ejecuciones en error con `EAI_AGAIN` ("The DNS server
+   returned an error") y **el flujo entero deja de funcionar sin ningún aviso**: comandos de
+   texto como «Pendientes», verificación de cédula, recepción de comprobantes y acuses de
+   entrega. En el corte del 2026-10-13 el comando «Pendientes» del día siguiente no
+   respondió por esto.
+
+   n8n ejecuta la versión activa guardada en `workflow_history`, así que hay que corregir
+   **las dos tablas** (`workflow_entity` y `workflow_history`) y reiniciar n8n:
+
+   ```sql
+   UPDATE workflow_entity  SET nodes = replace(replace(nodes::text,
+     'app-index-digital-driver-zv1w89','soma-backend-bzwric'),
+     'app-bypass-cross-platform-firewall-2xp4ap','evolution-api')::json
+     WHERE id = 'iRDPfCwytdD8sFgc';
+   UPDATE workflow_history SET nodes = replace(replace(nodes::text,
+     'app-index-digital-driver-zv1w89','soma-backend-bzwric'),
+     'app-bypass-cross-platform-firewall-2xp4ap','evolution-api')::json
+     WHERE "workflowId" = 'iRDPfCwytdD8sFgc';
+   ```
+
+   Verificar que no quede ninguna referencia (`nodes::text ~ 'zv1w89|2xp4ap'` debe dar 0) y
+   que `docker exec n8n wget -qO- http://soma-backend-bzwric:3001/health` responda.
+
+   ⚠️ **Tras el corte NO vuelvas a correr `resync.sh`**: restaura `n8n` desde el VPS y
+   reintroduciría los nombres viejos.
+
 4. Habilitar `MESSAGES_UPDATE` en Evolution, conservando la configuración existente — lo
    necesitan los acuses `delivered`/`read` del panel de notificaciones.
 
