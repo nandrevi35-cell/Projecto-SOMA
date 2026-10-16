@@ -780,3 +780,32 @@ cosas, ninguna con un error evidente. Revisarlas todas:
 
 **Reservar una IP fija** para el servidor en el router (por su MAC) evita repetir todo esto
 cada vez que el router reparta direcciones de nuevo.
+
+---
+
+## 9. Acceso público por Cloudflare Tunnel (desde 2026-10-15)
+
+La web sale a internet por `https://bancasoma.online` mediante un túnel de Cloudflare, sin
+abrir puertos ni depender de la IP del servidor. Esto resuelve el problema de las IP de la
+sección 8: el túnel lo abre el propio servidor (conexión saliente) y se reconecta solo al
+cambiar de red.
+
+- **Dominio:** `bancasoma.online`, registrado en Namecheap con los nameservers de
+  Cloudflare. Su zona gratuita proporciona el certificado HTTPS (Universal SSL).
+- **Túnel `soma-local`:** contenedor `cloudflared` en `/opt/soma/docker-compose.yml`, en la
+  red `dokploy-network`. El token vive en `/opt/soma/cloudflared.env` (permisos 600), **no
+  en el compose ni en Git**.
+- **Ruta publicada:** `bancasoma.online` → `http://soma-frontend-ddjwy1:3000`. Usa el
+  nombre interno del servicio, así que no pasa por Traefik ni depende del `Host` ni de la IP.
+- **Solo se publica la web.** Dokploy, n8n y Evolution no tienen registro DNS público y
+  siguen únicamente en la red local.
+- **Certificado nuevo:** en un dominio recién activado el handshake TLS falla
+  (`SEC_E_ILLEGAL_MESSAGE`) hasta que Cloudflare emite el certificado; tarda de minutos a
+  un par de horas. No es un error de la configuración.
+- **Con HTTPS ya no hace falta `SESSION_COOKIE_SECURE=false`.** Dejarla en `false` solo es
+  necesario si además se entra por `http://<ip>` en la red local; sin ella, esa vía deja de
+  guardar la sesión.
+- **Activar «Always Use HTTPS»** en Cloudflare (SSL/TLS → Edge Certificates): sin eso,
+  `http://bancasoma.online` responde 200 en claro en vez de redirigir.
+- La app Android sigue apuntando a `bancasoma.site` (escrito en `mobile/src/updates.ts` y en
+  `apiOrigin`), por lo que no funciona con este dominio sin recompilarla.
