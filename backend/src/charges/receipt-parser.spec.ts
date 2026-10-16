@@ -99,6 +99,23 @@ describe('parseReceiptText', () => {
         expect(parseReceiptText('Transferencia exitosa\nMonto $20.00\nReferencia 12345').date).toBe('');
         expect(parseReceiptText('Transferencia exitosa\nMonto $20.00\nFecha 31/02/2026').date).toBe('');
     });
+    it('reconoce la fecha larga aunque el OCR pegue o pierda los espacios (caso real, 15-oct-2026)', () => {
+        // Cinco comprobantes reales leídos como "octubrede": el OCR perdió el espacio
+        // antes del segundo "de" y la fecha se daba por no detectada.
+        const conFecha = (linea: string) => `Transferencia exitosa\nMonto $20.00\nA Fulano Perez\n${linea}\nN. de comprobante\n40000001`;
+        expect(parseReceiptText(conFecha('El 15 de octubrede 2026')).date).toBe('2026-10-15');
+        expect(parseReceiptText(conFecha('El 15 deoctubre de 2026')).date).toBe('2026-10-15');
+        expect(parseReceiptText(conFecha('El 15 de octubre de 2026')).date).toBe('2026-10-15');
+        expect(parseReceiptText(conFecha('El 06 de julio de 2026')).date).toBe('2026-07-06');
+        expect(parseReceiptText(conFecha('El 3 de diciembrede 2026')).date).toBe('2026-12-03');
+    });
+
+    it('la tolerancia de espacios no inventa fechas: mes desconocido o fecha imposible siguen vacíos', () => {
+        const conFecha = (linea: string) => `Transferencia exitosa\nMonto $20.00\n${linea}`;
+        expect(parseReceiptText(conFecha('El 15 de xyzabcde 2026')).date).toBe('');
+        expect(parseReceiptText(conFecha('El 31 de febrerode 2026')).date).toBe('');
+    });
+
     it('extrae monto, fecha, banco y nombres de una app (Pichincha) con formato "A/De <nombre>"', () => {
         const parsed = parseReceiptText(PICHINCHA_APP);
 
