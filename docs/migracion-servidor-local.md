@@ -748,3 +748,35 @@ qué pasa con `/root/resourcepacks` (§1.5).
 | 11 | Sin TLS en la LAN | Sesión y credenciales en claro en la red | Red de confianza, WPA2/3, paneles solo admin (§0) |
 | 12 | Luz / ISP / disco en casa | Caída sin SLA | UPS, cable, backup externo (§5.4) |
 | 13 | Reloj simulado heredado | Cálculos sobre fecha falsa | Verificar en §5.2 |
+
+---
+
+## 8. Si el servidor cambia de red o de IP (aprendido el 2026-10-15)
+
+Al mover el equipo a otro router (de `192.168.0.x` a `192.168.1.x`) se rompieron cuatro
+cosas, ninguna con un error evidente. Revisarlas todas:
+
+1. **El equipo queda sin red si solo tiene WiFi configurado y esa red ya no existe.** La
+   configuración de netplan lista únicamente la red WiFi que se puso al instalar. Hay que
+   editarla desde la consola física (teclado + pantalla) y poner la red nueva. Este
+   portátil (Dell Inspiron 14-3467) **no detecta ningún puerto ethernet**, así que el WiFi
+   es la única vía. Para encontrar el servidor después, buscar por su MAC en la tabla ARP
+   (`arp -a`) o barrer el puerto 22 de la subred.
+2. **Traefik responde 404.** El dominio del frontend en Dokploy es la IP del servidor
+   (`Host(...)`). Hay que cambiarlo en Dokploy → servicio → Domains, o en la base
+   (`UPDATE domain SET host = '<ip>'`) **y** en `/etc/dokploy/traefik/dynamic/*.yml`.
+   Si solo se corrige el archivo, el siguiente despliegue lo regenera con la IP vieja.
+3. **Los contenedores dejan de resolver nombres externos** (`getaddrinfo github.com:
+   Temporary failure in name resolution`): el DNS interno de Docker guarda el servidor DNS
+   de la red en la que arrancó el contenedor. Síntoma: los despliegues fallan al clonar
+   desde GitHub, aunque el host sí llega. Solución: reiniciar los servicios
+   (`docker service update --force <servicio>`, con `start-first` no hay corte). Para que no
+   se repita se fijó `/etc/docker/daemon.json` con `{"dns": ["1.1.1.1","8.8.8.8"]}`, que
+   aplica al reiniciar el demonio o el equipo.
+4. **`CORS_ORIGIN` queda con la IP vieja.** Dokploy **guarda las variables de entorno
+   cifradas** (`enc:v1:...`), así que no se pueden editar por SQL: hay que hacerlo en el
+   panel (Environment). Hoy no afecta, porque el frontend llama al backend desde el
+   servidor, pero conviene dejarlo coherente.
+
+**Reservar una IP fija** para el servidor en el router (por su MAC) evita repetir todo esto
+cada vez que el router reparta direcciones de nuevo.
