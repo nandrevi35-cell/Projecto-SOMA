@@ -70,8 +70,14 @@ function extractDate(cleanLines: string[], fullText: string): string {
     const candidates = fechaLine ? [fechaLine, fullText] : [fullText];
 
     for (const source of candidates) {
-        // "06 de julio de 2026" (formato largo en español, ej. app de Banco Pichincha)
-        const spanishLongDateMatch = source.match(/(\d{1,2})\s+de\s+([a-zA-Z]{3,})\s+de\s+(\d{4})/i);
+        // "06 de julio de 2026" (formato largo en español, ej. app de Banco Pichincha).
+        // Los espacios entre palabras son OPCIONALES a propósito: tesseract a veces los
+        // pierde y lee "15 de octubrede 2026" (o "15 deoctubre de 2026"). Con `\s+`
+        // obligatorio esa fecha no se reconocía y el comprobante se rechazaba con
+        // "missing_receipt_date" aunque la imagen era perfectamente legible -- cinco
+        // casos reales el 15-oct-2026. El mes es perezoso (`*?`) para que el "de" que
+        // sigue no se lo trague el nombre del mes.
+        const spanishLongDateMatch = source.match(/(\d{1,2})\s*de\s*([a-zA-Z]{3,}?)\s*de\s*(\d{4})/i);
         if (spanishLongDateMatch) {
             const key = monthKeyFor(spanishLongDateMatch[2]);
             if (key) {
