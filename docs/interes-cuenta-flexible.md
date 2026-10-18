@@ -1,0 +1,84 @@
+# Interés diario de una cuenta de interés flexible
+
+Dentro de **Gestión personal → Interés** se puede activar que SOMA registre, cada día hábil,
+el interés de una cuenta de interés flexible como un **ingreso** de la gestión personal, con
+el mismo cálculo que hace el banco.
+
+## La fórmula
+
+Deducida de los pagos reales del banco y **verificada contra los 36 pagos** (27/08 – 16/10/2026):
+todos exactos al centavo y con el mismo total, **$12,25**. Está fijada como prueba en
+`backend/src/personal-management/personal-interest.spec.ts`.
+
+```
+interés = REDONDEO_MITAD_ARRIBA( saldo_cierre_del_día × tasa_anual / base_días × días , 2 )
+```
+
+- **Saldo de cierre del día:** todos los movimientos de ese día **más el interés ya acreditado**
+  en días anteriores: el interés se capitaliza. No incluye el interés del propio día.
+- **Días que cubre:** los que hay desde ese día hábil hasta el **siguiente día hábil**. Lunes a
+  jueves, 1; viernes, 3 (viernes, sábado y domingo). Un feriado entre semana alarga el pago: el
+  jueves 08/10/2026 cubrió 4 días porque el viernes 09/10 fue feriado.
+- **Tasa:** 4,66 % sobre 360 días. El banco no publica la tasa y cualquier valor entre 4,65 % y
+  4,67 % (base 360) reproduce los 36 pagos, así que es configurable. 4,60 % y 4,70 % **no** los
+  reproducen.
+- **Redondeo:** al centavo, mitad hacia arriba. Se calcula con enteros (`BigInt`) y no con
+  decimales de punto flotante, que fallan justo en los casos de medio centavo.
+
+## Cómo funciona en SOMA
+
+| | |
+| --- | --- |
+| Cuándo se registra | Cada día hábil a las **23:55** (hora de Ecuador), con el saldo de cierre y con **la fecha del día que cubre** (el pago del viernes lleva fecha de viernes). |
+| Qué crea | Un movimiento de ingreso en la categoría `Intereses` (`created_by = sistema:interes`) y una fila en `personal_interest_accruals` con el saldo, la tasa y los días usados. |
+| Si el servidor estuvo caído | Una pasada cada hora recupera los días vencidos. Esos días llevan el capital de los grupos **en vivo** (no se puede reconstruir el de un día pasado), por lo que quedan marcados como **Estimado**. |
+| Idempotencia | Un candado por usuario y `UNIQUE (user_id, accrual_on)` impiden duplicar un día aunque corran a la vez el cierre, la recuperación y un reinicio. |
+| Desde cuándo | Solo desde la fecha de inicio (por defecto, mañana). No se reconstruye el pasado. |
+| Reloj | Siempre el **real**, nunca el reloj simulado: es una escritura contable. |
+
+### Qué saldo es la base
+
+Por defecto: **dinero personal + capital físico de los grupos vinculados** (el «Total bajo
+gestión»). El banco calcula sobre todo el saldo de la cuenta, y el dinero de los grupos entra a
+la misma cuenta, así que esa base es la que coincide con la del banco. Se puede excluir el
+capital de los grupos en los ajustes.
+
+La base de SOMA no es idéntica al saldo real del banco: SOMA registra un comprobante cuando se
+asigna, y el banco cuando llega el dinero. Por eso existe la **conciliación**.
+
+### Conciliar con el banco
+
+En el historial, el lápiz de cada día permite escribir el interés que el banco **realmente**
+acreditó. El movimiento se ajusta a ese monto y se muestra la diferencia. Como el interés se
+capitaliza, ese ajuste también corrige la base de los días siguientes.
+
+## Verificar el primer día
+
+El primer interés se registra a las 23:55 del día de inicio. Con un saldo base cercano a
+**$4.761**, el lunes cubre 1 día: **≈ $0,62**. Al día siguiente, compáralo con el estado de
+cuenta:
+
+- **Coincide** → la base es correcta; no hay nada que hacer.
+- **Es menor** → es probable que el banco use un saldo mayor (p. ej. un depósito que SOMA aún no
+  tiene asignado). Concilia ese día con el monto del banco.
+- **Es muy distinto** → prueba a desactivar o activar «Incluir el capital de los grupos» en los
+  ajustes; el interés ya registrado se conserva.
+
+## Feriados bancarios
+
+Tabla `bank_holidays`, editable desde la pestaña Interés. Se cargaron los feriados nacionales
+de Ecuador de 2026 y los **seguros** de 2027. Los que se trasladan por decreto (varios de
+agosto y noviembre de 2027) **hay que revisarlos y agregarlos** cuando se publiquen: si falta
+uno, el pago del día anterior cubre menos días de los que cubrió el banco. Si no hay ningún día
+hábil en dos semanas, el cálculo falla con un mensaje claro en vez de adivinar.
+
+## Operación
+
+- Activar, desactivar y ajustes: `PUT /personal-management/:userId/interest`. Desactivarlo
+  **conserva** el historial; al reactivarlo no se rellenan los días intermedios.
+- Revisar pendientes (botón «Revisar pendientes»): `POST .../interest/run`, solo devenga días
+  ya cerrados, nunca el de hoy.
+- Si el servicio de interés falla, la pantalla de gestión personal **sigue funcionando** sin
+  ese bloque (`interest: null`).
+- Tablas: `personal_interest_settings`, `personal_interest_accruals`, `bank_holidays`
+  (migración `1788100000000_personal-interest`).
