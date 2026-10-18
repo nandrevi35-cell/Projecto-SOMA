@@ -3,11 +3,13 @@ import { Reflector } from '@nestjs/core';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { PersonalManagementController } from './personal-management.controller';
 import { PersonalManagementService } from './personal-management.service';
+import { PersonalInterestService } from './personal-interest.service';
 
 describe('PersonalManagementController access', () => {
   const service = { getDashboard: jest.fn() };
   const controller = new PersonalManagementController(
     service as unknown as PersonalManagementService,
+    {} as unknown as PersonalInterestService,
   );
   const guard = new RolesGuard(new Reflector());
   const context = (handler: Function, role: string) =>

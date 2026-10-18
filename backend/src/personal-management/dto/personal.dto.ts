@@ -1,4 +1,4 @@
-import { IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 export class CreateProfileDto {
     @IsNumber() openingBalance!: number;
@@ -78,4 +78,23 @@ export class SetPersonalCategoryBudgetDto {
     @IsString() @IsNotEmpty() categoryId!: string;
     @IsString() @IsNotEmpty() period!: string;
     @IsNumber() @Min(0.01) amount!: number;
+}
+
+export class UpdateInterestSettingsDto {
+    @IsOptional() @IsBoolean() enabled?: boolean;
+    /** Tasa nominal anual como fracción: 0,0466 = 4,66 %. */
+    @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.0001) @Max(0.5) annualRate?: number;
+    @IsOptional() @IsIn([360, 365]) dayBasis?: 360 | 365;
+    @IsOptional() @IsBoolean() includeGroupCapital?: boolean;
+    @IsOptional() @IsDateString() startOn?: string;
+    @IsOptional() @IsString() @MaxLength(80) accountLabel?: string;
+}
+
+export class ReconcileInterestDto {
+    @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(1000000) bankAmount!: number;
+}
+
+export class HolidayDto {
+    @IsDateString() date!: string;
+    @IsString() @IsNotEmpty() @MaxLength(80) name!: string;
 }

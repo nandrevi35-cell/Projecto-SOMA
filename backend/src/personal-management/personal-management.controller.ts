@@ -1,15 +1,20 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, DeactivateObligationDto, LinkGroupDto, PostponeObligationDto, SetPersonalCategoryBudgetDto } from './dto/personal.dto';
+import { ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, DeactivateObligationDto, HolidayDto, LinkGroupDto, PostponeObligationDto, ReconcileInterestDto, SetPersonalCategoryBudgetDto, UpdateInterestSettingsDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
+import { PersonalInterestService } from './personal-interest.service';
 
 @Controller('personal-management')
 @Roles('admin')
 export class PersonalManagementController {
-    constructor(private readonly service: PersonalManagementService) {}
+    constructor(private readonly service: PersonalManagementService, private readonly interest: PersonalInterestService) {}
     @Get() list() { return this.service.listProfiles(); }
+    // Feriados bancarios: globales. Declaradas antes de ':userId' para que ese parámetro no las capture.
+    @Get('interest/holidays') holidays() { return this.interest.listHolidays(); }
+    @Post('interest/holidays') addHoliday(@Body() dto: HolidayDto) { return this.interest.addHoliday(dto.date, dto.name); }
+    @Delete('interest/holidays/:date') removeHoliday(@Param('date') date: string) { return this.interest.removeHoliday(date); }
     @Post(':userId/profile') createProfile(@Param('userId') userId: string, @Body() dto: CreateProfileDto) { return this.service.createProfile(userId, dto); }
     @Get('me')
     @Roles('admin', 'user')
@@ -30,5 +35,9 @@ export class PersonalManagementController {
     @Get(':userId/groups') groups(@Param('userId') userId: string) { return this.service.listGroups(userId); }
     @Post(':userId/groups') linkGroup(@Param('userId') userId: string, @Body() dto: LinkGroupDto) { return this.service.linkGroup(userId, dto); }
     @Post(':userId/groups/:groupId/unlink') unlinkGroup(@Param('userId') userId: string, @Param('groupId') groupId: string) { return this.service.unlinkGroup(userId, groupId); }
+    @Get(':userId/interest') interestOverview(@Param('userId') userId: string) { return this.interest.getOverview(userId); }
+    @Put(':userId/interest') updateInterest(@Param('userId') userId: string, @Body() dto: UpdateInterestSettingsDto, @CurrentUser() actor: AuthUser) { return this.interest.updateSettings(userId, dto, actor.sub); }
+    @Post(':userId/interest/run') runInterest(@Param('userId') userId: string) { return this.interest.runNow(userId); }
+    @Post(':userId/interest/accruals/:accrualId/reconcile') reconcileInterest(@Param('userId') userId: string, @Param('accrualId') id: string, @Body() dto: ReconcileInterestDto, @CurrentUser() actor: AuthUser) { return this.interest.reconcileAccrual(userId, id, dto.bankAmount, actor.sub); }
     @Post(':userId/remove') removeProfile(@Param('userId') userId: string) { return this.service.removeProfile(userId); }
 }
