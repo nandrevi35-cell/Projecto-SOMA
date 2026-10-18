@@ -62,14 +62,24 @@ probable. Para eso existe el destino remoto, que el script usa automáticamente 
 `/etc/soma-backup/offsite.env`:
 
 ```bash
-# Backblaze B2 (10 GB gratis; restic habla con B2 directamente, sin rclone)
-OFFSITE_REPO=b2:NOMBRE-DEL-BUCKET:soma
-B2_ACCOUNT_ID=<keyID de la Application Key>
-B2_ACCOUNT_KEY=<applicationKey>
+# Backblaze B2 por su API compatible con S3 (10 GB gratis, sin tarjeta)
+OFFSITE_REPO=s3:https://s3.us-east-005.backblazeb2.com/<bucket>/soma
+AWS_ACCESS_KEY_ID=<keyID de la Application Key>
+AWS_SECRET_ACCESS_KEY=<applicationKey>
+AWS_DEFAULT_REGION=us-east-005
 ```
 
-`sudo install -m 600 offsite.env /etc/soma-backup/offsite.env`. La misma clave de cifrado
-sirve para los dos repositorios. El proveedor solo ve datos cifrados.
+Configurado desde el 2026-10-18 con el bucket privado `soma-respaldo-nixon-2026` (región
+`us-east-005`) y una Application Key limitada a ese bucket. El fichero es
+`/etc/soma-backup/offsite.env` (permisos 600, fuera del respaldo). La misma clave de cifrado
+sirve para los dos repositorios y el proveedor solo ve datos cifrados. Se usa la API S3 y
+no la nativa de B2 (`b2:`) porque con una clave limitada a un bucket evita problemas al
+listar buckets.
+
+**El bucket debe tener el ciclo de vida «Keep only the last version of the file».** Con
+«Keep all versions» Backblaze conserva ocultos los archivos que restic borra al sustituir
+el respaldo anterior y el espacio crece sin límite hasta pasar los 10 GB gratis. Comprobar
+de vez en cuando que «Tamaño actual» del bucket ronde los 140 MB y no crezca cada día.
 
 ## Restaurar
 
@@ -78,9 +88,10 @@ Todo se hace con la clave de cifrado. En una máquina nueva:
 ```bash
 sudo apt-get install -y restic
 export RESTIC_PASSWORD='<clave del vault>'
-export B2_ACCOUNT_ID=... B2_ACCOUNT_KEY=...
-restic -r b2:NOMBRE-DEL-BUCKET:soma snapshots
-restic -r b2:NOMBRE-DEL-BUCKET:soma restore latest --target /var/tmp/restauracion
+export AWS_ACCESS_KEY_ID=<keyID> AWS_SECRET_ACCESS_KEY=<applicationKey>
+R=s3:https://s3.us-east-005.backblazeb2.com/soma-respaldo-nixon-2026/soma
+restic -r $R snapshots
+restic -r $R restore latest --target /var/tmp/restauracion
 ```
 
 **Nunca restaures con `--target /`**: sobrescribiría el sistema en uso. Restaura a una
@@ -140,7 +151,8 @@ SELECT count(*) FROM pgmigrations;                    -- 50 al 2026-10-18
 
 Un respaldo que nunca se restauró no es un respaldo. **Una vez al mes**, restaurar
 `SOMAdb.dump` a una base temporal y comparar conteos y suma de cargos. El 2026-10-18 se
-hizo así y coincidió exactamente (875 cargos, $18 515,48, 50 migraciones).
+hizo así, desde el repositorio local y desde Backblaze, y coincidió exactamente (875 cargos,
+$18 515,48, 50 migraciones).
 
 ## Si cambian las claves
 
