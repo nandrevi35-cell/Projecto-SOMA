@@ -51,9 +51,17 @@ export const FREQUENCY_LABEL: Record<string, string> = {
   yearly: "Cada año",
 };
 
-/** `4,66 %` a partir de una fracción (`0.0466`). */
+/** `4,6496 %` a partir de una fracción (`0.046496`). Cuatro decimales: la nominal derivada los necesita. */
 export const formatRatePct = (rate: number) =>
-  `${(rate * 100).toLocaleString("es-EC", { maximumFractionDigits: 2 })} %`;
+  `${(rate * 100).toLocaleString("es-EC", { maximumFractionDigits: 4 })} %`;
+
+/**
+ * Nominal anual a partir de la EFECTIVA del tarifario, con la fórmula mensual del Banco Central:
+ * 12 × ((1 + efectiva)^(1/12) − 1). Misma que usa el backend (`personal-interest.ts`); acá solo
+ * sirve para mostrar en vivo qué tasa se aplicará antes de guardar.
+ */
+export const nominalFromEffective = (effective: number) =>
+  Math.round(12 * (Math.pow(1 + effective, 1 / 12) - 1) * 1_000_000) / 1_000_000;
 
 export const daysLabel = (days: number) => `${days} ${days === 1 ? "día" : "días"}`;
 

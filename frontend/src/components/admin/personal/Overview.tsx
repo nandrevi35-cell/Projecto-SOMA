@@ -77,7 +77,7 @@ function InterestSnapshot({ data, actions }: { data: Dashboard; actions: PageAct
     <div className="flex flex-col rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06]">
       <div className="flex items-center justify-between gap-2">
         <Eyebrow>{summary.next ? "Próximo interés" : "Interés"}</Eyebrow>
-        <Badge tone="teal"><Sprout className="h-3 w-3" /> {formatRatePct(settings.annualRate)} anual</Badge>
+        <Badge tone="teal"><Sprout className="h-3 w-3" /> {formatRatePct(settings.effectiveRate)} efectiva</Badge>
       </div>
       {summary.next ? (
         <>

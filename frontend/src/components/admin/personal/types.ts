@@ -62,6 +62,9 @@ export interface PersonalLoan {
 
 export interface InterestSettings {
   enabled: boolean;
+  /** Efectiva anual del tarifario del banco: la que se edita. */
+  effectiveRate: number;
+  /** Nominal anual derivada de la efectiva: la que entra en el cálculo diario. */
   annualRate: number;
   dayBasis: number;
   includeGroupCapital: boolean;

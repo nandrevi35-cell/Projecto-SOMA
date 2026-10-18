@@ -30,6 +30,12 @@ function makeFakeDb(opts: { settings?: Partial<Record<string, any>> | null; open
         if (sql.includes('FROM bank_holidays')) return { rows: state.holidays.map((h) => ({ holiday_on: h })), rowCount: state.holidays.length };
         if (sql.includes('FROM personal_group_links')) return { rows: opts.capital ? [{ id: 'g-1' }] : [], rowCount: opts.capital ? 1 : 0 };
         if (sql.includes('FROM personal_categories')) return { rows: [{ id: 'cat-1' }], rowCount: 1 };
+        if (sql.includes('FROM personal_profiles WHERE user_id = $1 AND is_active')) return { rows: [{ '?column?': 1 }], rowCount: 1 };
+        if (sql.includes('INSERT INTO personal_interest_settings')) {
+            const [, enabled, annualRate, effectiveRate, dayBasis, includeCapital, startOn, label] = params;
+            state.settings = { enabled, annual_rate: String(annualRate), effective_rate: String(effectiveRate), day_basis: dayBasis, include_group_capital: includeCapital, start_on: startOn, account_label: label, category_id: 'cat-1' };
+            return { rows: [], rowCount: 1 };
+        }
         if (sql.includes('FROM personal_interest_accruals WHERE user_id = $1 AND accrual_on')) {
             const found = state.accruals.some((a) => a.accrual_on === params[1]);
             return { rows: found ? [{ '?column?': 1 }] : [], rowCount: found ? 1 : 0 };
@@ -163,5 +169,42 @@ describe('PersonalInterestService.accrueForUser', () => {
         ecuador('2026-10-24', '23:56'); // sábado
         await expect(service.accrueForUser('u1', true)).resolves.toEqual({ created: 0, days: [] });
         expect(state.accruals).toHaveLength(0);
+    });
+});
+
+describe('PersonalInterestService.updateSettings: tasa efectiva y nominal', () => {
+    beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }));
+    afterEach(() => jest.useRealTimers());
+
+    it('guarda la efectiva del tarifario y deriva la nominal (4,75 % -> 4,6496 %)', async () => {
+        const { service, state } = makeFakeDb({ settings: null });
+        ecuador('2026-10-18', '10:00');
+        const result = await service.updateSettings('u1', { enabled: true, effectiveRate: 0.0475 }, 'admin');
+        expect(Number(state.settings!.effective_rate)).toBe(0.0475);
+        expect(Number(state.settings!.annual_rate)).toBe(0.046496);
+        expect(result).toMatchObject({ enabled: true, effectiveRate: 0.0475, annualRate: 0.046496, startOn: '2026-10-19' });
+    });
+
+    it('si solo se da la nominal, calcula la efectiva a la inversa', async () => {
+        const { service } = makeFakeDb({ settings: null });
+        ecuador('2026-10-18', '10:00');
+        const result = await service.updateSettings('u1', { enabled: true, annualRate: 0.046496 }, 'admin');
+        expect(result.annualRate).toBe(0.046496);
+        expect(result.effectiveRate).toBeCloseTo(0.0475, 6);
+    });
+
+    it('sin tasa explícita usa la del tarifario por defecto', async () => {
+        const { service } = makeFakeDb({ settings: null });
+        ecuador('2026-10-18', '10:00');
+        const result = await service.updateSettings('u1', { enabled: true }, 'admin');
+        expect(result.effectiveRate).toBe(0.0475);
+        expect(result.annualRate).toBe(0.046496);
+    });
+
+    it('una configuración antigua sin efectiva guardada la deriva de la nominal', async () => {
+        const { service } = makeFakeDb({ settings: { annual_rate: '0.0466' } });
+        const settings = await service.getSettings('u1');
+        expect(settings.effectiveRate).toBeGreaterThan(0.0476);
+        expect(settings.annualRate).toBe(0.0466);
     });
 });

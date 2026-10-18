@@ -82,7 +82,9 @@ export class SetPersonalCategoryBudgetDto {
 
 export class UpdateInterestSettingsDto {
     @IsOptional() @IsBoolean() enabled?: boolean;
-    /** Tasa nominal anual como fracción: 0,0466 = 4,66 %. */
+    /** Tasa EFECTIVA anual del tarifario, como fracción: 0,0475 = 4,75 %. La nominal se deriva de ella. */
+    @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.0001) @Max(0.5) effectiveRate?: number;
+    /** Tasa nominal anual como fracción (alternativa: si falta la efectiva). 0,046496 = 4,6496 %. */
     @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.0001) @Max(0.5) annualRate?: number;
     @IsOptional() @IsIn([360, 365]) dayBasis?: 360 | 365;
     @IsOptional() @IsBoolean() includeGroupCapital?: boolean;
