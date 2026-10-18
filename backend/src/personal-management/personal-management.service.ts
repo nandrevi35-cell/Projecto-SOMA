@@ -4,6 +4,7 @@ import { CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePe
 import { CreateRecurrenceDto, LinkGroupDto, SetPersonalCategoryBudgetDto } from './dto/personal.dto';
 import { ChargesReportsService } from '../charges/charges-reports.service';
 import { ecuadorYMD } from '../notifications/fine-utils';
+import { PersonalInterestService } from './personal-interest.service';
 
 const DEFAULT_CATEGORIES = [
     ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
@@ -36,7 +37,7 @@ function rejectFutureDate(value: string, label: string): void {
 
 @Injectable()
 export class PersonalManagementService {
-    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService) {}
+    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService) {}
 
     async listProfiles() {
         const result = await this.db.query(`
@@ -79,7 +80,7 @@ export class PersonalManagementService {
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
         const [summary, transactions, categories, linked, recurrences, recurrenceHistory, obligations, loans, descriptions, budgets] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND NOT EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS expense, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loaned, COALESCE(SUM(CASE WHEN t.kind = 'income' AND EXISTS (SELECT 1 FROM personal_loan_payments lp WHERE lp.transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loan_recovered, (SELECT COALESCE(SUM(o.amount), 0) FROM personal_obligations o WHERE o.user_id = $1 AND o.is_active AND to_char(o.due_on, 'YYYY-MM') = $2 AND o.kind = 'expense') AS pending_expenses FROM personal_transactions t WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2`, [userId, period]),
-            this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color, l.id AS loan_id, lp.loan_id AS repayment_loan_id, op.obligation_id FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id LEFT JOIN personal_loans l ON l.loan_transaction_id = t.id LEFT JOIN personal_loan_payments lp ON lp.transaction_id = t.id LEFT JOIN personal_obligation_payments op ON op.transaction_id = t.id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
+            this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color, l.id AS loan_id, lp.loan_id AS repayment_loan_id, op.obligation_id, ia.id AS interest_accrual_id, ia.days AS interest_days, ia.base_balance AS interest_base, ia.bank_amount AS interest_bank_amount FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id LEFT JOIN personal_loans l ON l.loan_transaction_id = t.id LEFT JOIN personal_loan_payments lp ON lp.transaction_id = t.id LEFT JOIN personal_obligation_payments op ON op.transaction_id = t.id LEFT JOIN personal_interest_accruals ia ON ia.transaction_id = t.id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
             this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
             this.db.query(`SELECT g.id, g.name, g.slug, l.created_at FROM personal_group_links l JOIN savings_groups g ON g.id = l.group_id WHERE l.user_id = $1 ORDER BY g.name`, [userId]),
             this.db.query(`SELECT r.*, c.name AS category_name FROM personal_recurrences r LEFT JOIN personal_categories c ON c.id = r.category_id WHERE r.user_id = $1 AND r.is_active ORDER BY r.description, r.start_on`, [userId]),
@@ -110,7 +111,15 @@ export class PersonalManagementService {
         }));
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
-        return { profile: profile.rows[0], month: period, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        // Interés de la cuenta flexible: se pasa el capital ya calculado para no consultarlo dos veces.
+        // No es fatal: si el interés falla (p. ej. la migración aún no se aplicó tras un despliegue), la
+        // gestión personal debe seguir funcionando sin ese bloque.
+        let interest = null;
+        if (this.interest) {
+            try { interest = await this.interest.getOverview(userId, { linkedCapital }); }
+            catch (error) { console.error('[personal] No se pudo cargar el interés:', (error as Error).message); }
+        }
+        return { profile: profile.rows[0], month: period, interest, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
