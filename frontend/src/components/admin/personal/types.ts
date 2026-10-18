@@ -155,3 +155,30 @@ export interface PageActions {
   postponeLoan: (loan: PersonalLoan) => void;
   manageGroups: () => void;
 }
+
+export interface ProjectionMonth {
+  month: string;
+  interest: number;
+  endBalance: number;
+  businessDays: number;
+  /** El primer mes cuenta solo los días que faltan. */
+  partial: boolean;
+}
+
+/** Respuesta de `GET /api/admin/personal/:userId/interest/projection`. */
+export interface Projection {
+  baseBalance: number;
+  personalBalance: number;
+  groupCapital: number;
+  effectiveRate: number;
+  annualRate: number;
+  dayBasis: number;
+  monthlyDeposit: number;
+  fromDate: string;
+  months: ProjectionMonth[];
+  totalInterest: number;
+  endBalance: number;
+  holidaysKnownUntil: string | null;
+  /** Verdadero si el horizonte supera los feriados cargados: la cifra puede variar unos centavos. */
+  approximate: boolean;
+}

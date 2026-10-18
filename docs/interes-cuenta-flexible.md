@@ -35,7 +35,7 @@ interés = REDONDEO_MITAD_ARRIBA( saldo_cierre_del_día × tasa_anual / base_dí
 
 | | |
 | --- | --- |
-| Cuándo se registra | Cada día hábil a las **23:55** (hora de Ecuador), con el saldo de cierre y con **la fecha del día que cubre** (el pago del viernes lleva fecha de viernes). |
+| Cuándo se registra | El banco **entrega** el interés de un día a las **00:30 del día siguiente** (el del lunes, el martes a las 00:30; el del viernes, el sábado a las 00:30) y SOMA lo registra a esa misma hora, con **la fecha del día que cubre** (el pago del viernes lleva fecha de viernes, aunque llegue el sábado). El saldo es el de cierre del día cubierto. |
 | Qué crea | Un movimiento de ingreso en la categoría `Intereses` (`created_by = sistema:interes`) y una fila en `personal_interest_accruals` con el saldo, la tasa y los días usados. |
 | Si el servidor estuvo caído | Una pasada cada hora recupera los días vencidos. Esos días llevan el capital de los grupos **en vivo** (no se puede reconstruir el de un día pasado), por lo que quedan marcados como **Estimado**. |
 | Idempotencia | Un candado por usuario y `UNIQUE (user_id, accrual_on)` impiden duplicar un día aunque corran a la vez el cierre, la recuperación y un reinicio. |
@@ -60,15 +60,31 @@ capitaliza, ese ajuste también corrige la base de los días siguientes.
 
 ## Verificar el primer día
 
-El primer interés se registra a las 23:55 del día de inicio. Con un saldo base cercano a
-**$4.761**, el lunes cubre 1 día: **≈ $0,62**. Al día siguiente, compáralo con el estado de
-cuenta:
+El primer interés se registra a las **00:30 del día siguiente** al de inicio (si empieza el lunes
+19, el del lunes aparece el martes 20 a las 00:30, con fecha del lunes). Con un saldo base cercano a
+**$4.761**, un día cubre ≈ **$0,61**. Cuando aparezca, compáralo con el estado de cuenta:
 
 - **Coincide** → la base es correcta; no hay nada que hacer.
 - **Es menor** → es probable que el banco use un saldo mayor (p. ej. un depósito que SOMA aún no
   tiene asignado). Concilia ese día con el monto del banco.
 - **Es muy distinto** → prueba a desactivar o activar «Incluir el capital de los grupos» en los
   ajustes; el interés ya registrado se conserva.
+
+## Modelo predictivo
+
+La pestaña **Interés** incluye una **proyección**: cuánto interés generará el saldo actual en 6, 12
+o 24 meses. Funciona aunque el interés aún no esté activado, para ver qué rendiría.
+
+- Usa **la misma regla** que el cálculo real (capitalización diaria, el viernes cubre 3 días, los
+  feriados alargan el pago) y corre en el servidor (`GET /personal-management/:userId/interest/projection`),
+  no en el navegador, para que no pueda divergir.
+- Se verificó contra una **simulación independiente** (Python, decimales exactos): con $4.761,07
+  desde el 19/10/2026 da $9,87 el resto de octubre, $16,70 noviembre y $21,08 diciembre, y unos
+  **$218,25 en 12 meses**. Esas cifras están fijadas como prueba.
+- **Supuestos:** el saldo solo cambia por el interés y por un aporte mensual opcional (que llega el
+  primer día de cada mes siguiente); la tasa no cambia; no se consideran gastos ni ingresos futuros.
+- Los feriados no cargados no se descuentan: si el horizonte los supera, la respuesta trae
+  `approximate: true` y la pantalla lo avisa.
 
 ## Feriados bancarios
 

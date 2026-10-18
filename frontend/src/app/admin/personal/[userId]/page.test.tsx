@@ -17,7 +17,7 @@ const interestOn = {
   summary: {
     monthTotal: 1.24, yearTotal: 1.24, lifetimeTotal: 1.24, accrualCount: 2,
     last: null,
-    next: { accrualOn: "2026-10-21", days: 1, estimatedAmount: 0.62, baseBalance: 4763.55, postsAt: "2026-10-21 23:55" },
+    next: { accrualOn: "2026-10-21", days: 1, estimatedAmount: 0.62, baseBalance: 4763.55, postsAt: "2026-10-22 00:30" },
   },
   accruals: [
     { id: "a2", accrualOn: "2026-10-20", days: 1, personalBalance: 2671.13, groupCapital: 2090.56, baseBalance: 4761.69, annualRate: 0.0466, dayBasis: 360, computedAmount: 0.62, bankAmount: null, recordedAmount: 0.62, estimated: false },
@@ -26,6 +26,17 @@ const interestOn = {
   upcomingHolidays: [{ date: "2026-11-02", name: "Día de Difuntos" }],
 };
 const interestOff = { ...interestOn, settings: { ...interestOn.settings, enabled: false, startOn: null }, summary: { ...interestOn.summary, next: null, accrualCount: 0, monthTotal: 0, yearTotal: 0, lifetimeTotal: 0 }, accruals: [] };
+
+const projection = {
+  baseBalance: 4761.07, personalBalance: 2681.13, groupCapital: 2079.94, effectiveRate: 0.0475, annualRate: 0.046496, dayBasis: 360,
+  monthlyDeposit: 0, fromDate: "2026-10-19",
+  months: [
+    { month: "2026-10", interest: 9.87, endBalance: 4770.94, businessDays: 10, partial: true },
+    { month: "2026-11", interest: 16.7, endBalance: 4787.64, businessDays: 19, partial: false },
+    { month: "2026-12", interest: 21.08, endBalance: 4808.72, businessDays: 22, partial: false },
+  ],
+  totalInterest: 47.65, endBalance: 4808.72, holidaysKnownUntil: "2027-01-01", approximate: true,
+};
 
 const baseData = {
   profile: { first_name: "Nixon", middle_name: "José", last_name: "Andrade", second_last_name: "Velez", opening_balance: "100" },
@@ -52,7 +63,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string) => ({
       ok: true,
-      json: async () => (String(url).endsWith("/groups") ? [] : String(url).includes("?month=") ? current : {}),
+      json: async () => (String(url).endsWith("/groups") ? [] : String(url).includes("/interest/projection") ? projection : String(url).includes("?month=") ? current : {}),
     })),
   );
 });
@@ -189,6 +200,44 @@ describe("gestión personal: interés diario", () => {
       const put = posts().find(([, options]) => options?.method === "PUT");
       expect(JSON.parse(String(put![1]!.body))).toEqual({ enabled: false });
     });
+  });
+});
+
+describe("gestión personal: modelo predictivo y horario del interés", () => {
+  it("explica que el interés se entrega a las 00:30 del día siguiente", async () => {
+    await open();
+    goTo("Interés");
+    expect(screen.getByText(/00:30 del día siguiente/)).toBeInTheDocument();
+    expect(screen.queryByText(/23:55/)).not.toBeInTheDocument();
+  });
+
+  it("proyecta el interés mensual con el saldo actual y avisa de los supuestos", async () => {
+    await open();
+    goTo("Interés");
+    expect(await screen.findByText("Proyección de interés")).toBeInTheDocument();
+    expect(await screen.findByText("Un mes típico")).toBeInTheDocument();
+    expect(screen.getByText("Total en 12 meses")).toBeInTheDocument();
+    expect(screen.getByText("Saldo estimado al final")).toBeInTheDocument();
+    expect(screen.getByText(/Supuestos de la estimación/)).toBeInTheDocument();
+    expect(screen.getByText("Aproximado")).toBeInTheDocument();
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining("/interest/projection?months=12"), expect.anything());
+  });
+
+  it("recalcula con un aporte mensual y con otro horizonte", async () => {
+    await open();
+    goTo("Interés");
+    await screen.findByText("Un mes típico");
+    fireEvent.change(screen.getByLabelText("Aporte mensual"), { target: { value: "200" } });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining("months=12&monthlyDeposit=200"), expect.anything()));
+    fireEvent.click(screen.getByRole("button", { name: "24 meses" }));
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining("months=24&monthlyDeposit=200"), expect.anything()));
+  });
+
+  it("también proyecta con el interés desactivado, para ver qué rendiría", async () => {
+    current = { ...baseData, interest: interestOff };
+    await open();
+    goTo("Interés");
+    expect(await screen.findByText("Proyección de interés")).toBeInTheDocument();
   });
 });
 

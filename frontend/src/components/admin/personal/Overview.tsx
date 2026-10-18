@@ -83,9 +83,9 @@ function InterestSnapshot({ data, actions }: { data: Dashboard; actions: PageAct
         <>
           <p className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-teal-700">+{fmt(summary.next.estimatedAmount)}</p>
           <p className="mt-1 text-xs text-slate-500">
-            {formatDayShort(summary.next.accrualOn)} · {daysLabel(summary.next.days)} · base {fmt(summary.next.baseBalance)}
+            Del {formatDayShort(summary.next.accrualOn)} · {daysLabel(summary.next.days)} · base {fmt(summary.next.baseBalance)}
           </p>
-          <p className="mt-0.5 text-xs text-slate-400">Se registra a las 23:55 con el saldo de cierre.</p>
+          <p className="mt-0.5 text-xs text-slate-400">Se entrega a las 00:30 del día siguiente.</p>
         </>
       ) : (
         <p className="mt-3 text-sm text-slate-500">Empieza el {formatDate(settings.startOn)}.</p>

@@ -4,16 +4,18 @@ import { interestCents, toCents } from './personal-interest';
 // Base de datos en memoria que reproduce solo lo que el servicio necesita. Lo importante a
 // verificar no es SQL sino las DECISIONES: cuándo se devenga, cuántos días cubre, sobre qué
 // saldo y que nunca se duplique un día.
-function makeFakeDb(opts: { settings?: Partial<Record<string, any>> | null; opening?: number; holidays?: string[]; capital?: number } = {}) {
+type Row = Record<string, any>;
+
+function makeFakeDb(opts: { settings?: Row | null; opening?: number; holidays?: string[]; capital?: number } = {}) {
     const state = {
-        settings: opts.settings === null ? null : {
+        settings: (opts.settings === null ? null : {
             enabled: true, annual_rate: '0.0466', day_basis: 360, include_group_capital: true,
             start_on: '2026-10-19', account_label: 'Cuenta de interés flexible', category_id: 'cat-1', ...opts.settings,
-        },
+        }) as Row | null,
         opening: opts.opening ?? 2671.13,
         holidays: opts.holidays ?? [],
         transactions: [] as Array<{ id: string; kind: string; amount: number; occurred_on: string; description: string; notes: string }>,
-        accruals: [] as Array<Record<string, any>>,
+        accruals: [] as Array<Row>,
     };
     let seq = 0;
 
@@ -64,111 +66,115 @@ function makeFakeDb(opts: { settings?: Partial<Record<string, any>> | null; open
     return { state, service: new PersonalInterestService(db, reports) };
 }
 
-/** Fija la hora de Ecuador (UTC-5): `ecuador('2026-10-19', '23:56')`. */
+/** Fija la hora de Ecuador (UTC-5): `ecuador('2026-10-20', '00:31')`. */
 function ecuador(date: string, time: string) {
     jest.setSystemTime(new Date(`${date}T${time}:00-05:00`));
 }
 
-describe('PersonalInterestService.accrueForUser', () => {
+describe('PersonalInterestService.accrueForUser: el interés se entrega a las 00:30 del día siguiente', () => {
     beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }));
     afterEach(() => jest.useRealTimers());
 
     it('no hace nada si el interés está desactivado o nunca se configuró', async () => {
         const off = makeFakeDb({ settings: { enabled: false } });
-        ecuador('2026-10-19', '23:56');
-        await expect(off.service.accrueForUser('u1', true)).resolves.toEqual({ created: 0, days: [] });
+        ecuador('2026-10-20', '00:31');
+        await expect(off.service.accrueForUser('u1')).resolves.toEqual({ created: 0, days: [] });
         const never = makeFakeDb({ settings: null });
-        await expect(never.service.accrueForUser('u1', true)).resolves.toEqual({ created: 0, days: [] });
+        await expect(never.service.accrueForUser('u1')).resolves.toEqual({ created: 0, days: [] });
         expect(off.state.accruals).toHaveLength(0);
     });
 
-    it('arranca mañana: el día de hoy no se devenga aunque ya esté activado', async () => {
+    it('el del lunes NO se registra ese mismo lunes ni antes de las 00:30 del martes', async () => {
         const { service, state } = makeFakeDb({ settings: { start_on: '2026-10-19' }, capital: 2079.94 });
-        ecuador('2026-10-18', '23:56'); // domingo, víspera
-        await expect(service.accrueForUser('u1', true)).resolves.toEqual({ created: 0, days: [] });
+        ecuador('2026-10-19', '23:56'); // lunes por la noche: todavía no se entrega
+        await expect(service.accrueForUser('u1')).resolves.toEqual({ created: 0, days: [] });
+        ecuador('2026-10-20', '00:10'); // martes, antes de las 00:30
+        await expect(service.accrueForUser('u1')).resolves.toEqual({ created: 0, days: [] });
         expect(state.accruals).toHaveLength(0);
     });
 
-    it('antes del cierre no devenga el día en curso; el cierre (23:55) sí', async () => {
+    it('el del lunes 19 se registra el martes 20 a las 00:30, con fecha del lunes', async () => {
         const { service, state } = makeFakeDb({ settings: { start_on: '2026-10-19' }, capital: 2079.94 });
-        ecuador('2026-10-19', '15:00');
-        await expect(service.accrueForUser('u1', false)).resolves.toEqual({ created: 0, days: [] }); // recuperación horaria
-        ecuador('2026-10-19', '23:56');
-        const result = await service.accrueForUser('u1', true); // cierre del día
-        expect(result).toEqual({ created: 1, days: ['2026-10-19'] });
-        expect(state.accruals[0].estimated).toBe(false); // se calculó el mismo día: no es estimación
+        ecuador('2026-10-20', '00:31');
+        await expect(service.accrueForUser('u1')).resolves.toEqual({ created: 1, days: ['2026-10-19'] });
+        expect(state.accruals[0].estimated).toBe(false); // llegó a tiempo: no es una estimación
 
-        // Saldo base = personal (2671,13) + capital del grupo (2079,94) = 4751,07; lunes cubre 1 día.
+        // Saldo base = personal (2671,13) + capital del grupo (2079,94) = 4751,07; el lunes cubre 1 día.
         expect(Number(state.accruals[0].base_balance)).toBeCloseTo(4751.07, 2);
         expect(state.accruals[0].days).toBe(1);
         expect(Number(state.accruals[0].computed_amount)).toBe(interestCents(toCents(4751.07), 0.0466, 360, 1) / 100);
-        // Un ingreso con la fecha del día devengado
+        // Un ingreso con la fecha del día cubierto (lunes), no la del día en que se registra
         expect(state.transactions).toHaveLength(1);
         expect(state.transactions[0]).toMatchObject({ kind: 'income', occurred_on: '2026-10-19' });
         expect(state.transactions[0].notes).toContain('1 día');
     });
 
-    it('es idempotente: correr el cierre dos veces no duplica el día', async () => {
+    it('es idempotente: correr la entrega dos veces no duplica el día', async () => {
         const { service, state } = makeFakeDb({ capital: 2079.94 });
-        ecuador('2026-10-19', '23:56');
-        await service.accrueForUser('u1', true);
-        await expect(service.accrueForUser('u1', true)).resolves.toEqual({ created: 0, days: [] });
+        ecuador('2026-10-20', '00:31');
+        await service.accrueForUser('u1');
+        await expect(service.accrueForUser('u1')).resolves.toEqual({ created: 0, days: [] });
         expect(state.accruals).toHaveLength(1);
         expect(state.transactions).toHaveLength(1);
     });
 
-    it('el viernes cubre 3 días (viernes, sábado y domingo)', async () => {
+    it('el del viernes se entrega el sábado a las 00:30 y cubre 3 días (viernes, sábado y domingo)', async () => {
         const { service, state } = makeFakeDb({ settings: { start_on: '2026-10-23' }, capital: 2079.94 });
-        ecuador('2026-10-23', '23:56'); // viernes
-        await service.accrueForUser('u1', true);
+        ecuador('2026-10-23', '23:59'); // viernes por la noche: todavía no
+        await expect(service.accrueForUser('u1')).resolves.toEqual({ created: 0, days: [] });
+        ecuador('2026-10-24', '00:31'); // sábado 00:31
+        await service.accrueForUser('u1');
+        expect(state.accruals).toHaveLength(1);
+        expect(state.accruals[0].accrual_on).toBe('2026-10-23');
         expect(state.accruals[0].days).toBe(3);
         expect(Number(state.accruals[0].computed_amount)).toBe(interestCents(toCents(4751.07), 0.0466, 360, 3) / 100);
         expect(state.transactions[0].notes).toContain('3 días');
     });
 
-    it('un feriado entre semana alarga el pago del día anterior', async () => {
-        // jueves 08/10/2026 con viernes 09/10 feriado: cubre 4 días (caso real del banco)
-        const { service, state } = makeFakeDb({ settings: { start_on: '2026-10-08' }, holidays: ['2026-10-09'], opening: 1946.11 });
-        ecuador('2026-10-08', '23:56');
-        await service.accrueForUser('u1', true);
+    it('un feriado entre semana alarga el pago del día anterior (caso real: jueves 08/10 cubre 4 días)', async () => {
+        const { service, state } = makeFakeDb({ settings: { start_on: '2026-10-08', annual_rate: '0.0466' }, holidays: ['2026-10-09'], opening: 1946.11 });
+        ecuador('2026-10-09', '00:31');
+        await service.accrueForUser('u1');
         expect(state.accruals[0].days).toBe(4);
         expect(Number(state.accruals[0].computed_amount)).toBe(1.01); // lo que pagó el banco
     });
 
     it('capitaliza: la base de cada día incluye el interés de los anteriores', async () => {
         const { service, state } = makeFakeDb({ settings: { start_on: '2026-10-19' }, capital: 0, opening: 1000000 });
-        ecuador('2026-10-22', '10:00'); // jueves por la mañana: recuperación de lun, mar y mié
-        const result = await service.accrueForUser('u1', false);
+        ecuador('2026-10-22', '10:00'); // jueves por la mañana: recupera lunes, martes y miércoles
+        const result = await service.accrueForUser('u1');
         expect(result.days).toEqual(['2026-10-19', '2026-10-20', '2026-10-21']);
         const bases = state.accruals.map((a) => Number(a.base_balance));
         expect(bases[1]).toBeCloseTo(bases[0] + Number(state.accruals[0].computed_amount), 2);
         expect(bases[2]).toBeCloseTo(bases[1] + Number(state.accruals[1].computed_amount), 2);
-        // Los días recuperados llevan el capital de los grupos "en vivo", así que quedan marcados.
+        // Se registraron con horas de retraso: el capital de los grupos es el "en vivo", así que quedan marcados.
         expect(state.accruals.every((a) => a.estimated === true)).toBe(true);
     });
 
     it('no incluye el capital de los grupos si así se configuró', async () => {
         const { service, state } = makeFakeDb({ settings: { include_group_capital: false }, capital: 2079.94 });
-        ecuador('2026-10-19', '23:56');
-        await service.accrueForUser('u1', true);
+        ecuador('2026-10-20', '00:31');
+        await service.accrueForUser('u1');
         expect(Number(state.accruals[0].base_balance)).toBeCloseTo(2671.13, 2);
         expect(Number(state.accruals[0].group_capital)).toBe(0);
     });
 
     it('con saldo cero registra el día pero no crea un ingreso de $0', async () => {
         const { service, state } = makeFakeDb({ opening: 0, capital: 0 });
-        ecuador('2026-10-19', '23:56');
-        await service.accrueForUser('u1', true);
+        ecuador('2026-10-20', '00:31');
+        await service.accrueForUser('u1');
         expect(state.accruals).toHaveLength(1);
         expect(state.accruals[0].transaction_id).toBeNull();
         expect(state.transactions).toHaveLength(0);
     });
 
-    it('un sábado o domingo no devenga nada (lo cubre el viernes)', async () => {
+    it('el sábado y el domingo no devengan nada por sí mismos (lo cubre el viernes)', async () => {
         const { service, state } = makeFakeDb({ settings: { start_on: '2026-10-24' } });
-        ecuador('2026-10-24', '23:56'); // sábado
-        await expect(service.accrueForUser('u1', true)).resolves.toEqual({ created: 0, days: [] });
+        ecuador('2026-10-26', '00:31'); // lunes 00:31: lo último entregado es el domingo
+        await expect(service.accrueForUser('u1')).resolves.toEqual({ created: 0, days: [] });
         expect(state.accruals).toHaveLength(0);
+        ecuador('2026-10-27', '00:31'); // martes 00:31: se entrega el del lunes 26
+        await expect(service.accrueForUser('u1')).resolves.toEqual({ created: 1, days: ['2026-10-26'] });
     });
 });
 
@@ -206,5 +212,61 @@ describe('PersonalInterestService.updateSettings: tasa efectiva y nominal', () =
         const settings = await service.getSettings('u1');
         expect(settings.effectiveRate).toBeGreaterThan(0.0476);
         expect(settings.annualRate).toBe(0.0466);
+    });
+});
+
+describe('PersonalInterestService.getProjection: modelo predictivo', () => {
+    beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }));
+    afterEach(() => jest.useRealTimers());
+
+    // Mismos números que la simulación independiente (Python): base 4.761,07 desde el lunes 19/10/2026.
+    const HOLIDAYS = ['2026-11-02', '2026-11-03', '2026-12-25', '2027-01-01'];
+    const project = (opts: Parameters<typeof makeFakeDb>[0] = {}) => makeFakeDb({
+        settings: { annual_rate: '0.046496', effective_rate: '0.0475', start_on: '2026-10-19' }, opening: 2681.13, capital: 2079.94, holidays: HOLIDAYS, ...opts,
+    });
+
+    it('proyecta desde mañana con el saldo actual (personal + capital de grupos)', async () => {
+        ecuador('2026-10-18', '12:00');
+        const result = await project().service.getProjection('u1', 3, 0);
+        expect(result.baseBalance).toBeCloseTo(4761.07, 2);
+        expect(result.fromDate).toBe('2026-10-19');
+        expect(result.months.map((m) => [m.month, m.interest, m.partial])).toEqual([
+            ['2026-10', 9.87, true], ['2026-11', 16.7, false], ['2026-12', 21.08, false],
+        ]);
+        expect(result.totalInterest).toBe(47.65);
+    });
+
+    it('un aporte mensual sube la proyección', async () => {
+        ecuador('2026-10-18', '12:00');
+        const result = await project().service.getProjection('u1', 3, 200);
+        expect(result.totalInterest).toBe(49.99);
+        expect(result.monthlyDeposit).toBe(200);
+    });
+
+    it('funciona aunque el interés aún no esté activado, para ver qué rendiría', async () => {
+        ecuador('2026-10-18', '12:00');
+        const result = await project({ settings: { enabled: false, annual_rate: '0.046496', effective_rate: '0.0475', start_on: null } }).service.getProjection('u1', 1, 0);
+        expect(result.totalInterest).toBeGreaterThan(0);
+        expect(result.fromDate).toBe('2026-10-19');
+    });
+
+    it('avisa que es aproximado cuando el horizonte supera los feriados cargados', async () => {
+        ecuador('2026-10-18', '12:00');
+        expect((await project().service.getProjection('u1', 1, 0)).approximate).toBe(false);
+        expect((await project().service.getProjection('u1', 24, 0)).approximate).toBe(true);
+        expect((await project().service.getProjection('u1', 24, 0)).holidaysKnownUntil).toBe('2027-01-01');
+    });
+
+    it('acota el horizonte y el aporte a valores razonables', async () => {
+        ecuador('2026-10-18', '12:00');
+        const result = await project().service.getProjection('u1', 500, -50);
+        expect(result.months.length).toBeLessThanOrEqual(36);
+        expect(result.monthlyDeposit).toBe(0);
+    });
+
+    it('si el interés empieza más adelante, proyecta desde esa fecha', async () => {
+        ecuador('2026-10-18', '12:00');
+        const result = await project({ settings: { annual_rate: '0.046496', effective_rate: '0.0475', start_on: '2026-11-04' } }).service.getProjection('u1', 2, 0);
+        expect(result.fromDate).toBe('2026-11-04');
     });
 });
