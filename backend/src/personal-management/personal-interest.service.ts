@@ -5,8 +5,8 @@ import { ChargesReportsService } from '../charges/charges-reports.service';
 import { ecuadorYMD } from '../notifications/fine-utils';
 import { UpdateInterestSettingsDto } from './dto/personal.dto';
 import {
-    addDays, businessDaysBetween, DEFAULT_ANNUAL_RATE, DEFAULT_DAY_BASIS, DEFAULT_EFFECTIVE_RATE, effectiveFromNominal, formatRate,
-    fromCents, nominalFromEffective, quoteInterest,
+    addDays, businessDaysBetween, CLOSE_LABEL, DEFAULT_ANNUAL_RATE, DEFAULT_DAY_BASIS, DEFAULT_EFFECTIVE_RATE, deliveryInstant,
+    effectiveFromNominal, formatRate, fromCents, lastClosedDay, nominalFromEffective, projectInterest, quoteInterest, toCents,
 } from './personal-interest';
 
 /** Lo mínimo que necesitamos de `DatabaseService` o de un `PoolClient`. */
@@ -14,8 +14,8 @@ type QueryRunner = { query: (text: string, params?: any[]) => Promise<any> };
 
 const INTEREST_CATEGORY = { name: 'Intereses', color: '#0d9488' };
 const SYSTEM_ACTOR = 'sistema:interes';
-/** El interés del día se registra al cierre; antes de esta hora el día de hoy aún no se devenga. */
-const CLOSE_LABEL = '23:55';
+/** Pasada esta demora respecto a la entrega prevista (00:30), el día se marca como estimado. */
+const LATE_AFTER_MS = 60 * 60 * 1000;
 
 function ecuadorDateKey(now = new Date()): string {
     const ec = ecuadorYMD(now);
@@ -62,22 +62,26 @@ export class PersonalInterestService implements OnApplicationBootstrap {
     // ------------------------------------------------------------------ cron
     /** Recupera días pendientes tras un reinicio sin bloquear el arranque. */
     onApplicationBootstrap(): void {
-        void this.accrueAll(false).catch((error) => this.logger.error('Falló la recuperación inicial del interés', error as Error));
+        void this.accrueAll().catch((error) => this.logger.error('Falló la recuperación inicial del interés', error as Error));
     }
 
-    /** Cierre del día: ya se conoce el saldo final, así que se devenga también HOY. */
-    @Cron('55 23 * * *', { name: 'personal-interest-close-of-day', timeZone: 'America/Guayaquil' })
-    async closeOfDay(): Promise<void> {
-        await this.accrueAll(true);
+    /**
+     * El banco entrega el interés de un día a las 00:30 del día siguiente (el del lunes, el martes a las
+     * 00:30; el del viernes, el sábado a las 00:30). SOMA lo registra a esa misma hora, con la fecha del
+     * día que cubre.
+     */
+    @Cron('30 0 * * *', { name: 'personal-interest-delivery', timeZone: 'America/Guayaquil' })
+    async deliver(): Promise<void> {
+        await this.accrueAll();
     }
 
-    /** Red de seguridad: si el cierre no corrió (servidor apagado), devenga los días vencidos. */
+    /** Red de seguridad: si la entrega no corrió (servidor apagado), registra los días ya vencidos. */
     @Cron('20 * * * *', { name: 'personal-interest-catch-up', timeZone: 'America/Guayaquil' })
     async catchUp(): Promise<void> {
-        await this.accrueAll(false);
+        await this.accrueAll();
     }
 
-    async accrueAll(includeToday: boolean): Promise<void> {
+    async accrueAll(): Promise<void> {
         let users;
         try {
             users = await this.db.query('SELECT user_id FROM personal_interest_settings WHERE enabled');
@@ -88,7 +92,7 @@ export class PersonalInterestService implements OnApplicationBootstrap {
         }
         for (const row of users.rows) {
             try {
-                const result = await this.accrueForUser(row.user_id, includeToday);
+                const result = await this.accrueForUser(row.user_id);
                 if (result.created > 0) this.logger.log(`Interés devengado para ${row.user_id}: ${result.days.join(', ')}`);
             } catch (error) {
                 // Un usuario con un problema no debe impedir el interés de los demás.
@@ -183,21 +187,18 @@ export class PersonalInterestService implements OnApplicationBootstrap {
             this.db.query(`SELECT holiday_on::text AS holiday_on, name FROM bank_holidays WHERE holiday_on >= $1::date ORDER BY holiday_on LIMIT 8`, [today]),
         ]);
 
-        // Próximo devengo y su estimación con el saldo de hoy.
+        // Próximo devengo y su estimación con el saldo de hoy. El de un día se entrega a las 00:30 del siguiente.
         let next: { accrualOn: string; days: number; estimatedAmount: number; baseBalance: number; postsAt: string } | null = null;
         if (settings.enabled && settings.startOn) {
             const lastDate = accruals[0]?.accrualOn;
             let candidate = lastDate ? addDays(lastDate, 1) : settings.startOn;
             if (candidate < settings.startOn) candidate = settings.startOn;
-            const afterClose = ecuadorHourMinute() >= 23 * 60 + 55;
-            const floor = afterClose ? addDays(today, 1) : today;
-            if (candidate < floor) candidate = floor;
             const [nextDay] = businessDaysBetween(candidate, addDays(candidate, 14), holidays);
             if (nextDay) {
                 const personal = await this.balanceAsOf(this.db, userId, nextDay > today ? today : nextDay);
                 const capital = settings.includeGroupCapital ? (options.linkedCapital ?? await this.linkedCapital(userId)) : 0;
                 const quote = quoteInterest(nextDay, personal + capital, settings.annualRate, settings.dayBasis, holidays);
-                next = { accrualOn: nextDay, days: quote.days, estimatedAmount: fromCents(quote.amountCents), baseBalance: fromCents(quote.baseCents), postsAt: `${nextDay} ${CLOSE_LABEL}` };
+                next = { accrualOn: nextDay, days: quote.days, estimatedAmount: fromCents(quote.amountCents), baseBalance: fromCents(quote.baseCents), postsAt: `${addDays(nextDay, 1)} ${CLOSE_LABEL}` };
             }
         }
 
@@ -279,12 +280,13 @@ export class PersonalInterestService implements OnApplicationBootstrap {
      * la restricción UNIQUE (user_id, accrual_on) impiden duplicar un día aunque corran a la vez
      * el cierre, la recuperación horaria y un reinicio.
      */
-    async accrueForUser(userId: string, includeToday: boolean): Promise<{ created: number; days: string[] }> {
+    async accrueForUser(userId: string): Promise<{ created: number; days: string[] }> {
         const settings = await this.getSettings(userId);
         if (!settings.enabled || !settings.startOn) return { created: 0, days: [] };
 
+        // Solo se devengan días ya entregados: el de ayer, desde las 00:30 de hoy.
         const today = ecuadorDateKey();
-        const upTo = includeToday ? today : addDays(today, -1);
+        const upTo = lastClosedDay(today, ecuadorHourMinute());
         const lastRow = await this.db.query('SELECT max(accrual_on)::text AS last FROM personal_interest_accruals WHERE user_id = $1', [userId]);
         const last: string | null = lastRow.rows[0]?.last ?? null;
         let from = last ? addDays(last, 1) : settings.startOn;
@@ -295,8 +297,8 @@ export class PersonalInterestService implements OnApplicationBootstrap {
         const pending = businessDaysBetween(from, upTo, holidays);
         if (!pending.length) return { created: 0, days: [] };
 
-        // El capital de los grupos solo se conoce "en vivo": para un día ya pasado (recuperación
-        // tras una caída) es una estimación y así se marca en el registro.
+        // El capital de los grupos solo se conoce "en vivo": si la entrega se retrasó más de una hora
+        // (recuperación tras una caída), es una estimación y así se marca en el registro.
         const groupCapital = settings.includeGroupCapital ? await this.linkedCapital(userId) : 0;
         const created: string[] = [];
         const client = await this.db.getClient();
@@ -325,7 +327,7 @@ export class PersonalInterestService implements OnApplicationBootstrap {
                     `INSERT INTO personal_interest_accruals
                        (user_id, accrual_on, days, personal_balance, group_capital, base_balance, annual_rate, day_basis, computed_amount, estimated, transaction_id)
                      VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-                    [userId, day, quote.days, personal, groupCapital, base, settings.annualRate, settings.dayBasis, amount, day !== today, transactionId]);
+                    [userId, day, quote.days, personal, groupCapital, base, settings.annualRate, settings.dayBasis, amount, Date.now() - deliveryInstant(day).getTime() > LATE_AFTER_MS, transactionId]);
                 created.push(day);
             }
             await client.query('COMMIT');
@@ -333,9 +335,54 @@ export class PersonalInterestService implements OnApplicationBootstrap {
         return { created: created.length, days: created };
     }
 
-    /** Ejecutar ahora (por ejemplo, tras activar): solo días ya cerrados, nunca el de hoy. */
+    /** Ejecutar ahora: solo registra días ya entregados (el de ayer desde las 00:30), nunca el de hoy. */
     async runNow(userId: string) {
-        return this.accrueForUser(userId, false);
+        return this.accrueForUser(userId);
+    }
+
+    /**
+     * Modelo predictivo: cuánto interés generará el saldo ACTUAL en los próximos meses, con la misma
+     * regla que el cálculo real. Funciona aunque el interés aún no esté activado, para ver qué rendiría.
+     * El saldo solo cambia por el interés y por un aporte mensual opcional.
+     */
+    async getProjection(userId: string, months = 12, monthlyDeposit = 0) {
+        const profile = await this.db.query('SELECT 1 FROM personal_profiles WHERE user_id = $1 AND is_active', [userId]);
+        if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+        const settings = await this.getSettings(userId);
+        const holidays = await this.holidaySet();
+        const today = ecuadorDateKey();
+        const personal = await this.balanceAsOf(this.db, userId, today);
+        const capital = settings.includeGroupCapital ? await this.linkedCapital(userId) : 0;
+        const base = personal + capital;
+
+        // El primer día que falta por devengar: mañana, o la fecha de inicio si aún no empezó.
+        const startFloor = settings.enabled && settings.startOn && settings.startOn > addDays(today, 1) ? settings.startOn : addDays(today, 1);
+        const horizon = Math.max(1, Math.min(36, Math.floor(months)));
+        const deposit = Math.max(0, monthlyDeposit);
+        const projection = projectInterest({
+            startBalanceCents: toCents(base), annualRate: settings.annualRate, dayBasis: settings.dayBasis,
+            fromDate: startFloor, months: horizon, holidays, monthlyDepositCents: toCents(deposit),
+        });
+        const knownUntil = [...holidays].sort().at(-1) ?? null;
+        const horizonEnd = addDays(startFloor, horizon * 31);
+        return {
+            baseBalance: fromCents(toCents(base)),
+            personalBalance: personal,
+            groupCapital: capital,
+            effectiveRate: settings.effectiveRate,
+            annualRate: settings.annualRate,
+            dayBasis: settings.dayBasis,
+            monthlyDeposit: deposit,
+            fromDate: startFloor,
+            months: projection.months.map((m) => ({
+                month: m.month, interest: fromCents(m.interestCents), endBalance: fromCents(m.endBalanceCents), businessDays: m.businessDays, partial: m.partial,
+            })),
+            totalInterest: fromCents(projection.totalInterestCents),
+            endBalance: fromCents(projection.endBalanceCents),
+            // Los feriados no cargados no se descuentan: si el horizonte los supera, la cifra es aproximada.
+            holidaysKnownUntil: knownUntil,
+            approximate: knownUntil === null || horizonEnd > knownUntil,
+        };
     }
 
     /** Conciliación: el banco acreditó otro monto que el calculado; el movimiento se ajusta a lo real. */

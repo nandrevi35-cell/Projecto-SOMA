@@ -123,3 +123,91 @@ export function quoteInterest(
 export function formatRate(annualRate: number | string): string {
     return `${(Number(annualRate) * 100).toLocaleString('es-EC', { maximumFractionDigits: 4 })} %`;
 }
+
+// ------------------------------------------------------------------------ cierre del día
+/** El banco entrega el interés de un día a las 00:30 del día siguiente (el del viernes, el sábado a las 00:30). */
+export const CLOSE_MINUTES = 30;
+export const CLOSE_LABEL = '00:30';
+
+/**
+ * Último día cuyo interés ya se entregó. A partir de las 00:30 de hoy ya se entregó el de ayer; antes
+ * de esa hora todavía no, y el último entregado es el de anteayer.
+ */
+export function lastClosedDay(todayEcuador: string, minutesOfDayEcuador: number): string {
+    return minutesOfDayEcuador >= CLOSE_MINUTES ? addDays(todayEcuador, -1) : addDays(todayEcuador, -2);
+}
+
+/** Instante (UTC) en que se entrega el interés del día `day`: 00:30 de Ecuador (UTC−5) del día siguiente. */
+export function deliveryInstant(day: string): Date {
+    const [year, month, d] = day.slice(0, 10).split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, d + 1, 5, CLOSE_MINUTES));
+}
+
+// ------------------------------------------------------------------------- proyección
+export interface ProjectionMonth {
+    /** `AAAA-MM` */
+    month: string;
+    interestCents: number;
+    endBalanceCents: number;
+    businessDays: number;
+    /** El primer mes cuenta solo los días que faltan. */
+    partial: boolean;
+}
+
+export interface Projection {
+    months: ProjectionMonth[];
+    totalInterestCents: number;
+    endBalanceCents: number;
+}
+
+/**
+ * Modelo predictivo: cuánto interés generará un saldo a futuro, con la MISMA regla que el cálculo
+ * real (capitalización diaria, el viernes cubre 3 días, los feriados alargan el pago).
+ *
+ * Supuestos explícitos: el saldo solo cambia por el interés y por un aporte mensual opcional que
+ * llega el primer día de cada mes siguiente; las tasas no cambian; los feriados no cargados no se
+ * descuentan.
+ */
+export function projectInterest(options: {
+    startBalanceCents: number;
+    annualRate: number | string;
+    dayBasis: number;
+    fromDate: string;
+    months: number;
+    holidays: ReadonlySet<string>;
+    monthlyDepositCents?: number;
+}): Projection {
+    const { annualRate, dayBasis, holidays } = options;
+    const monthlyDeposit = Math.max(0, Math.round(options.monthlyDepositCents ?? 0));
+    const horizon = Math.max(1, Math.min(60, Math.floor(options.months)));
+    const first = options.fromDate.slice(0, 10);
+
+    // Fin exclusivo: el día 1 del mes posterior al último mes del horizonte.
+    const [fy, fm] = first.split('-').map(Number);
+    const endDate = new Date(Date.UTC(fy, fm - 1 + horizon, 1)).toISOString().slice(0, 10);
+
+    let balance = Math.round(options.startBalanceCents);
+    const result = new Map<string, ProjectionMonth>();
+    let lastMonthKey = first.slice(0, 7);
+    for (let day = first, guard = 0; day < endDate && guard < 2000; day = addDays(day, 1), guard += 1) {
+        const key = day.slice(0, 7);
+        if (!result.has(key)) {
+            result.set(key, { month: key, interestCents: 0, endBalanceCents: balance, businessDays: 0, partial: key === first.slice(0, 7) });
+        }
+        // El aporte llega el primer día de cada mes SIGUIENTE al inicial, antes del cierre.
+        if (key !== lastMonthKey) {
+            balance += monthlyDeposit;
+            lastMonthKey = key;
+        }
+        if (isBusinessDay(day, holidays)) {
+            const interest = interestCents(balance, annualRate, dayBasis, daysCovered(day, holidays));
+            balance += interest; // dated `day`, so it is part of the next business day's base
+            const month = result.get(key)!;
+            month.interestCents += interest;
+            month.businessDays += 1;
+        }
+        result.get(key)!.endBalanceCents = balance;
+    }
+    const months = [...result.values()];
+    return { months, totalInterestCents: months.reduce((sum, m) => sum + m.interestCents, 0), endBalanceCents: balance };
+}

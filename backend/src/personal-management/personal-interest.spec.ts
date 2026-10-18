@@ -1,6 +1,6 @@
 import {
-    addDays, businessDaysBetween, DEFAULT_ANNUAL_RATE, daysCovered, effectiveFromNominal, formatRate, interestCents, isBusinessDay,
-    nominalFromEffective, quoteInterest, toCents, weekday,
+    addDays, businessDaysBetween, CLOSE_LABEL, DEFAULT_ANNUAL_RATE, daysCovered, deliveryInstant, effectiveFromNominal, formatRate, interestCents,
+    isBusinessDay, lastClosedDay, nominalFromEffective, projectInterest, quoteInterest, toCents, weekday,
 } from './personal-interest';
 
 // Pagos REALES de interés del banco (cuenta de interés flexible), 27/08 – 16/10/2026:
@@ -181,5 +181,86 @@ describe('tasa efectiva del tarifario -> nominal', () => {
 
     it('formatRate muestra los 4 decimales que importan (4,6496 %, no 4,65 %)', () => {
         expect(formatRate(0.046496)).toMatch(/4[,.]6496/);
+    });
+});
+
+describe('cierre del día: el interés se entrega a las 00:30 del día siguiente', () => {
+    it('antes de las 00:30 el último día entregado es anteayer; desde las 00:30, ayer', () => {
+        expect(lastClosedDay('2026-10-20', 0)).toBe('2026-10-18'); // 00:00: el del lunes 19 aún no se entrega
+        expect(lastClosedDay('2026-10-20', 29)).toBe('2026-10-18'); // 00:29
+        expect(lastClosedDay('2026-10-20', 30)).toBe('2026-10-19'); // 00:30: se entrega el del lunes
+        expect(lastClosedDay('2026-10-20', 23 * 60 + 59)).toBe('2026-10-19');
+    });
+
+    it('el del lunes se entrega el martes a las 00:30; el del viernes, el sábado a las 00:30 (hora de Ecuador)', () => {
+        expect(CLOSE_LABEL).toBe('00:30');
+        expect(deliveryInstant('2026-10-19').toISOString()).toBe('2026-10-20T05:30:00.000Z'); // 00:30 Ecuador = 05:30 UTC
+        expect(weekday('2026-10-23')).toBe(5);
+        expect(deliveryInstant('2026-10-23').toISOString()).toBe('2026-10-24T05:30:00.000Z');
+    });
+
+    it('cruza el fin de mes y de año', () => {
+        expect(deliveryInstant('2026-12-31').toISOString()).toBe('2027-01-01T05:30:00.000Z');
+        expect(lastClosedDay('2027-01-01', 30)).toBe('2026-12-31');
+    });
+});
+
+describe('modelo predictivo de interés', () => {
+    // Referencia calculada con una simulación independiente (Python, decimales exactos): saldo 4.761,07,
+    // 4,6496 % / 360, desde el lunes 19/10/2026, con los feriados del 2 y 3 de noviembre, 25/12 y 01/01.
+    const HOL = new Set(['2026-11-02', '2026-11-03', '2026-12-25', '2027-01-01']);
+    const base = { startBalanceCents: 476107, annualRate: 0.046496, dayBasis: 360, fromDate: '2026-10-19', holidays: HOL };
+
+    it('coincide con la simulación independiente mes a mes (sin aportes)', () => {
+        const result = projectInterest({ ...base, months: 3 });
+        expect(result.months.map((m) => [m.month, m.interestCents, m.businessDays, m.endBalanceCents])).toEqual([
+            ['2026-10', 987, 10, 477094],
+            ['2026-11', 1670, 19, 478764],
+            ['2026-12', 2108, 22, 480872],
+        ]);
+        expect(result.totalInterestCents).toBe(4765);
+        expect(result.endBalanceCents).toBe(480872);
+    });
+
+    it('el primer mes es parcial: solo cuenta los días que faltan', () => {
+        const result = projectInterest({ ...base, months: 2 });
+        expect(result.months[0].partial).toBe(true);
+        expect(result.months[1].partial).toBe(false);
+    });
+
+    it('un aporte mensual llega el primer día de cada mes siguiente y aumenta el interés', () => {
+        const result = projectInterest({ ...base, months: 3, monthlyDepositCents: 20000 });
+        expect(result.months.map((m) => [m.interestCents, m.endBalanceCents])).toEqual([[987, 477094], [1732, 498826], [2280, 521106]]);
+        expect(result.totalInterestCents).toBe(4999);
+    });
+
+    it('proyecta 12 meses: unos $218,25 con este saldo', () => {
+        const result = projectInterest({ ...base, months: 12 });
+        expect(result.months).toHaveLength(12);
+        expect(result.totalInterestCents).toBe(21825);
+        expect(result.endBalanceCents).toBe(497932);
+    });
+
+    it('capitaliza: lo proyectado supera al interés simple sobre el saldo inicial', () => {
+        const none = new Set<string>();
+        const result = projectInterest({ ...base, fromDate: '2026-11-04', months: 6, holidays: none });
+        // Interés simple: cada día se calcula sobre el saldo inicial, sin sumar lo ya ganado.
+        const end = new Date(Date.UTC(2027, 4, 1)).toISOString().slice(0, 10); // fin exclusivo: 01/05/2027
+        let simple = 0;
+        for (let day = '2026-11-04'; day < end; day = addDays(day, 1)) {
+            if (isBusinessDay(day, none)) simple += interestCents(476107, 0.046496, 360, daysCovered(day, none));
+        }
+        expect(result.totalInterestCents).toBeGreaterThan(simple);
+        expect(result.endBalanceCents).toBe(476107 + result.totalInterestCents);
+    });
+
+    it('con saldo cero o negativo no proyecta interés', () => {
+        expect(projectInterest({ ...base, startBalanceCents: 0, months: 3 }).totalInterestCents).toBe(0);
+        expect(projectInterest({ ...base, startBalanceCents: -5000, months: 3 }).totalInterestCents).toBe(0);
+    });
+
+    it('acota el horizonte a un máximo razonable', () => {
+        expect(projectInterest({ ...base, months: 500 }).months.length).toBeLessThanOrEqual(60);
+        expect(projectInterest({ ...base, months: 0 }).months).toHaveLength(1);
     });
 });

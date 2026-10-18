@@ -5,6 +5,7 @@ import { CalendarClock, Check, Info, Pencil, Plus, RefreshCw, Settings2, Sprout,
 import { toast } from "sonner";
 import { daysLabel, ecuadorToday, fmt, formatDate, formatDayShort, formatRatePct, nominalFromEffective } from "./format";
 import { api } from "./usePersonal";
+import { ProjectionPanel } from "./ProjectionPanel";
 import { Badge, btnGhost, btnPrimary, btnSecondary, btnTiny, Empty, Eyebrow, Field, inputClass, Panel, Segmented, SparkBars, Stat, Switch } from "./ui";
 import type { Dashboard, InterestAccrual, InterestOverview } from "./types";
 
@@ -299,7 +300,7 @@ export function InterestPanel({ userId, data, onChanged }: { userId: string; dat
                     <li>• El saldo es el de <strong>cierre del día</strong> e incluye el interés ya acreditado: el interés se capitaliza.</li>
                     <li>• Lunes a jueves cubren 1 día; el viernes cubre 3 (viernes, sábado y domingo); un feriado alarga el pago.</li>
                     <li>• Se redondea al centavo, de la mitad hacia arriba, como hace el banco.</li>
-                    <li>• Se registra solo a las 23:55, con la fecha del día que cubre.</li>
+                    <li>• El banco lo entrega a las <strong>00:30 del día siguiente</strong> (el del lunes, el martes; el del viernes, el sábado) y SOMA lo registra a esa hora, con la fecha del día que cubre.</li>
                   </ul>
                 </div>
                 <div>
@@ -322,11 +323,13 @@ export function InterestPanel({ userId, data, onChanged }: { userId: string; dat
               </ul>
             ) : (
               <Empty icon={<Sprout className="h-6 w-6" />} title="Todavía no hay interés registrado"
-                text={summary.next ? `El primero se registrará el ${formatDate(summary.next.accrualOn)} a las 23:55.` : "Aparecerá aquí cuando empiece el primer día hábil."} />
+                text={summary.next ? `El primero se registrará el ${formatDate(summary.next.postsAt.slice(0, 10))} a las 00:30 (interés del ${formatDate(summary.next.accrualOn)}).` : "Aparecerá aquí cuando empiece el primer día hábil."} />
             )}
           </Panel>
         </>
       )}
+
+      <ProjectionPanel userId={userId} refreshKey={`${settings.enabled}-${settings.effectiveRate}-${settings.dayBasis}-${settings.includeGroupCapital}-${settings.startOn}`} />
 
       <Holidays interest={interest} onChanged={onChanged} />
     </div>

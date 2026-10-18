@@ -36,6 +36,11 @@ export class PersonalManagementController {
     @Post(':userId/groups') linkGroup(@Param('userId') userId: string, @Body() dto: LinkGroupDto) { return this.service.linkGroup(userId, dto); }
     @Post(':userId/groups/:groupId/unlink') unlinkGroup(@Param('userId') userId: string, @Param('groupId') groupId: string) { return this.service.unlinkGroup(userId, groupId); }
     @Get(':userId/interest') interestOverview(@Param('userId') userId: string) { return this.interest.getOverview(userId); }
+    @Get(':userId/interest/projection') interestProjection(@Param('userId') userId: string, @Query('months') months?: string, @Query('monthlyDeposit') monthlyDeposit?: string) {
+        const horizon = Number(months);
+        const deposit = Number(monthlyDeposit);
+        return this.interest.getProjection(userId, Number.isFinite(horizon) && horizon > 0 ? horizon : 12, Number.isFinite(deposit) && deposit > 0 ? Math.min(deposit, 1_000_000) : 0);
+    }
     @Put(':userId/interest') updateInterest(@Param('userId') userId: string, @Body() dto: UpdateInterestSettingsDto, @CurrentUser() actor: AuthUser) { return this.interest.updateSettings(userId, dto, actor.sub); }
     @Post(':userId/interest/run') runInterest(@Param('userId') userId: string) { return this.interest.runNow(userId); }
     @Post(':userId/interest/accruals/:accrualId/reconcile') reconcileInterest(@Param('userId') userId: string, @Param('accrualId') id: string, @Body() dto: ReconcileInterestDto, @CurrentUser() actor: AuthUser) { return this.interest.reconcileAccrual(userId, id, dto.bankAmount, actor.sub); }
