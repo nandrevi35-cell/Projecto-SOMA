@@ -12,8 +12,8 @@ vi.mock("next/link", () => ({
 const month = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit" }).format(new Date());
 
 const interestOn = {
-  settings: { enabled: true, annualRate: 0.0466, dayBasis: 360, includeGroupCapital: true, startOn: "2026-10-19", accountLabel: "Cuenta de interés flexible" },
-  rateLabel: "4,66 % / 360",
+  settings: { enabled: true, effectiveRate: 0.0475, annualRate: 0.046496, dayBasis: 360, includeGroupCapital: true, startOn: "2026-10-19", accountLabel: "Cuenta de interés flexible" },
+  rateLabel: "4,75 % efectiva → 4,6496 % nominal / 360",
   summary: {
     monthTotal: 1.24, yearTotal: 1.24, lifetimeTotal: 1.24, accrualCount: 2,
     last: null,
@@ -144,12 +144,16 @@ describe("gestión personal: interés diario", () => {
     await open();
     goTo("Interés");
     expect(screen.getByText(/Desactivado\. Actívalo/)).toBeInTheDocument();
+    // Antes de guardar muestra qué nominal se aplicará con la efectiva escrita.
+    expect(screen.getByText("4,6496 %")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Activar interés diario" }));
     await waitFor(() => {
       const put = posts().find(([url, options]) => String(url).endsWith("/interest") && options?.method === "PUT");
       expect(put).toBeTruthy();
       const body = JSON.parse(String(put![1]!.body));
-      expect(body).toMatchObject({ enabled: true, annualRate: 0.0466, dayBasis: 360, includeGroupCapital: true });
+      // Se envía la EFECTIVA del tarifario; el backend deriva la nominal.
+      expect(body).toMatchObject({ enabled: true, effectiveRate: 0.0475, dayBasis: 360, includeGroupCapital: true });
+      expect(body.annualRate).toBeUndefined();
       expect(body.startOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });
   });

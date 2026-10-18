@@ -19,9 +19,15 @@ interés = REDONDEO_MITAD_ARRIBA( saldo_cierre_del_día × tasa_anual / base_dí
 - **Días que cubre:** los que hay desde ese día hábil hasta el **siguiente día hábil**. Lunes a
   jueves, 1; viernes, 3 (viernes, sábado y domingo). Un feriado entre semana alarga el pago: el
   jueves 08/10/2026 cubrió 4 días porque el viernes 09/10 fue feriado.
-- **Tasa:** 4,66 % sobre 360 días. El banco no publica la tasa y cualquier valor entre 4,65 % y
-  4,67 % (base 360) reproduce los 36 pagos, así que es configurable. 4,60 % y 4,70 % **no** los
-  reproducen.
+- **Tasa:** se edita la **efectiva anual del tarifario** (4,75 %) y SOMA deriva la nominal con la
+  fórmula mensual del Banco Central del Ecuador: `nominal = 12 × ((1 + efectiva)^(1/12) − 1)` =
+  **4,6496 %**, sobre 360 días. De las conversiones posibles es la que reproduce los 36 pagos, y
+  las demás no: compuesta diaria 33 de 36, la efectiva tratada como nominal 26 (base 365) u 8
+  (base 360), la nominal mensual con base 365 solo 24. Está fijado en `personal-interest.spec.ts`.
+  Cuando el banco cambie la tasa del tarifario, se escribe la nueva efectiva y la nominal se
+  recalcula sola. Ojo: los pagos por sí solos no distinguen 4,6496 % de, por ejemplo, 4,66 %
+  (ambos dan 36 de 36); lo que respalda el 4,75 % es que sale de la tasa publicada. El nombre del
+  banco (Pichincha, Ahorro Flexible) se dedujo del texto del estado de cuenta y **debe confirmarse**.
 - **Redondeo:** al centavo, mitad hacia arriba. Se calcula con enteros (`BigInt`) y no con
   decimales de punto flotante, que fallan justo en los casos de medio centavo.
 
@@ -81,4 +87,5 @@ hábil en dos semanas, el cálculo falla con un mensaje claro en vez de adivinar
 - Si el servicio de interés falla, la pantalla de gestión personal **sigue funcionando** sin
   ese bloque (`interest: null`).
 - Tablas: `personal_interest_settings`, `personal_interest_accruals`, `bank_holidays`
-  (migración `1788100000000_personal-interest`).
+  (migraciones `1788100000000_personal-interest` y `1788200000000_personal-interest-effective-rate`, esta última
+  ensancha la tasa a 6 decimales: 4,6496 % no cabía en `NUMERIC(7,4)`).

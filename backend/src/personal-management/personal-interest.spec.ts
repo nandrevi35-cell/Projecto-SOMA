@@ -1,5 +1,6 @@
 import {
-    addDays, businessDaysBetween, daysCovered, formatRate, interestCents, isBusinessDay, quoteInterest, toCents, weekday,
+    addDays, businessDaysBetween, DEFAULT_ANNUAL_RATE, daysCovered, effectiveFromNominal, formatRate, interestCents, isBusinessDay,
+    nominalFromEffective, quoteInterest, toCents, weekday,
 } from './personal-interest';
 
 // Pagos REALES de interés del banco (cuenta de interés flexible), 27/08 – 16/10/2026:
@@ -145,5 +146,40 @@ describe('calendario bancario', () => {
 describe('formatRate', () => {
     it('muestra la tasa como porcentaje', () => {
         expect(formatRate(0.0466)).toMatch(/4[,.]66\s?%/);
+    });
+});
+
+describe('tasa efectiva del tarifario -> nominal', () => {
+    const matches = (rate: number, basis: number) => BANK_PAYMENTS.filter(([, balance, days, amount]) =>
+        interestCents(toCents(balance), rate, basis, days) === toCents(amount)).length;
+
+    it('4,75 % efectiva = 4,6496 % nominal con la fórmula mensual del Banco Central', () => {
+        expect(nominalFromEffective(0.0475)).toBe(0.046496);
+        expect(DEFAULT_ANNUAL_RATE).toBe(0.046496);
+    });
+
+    it('con esa nominal y base 360 se reproducen los 36 pagos reales y el mismo total', () => {
+        const nominal = nominalFromEffective(0.0475);
+        expect(matches(nominal, 360)).toBe(36);
+        const total = BANK_PAYMENTS.reduce((sum, [d, b]) => sum + quoteInterest(d, b, nominal, 360, HOLIDAYS).amountCents, 0);
+        expect(total).toBe(1225);
+    });
+
+    it('las demás conversiones posibles NO reproducen todos los pagos', () => {
+        const nominal = nominalFromEffective(0.0475);
+        const dailyCompound = Math.round(365 * (Math.pow(1.0475, 1 / 365) - 1) * 1e6) / 1e6;
+        expect(matches(dailyCompound, 360)).toBe(33); // compuesta diaria
+        expect(matches(0.0475, 365)).toBe(26); // la efectiva tratada como si fuera nominal
+        expect(matches(nominal, 365)).toBe(24); // nominal mensual con base 365
+        expect(matches(0.0475, 360)).toBe(8);
+    });
+
+    it('effectiveFromNominal es la inversa', () => {
+        expect(effectiveFromNominal(0.046496)).toBeCloseTo(0.0475, 6);
+        expect(nominalFromEffective(effectiveFromNominal(0.05))).toBeCloseTo(0.05, 5);
+    });
+
+    it('formatRate muestra los 4 decimales que importan (4,6496 %, no 4,65 %)', () => {
+        expect(formatRate(0.046496)).toMatch(/4[,.]6496/);
     });
 });

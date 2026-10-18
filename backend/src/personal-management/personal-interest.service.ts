@@ -5,7 +5,8 @@ import { ChargesReportsService } from '../charges/charges-reports.service';
 import { ecuadorYMD } from '../notifications/fine-utils';
 import { UpdateInterestSettingsDto } from './dto/personal.dto';
 import {
-    addDays, businessDaysBetween, DEFAULT_ANNUAL_RATE, DEFAULT_DAY_BASIS, formatRate, fromCents, quoteInterest,
+    addDays, businessDaysBetween, DEFAULT_ANNUAL_RATE, DEFAULT_DAY_BASIS, DEFAULT_EFFECTIVE_RATE, effectiveFromNominal, formatRate,
+    fromCents, nominalFromEffective, quoteInterest,
 } from './personal-interest';
 
 /** Lo mínimo que necesitamos de `DatabaseService` o de un `PoolClient`. */
@@ -30,6 +31,9 @@ function ecuadorHourMinute(now = new Date()): number {
 
 export interface InterestSettings {
     enabled: boolean;
+    /** Efectiva anual: la que publica el tarifario del banco y la que se edita. */
+    effectiveRate: number;
+    /** Nominal anual derivada (fórmula mensual del BCE): la que entra en el cálculo diario. */
     annualRate: number;
     dayBasis: number;
     includeGroupCapital: boolean;
@@ -40,6 +44,7 @@ export interface InterestSettings {
 
 const DEFAULT_SETTINGS: InterestSettings = {
     enabled: false,
+    effectiveRate: DEFAULT_EFFECTIVE_RATE,
     annualRate: DEFAULT_ANNUAL_RATE,
     dayBasis: DEFAULT_DAY_BASIS,
     includeGroupCapital: true,
@@ -95,12 +100,13 @@ export class PersonalInterestService implements OnApplicationBootstrap {
     // -------------------------------------------------------------- lectura
     async getSettings(userId: string): Promise<InterestSettings> {
         const result = await this.db.query(
-            `SELECT enabled, annual_rate, day_basis, include_group_capital, start_on::text AS start_on, account_label, category_id
+            `SELECT enabled, annual_rate, effective_rate, day_basis, include_group_capital, start_on::text AS start_on, account_label, category_id
              FROM personal_interest_settings WHERE user_id = $1`, [userId]);
         const row = result.rows[0];
         if (!row) return { ...DEFAULT_SETTINGS };
         return {
             enabled: row.enabled,
+            effectiveRate: row.effective_rate === null || row.effective_rate === undefined ? effectiveFromNominal(row.annual_rate) : Number(row.effective_rate),
             annualRate: Number(row.annual_rate),
             dayBasis: Number(row.day_basis),
             includeGroupCapital: row.include_group_capital,
@@ -198,7 +204,7 @@ export class PersonalInterestService implements OnApplicationBootstrap {
         const row = totals.rows[0];
         return {
             settings,
-            rateLabel: `${formatRate(settings.annualRate)} / ${settings.dayBasis}`,
+            rateLabel: `${formatRate(settings.effectiveRate)} efectiva → ${formatRate(settings.annualRate)} nominal / ${settings.dayBasis}`,
             summary: {
                 monthTotal: Number(row.month_total),
                 yearTotal: Number(row.year_total),
@@ -238,17 +244,29 @@ export class PersonalInterestService implements OnApplicationBootstrap {
             startOn = dto.startOn.slice(0, 10);
         }
 
+        // La efectiva (tarifario) manda: la nominal se deriva de ella. Se acepta una nominal directa solo
+        // si no se indica la efectiva, y entonces la efectiva se calcula a la inversa.
+        let effectiveRate = current.effectiveRate;
+        let annualRate = current.annualRate;
+        if (dto.effectiveRate !== undefined) {
+            effectiveRate = dto.effectiveRate;
+            annualRate = nominalFromEffective(dto.effectiveRate);
+        } else if (dto.annualRate !== undefined) {
+            annualRate = dto.annualRate;
+            effectiveRate = effectiveFromNominal(dto.annualRate);
+        }
+
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
             const categoryId = await this.ensureCategory(client, userId);
             await client.query(
-                `INSERT INTO personal_interest_settings (user_id, enabled, annual_rate, day_basis, include_group_capital, start_on, account_label, category_id)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-                 ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, annual_rate = EXCLUDED.annual_rate, day_basis = EXCLUDED.day_basis,
-                   include_group_capital = EXCLUDED.include_group_capital, start_on = EXCLUDED.start_on, account_label = EXCLUDED.account_label,
-                   category_id = EXCLUDED.category_id, updated_at = NOW()`,
-                [userId, dto.enabled ?? current.enabled, dto.annualRate ?? current.annualRate, dto.dayBasis ?? current.dayBasis,
+                `INSERT INTO personal_interest_settings (user_id, enabled, annual_rate, effective_rate, day_basis, include_group_capital, start_on, account_label, category_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                 ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, annual_rate = EXCLUDED.annual_rate, effective_rate = EXCLUDED.effective_rate,
+                   day_basis = EXCLUDED.day_basis, include_group_capital = EXCLUDED.include_group_capital, start_on = EXCLUDED.start_on,
+                   account_label = EXCLUDED.account_label, category_id = EXCLUDED.category_id, updated_at = NOW()`,
+                [userId, dto.enabled ?? current.enabled, annualRate, effectiveRate, dto.dayBasis ?? current.dayBasis,
                     dto.includeGroupCapital ?? current.includeGroupCapital, startOn, dto.accountLabel?.trim() || current.accountLabel, categoryId]);
             await client.query('COMMIT');
         } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }

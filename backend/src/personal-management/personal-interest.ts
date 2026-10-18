@@ -12,14 +12,35 @@
 //   - días: los que hay desde ese día hábil hasta el SIGUIENTE día hábil. Lunes a jueves = 1;
 //     viernes = 3 (viernes, sábado y domingo); un feriado entre semana alarga el pago (el
 //     jueves 08/10/2026 cubrió 4 días porque el viernes 09/10 fue feriado).
-//   - tasa 4,66 % sobre 360 días. El banco no publica la tasa y cualquier valor entre
-//     4,65 % y 4,67 % (base 360) reproduce los 36 pagos, así que es configurable.
+//   - tasa nominal 4,6496 % sobre 360 días: es la conversión (fórmula mensual del BCE) de la
+//     tasa EFECTIVA de 4,75 % que publica el tarifario. Cualquier nominal entre 4,65 % y
+//     4,67 % reproduce los 36 pagos, pero esta sale de una tasa publicada, no de un ajuste.
 
-export const DEFAULT_ANNUAL_RATE = 0.0466;
+export const DEFAULT_EFFECTIVE_RATE = 0.0475;
 export const DEFAULT_DAY_BASIS = 360;
 export type DayBasis = 360 | 365;
 
 const MAX_GAP_DAYS = 14;
+
+const round6 = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
+
+/**
+ * Tasa NOMINAL anual a partir de la EFECTIVA que publica el tarifario del banco, con la fórmula
+ * estándar mensual del Banco Central del Ecuador: nominal = 12 × ((1 + efectiva)^(1/12) − 1).
+ * 4,75 % efectiva → 4,6496 % nominal. Es la única conversión de las probadas que reproduce los
+ * 36 pagos reales (la compuesta diaria da 33 de 36; tratar la efectiva como nominal, 26 o menos).
+ * Se redondea a 6 decimales, que es la precisión con que se guarda y se calcula.
+ */
+export function nominalFromEffective(effective: number | string): number {
+    return round6(12 * (Math.pow(1 + Number(effective), 1 / 12) - 1));
+}
+
+/** Inversa de `nominalFromEffective`: la efectiva equivalente a una nominal mensual. */
+export function effectiveFromNominal(nominal: number | string): number {
+    return round6(Math.pow(1 + Number(nominal) / 12, 12) - 1);
+}
+
+export const DEFAULT_ANNUAL_RATE = nominalFromEffective(DEFAULT_EFFECTIVE_RATE);
 
 /** Suma días a una fecha `AAAA-MM-DD` sin depender de la zona horaria del proceso. */
 export function addDays(iso: string, days: number): string {
@@ -100,5 +121,5 @@ export function quoteInterest(
 
 /** `4.66 %`: para mostrar y para las notas de los movimientos. */
 export function formatRate(annualRate: number | string): string {
-    return `${(Number(annualRate) * 100).toLocaleString('es-EC', { maximumFractionDigits: 2 })} %`;
+    return `${(Number(annualRate) * 100).toLocaleString('es-EC', { maximumFractionDigits: 4 })} %`;
 }

@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { CalendarClock, Check, Info, Pencil, Plus, RefreshCw, Settings2, Sprout, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { daysLabel, ecuadorToday, fmt, formatDate, formatDayShort, formatRatePct } from "./format";
+import { daysLabel, ecuadorToday, fmt, formatDate, formatDayShort, formatRatePct, nominalFromEffective } from "./format";
 import { api } from "./usePersonal";
 import { Badge, btnGhost, btnPrimary, btnSecondary, btnTiny, Empty, Eyebrow, Field, inputClass, Panel, Segmented, SparkBars, Stat, Switch } from "./ui";
 import type { Dashboard, InterestAccrual, InterestOverview } from "./types";
@@ -16,7 +16,7 @@ const tomorrow = () => {
 // ------------------------------------------------------------------ activación y ajustes
 function SettingsCard({ userId, interest, onChanged }: { userId: string; interest: InterestOverview; onChanged: () => Promise<void> | void }) {
   const s = interest.settings;
-  const [pct, setPct] = useState(String(+(s.annualRate * 100).toFixed(4)));
+  const [pct, setPct] = useState(String(+(s.effectiveRate * 100).toFixed(4)));
   const [basis, setBasis] = useState<"360" | "365">(String(s.dayBasis) as "360" | "365");
   const [includeCapital, setIncludeCapital] = useState(s.includeGroupCapital);
   const [label, setLabel] = useState(s.accountLabel);
@@ -25,12 +25,12 @@ function SettingsCard({ userId, interest, onChanged }: { userId: string; interes
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setPct(String(+(s.annualRate * 100).toFixed(4)));
+    setPct(String(+(s.effectiveRate * 100).toFixed(4)));
     setBasis(String(s.dayBasis) as "360" | "365");
     setIncludeCapital(s.includeGroupCapital);
     setLabel(s.accountLabel);
     if (s.startOn) setStartOn(s.startOn);
-  }, [s.annualRate, s.dayBasis, s.includeGroupCapital, s.accountLabel, s.startOn]);
+  }, [s.effectiveRate, s.dayBasis, s.includeGroupCapital, s.accountLabel, s.startOn]);
 
   const put = async (patch: Record<string, unknown>, okMessage: string) => {
     setSaving(true);
@@ -47,7 +47,8 @@ function SettingsCard({ userId, interest, onChanged }: { userId: string; interes
 
   const rate = Number(pct) / 100;
   const rateValid = Number.isFinite(rate) && rate >= 0.0001 && rate <= 0.5;
-  const settingsPatch = () => ({ annualRate: Math.round(rate * 1e6) / 1e6, dayBasis: Number(basis), includeGroupCapital: includeCapital, accountLabel: label.trim() || undefined });
+  const nominal = rateValid ? nominalFromEffective(rate) : null;
+  const settingsPatch = () => ({ effectiveRate: Math.round(rate * 1e6) / 1e6, dayBasis: Number(basis), includeGroupCapital: includeCapital, accountLabel: label.trim() || undefined });
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -63,7 +64,7 @@ function SettingsCard({ userId, interest, onChanged }: { userId: string; interes
           <h2 className="text-lg font-semibold tracking-tight text-slate-900">{s.accountLabel}</h2>
           <p className="mt-0.5 text-sm text-slate-500">
             {s.enabled
-              ? `Activo desde el ${formatDate(s.startOn)} · ${formatRatePct(s.annualRate)} anual sobre ${s.dayBasis} días`
+              ? `Activo desde el ${formatDate(s.startOn)} · ${formatRatePct(s.effectiveRate)} efectiva (${formatRatePct(s.annualRate)} nominal) sobre ${s.dayBasis} días`
               : "Desactivado. Actívalo para que SOMA registre el interés cada día hábil."}
           </p>
         </div>
@@ -83,8 +84,11 @@ function SettingsCard({ userId, interest, onChanged }: { userId: string; interes
         {open && (
           <form onSubmit={onSubmit} className="space-y-5 border-t border-slate-100 px-5 py-5 sm:px-6">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Tasa nominal anual (%)" hint="El banco no la publica: 4,65 % a 4,67 % reproduce todos tus pagos.">
-                <input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value.replace(",", "."))} className={inputClass} aria-label="Tasa nominal anual" />
+              <Field label="Tasa efectiva anual del tarifario (%)"
+                hint={nominal !== null
+                  ? <>SOMA la convierte a la <strong>nominal que aplica el banco</strong>: <strong className="text-teal-700">{formatRatePct(nominal)}</strong> sobre {basis} días. Ej.: Banco Pichincha, Ahorro Flexible (oct. 2026) 4,75 % efectiva → 4,6496 % nominal, base 360.</>
+                  : "Ingresa un valor entre 0,01 % y 50 %."}>
+                <input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value.replace(",", "."))} className={inputClass} aria-label="Tasa efectiva anual" />
               </Field>
               <Field label="Base de días del año" hint="360 es la convención bancaria habitual.">
                 <div className="pt-1"><Segmented label="Base de días" value={basis} onChange={setBasis} options={[{ value: "360", label: "360 días" }, { value: "365", label: "365 días" }]} /></div>
@@ -286,7 +290,7 @@ export function InterestPanel({ userId, data, onChanged }: { userId: string; dat
                   <Eyebrow>Cómo se calculará el próximo</Eyebrow>
                   <p className="mt-3 text-sm leading-relaxed text-slate-600">
                     <span className="font-semibold tabular-nums text-slate-900">{fmt(summary.next.baseBalance)}</span> de saldo
-                    {" × "}<span className="font-semibold text-slate-900">{formatRatePct(settings.annualRate)}</span>
+                    {" × "}<span className="font-semibold text-slate-900">{formatRatePct(settings.annualRate)}</span> <span className="text-slate-400">({formatRatePct(settings.effectiveRate)} efectiva)</span>
                     {" ÷ "}<span className="font-semibold text-slate-900">{settings.dayBasis}</span>
                     {" × "}<span className="font-semibold text-slate-900">{daysLabel(summary.next.days)}</span>
                     {" = "}<span className="font-semibold tabular-nums text-teal-700">{fmt(summary.next.estimatedAmount)}</span>
