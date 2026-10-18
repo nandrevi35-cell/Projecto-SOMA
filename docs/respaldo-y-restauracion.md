@@ -1,0 +1,151 @@
+# Respaldo y restauración de SOMA
+
+Respaldo diario y completo del servidor que sostiene a SOMA. Sin credenciales en este
+archivo: la clave de cifrado vive en `SECRETS_VAULT.md` (local, fuera de Git) y debe tener
+una copia en un gestor de contraseñas.
+
+## Qué se respalda
+
+Todo lo necesario para reconstruir SOMA desde cero en otra máquina, **cifrado con restic
+(AES-256) antes de salir del servidor**:
+
+| Qué | De dónde |
+| --- | --- |
+| Las 4 bases Postgres: `SOMAdb`, `evolution_db`, `n8n` y la de Dokploy | `pg_dump -Fc` |
+| Imágenes de comprobantes (y APK publicados) | `/var/lib/soma/receipts` |
+| Configuración de Dokploy: Traefik, aplicaciones, llaves SSH | `/etc/dokploy` |
+| Infraestructura (compose) y **token del túnel** de Cloudflare | `/opt/soma` |
+| Datos de n8n y de Evolution, workflows de n8n en JSON legible | volúmenes Docker |
+| **Variables de entorno reales** de cada contenedor | `secretos/entorno-de-contenedores.txt` |
+| **Los 2 Docker secrets de Dokploy** | `secretos/docker-secret_*` |
+| Definición de cada servicio de Swarm (healthcheck, `start-first`, rollback) | `swarm/service_*.json` |
+| Red (netplan), systemd, cron, scripts propios, `daemon.json` | archivos del sistema |
+
+Dos cosas que no son obvias y por las que existe esta sección:
+
+- **Dokploy guarda las variables de entorno cifradas** (`enc:v1:...`). Su base de datos
+  respaldada sola no permite leerlas en otra instalación. Por eso se guarda además el
+  entorno real de los contenedores, en claro dentro del respaldo cifrado.
+- **Los Docker secrets de Dokploy no se pueden leer con `docker secret`.** Se leen desde
+  dentro del contenedor (`/run/secrets`) y se incluyen en el respaldo.
+
+**No se respalda:** el código (está en GitHub), las imágenes Docker (se reconstruyen), los
+logs, ni la caché de Redis. Tampoco `SECRETS_VAULT.md`, que vive en tu PC: guárdalo aparte.
+
+## Cuándo y cuánto
+
+- **Todos los días a las 03:00** (hora de Ecuador): `/usr/local/sbin/soma-backup`
+  (fuente en `scripts/soma-backup.sh`).
+- **Una sola copia, que sustituye a la anterior** (`KEEP_LAST=1`). La anterior solo se borra
+  **después** de que la nueva se creó y pasó `restic check` y una comprobación de que trae
+  `SOMAdb.dump`. Un respaldo fallido nunca deja al sistema sin copia.
+- Si quieres más margen, `KEEP_LAST=3` casi no cuesta espacio (la deduplicación guarda solo
+  lo que cambia) y protege de un respaldo que salga mal sin que nadie lo note. Se cambia
+  con `KEEP_LAST=3` en el cron.
+- **Tamaño:** 464 MiB de datos ocupan unos 125 MiB cifrados y comprimidos.
+- Además queda una copia rápida de los dumps en `/root/backups/latest` (se reescribe a diario).
+
+**Comprobar que funciona:**
+
+```bash
+sudo cat /var/lib/soma-backup/last_status.json      # {"ok":true,...}
+sudo tail -20 /var/log/soma-backup.log
+sudo RESTIC_PASSWORD_FILE=/etc/soma-backup/restic.pass restic -r /var/backups/soma-restic snapshots
+```
+
+Si `ok` es `false` o la fecha tiene más de un día, el respaldo no está corriendo.
+
+## Destino remoto (fuera de la máquina)
+
+El repositorio local vive en el **mismo disco** que la base: no protege de la falla más
+probable. Para eso existe el destino remoto, que el script usa automáticamente si existe
+`/etc/soma-backup/offsite.env`:
+
+```bash
+# Backblaze B2 (10 GB gratis; restic habla con B2 directamente, sin rclone)
+OFFSITE_REPO=b2:NOMBRE-DEL-BUCKET:soma
+B2_ACCOUNT_ID=<keyID de la Application Key>
+B2_ACCOUNT_KEY=<applicationKey>
+```
+
+`sudo install -m 600 offsite.env /etc/soma-backup/offsite.env`. La misma clave de cifrado
+sirve para los dos repositorios. El proveedor solo ve datos cifrados.
+
+## Restaurar
+
+Todo se hace con la clave de cifrado. En una máquina nueva:
+
+```bash
+sudo apt-get install -y restic
+export RESTIC_PASSWORD='<clave del vault>'
+export B2_ACCOUNT_ID=... B2_ACCOUNT_KEY=...
+restic -r b2:NOMBRE-DEL-BUCKET:soma snapshots
+restic -r b2:NOMBRE-DEL-BUCKET:soma restore latest --target /var/tmp/restauracion
+```
+
+**Nunca restaures con `--target /`**: sobrescribiría el sistema en uso. Restaura a una
+carpeta y copia solo lo que necesites. El contenido queda así:
+
+```
+/var/tmp/restauracion/var/backups/soma-stage/{db,n8n,secretos,swarm,sistema}
+/var/tmp/restauracion/var/lib/soma/receipts   /etc/dokploy   /opt/soma ...
+```
+
+### A) Una base de datos dañada o un borrado por error
+
+```bash
+D=/var/tmp/restauracion/var/backups/soma-stage/db      # o /root/backups/latest/db
+docker exec -i soma-postgres pg_restore -U nixjosue -d SOMAdb --clean --if-exists --no-owner < $D/SOMAdb.dump
+```
+
+Restaura SOMAdb con el backend detenido (`docker service scale soma-backend-bzwric=0`) para
+que no escriba mientras tanto, y vuelve a subirlo a 1 al terminar. Comprueba después los
+conteos y la suma de cargos, y que `/health` del backend responda.
+
+### B) El servidor entero se perdió
+
+1. **Sistema:** Ubuntu Server, zona horaria `America/Guayaquil`, WiFi/red, Docker y Dokploy
+   (ver `docs/migracion-servidor-local.md` §2, incluida la trampa de Docker en Ubuntu 26.04).
+   Ajustes de `sistema/` y de `/etc/systemd`, `/etc/netplan`, `daemon.json` desde el respaldo.
+2. **Infraestructura:** copiar `/opt/soma` desde el respaldo (trae el compose y
+   `cloudflared.env`) y `docker compose up -d`. **`evolution-api` NO arranca** (va detrás
+   del perfil `whatsapp`): es a propósito, ver abajo.
+3. **Datos:** con las bases recién creadas por el compose, restaurar los 3 dumps
+   (`SOMAdb`, `evolution_db`, `n8n`) con `pg_restore`. Copiar `receipts` a
+   `/var/lib/soma/receipts` y los volúmenes de n8n/Evolution a su sitio.
+4. **Dokploy y las dos aplicaciones.** Lo más fiable es crearlas a mano: proyecto `SOMA`,
+   `soma-backend` y `soma-frontend` (Git por SSH, rama `dev`, Build Path `/backend` y
+   `/frontend`, Nixpacks), cargando las variables desde
+   `secretos/entorno-de-contenedores.txt` y el healthcheck/`start-first` desde
+   `swarm/service_soma-backend-*.json`. Restaurar la base de Dokploy sobre una instalación
+   nueva exige reponer sus dos Docker secrets con los valores guardados; **eso no se ha
+   probado**, por eso no es el camino recomendado.
+5. **Autodeploy:** registrar de nuevo el runner (`gh api -X POST
+   repos/<owner>/<repo>/actions/runners/registration-token`) y volver a guardar las URL de
+   webhook de Dokploy como secrets del repo.
+6. **Túnel:** ya viene en `cloudflared.env`; si el token se regeneró, ponerlo de nuevo.
+7. **WhatsApp:** levantar `docker compose --profile whatsapp up -d` **solo cuando ningún
+   otro Evolution esté vivo**. La sesión viaja dentro de `evolution_db`; al arrancar se
+   reconecta sola y le quita la sesión a cualquier otro servidor que la use. Revisar luego
+   el webhook de la instancia y las URL de los nodos de n8n (sección 8 del runbook).
+
+### Verificar una restauración
+
+```sql
+SELECT count(*), round(sum(amount),2) FROM charges;   -- comparar con producción
+SELECT count(*) FROM pgmigrations;                    -- 50 al 2026-10-18
+```
+
+## Probar el respaldo
+
+Un respaldo que nunca se restauró no es un respaldo. **Una vez al mes**, restaurar
+`SOMAdb.dump` a una base temporal y comparar conteos y suma de cargos. El 2026-10-18 se
+hizo así y coincidió exactamente (875 cargos, $18 515,48, 50 migraciones).
+
+## Si cambian las claves
+
+- **Clave de restic:** no se puede cambiar sin recrear el repositorio. Si se pierde, los
+  respaldos existentes son irrecuperables.
+- **Credenciales de B2:** editar `/etc/soma-backup/offsite.env`.
+- **Nuevo servicio o volumen:** añadir su ruta a `PATHS` en `scripts/soma-backup.sh` y
+  reinstalar con `sudo install -m 750 scripts/soma-backup.sh /usr/local/sbin/soma-backup`.
