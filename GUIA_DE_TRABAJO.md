@@ -80,8 +80,10 @@ Para conectarte directamente a `SOMAdb` en producción, usa la terminal del cont
 docker exec -it <nombre-contenedor-soma-postgres> psql -U nixjosue -d SOMAdb
 ```
 
-### Respaldo de base de datos (automatizado)
-Hay un **backup diario automático** en el VPS: cron `0 3 * * *` → `/root/backups/soma_backup.sh`, que hace `pg_dump` de `SOMAdb` comprimido a `/root/backups/SOMAdb_<fecha>.sql.gz` y conserva los últimos **14 días** (log en `/root/backups/backup.log`). Para un respaldo manual puntual:
+### Respaldo (automatizado) — servidor local
+**Desde el 2026-10-18** un respaldo **completo** corre solo todos los días a las 03:00 en el servidor local: `/usr/local/sbin/soma-backup` (fuente: `scripts/soma-backup.sh`). Guarda, cifrado con restic, las 4 bases (SOMAdb, Evolution, n8n y Dokploy), los comprobantes, la configuración de Dokploy, el túnel, las variables de entorno reales y los secretos de Dokploy. Conserva **una sola copia, que sustituye a la anterior** una vez verificada la nueva. Detalle, destino remoto y cómo restaurar: [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md). La clave de cifrado está en `SECRETS_VAULT.md` y **sin ella el respaldo no se puede abrir**.
+
+El cron antiguo del VPS (`soma_backup.sh`, `pg_dump` a 14 días) ya no aplica. Para un respaldo manual puntual de la base:
 ```bash
 docker exec <contenedor-soma-postgres> pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
 ```
