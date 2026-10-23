@@ -1,19 +1,20 @@
 # Distribución Android de SOMA
 
-La APK se distribuye desde https://bancasoma.site/descargar. Firmar una APK no equivale a que Google haya verificado la identidad de su desarrollador. No se ha completado esa verificación para SOMA.
+La APK se distribuye desde https://bancasoma.online/descargar. Firmar una APK no equivale a que Google haya verificado la identidad de su desarrollador. No se ha completado esa verificación para SOMA.
 
 ## Datos públicos para registrar la aplicación
 
 - Nombre: SOMA.
 - Paquete Android: `site.bancasoma.app`.
-- Sitio y descarga oficial: https://bancasoma.site/descargar.
-- SHA-256 del **certificado de firma**: `0db74dc04f7845cd9b5108fa940b8ffbbd211f94de64742d148202f665c83d79`.
+- Sitio y descarga oficial: https://bancasoma.online/descargar.
+- SHA-256 del **certificado de firma** (desde 0.3.3): `6bfc639fed647242fb9f0098819dd16e3c3a390832d96cdc8e5df8664394acb4`.
+- Hasta 0.3.2 el certificado era `0db74dc04f7845cd9b5108fa940b8ffbbd211f94de64742d148202f665c83d79`. Esa clave se perdió el 2026-10-23 al reinstalar la PC de desarrollo sin copia, y se creó una nueva: la 0.3.3 no se instala encima de versiones anteriores, hay que desinstalar primero. Si se registra la app ante Google, usar la huella **nueva**.
 - La huella del certificado permanece entre versiones; el SHA-256 del archivo APK cambia en cada publicación. No confundir ambos.
 
 ## Registro pendiente en Google
 
 1. El titular entra en [Android Developer Console](https://developer.android.com/developer-verification/guides/android-developer-console) con su cuenta de Google y completa la verificación de identidad solicitada.
-2. Registra `site.bancasoma.app` y la huella del certificado anterior.
+2. Registra `site.bancasoma.app` y la huella del certificado de arriba.
 3. Para acreditar propiedad, la consola puede proporcionar un fragmento o desafío que debe incorporarse en una APK firmada con la clave de SOMA. Implementarlo mediante un plugin de Expo, construir y subir esa APK según las instrucciones de la consola. No puede prepararse ese desafío antes de obtenerlo.
 4. Conservar la clave de firma y completar los pasos pendientes de la consola. El registro para distribución externa no exige publicar SOMA en Play Store.
 
@@ -27,6 +28,6 @@ El aviso de desarrollador desconocido mostrado por el teléfono no demuestra por
 
 Desde 0.1.1, SOMA consulta el manifiesto público al iniciar y al volver al primer plano, con un intervalo de seis horas. Una versión con código Android mayor ofrece novedades, Actualizar y Más tarde. Posponer aplaza esa versión durante 24 horas; una versión posterior puede volver a avisar. La búsqueda manual ignora ese aplazamiento.
 
-La descarga abre el navegador con el archivo del sitio oficial. Android solicita la instalación al usuario; SOMA no instala aplicaciones silenciosamente ni necesita permisos de instalador o acceso al almacenamiento. Conservar el mismo paquete y firma permite actualizar la aplicación instalada. Quienes tienen 0.1.0 deben instalar 0.1.1 manualmente una vez para disponer del comprobador.
+Desde 0.2.2 la descarga ocurre dentro de SOMA (módulo `soma-updater`), que verifica tamaño, SHA-256, paquete, versión y que el certificado sea idéntico al de la app instalada antes de abrir el instalador de Android. SOMA no instala aplicaciones silenciosamente. Conservar el mismo paquete y firma permite actualizar la aplicación instalada; por el cambio de clave de 0.3.3, el actualizador de 0.3.2 o anterior no puede instalarla (además, apunta al dominio viejo).
 
 La configuración y los datos servidos por la API se actualizan sin reinstalar la APK. Los cambios incluidos en el binario móvil requieren publicar otra versión. CI comprueba el código móvil, pero no construye ni publica automáticamente APKs.

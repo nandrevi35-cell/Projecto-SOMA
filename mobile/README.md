@@ -1,20 +1,14 @@
 # SOMA Mobile
 
-Aplicación React Native con Expo para Android. Usa `https://bancasoma.site/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
+Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
 
-## Estado de la entrega — 2026-10-01
+## Estado de la entrega — 2026-10-23
 
-**SOMA Android 0.3.1** (`versionCode: 7`, paquete `site.bancasoma.app`) reorganiza la pantalla de grupos y el resumen del socio para mostrar más información útil en teléfonos pequeños. Reduce la altura de encabezados y navegación sin perder controles táctiles, conserva los nombres completos de grupos y permite desplazar el detalle de obligaciones.
+**SOMA Android 0.3.3** (`versionCode: 9`, paquete `site.bancasoma.app`) cambia el dominio de `bancasoma.site` (el VPS, ya apagado) a `bancasoma.online`: API, descarga de actualizaciones y enlace de acceso. Sin cambios de interfaz respecto a 0.3.2.
 
-APK firmada para Android 7.0 o posterior y ARM de 32 y 64 bits: 57 995 678 bytes (55,3 MiB). SHA-256: `056cd197c7e3c63c699bf3ea3592514700e138da778adbf0568b8764c1e4a2b7`. El certificado coincide con 0.3.0.
+APK firmada para Android 7.0 o posterior y ARM de 32 y 64 bits: 58 002 638 bytes (55,3 MiB). SHA-256: `bbd66b8f0ed3bf97aa6be2ea5156af8062ae3c35f48afe96b14205334707b5e0`.
 
-La versión publicada puede descargarse con Menú → Actualizar aplicación desde SOMA 0.2.2 o posterior, o desde [bancasoma.site/descargar](https://bancasoma.site/descargar). Cada APK conserva el certificado de firma anterior.
-
-Esta versión incorpora directorio nativo de grupos, búsqueda y recarga al deslizar. Dentro del grupo, una sola barra inferior reúne Miembros, Caja, Reportes y Configuración. Los paneles integrados ahora agrupan acciones secundarias, muestran filtros completos y ofrecen configuración adaptada a teléfono. El plan y los límites de la conversión nativa están en [UX_PLAN.md](UX_PLAN.md).
-
-Conserva la descarga e instalación desde SOMA de 0.2.2 y la corrección del acceso administrativo. Las operaciones financieras siguen utilizando la WebView autenticada y las mismas API; no toda la aplicación está reescrita en componentes nativos. No se modificaron registros financieros ni se aplicaron migraciones.
-
-Validación de 0.3.1: 31 pruebas móviles, lint, tipos y exportación web; revisión visual de inicio administrativo y resumen de socio a 360/390/430 px, sin desbordamiento horizontal. Falta comprobar teclado, gestos, WebView e instalación en un teléfono físico.
+**Firma nueva.** La clave de 0.1.0–0.3.2 se perdió al reinstalar la PC de desarrollo sin copia. 0.3.3 usa una clave nueva (certificado `6bfc639f…94acb4`, ver [GOOGLE_DISTRIBUTION.md](GOOGLE_DISTRIBUTION.md)), así que Android no la instala encima de una versión anterior: hay que **desinstalar SOMA y luego instalar** desde [bancasoma.online/descargar](https://bancasoma.online/descargar). Las versiones siguientes vuelven a actualizarse desde la app con Menú → Actualizar aplicación, siempre que se firmen con esta misma clave.
 
 El historial y alcance completo están en [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md#aplicación-móvil-2026-10-01).
 
@@ -40,7 +34,7 @@ La vista web sirve para revisar el diseño; mantiene el acceso solo en memoria. 
 
 ## Instalador firmado
 
-Requisitos: Node 22 o posterior, JDK 21 y Android SDK (plataforma 36, build-tools 36.0.0, NDK 27.1.12297006, CMake 3.22.1). Los archivos nativos se generan con Expo y no se versionan.
+Requisitos: Node 22 o posterior, JDK 21 y Android SDK (plataforma 36, build-tools 36.0.0 **y 35.0.0** —la pide `react-native-gesture-handler` y el script no deja que Gradle la descargue—, NDK 27.1.12297006, CMake 3.22.1). En la PC de desarrollo están instalados sin sudo en `~/.local/opt/` (`jdk21`, `node22`, `android-sdk`). Los archivos nativos se generan con Expo y no se versionan.
 
 Configurar en el entorno, desde un gestor de secretos o archivo privado fuera del repositorio:
 
@@ -49,16 +43,27 @@ Configurar en el entorno, desde un gestor de secretos o archivo privado fuera de
 - `SOMA_ANDROID_STORE_PASSWORD`, `SOMA_ANDROID_KEY_PASSWORD`, `SOMA_ANDROID_KEY_ALIAS`.
 
 ```bash
+source ~/.local/share/soma/mobile-signing/signing.env
+export JAVA_HOME=~/.local/opt/jdk21 ANDROID_HOME=~/.local/opt/android-sdk
+export PATH=~/.local/opt/node22/bin:$JAVA_HOME/bin:$PATH
 npm run build:android
 ```
 
 El script exige la firma de producción, construye para ARM de 32 y 64 bits, verifica con apksigner y genera `release/android.json` más el APK nombrado por SHA-256. Nunca publica un APK firmado con la clave de depuración.
 
-Conservar una copia segura del almacén y sus contraseñas: las siguientes versiones deben usar la misma firma. Incrementar `expo.android.versionCode`, `expo.version` y la versión de `package.json` para cada actualización. Actualizar `release-notes.json` con hasta seis novedades breves para el aviso de la aplicación.
+El almacén está en `~/.local/share/soma/mobile-signing/soma-release.jks` (alias `soma`; la contraseña, en `SECRETS_VAULT.md`). **Guardar una copia del `.jks` fuera de la PC**: las siguientes versiones deben usar la misma firma, y la clave anterior se perdió por no tenerla. Incrementar `expo.android.versionCode`, `expo.version` y la versión de `package.json` para cada actualización. Actualizar `release-notes.json` con hasta seis novedades breves para el aviso de la aplicación.
 
 ## Publicación desde SOMA
 
-El backend sirve el instalador desde el volumen persistente de comprobantes, subdirectorio `mobile-releases`, o desde `MOBILE_RELEASES_PATH`. Subir primero el APK y comprobar su SHA-256 y tamaño; reemplazar `android.json` de forma atómica al final. No copiar claves de firma al servidor. No se requieren migraciones de base de datos.
+El backend sirve el instalador desde el volumen persistente de comprobantes, subdirectorio `mobile-releases`, o desde `MOBILE_RELEASES_PATH`. Subir primero el APK y comprobar su SHA-256 y tamaño; reemplazar `android.json` de forma atómica al final. No copiar claves de firma al servidor. Desde la PC de desarrollo:
+
+```bash
+D=/var/lib/soma/receipts/mobile-releases
+scp release/<sha256>.apk release/android.json nixjo@soma-server.local:/tmp/
+ssh nixjo@soma-server.local "sudo install -m 644 /tmp/<sha256>.apk $D/ && sha256sum $D/<sha256>.apk \
+  && sudo install -m 644 /tmp/android.json $D/android.json.new && sudo mv $D/android.json.new $D/android.json"
+curl -s https://bancasoma.online/api/mobile-release   # debe mostrar la versión nueva
+``` No se requieren migraciones de base de datos.
 
 La página `/descargar` solo muestra el botón cuando existe un instalador completo. El sitio transmite el archivo por `/api/mobile-release/:sha256`; el repositorio privado y sus credenciales no intervienen en la descarga.
 
@@ -68,7 +73,7 @@ En el servidor de producción, los archivos se publican en `/var/lib/soma/receip
 
 Los cobros, comprobantes y gestión personal requieren flujos nativos propios si se quiere prescindir de los paneles web integrados. Faltan notificaciones push y validar archivos y operaciones administrativas en un Android físico. iOS está preparado en la configuración, pero esta entrega no incluye una aplicación firmada para iPhone.
 
-También se incluye `eas.json` para compilar con Expo/EAS si se configura una cuenta y sus credenciales. La firma local de esta instalación se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git.
+También se incluye `eas.json` para compilar con Expo/EAS si se configura una cuenta y sus credenciales. La firma local se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git.
 
 ## Gestión integrada de administración (0.2.0)
 
