@@ -55,15 +55,20 @@ El almacén está en `~/.local/share/soma/mobile-signing/soma-release.jks` (alia
 
 ## Publicación desde SOMA
 
-El backend sirve el instalador desde el volumen persistente de comprobantes, subdirectorio `mobile-releases`, o desde `MOBILE_RELEASES_PATH`. Subir primero el APK y comprobar su SHA-256 y tamaño; reemplazar `android.json` de forma atómica al final. No copiar claves de firma al servidor. Desde la PC de desarrollo:
+El backend sirve el instalador desde el volumen persistente de comprobantes, subdirectorio `mobile-releases`, o desde `MOBILE_RELEASES_PATH`. Publicar **después** de que termine el despliegue del frontend: un redespliegue reemplaza el contenedor y corta las descargas en curso. Subir primero el APK y comprobar su SHA-256 y tamaño; reemplazar `android.json` de forma atómica al final. No copiar claves de firma al servidor. Desde la PC de desarrollo:
 
 ```bash
-D=/var/lib/soma/receipts/mobile-releases
-scp release/<sha256>.apk release/android.json nixjo@soma-server.local:/tmp/
-ssh nixjo@soma-server.local "sudo install -m 644 /tmp/<sha256>.apk $D/ && sha256sum $D/<sha256>.apk \
-  && sudo install -m 644 /tmp/android.json $D/android.json.new && sudo mv $D/android.json.new $D/android.json"
-curl -s https://bancasoma.online/api/mobile-release   # debe mostrar la versión nueva
-``` No se requieren migraciones de base de datos.
+H=<sha256>   # el de release/android.json
+scp release/$H.apk release/android.json nixjo@soma-server.local:/tmp/
+# La carpeta solo la lee root (sin sudo, sha256sum falla). El manifiesto solo se publica si el hash coincide.
+ssh nixjo@soma-server.local "D=/var/lib/soma/receipts/mobile-releases; \
+  sudo install -m 644 /tmp/$H.apk \$D/ && echo '$H  '\$D/$H.apk | sudo sha256sum -c - \
+  && sudo install -m 644 /tmp/android.json \$D/android.json.new && sudo mv \$D/android.json.new \$D/android.json"
+curl -s https://bancasoma.online/api/mobile-release                 # debe mostrar la versión nueva
+curl -s https://bancasoma.online/api/mobile-release/$H | sha256sum  # la descarga pública completa debe dar $H
+```
+
+No se requieren migraciones de base de datos.
 
 La página `/descargar` solo muestra el botón cuando existe un instalador completo. El sitio transmite el archivo por `/api/mobile-release/:sha256`; el repositorio privado y sus credenciales no intervienen en la descarga.
 
