@@ -43,7 +43,7 @@ Configurar en el entorno, desde un gestor de secretos o archivo privado fuera de
 - `SOMA_ANDROID_STORE_PASSWORD`, `SOMA_ANDROID_KEY_PASSWORD`, `SOMA_ANDROID_KEY_ALIAS`.
 
 ```bash
-source ~/.local/share/soma/mobile-signing/signing.env
+source ../Vital/android-firma/signing.env   # desde mobile/
 export JAVA_HOME=~/.local/opt/jdk21 ANDROID_HOME=~/.local/opt/android-sdk
 export PATH=~/.local/opt/node22/bin:$JAVA_HOME/bin:$PATH
 npm run build:android
@@ -51,7 +51,7 @@ npm run build:android
 
 El script exige la firma de producción, construye para ARM de 32 y 64 bits, verifica con apksigner y genera `release/android.json` más el APK nombrado por SHA-256. Nunca publica un APK firmado con la clave de depuración.
 
-El almacén está en `~/.local/share/soma/mobile-signing/soma-release.jks` (alias `soma`; la contraseña, en `SECRETS_VAULT.md`). **Guardar una copia del `.jks` fuera de la PC**: las siguientes versiones deben usar la misma firma, y la clave anterior se perdió por no tenerla. Incrementar `expo.android.versionCode`, `expo.version` y la versión de `package.json` para cada actualización. Actualizar `release-notes.json` con hasta seis novedades breves para el aviso de la aplicación.
+El almacén está en `Vital/android-firma/soma-release.jks`, en la raíz del repo (carpeta ignorada por git; alias `soma`; la contraseña, en `Vital/SECRETS_VAULT.md`). **Guardar una copia del `.jks` fuera de la PC**: las siguientes versiones deben usar la misma firma, y la clave anterior se perdió por no tenerla. Incrementar `expo.android.versionCode`, `expo.version` y la versión de `package.json` para cada actualización. Actualizar `release-notes.json` con hasta seis novedades breves para el aviso de la aplicación.
 
 ## Publicación desde SOMA
 
@@ -78,7 +78,7 @@ En el servidor de producción, los archivos se publican en `/var/lib/soma/receip
 
 Los cobros, comprobantes y gestión personal requieren flujos nativos propios si se quiere prescindir de los paneles web integrados. Faltan notificaciones push y validar archivos y operaciones administrativas en un Android físico. iOS está preparado en la configuración, pero esta entrega no incluye una aplicación firmada para iPhone.
 
-También se incluye `eas.json` para compilar con Expo/EAS si se configura una cuenta y sus credenciales. La firma local se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git.
+También se incluye `eas.json` para compilar con Expo/EAS si se configura una cuenta y sus credenciales. La firma local se conserva en `Vital/android-firma/` (raíz del repo, ignorada por git).
 
 ## Gestión integrada de administración (0.2.0)
 
