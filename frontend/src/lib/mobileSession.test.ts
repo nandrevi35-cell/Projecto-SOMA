@@ -6,7 +6,7 @@ const upstream = vi.mocked(backendFetch);
 const token = (role = 'admin', sid = 'session-1') =>
   `header.${Buffer.from(JSON.stringify({ sub: 'admin', role, sid, exp: 2000000000 })).toString('base64url')}.signature`;
 const request = (target = '/admin/groups', jwt = token(), headers = {}) =>
-  new Request('https://bancasoma.site/api/mobile-session', {
+  new Request('https://bancasoma.online/api/mobile-session', {
     method: 'POST',
     body: new URLSearchParams({ token: jwt, target }),
     headers,

@@ -57,7 +57,7 @@ class SomaUpdaterModule : Module() {
           try { verify(apk, hash, size, code); return@AsyncFunction true } catch (_: Exception) { apk.delete() }
         }
         check(context.cacheDir.usableSpace > size + 10_000_000) { "No hay espacio suficiente para descargar la actualización." }
-        connection = URL("https://bancasoma.site/api/mobile-release/$hash").openConnection() as HttpURLConnection
+        connection = URL("https://bancasoma.online/api/mobile-release/$hash").openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 20_000
         connection.readTimeout = 30_000

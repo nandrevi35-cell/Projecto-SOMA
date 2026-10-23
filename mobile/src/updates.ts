@@ -27,7 +27,7 @@ export function shouldRecommend(release: Release, installed: number, deferral: D
     && !(deferral?.versionCode === release.versionCode && deferral.until > now);
 }
 export function downloadUrl(release: Release) {
-  return `https://bancasoma.site/api/mobile-release/${parseRelease(release).sha256}`;
+  return `https://bancasoma.online/api/mobile-release/${parseRelease(release).sha256}`;
 }
 export async function fetchRelease(origin: string): Promise<Release> {
   const controller = new AbortController();

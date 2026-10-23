@@ -62,7 +62,7 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
 
     const greeting = pick(GREETINGS, seed).replace('{name}', name);
     const closing = data.groupSlug
-        ? `${CLOSING}\nhttps://bancasoma.site/groups/${encodeURIComponent(data.groupSlug)}`
+        ? `${CLOSING}\nhttps://bancasoma.online/groups/${encodeURIComponent(data.groupSlug)}`
         : CLOSING;
 
     // Préstamo de UNA sola cuota (pago único): el "resumen de pago" (cuota mensual =

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { managementLocation, validManagementPath } from "./management";
-const origin = "https://bancasoma.site";
+const origin = "https://bancasoma.online";
 describe("management navigation", () => {
   it("keeps the correct section when a group member profile opens", () => {
     expect(

@@ -82,7 +82,7 @@ describe('buildLoanPlanMessage', () => {
         }));
         const msg = buildLoanPlanMessage({ ...base, termMonths: 12, installments, groupSlug: 'ahorro-2026' });
         expect(msg).toContain('… y 9 cuotas intermedias');
-        expect(msg).toContain('https://bancasoma.site/groups/ahorro-2026');
+        expect(msg).toContain('https://bancasoma.online/groups/ahorro-2026');
         expect(msg).not.toContain('6. Jun');
         expect(msg).toContain('Total a pagar: $660.00');
     });

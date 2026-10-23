@@ -44,13 +44,13 @@ export function buildAccessMessage(
       return [
         title('Cuenta no encontrada'),
         'No encontramos una cuenta asociada a los datos enviados.',
-        'Regístrate en bancasoma.site y vuelve a verificar tu número. Si ya te registraste, consulta con la administración.',
+        'Regístrate en bancasoma.online y vuelve a verificar tu número. Si ya te registraste, consulta con la administración.',
       ].join('\n\n');
     case 'approval':
       return [
         title('Cuenta aprobada'),
         greeting,
-        'Tu cuenta ya está activa. Puedes ingresar en bancasoma.site.',
+        'Tu cuenta ya está activa. Puedes ingresar en bancasoma.online.',
         'Si necesitas ayuda para acceder, responde a este mensaje.',
       ].join('\n\n');
     case 'recovery':
