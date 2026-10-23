@@ -13,7 +13,8 @@ túnel.
 - **La infraestructura no se recreó en Dokploy:** Postgres, Evolution, Redis, n8n y `cloudflared` corren en `/opt/soma/docker-compose.yml` con nombres fijos. En Dokploy solo están backend y frontend.
 - **Auto-deploy:** se implementó la opción A (runner self-hosted `soma-local`), con `needs` sobre el CI.
 - **Respaldos:** restic diario a disco local + Backblaze B2 ([respaldo-y-restauracion.md](respaldo-y-restauracion.md)), no el `pg_dump` a 14 días.
-- **Pendiente:** el monitor de notificaciones (sección 4.8) no se reinstaló, y la IP sigue sin reservarse en el router (cambió otra vez, a `192.168.1.9`, ver sección 8).
+- **IP:** no se puede reservar en el router (no lo controlamos). En su lugar el servidor se llama `soma-server` y se anuncia por mDNS como `soma-server.local` (Avahi), que sobrevive a los cambios de IP (sección 8).
+- **Pendiente:** el monitor de notificaciones (sección 4.8) no se reinstaló.
 
 Análisis original del 2026-10-13.
 
@@ -788,7 +789,9 @@ cosas, ninguna con un error evidente. Revisarlas todas:
 
 **Volvió a pasar (detectado el 2026-10-23):** sin cambiar de router, el DHCP le dio `192.168.1.9` en lugar de `192.168.1.46`. La web pública siguió funcionando gracias al túnel; lo que quedó roto fue la entrada por IP en la LAN (punto 2: el dominio en Dokploy sigue en `192.168.1.46`). El acceso por llave desde la máquina de desarrollo también se había perdido porque esa máquina se reinstaló sin su `~/.ssh/id_rsa`; se generó una llave `id_ed25519` nueva y se autorizó.
 
-**Reservar una IP fija** para el servidor en el router (por su MAC) evita repetir todo esto
+**Solución adoptada (2026-10-23):** como el router no es nuestro, en vez de reservar la IP el servidor se renombró a `soma-server` y anuncia `soma-server.local` por mDNS (Avahi, solo en `wlp1s0`). El dominio del frontend en Dokploy se cambió a `soma-server.local`, en la base **y** en `/etc/dokploy/traefik/dynamic/soma-frontend-ddjwy1.yml`; redesplegar no reescribe ese archivo, solo editarlo desde el panel.
+
+Si algún día se tiene acceso al router, **reservar una IP fija** para el servidor (por su MAC) evita repetir todo esto
 cada vez que el router reparta direcciones de nuevo.
 
 ---

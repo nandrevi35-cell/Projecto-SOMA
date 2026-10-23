@@ -6,14 +6,14 @@ Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves
 
 ## 🔐 1. Infraestructura (servidor local + Dokploy)
 
-Desde octubre de 2026 SOMA **ya no corre en un VPS**: vive en un PC físico de la casa (portátil Dell Inspiron 14-3467, Ubuntu 26.04 LTS, hostname `nixjo`) conectado por **WiFi** a la red `NETLIFE-FLIA ANDRADE VELEZ`. El VPS anterior (`147.93.179.98`, dominio `bancasoma.site`) está apagado y su dominio ya no responde. La historia y el razonamiento de la mudanza están en [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md).
+Desde octubre de 2026 SOMA **ya no corre en un VPS**: vive en un PC físico de la casa (portátil Dell Inspiron 14-3467, Ubuntu 26.04 LTS, hostname `nixjo`) conectado por **WiFi** a la red `NETLIFE-FLIA ANDRADE VELEZ`. Su nombre en la red es **`soma-server`** (antes `nixjo`, igual que el PC de desarrollo, lo que generaba conflicto). El VPS anterior (`147.93.179.98`, dominio `bancasoma.site`) está apagado y su dominio ya no responde. La historia y el razonamiento de la mudanza están en [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md).
 
 Dokploy (PaaS self-hosted sobre Docker Swarm) sigue siendo quien compila y ejecuta backend y frontend, pero **el resto de la infraestructura ya no está en Dokploy**: va en un `docker-compose` aparte (ver tabla).
 
 ### Cómo llegar al servidor
 
-- **IP actual: `192.168.1.9`** (verificada el 2026-10-23). **No es fija**: el router la asigna por DHCP y ya cambió dos veces (`192.168.0.196` → `192.168.1.46` → `192.168.1.9`). Mientras no se reserve en el router, si no responde hay que buscarla: barrer el puerto 22 de la subred, o buscar la MAC `5c:ea:1d:1a:31:4b` con `ip neigh` / `arp -a`. Ver «Si cambia la IP» más abajo.
-- **SSH:** `ssh nixjo@<ip>`. Acceso por llave (la de la máquina de desarrollo está en `~nixjo/.ssh/authorized_keys`); la contraseña está en `SECRETS_VAULT.md`. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
+- **Por nombre: `soma-server.local`** (desde el 2026-10-23). El servidor lo anuncia en la red con mDNS (Avahi), así que **sigue funcionando aunque cambie la IP**. La IP la asigna el router por DHCP, ya cambió dos veces (`192.168.0.196` → `192.168.1.46` → `192.168.1.9`) y no se puede reservar porque no controlamos el router.
+- **SSH:** `ssh nixjo@soma-server.local`. Acceso por llave (la de la máquina de desarrollo está en `~nixjo/.ssh/authorized_keys`); la contraseña está en `SECRETS_VAULT.md`. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
 - No tiene puerto ethernet detectado: si cambia la red WiFi, el equipo queda sin red y hay que editar `/etc/netplan/00-installer-config.yaml` desde la consola física.
 - La tapa, el botón de encendido y la suspensión están desactivados (`/etc/systemd/logind.conf.d/soma-*.conf`, `sleep/suspend.target` enmascarados): se puede cerrar la tapa sin apagar el servidor.
 
@@ -22,15 +22,18 @@ Dokploy (PaaS self-hosted sobre Docker Swarm) sigue siendo quien compila y ejecu
 | Qué | Dirección | Alcance |
 | --- | --- | --- |
 | **App SOMA (pública)** | https://bancasoma.online | Internet, por Cloudflare Tunnel |
-| App SOMA (red local) | `http://<ip>` vía Traefik | Solo LAN — ⚠️ hoy da **404**, ver abajo |
-| Panel Dokploy | `http://<ip>:3000` | Solo LAN |
-| n8n | `http://<ip>:5678` | Solo LAN |
-| Evolution Manager (vincular WhatsApp) | `http://<ip>:8080/manager/` | Solo LAN |
+| App SOMA (red local) | `http://soma-server.local` vía Traefik | Solo LAN — carga, pero el login no se mantiene (ver abajo) |
+| Panel Dokploy | `http://soma-server.local:3000` | Solo LAN |
+| n8n | `http://soma-server.local:5678` | Solo LAN |
+| Evolution Manager (vincular WhatsApp) | `http://soma-server.local:8080/manager/` | Solo LAN |
+
+Los nombres `.local` funcionan en Linux (con `nss-mdns`), Windows 10/11, macOS e iOS. En Android depende del navegador; si no resuelve, usar la IP. Por IP directa (`http://192.168.1.9`) la app da 404, porque Traefik solo responde al nombre.
 
 Credenciales de cada uno: `SECRETS_VAULT.md`. **No publicar** Dokploy, n8n ni Evolution en el túnel ni abrir puertos en el router.
 
 - **Cloudflare Tunnel:** contenedor `cloudflared` (en `/opt/soma/docker-compose.yml`, token en `/opt/soma/cloudflared.env`, permisos 600). Es una conexión saliente: no depende de la IP del servidor ni del router. Ruta publicada: `bancasoma.online` → `http://soma-frontend-ddjwy1:3000` (nombre interno del servicio, no pasa por Traefik). «Always Use HTTPS» está activo.
-- **Entrada por IP en la LAN:** Traefik enruta por cabecera `Host`, y el dominio configurado en Dokploy para el frontend sigue siendo `192.168.1.46` (la IP anterior). Por eso `http://192.168.1.9` responde 404. Además el frontend ya no tiene `SESSION_COOKIE_SECURE=false`, de modo que aunque se corrija el dominio, el login por HTTP plano no guardará la sesión. Usar `https://bancasoma.online` también desde casa.
+- **Entrada por la LAN:** Traefik enruta por cabecera `Host`; el dominio del frontend en Dokploy es `soma-server.local`. El frontend no tiene `SESSION_COOKIE_SECURE=false`, así que el navegador descarta la cookie de sesión por HTTP plano y **el login rebota**. Para usar la app, entrar por `https://bancasoma.online` también desde casa.
+- **mDNS (Avahi):** paquete `avahi-daemon`, limitado a la interfaz WiFi con `allow-interfaces=wlp1s0` en `/etc/avahi/avahi-daemon.conf`. Sin ese límite anunciaría también las IPs internas de Docker (`172.x`) y los clientes podrían resolver a una dirección inalcanzable. Si se renombra el equipo (`hostnamectl set-hostname`), cambia el nombre `.local` y hay que actualizar `/etc/hosts` (`127.0.1.1`) y el dominio de Traefik.
 
 ### Acceso Admin de la App
 - Ir a `/login`, hacer **5 clics** sobre el logo de SOMA para revelar el formulario de admin.
@@ -65,15 +68,14 @@ Otros datos persistentes en el host: comprobantes y APK en `/var/lib/soma/receip
 
 ### Si cambia la IP del servidor
 
-Lo aprendido al mover el equipo de red (detalle en la sección 8 de [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md)):
+Con el nombre `soma-server.local` ya no hace falta conocer la IP: SSH, Dokploy, n8n, Evolution y la entrada por la LAN siguen funcionando, y la web pública tampoco depende de ella (el túnel es saliente). Otros puntos (detalle en la sección 8 de [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md)):
 
-1. Encontrar la IP nueva (barrido del puerto 22 o la MAC) y actualizar `SECRETS_VAULT.md`.
-2. La web pública **sigue funcionando** sin tocar nada (el túnel no depende de la IP).
-3. Si se quiere la entrada por IP en la LAN: cambiar el dominio del frontend en Dokploy (servicio → Domains) y redesplegar.
-4. Si los despliegues fallan al clonar con `Temporary failure in name resolution`: `sudo docker service update --force <servicio>`. Ya está fijado `/etc/docker/daemon.json` con DNS `1.1.1.1`/`8.8.8.8` para evitarlo.
-5. `SERVER_URL` de Evolution (en el compose) quedó con una IP antigua; solo afecta a las URLs que Evolution genera hacia sí mismo.
+1. Si `soma-server.local` no resuelve: comprobar que tu equipo está en la misma red WiFi y, en el servidor, `systemctl status avahi-daemon`. Para encontrar la IP a mano: barrer el puerto 22 de la subred o buscar la MAC `5c:ea:1d:1a:31:4b` con `ip neigh`.
+2. Si los despliegues fallan al clonar con `Temporary failure in name resolution`: `sudo docker service update --force <servicio>`. Ya está fijado `/etc/docker/daemon.json` con DNS `1.1.1.1`/`8.8.8.8` para evitarlo.
+3. `SERVER_URL` de Evolution (en el compose) quedó con una IP antigua; solo afecta a las URLs que Evolution genera hacia sí mismo.
+4. Si la red WiFi cambia de nombre o de contraseña, el equipo se queda sin red: editar `/etc/netplan/00-installer-config.yaml` desde la consola física.
 
-La solución definitiva es **reservar la IP en el router** para la MAC del servidor.
+**No conviene fijar la IP en el propio servidor** sin acceso al router: no se sabe qué rango reparte, puede chocar con otro equipo, y un error deja sin red a un servidor que solo tiene WiFi.
 
 ---
 
@@ -92,7 +94,7 @@ git push origin dev
 gh run watch          # CI + job "Deploy (servidor local)"
 ```
 
-Para ver el build o los logs en vivo: panel de Dokploy (`http://<ip>:3000`) → servicio → Deployments / Logs, o por SSH `sudo docker service logs -f soma-backend-bzwric`. Si el runner está caído (servidor apagado o sin red), el job `deploy` queda en cola hasta que vuelva; también se puede redesplegar a mano desde el panel de Dokploy.
+Para ver el build o los logs en vivo: panel de Dokploy (`http://soma-server.local:3000`) → servicio → Deployments / Logs, o por SSH `sudo docker service logs -f soma-backend-bzwric`. Si el runner está caído (servidor apagado o sin red), el job `deploy` queda en cola hasta que vuelva; también se puede redesplegar a mano desde el panel de Dokploy.
 
 **Versión de Node:** ambos servicios corren en **Node 20** (verificado: v20.18.1), fijado por `nixpacks.toml` en cada carpeta (`backend/nixpacks.toml` y `frontend/nixpacks.toml`, ambos con `nixPkgs = ["nodejs_20"]`). Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en un contenedor Node-20 linux real **antes** de desplegar (los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma).
 
@@ -122,7 +124,7 @@ npm run migrate:down    # revertir la última
 
 **Aplicar migraciones en PRODUCCIÓN:** las migraciones NO se corren solas en el deploy. Tras desplegar el código nuevo, entra al contenedor del backend y corre `npm run migrate:up:prod`:
 ```bash
-ssh nixjo@<ip>
+ssh nixjo@soma-server.local
 sudo docker exec -it $(sudo docker ps -qf name=soma-backend) npm run migrate:up:prod
 ```
 (o panel Dokploy → soma-backend → Terminal). Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Estado al 2026-10-23: **52 aplicadas, igual a los 52 archivos** del repo (última `1788200000000_personal-interest-effective-rate`).
@@ -132,7 +134,7 @@ sudo docker exec -it $(sudo docker ps -qf name=soma-backend) npm run migrate:up:
 Para conectarte directamente a `SOMAdb`:
 
 ```bash
-ssh nixjo@<ip>
+ssh nixjo@soma-server.local
 sudo docker exec -it soma-postgres psql -U nixjosue -d SOMAdb
 ```
 
@@ -167,9 +169,9 @@ La verificación de cédula por WhatsApp funciona así:
 3. El workflow **"Verificación Humanizada SOMA (Fixed)"** en n8n extrae la cédula, consulta `SOMAdb`, genera una respuesta humanizada (vía el backend), espera un delay aleatorio, y responde por WhatsApp.
 
 Si el número de WhatsApp se desvincula (expiración de sesión, cambio de teléfono, etc.):
-1. Desde un equipo en la misma red, entrar a `http://<ip>:8080/manager/` con la API key (ver vault).
+1. Desde un equipo en la misma red, entrar a `http://soma-server.local:8080/manager/` con la API key (ver vault).
 2. Seleccionar la instancia **SOMA** → Conectar → escanear el QR con el número correspondiente.
-3. Verificar que el webhook de la instancia siga apuntando a `http://n8n:5678/webhook/SOMA` y que el workflow esté **activo** en n8n (`http://<ip>:5678`).
+3. Verificar que el webhook de la instancia siga apuntando a `http://n8n:5678/webhook/SOMA` y que el workflow esté **activo** en n8n (`http://soma-server.local:5678`).
 
 Comprobar el estado por SSH:
 ```bash
