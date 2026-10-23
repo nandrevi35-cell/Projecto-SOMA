@@ -4,38 +4,84 @@ Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves
 
 ---
 
-## 🔐 1. Infraestructura (VPS + Dokploy)
+## 🔐 1. Infraestructura (servidor local + Dokploy)
 
-El proyecto corre en un VPS administrado con **Dokploy** (PaaS self-hosted sobre Docker Swarm). No hay PM2 ni scripts de deploy manual — Dokploy reconstruye y reinicia los servicios automáticamente al hacer push a `dev`.
+Desde octubre de 2026 SOMA **ya no corre en un VPS**: vive en un PC físico de la casa (portátil Dell Inspiron 14-3467, Ubuntu 26.04 LTS, hostname `nixjo`) conectado por **WiFi** a la red `NETLIFE-FLIA ANDRADE VELEZ`. El VPS anterior (`147.93.179.98`, dominio `bancasoma.site`) está apagado y su dominio ya no responde. La historia y el razonamiento de la mudanza están en [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md).
 
-- **Panel Dokploy:** https://dokploy.bancasoma.site
-- **App SOMA (frontend):** https://bancasoma.site
-- **n8n (automatización WhatsApp):** https://n8n.bancasoma.site
-- **Evolution Manager (vincular WhatsApp):** https://evolution.bancasoma.site/manager/
+Dokploy (PaaS self-hosted sobre Docker Swarm) sigue siendo quien compila y ejecuta backend y frontend, pero **el resto de la infraestructura ya no está en Dokploy**: va en un `docker-compose` aparte (ver tabla).
 
-Acceso a cada uno: ver `SECRETS_VAULT.md`.
+### Cómo llegar al servidor
+
+- **IP actual: `192.168.1.9`** (verificada el 2026-10-23). **No es fija**: el router la asigna por DHCP y ya cambió dos veces (`192.168.0.196` → `192.168.1.46` → `192.168.1.9`). Mientras no se reserve en el router, si no responde hay que buscarla: barrer el puerto 22 de la subred, o buscar la MAC `5c:ea:1d:1a:31:4b` con `ip neigh` / `arp -a`. Ver «Si cambia la IP» más abajo.
+- **SSH:** `ssh nixjo@<ip>`. Acceso por llave (la de la máquina de desarrollo está en `~nixjo/.ssh/authorized_keys`); la contraseña está en `SECRETS_VAULT.md`. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
+- No tiene puerto ethernet detectado: si cambia la red WiFi, el equipo queda sin red y hay que editar `/etc/netplan/00-installer-config.yaml` desde la consola física.
+- La tapa, el botón de encendido y la suspensión están desactivados (`/etc/systemd/logind.conf.d/soma-*.conf`, `sleep/suspend.target` enmascarados): se puede cerrar la tapa sin apagar el servidor.
+
+### Direcciones
+
+| Qué | Dirección | Alcance |
+| --- | --- | --- |
+| **App SOMA (pública)** | https://bancasoma.online | Internet, por Cloudflare Tunnel |
+| App SOMA (red local) | `http://<ip>` vía Traefik | Solo LAN — ⚠️ hoy da **404**, ver abajo |
+| Panel Dokploy | `http://<ip>:3000` | Solo LAN |
+| n8n | `http://<ip>:5678` | Solo LAN |
+| Evolution Manager (vincular WhatsApp) | `http://<ip>:8080/manager/` | Solo LAN |
+
+Credenciales de cada uno: `SECRETS_VAULT.md`. **No publicar** Dokploy, n8n ni Evolution en el túnel ni abrir puertos en el router.
+
+- **Cloudflare Tunnel:** contenedor `cloudflared` (en `/opt/soma/docker-compose.yml`, token en `/opt/soma/cloudflared.env`, permisos 600). Es una conexión saliente: no depende de la IP del servidor ni del router. Ruta publicada: `bancasoma.online` → `http://soma-frontend-ddjwy1:3000` (nombre interno del servicio, no pasa por Traefik). «Always Use HTTPS» está activo.
+- **Entrada por IP en la LAN:** Traefik enruta por cabecera `Host`, y el dominio configurado en Dokploy para el frontend sigue siendo `192.168.1.46` (la IP anterior). Por eso `http://192.168.1.9` responde 404. Además el frontend ya no tiene `SESSION_COOKIE_SECURE=false`, de modo que aunque se corrija el dominio, el login por HTTP plano no guardará la sesión. Usar `https://bancasoma.online` también desde casa.
 
 ### Acceso Admin de la App
 - Ir a `/login`, hacer **5 clics** sobre el logo de SOMA para revelar el formulario de admin.
 - Usuario: `AdministracionSOMA` | Password: ver `SECRETS_VAULT.md`.
 
-### Servicios desplegados en Dokploy
-| Servicio | Tipo | Notas |
+### Servicios
+
+**En Dokploy** (Applications, se compilan desde GitHub con Nixpacks, rama `dev`):
+
+| Servicio | Nombre interno (Swarm / DNS) | Puerto | Build path |
+| --- | --- | --- | --- |
+| soma-backend | `soma-backend-bzwric` | 3001 | `/backend` |
+| soma-frontend | `soma-frontend-ddjwy1` | 3000 | `/frontend` |
+
+Dokploy clona por SSH (`git@github.com:nandrevi35-cell/Projecto-SOMA.git`) con una *deploy key* de solo lectura (`dokploy-servidor-local`), no con la GitHub App.
+
+**Fuera de Dokploy**, en `/opt/soma/docker-compose.yml` (proyecto compose `soma`, imágenes estándar, todos en la red `dokploy-network` para que el backend los alcance por nombre):
+
+| Contenedor | Qué es | Notas |
 | --- | --- | --- |
-| soma-backend | Application (GitHub, rama `dev`, `/backend`) | NestJS, auto-deploy en push |
-| soma-frontend | Application (GitHub, rama `dev`, `/frontend`) | Next.js, auto-deploy en push |
-| soma-postgres | Database nativa | DB `SOMAdb` |
-| evolution-postgres | Database nativa | DB de Evolution API (WhatsApp) |
-| n8n-postgres | Database nativa | DB interna de n8n |
-| evolution-redis | Database nativa | Caché de Evolution API |
-| evolution-api | Application (imagen Docker) | API de WhatsApp |
-| n8n | Application (imagen Docker) | Automatización (verificación WhatsApp) |
+| `soma-postgres` | Postgres 15, base `SOMAdb` | volumen `soma_soma-pgdata` |
+| `evolution-api` | WhatsApp (Evolution API) | puerto 8080 publicado en el host. Tiene `profiles: ["whatsapp"]`: un `docker compose up -d` simple **no** lo levanta, hay que usar `docker compose --profile whatsapp up -d` |
+| `evolution-postgres` | base `evolution_db` | contiene la sesión de WhatsApp |
+| `evolution-redis` | caché de Evolution | sin contraseña |
+| `n8n` | automatización (verificación de cédula, recibos) | puerto 5678 publicado en el host |
+| `n8n-postgres` | base interna de n8n | |
+| `cloudflared` | túnel público | ver arriba |
+
+Para operar esa parte: `cd /opt/soma && sudo docker compose --profile whatsapp ps` (o `up -d`, `logs -f <servicio>`, `restart <servicio>`).
+
+Otros datos persistentes en el host: comprobantes y APK en `/var/lib/soma/receipts` (montado en el backend como `/app/storage/receipts`), configuración de Dokploy en `/etc/dokploy`. El disco tiene ~850 GB libres.
+
+### Si cambia la IP del servidor
+
+Lo aprendido al mover el equipo de red (detalle en la sección 8 de [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md)):
+
+1. Encontrar la IP nueva (barrido del puerto 22 o la MAC) y actualizar `SECRETS_VAULT.md`.
+2. La web pública **sigue funcionando** sin tocar nada (el túnel no depende de la IP).
+3. Si se quiere la entrada por IP en la LAN: cambiar el dominio del frontend en Dokploy (servicio → Domains) y redesplegar.
+4. Si los despliegues fallan al clonar con `Temporary failure in name resolution`: `sudo docker service update --force <servicio>`. Ya está fijado `/etc/docker/daemon.json` con DNS `1.1.1.1`/`8.8.8.8` para evitarlo.
+5. `SERVER_URL` de Evolution (en el compose) quedó con una IP antigua; solo afecta a las URLs que Evolution genera hacia sí mismo.
+
+La solución definitiva es **reservar la IP en el router** para la MAC del servidor.
 
 ---
 
 ## 🛠️ 2. Despliegue
 
-No hay webhook custom ni `deploy.sh` — Dokploy tiene su propia integración con GitHub (vía GitHub App) que dispara el build automáticamente.
+Ya no se usa la GitHub App de Dokploy: necesita un webhook entrante y el servidor está en una red local sin URL pública. Lo reemplaza el job **`deploy`** de `.github/workflows/ci.yml`, que corre en un **runner self-hosted de GitHub Actions instalado en el propio servidor** (`soma-local`, servicio systemd `actions.runner.nandrevi35-cell-Projecto-SOMA.soma-local`, corre como `nixjo` en `~/actions-runner`, arranca con el equipo). El runner se conecta saliente a GitHub, recibe el job y llama a los webhooks de despliegue de Dokploy (secrets del repo `DOKPLOY_WEBHOOK_BACKEND` / `DOKPLOY_WEBHOOK_FRONTEND`).
+
+Diferencia importante respecto al VPS: el job tiene `needs: [backend, frontend]`, así que **un CI rojo ya no despliega**. El job `mobile` no bloquea el despliegue.
 
 **Flujo acordado con el usuario:** al terminar cada trabajo y sus verificaciones, crear commits enfocados y hacer push a `origin dev` sin volver a pedir confirmación. Añadir únicamente los archivos de ese trabajo, conservar cambios ajenos y comprobar CI y el autodespliegue. Informar cualquier bloqueo o fallo; un push exitoso por sí solo no acredita que el despliegue haya terminado.
 
@@ -43,15 +89,23 @@ No hay webhook custom ni `deploy.sh` — Dokploy tiene su propia integración co
 git add <archivos-del-trabajo>
 git commit -m "<tipo>(<alcance>): <descripción>"
 git push origin dev
+gh run watch          # CI + job "Deploy (servidor local)"
 ```
 
-Eso es todo. Para ver el progreso del build o los logs en vivo, usar el panel de Dokploy (sección del servicio → Deployments / Logs).
+Para ver el build o los logs en vivo: panel de Dokploy (`http://<ip>:3000`) → servicio → Deployments / Logs, o por SSH `sudo docker service logs -f soma-backend-bzwric`. Si el runner está caído (servidor apagado o sin red), el job `deploy` queda en cola hasta que vuelva; también se puede redesplegar a mano desde el panel de Dokploy.
 
-**Versión de Node:** ambos servicios corren en **Node 20**, fijado por `nixpacks.toml` en cada carpeta (`backend/nixpacks.toml` y `frontend/nixpacks.toml`, ambos con `nixPkgs = ["nodejs_20"]`). Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en un contenedor Node-20 linux real **antes** de desplegar (los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma).
+**Versión de Node:** ambos servicios corren en **Node 20** (verificado: v20.18.1), fijado por `nixpacks.toml` en cada carpeta (`backend/nixpacks.toml` y `frontend/nixpacks.toml`, ambos con `nixPkgs = ["nodejs_20"]`). Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en un contenedor Node-20 linux real **antes** de desplegar (los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma).
 
-**CI:** `.github/workflows/ci.yml` corre build+test de backend y frontend, y lint+tipos+tests+exportación web de `mobile/`, en cada push/PR a `dev`/`main`. El trabajo móvil usa Node 22; los servicios web y backend mantienen Node 20. Dokploy despliega directo de `dev`: comprobar el resultado de CI y el estado de los servicios. El APK se compila, firma y publica por separado; un push no genera un instalador nuevo.
+**CI:** `.github/workflows/ci.yml` corre build+test de backend y frontend, y lint+tipos+tests+exportación web de `mobile/`, en cada push/PR a `dev`/`main`; en push a `dev` con backend y frontend en verde, despliega. El trabajo móvil usa Node 22; los servicios web y backend mantienen Node 20. El APK se compila, firma y publica por separado; un push no genera un instalador nuevo.
 
-**Healthcheck de deploy (backend):** el servicio `soma-backend` tiene configurado en Dokploy (Swarm Settings, guardado vía API) un **health check** que corre `node -e "...GET http://127.0.0.1:3001/health..."` (el contenedor no trae `curl`/`wget`, solo `node`) — Interval 30s, Timeout 10s, StartPeriod 45s, Retries 3 — y un **update config `Order: start-first` + `FailureAction: rollback`**. Efecto: en cada deploy, Swarm levanta el task nuevo y **no quita el viejo hasta que el nuevo pase `/health`**; si el build queda roto, el backend sano sigue corriendo y Dokploy hace rollback — un deploy malo ya **no** puede dejar sin servicio a los socios. El endpoint `GET /health` (backend, `@Public`) hace un `SELECT 1` real contra Postgres, así distingue "proceso vivo" de "realmente listo". Si algún día se cambia el puerto del backend (hoy `PORT=3001`) hay que actualizar el comando del health check. Verificar el estado: `docker inspect --format '{{.State.Health.Status}}' <contenedor-backend>` debe decir `healthy`.
+**Healthcheck de deploy (backend):** el servicio `soma-backend-bzwric` tiene en Swarm un **health check** que corre `node -e "...GET http://127.0.0.1:3001/health..."` (el contenedor no trae `curl`/`wget`, solo `node`) — Interval 30s, Timeout 10s, StartPeriod 45s — y un **update config `Order: start-first` + `FailureAction: rollback`** (verificado en el servidor local el 2026-10-23). Efecto: en cada deploy, Swarm levanta el task nuevo y **no quita el viejo hasta que el nuevo pase `/health`**; si el build queda roto, el backend sano sigue corriendo y se hace rollback. El endpoint `GET /health` (backend, `@Public`) hace un `SELECT 1` real contra Postgres. Si algún día se cambia el puerto del backend (hoy `PORT=3001`) hay que actualizar el comando del health check. Verificar: `sudo docker ps --filter name=soma-backend` debe mostrar `(healthy)`.
+
+### Variables de entorno (nombres; valores en el vault)
+
+Se editan en Dokploy → servicio → Environment. Dokploy las **guarda cifradas** (`enc:v1:...`): no se pueden leer ni editar por SQL.
+
+- **Backend:** `PORT=3001`, `NODE_ENV`, `DB_HOST=soma-postgres`, `DB_PORT`, `DB_NAME=SOMAdb`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_WHATSAPP_PHONE`, `EVOLUTION_API_URL=http://evolution-api:8080`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME=SOMA`, `WHATSAPP_RECEIPT_WEBHOOK_SECRET`, `RECEIPTS_STORAGE_PATH=/app/storage/receipts`, `CORS_ORIGIN=https://bancasoma.online`.
+- **Frontend:** `BACKEND_URL=http://soma-backend-bzwric:3001`, `NODE_ENV=production`. (No tiene `SESSION_COOKIE_SECURE`: con HTTPS el default `Secure` es correcto.)
 
 ---
 
@@ -66,55 +120,77 @@ npm run migrate:up      # aplicar pendientes en LOCAL (necesita ts-node)
 npm run migrate:down    # revertir la última
 ```
 
-**Aplicar migraciones en PRODUCCIÓN:** las migraciones NO se corren solas en el deploy. Tras desplegar el código nuevo, entra al contenedor del backend (panel Dokploy → soma-backend → Terminal, o `docker exec`) y corre:
+**Aplicar migraciones en PRODUCCIÓN:** las migraciones NO se corren solas en el deploy. Tras desplegar el código nuevo, entra al contenedor del backend y corre `npm run migrate:up:prod`:
 ```bash
-npm run migrate:up:prod
+ssh nixjo@<ip>
+sudo docker exec -it $(sudo docker ps -qf name=soma-backend) npm run migrate:up:prod
 ```
-Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Ya **no** hace falta el viejo workaround de aplicar el SQL a mano por `psql` + `INSERT` manual en `pgmigrations` (la tabla quedó reconciliada: las 28 migraciones están registradas).
+(o panel Dokploy → soma-backend → Terminal). Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Estado al 2026-10-23: **52 aplicadas, igual a los 52 archivos** del repo (última `1788200000000_personal-interest-effective-rate`).
 
-**Ciclo anual (commit `83a6274`):** la migración `1787400000000_group-cycle-year.ts` añade `savings_groups.cycle_year`; cada grupo va de enero a diciembre de ese mismo año. No modifica cargos, comprobantes ni pagos. Antes de aplicarla en producción, comprueba que exista un respaldo reciente y revisa los grupos históricos: toma el año del nombre, o el único año de sus aportes, o el año de creación si no hay aportes. Si un grupo sin año en el nombre tiene aportes de varios años, la migración se detiene para evitar asignarle un ciclo incorrecto. Tras `npm run migrate:up:prod`, verifica `cycle_year` en los grupos y la nueva entrada en `pgmigrations`; no des por completado el despliegue solo porque el push haya terminado.
+**Ciclo anual (commit `83a6274`):** la migración `1787400000000_group-cycle-year.ts` añade `savings_groups.cycle_year`; cada grupo va de enero a diciembre de ese mismo año. No modifica cargos, comprobantes ni pagos. Ya está aplicada en producción.
 
-Para conectarte directamente a `SOMAdb` en producción, usa la terminal del contenedor desde el panel de Dokploy (sección de la base de datos → Terminal), o por SSH:
+Para conectarte directamente a `SOMAdb`:
 
 ```bash
-docker exec -it <nombre-contenedor-soma-postgres> psql -U nixjosue -d SOMAdb
-```
-
-### Respaldo (automatizado) — servidor local
-**Desde el 2026-10-18** un respaldo **completo** corre solo todos los días a las 03:00 en el servidor local: `/usr/local/sbin/soma-backup` (fuente: `scripts/soma-backup.sh`). Guarda, cifrado con restic, las 4 bases (SOMAdb, Evolution, n8n y Dokploy), los comprobantes, la configuración de Dokploy, el túnel, las variables de entorno reales y los secretos de Dokploy. Conserva **una sola copia, que sustituye a la anterior** una vez verificada la nueva. Detalle, destino remoto y cómo restaurar: [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md). La clave de cifrado está en `SECRETS_VAULT.md` y **sin ella el respaldo no se puede abrir**.
-
-El cron antiguo del VPS (`soma_backup.sh`, `pg_dump` a 14 días) ya no aplica. Para un respaldo manual puntual de la base:
-```bash
-docker exec <contenedor-soma-postgres> pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
+ssh nixjo@<ip>
+sudo docker exec -it soma-postgres psql -U nixjosue -d SOMAdb
 ```
 
-### Monitor de notificaciones
-Cron `*/30 * * * *` → `/root/backups/soma_monitor.sh`: detecta notificaciones atascadas (`notification_logs` en `queued` >1h, o `failed` en 24h — el modo de falla de la cola en memoria tras un redeploy) y las registra en `/root/backups/monitor.log`. Es solo-log; se puede ampliar a alerta por WhatsApp si se quiere.
+(el contenedor ya tiene nombre fijo, no aleatorio como en el VPS).
+
+### Respaldo (automatizado)
+**Desde el 2026-10-18** un respaldo **completo** corre solo todos los días a las 03:00 (cron de root): `/usr/local/sbin/soma-backup` (fuente: `scripts/soma-backup.sh`). Guarda, cifrado con restic, las 4 bases (SOMAdb, Evolution, n8n y Dokploy), los comprobantes, la configuración de Dokploy, el túnel, las variables de entorno reales y los secretos de Dokploy, en un repositorio local (`/var/backups/soma-restic`) **y** en Backblaze B2. Conserva **una sola copia, que sustituye a la anterior** una vez verificada la nueva. Detalle, destino remoto y cómo restaurar: [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md). La clave de cifrado está en `SECRETS_VAULT.md` y **sin ella el respaldo no se puede abrir**.
+
+Comprobar que corrió: `sudo cat /var/lib/soma-backup/last_status.json` → `{"ok":true,...,"offsite":"ok"}` con fecha de hoy (verificado el 2026-10-23).
+
+Además queda una copia rápida de los dumps en `/root/backups/latest`. Los `SOMAdb_*.sql.gz` de `/root/backups` (13–18 de octubre) y `soma_backup.sh` son restos del esquema anterior y ya no se generan. Para un respaldo manual puntual de la base:
+```bash
+sudo docker exec soma-postgres pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
+```
+
+### Monitor de notificaciones — ⚠️ no instalado
+En el VPS había un cron `*/30` (`/root/backups/soma_monitor.sh`) que registraba notificaciones atascadas, y `backend/scripts/monitor-receipts-messages.sh` estaba previsto para reemplazarlo. **En el servidor local no hay ninguno de los dos**: el único cron de root es el respaldo. Hasta instalarlo, revisar a mano el panel de notificaciones o:
+```bash
+sudo docker exec soma-postgres psql -U nixjosue -d SOMAdb -c \
+  "select status, count(*) from notification_logs where created_at > now() - interval '1 day' group by 1"
+```
 
 ---
 
 ## 🤖 4. WhatsApp (Evolution API + n8n)
 
+Estado al 2026-10-23: instancia **SOMA** en `open` (conectada, número `593979400335`), webhook de la instancia → `http://n8n:5678/webhook/SOMA` con eventos `MESSAGES_UPSERT` y `MESSAGES_UPDATE`.
+
 La verificación de cédula por WhatsApp funciona así:
 1. El usuario escribe `"Mi cédula es: XXXXXXXXXX"` al número vinculado en Evolution API.
-2. Evolution reenvía el mensaje al webhook de n8n (`/webhook/SOMA`).
+2. Evolution reenvía el mensaje al webhook de n8n (`/webhook/SOMA`) por la red interna de Docker.
 3. El workflow **"Verificación Humanizada SOMA (Fixed)"** en n8n extrae la cédula, consulta `SOMAdb`, genera una respuesta humanizada (vía el backend), espera un delay aleatorio, y responde por WhatsApp.
 
-Si el número de WhatsApp se desvincula (cambio de servidor, expiración de sesión, etc.):
-1. Entrar a https://evolution.bancasoma.site/manager/ con la API key (ver vault).
+Si el número de WhatsApp se desvincula (expiración de sesión, cambio de teléfono, etc.):
+1. Desde un equipo en la misma red, entrar a `http://<ip>:8080/manager/` con la API key (ver vault).
 2. Seleccionar la instancia **SOMA** → Conectar → escanear el QR con el número correspondiente.
-3. Verificar que el webhook de la instancia siga apuntando al workflow de n8n (`/webhook/SOMA`) y que el workflow esté **activo**.
+3. Verificar que el webhook de la instancia siga apuntando a `http://n8n:5678/webhook/SOMA` y que el workflow esté **activo** en n8n (`http://<ip>:5678`).
 
-El workflow completo se puede exportar/respaldar desde la UI de n8n (menú de tres puntos del workflow → Download) o por CLI:
+Comprobar el estado por SSH:
 ```bash
-docker exec <contenedor-n8n> n8n export:workflow --id=<id> --output=/tmp/backup.json
+KEY=$(sudo docker exec evolution-api printenv AUTHENTICATION_API_KEY)
+curl -s -H "apikey: $KEY" http://localhost:8080/instance/fetchInstances
+```
+
+> Una sesión de WhatsApp solo puede estar activa en un servidor. Nunca levantar una copia de `evolution_db` en otra máquina (por ejemplo, al probar una restauración) con `evolution-api` encendido: se roba la sesión de producción. Por eso el compose lo deja detrás del perfil `whatsapp`.
+
+Los workflows se respaldan solos cada noche (en el respaldo restic). Para exportar uno a mano:
+```bash
+sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 ```
 
 ---
-**Última actualización:** 2026-10-01 — SOMA Android 0.3.1: distribución más compacta del inicio y resumen móvil. La actualización dentro de la app se incorporó en 0.2.2. Actualizaciones anteriores: ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-10-23 — secciones 1–4 reescritas para el servidor local (`192.168.1.9`), despliegue por runner self-hosted, contenedores con nombre fijo en `/opt/soma`, túnel `bancasoma.online`; verificado por SSH contra el servidor. Anteriores: SOMA Android 0.3.1 (2026-10-01); ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-10-01)
+
+> ⚠️ **Rota desde la mudanza (2026-10-23).** Todo lo de abajo se escribió con el VPS. La versión publicada hoy es la **0.3.2** (versionCode 8, SHA-256 `5093135354be…6241`; la tabla de abajo quedó en 0.3.1). Tiene `https://bancasoma.site` escrito en el código (`mobile/src/api.ts` `apiOrigin`, `mobile/src/updates.ts`, el botón de login en `SomaApp.tsx`) y ese dominio ya no responde, así que la app instalada **no puede iniciar sesión ni buscar actualizaciones**. Hace falta una versión nueva apuntando a `bancasoma.online` (que los socios tendrán que instalar a mano, porque el actualizador tampoco alcanza el dominio viejo), y cambiar también el origen permitido en `frontend/src/lib/mobileSession.ts`. Los APK publicados siguen en `/var/lib/soma/receipts/mobile-releases` del servidor local y la página de descarga es ahora `https://bancasoma.online/descargar`.
 
 ### Versión publicada
 

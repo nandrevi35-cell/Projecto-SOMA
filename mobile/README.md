@@ -62,7 +62,7 @@ El backend sirve el instalador desde el volumen persistente de comprobantes, sub
 
 La página `/descargar` solo muestra el botón cuando existe un instalador completo. El sitio transmite el archivo por `/api/mobile-release/:sha256`; el repositorio privado y sus credenciales no intervienen en la descarga.
 
-En el VPS actual, los archivos se publican en `/var/lib/soma/receipts/mobile-releases`, montado en el backend como `/app/storage/receipts/mobile-releases`. El autodeploy por push a `dev` actualiza backend y frontend; **no genera ni publica un APK nuevo**. Cada entrega móvil requiere ejecutar la compilación firmada y completar la publicación anterior por separado.
+En el servidor de producción, los archivos se publican en `/var/lib/soma/receipts/mobile-releases`, montado en el backend como `/app/storage/receipts/mobile-releases`. El autodeploy por push a `dev` actualiza backend y frontend; **no genera ni publica un APK nuevo**. Cada entrega móvil requiere ejecutar la compilación firmada y completar la publicación anterior por separado.
 
 ## Próximas entregas
 
