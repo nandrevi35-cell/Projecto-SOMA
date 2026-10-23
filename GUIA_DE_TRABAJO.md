@@ -1,6 +1,6 @@
 # 🚀 Guía de Trabajo - Proyecto SOMA
 
-Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves) **no están aquí** — viven en `SECRETS_VAULT.md` (local, gitignored, nunca se sube al repo).
+Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves) **no están aquí** — viven en `Vital/SECRETS_VAULT.md`. La carpeta `Vital/` (raíz del repo, ignorada por git) reúne todo lo que no se puede perder: el vault, la clave de firma de Android (`Vital/android-firma/`) y una copia de la llave SSH del servidor (`Vital/ssh/`). **El usuario la respalda a mano**; nunca se sube al repo.
 
 ---
 
@@ -13,7 +13,7 @@ Dokploy (PaaS self-hosted sobre Docker Swarm) sigue siendo quien compila y ejecu
 ### Cómo llegar al servidor
 
 - **Por nombre: `soma-server.local`** (desde el 2026-10-23). El servidor lo anuncia en la red con mDNS (Avahi), así que **sigue funcionando aunque cambie la IP**. La IP la asigna el router por DHCP, ya cambió dos veces (`192.168.0.196` → `192.168.1.46` → `192.168.1.9`) y no se puede reservar porque no controlamos el router.
-- **SSH:** `ssh nixjo@soma-server.local`. Acceso por llave (la de la máquina de desarrollo está en `~nixjo/.ssh/authorized_keys`); la contraseña está en `SECRETS_VAULT.md`. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
+- **SSH:** `ssh nixjo@soma-server.local`. Acceso por llave (la de la máquina de desarrollo está en `~nixjo/.ssh/authorized_keys`); la contraseña está en `Vital/SECRETS_VAULT.md`. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
 - No tiene puerto ethernet detectado: si cambia la red WiFi, el equipo queda sin red y hay que editar `/etc/netplan/00-installer-config.yaml` desde la consola física.
 - La tapa, el botón de encendido y la suspensión están desactivados (`/etc/systemd/logind.conf.d/soma-*.conf`, `sleep/suspend.target` enmascarados): se puede cerrar la tapa sin apagar el servidor.
 
@@ -29,7 +29,7 @@ Dokploy (PaaS self-hosted sobre Docker Swarm) sigue siendo quien compila y ejecu
 
 Los nombres `.local` funcionan en Linux (con `nss-mdns`), Windows 10/11, macOS e iOS. En Android depende del navegador; si no resuelve, usar la IP. Por IP directa (`http://192.168.1.9`) la app da 404, porque Traefik solo responde al nombre.
 
-Credenciales de cada uno: `SECRETS_VAULT.md`. **No publicar** Dokploy, n8n ni Evolution en el túnel ni abrir puertos en el router.
+Credenciales de cada uno: `Vital/SECRETS_VAULT.md`. **No publicar** Dokploy, n8n ni Evolution en el túnel ni abrir puertos en el router.
 
 - **Cloudflare Tunnel:** contenedor `cloudflared` (en `/opt/soma/docker-compose.yml`, token en `/opt/soma/cloudflared.env`, permisos 600). Es una conexión saliente: no depende de la IP del servidor ni del router. Ruta publicada: `bancasoma.online` → `http://soma-frontend-ddjwy1:3000` (nombre interno del servicio, no pasa por Traefik). «Always Use HTTPS» está activo.
 - **Entrada por la LAN:** Traefik enruta por cabecera `Host`; el dominio del frontend en Dokploy es `soma-server.local`. El frontend no tiene `SESSION_COOKIE_SECURE=false`, así que el navegador descarta la cookie de sesión por HTTP plano y **el login rebota**. Para usar la app, entrar por `https://bancasoma.online` también desde casa.
@@ -37,7 +37,7 @@ Credenciales de cada uno: `SECRETS_VAULT.md`. **No publicar** Dokploy, n8n ni Ev
 
 ### Acceso Admin de la App
 - Ir a `/login`, hacer **5 clics** sobre el logo de SOMA para revelar el formulario de admin.
-- Usuario: `AdministracionSOMA` | Password: ver `SECRETS_VAULT.md`.
+- Usuario: `AdministracionSOMA` | Password: ver `Vital/SECRETS_VAULT.md`.
 
 ### Servicios
 
@@ -141,7 +141,7 @@ sudo docker exec -it soma-postgres psql -U nixjosue -d SOMAdb
 (el contenedor ya tiene nombre fijo, no aleatorio como en el VPS).
 
 ### Respaldo (automatizado)
-**Desde el 2026-10-18** un respaldo **completo** corre solo todos los días a las 03:00 (cron de root): `/usr/local/sbin/soma-backup` (fuente: `scripts/soma-backup.sh`). Guarda, cifrado con restic, las 4 bases (SOMAdb, Evolution, n8n y Dokploy), los comprobantes, la configuración de Dokploy, el túnel, las variables de entorno reales y los secretos de Dokploy, en un repositorio local (`/var/backups/soma-restic`) **y** en Backblaze B2. Conserva **una sola copia, que sustituye a la anterior** una vez verificada la nueva. Detalle, destino remoto y cómo restaurar: [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md). La clave de cifrado está en `SECRETS_VAULT.md` y **sin ella el respaldo no se puede abrir**.
+**Desde el 2026-10-18** un respaldo **completo** corre solo todos los días a las 03:00 (cron de root): `/usr/local/sbin/soma-backup` (fuente: `scripts/soma-backup.sh`). Guarda, cifrado con restic, las 4 bases (SOMAdb, Evolution, n8n y Dokploy), los comprobantes, la configuración de Dokploy, el túnel, las variables de entorno reales y los secretos de Dokploy, en un repositorio local (`/var/backups/soma-restic`) **y** en Backblaze B2. Conserva **una sola copia, que sustituye a la anterior** una vez verificada la nueva. Detalle, destino remoto y cómo restaurar: [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md). La clave de cifrado está en `Vital/SECRETS_VAULT.md` y **sin ella el respaldo no se puede abrir**.
 
 Comprobar que corrió: `sudo cat /var/lib/soma-backup/last_status.json` → `{"ok":true,...,"offsite":"ok"}` con fecha de hoy (verificado el 2026-10-23).
 
@@ -192,7 +192,7 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 ## Aplicación móvil (2026-10-01)
 
-> **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `SECRETS_VAULT.md`).
+> **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
 ### Versión publicada
 
@@ -230,7 +230,7 @@ Las pantallas nativas de socio son de consulta. Los paneles administrativos inte
 
 ### Firma, publicación y mantenimiento
 
-El APK está firmado con la clave de producción de SOMA y no es una compilación depurable. La firma se conserva en `~/.local/share/soma/mobile-signing/` de la PC de desarrollo (`soma-release.jks` + `signing.env`), fuera de Git; la contraseña está en `SECRETS_VAULT.md`. **El `.jks` debe tener una copia fuera de esa PC**: la clave anterior se perdió así. No incluir las claves en commits. Herramientas de compilación (sin sudo): JDK 21, Node 22 y Android SDK instalados en `~/.local/opt/` (`jdk21`, `node22`, `android-sdk`). Incrementar `expo.version` y `expo.android.versionCode` para cada nueva versión.
+El APK está firmado con la clave de producción de SOMA y no es una compilación depurable. La firma se conserva en `Vital/android-firma/` (`soma-release.jks` + `signing.env`, ignorada por git); la contraseña está en `Vital/SECRETS_VAULT.md`. **`Vital/` debe tener una copia fuera de esta PC**: la clave anterior se perdió así. No incluir las claves en commits. Herramientas de compilación (sin sudo): JDK 21, Node 22 y Android SDK instalados en `~/.local/opt/` (`jdk21`, `node22`, `android-sdk`). Incrementar `expo.version` y `expo.android.versionCode` para cada nueva versión.
 
 En producción, el instalador y su manifiesto `android.json` se almacenan en `/var/lib/soma/receipts/mobile-releases`, dentro del volumen persistente montado como `/app/storage/receipts`. El backend usa `RECEIPTS_STORAGE_PATH/mobile-releases` o la ubicación alternativa `MOBILE_RELEASES_PATH`. Los archivos sobreviven al autodeploy.
 

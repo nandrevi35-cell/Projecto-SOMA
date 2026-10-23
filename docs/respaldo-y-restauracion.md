@@ -1,7 +1,7 @@
 # Respaldo y restauración de SOMA
 
 Respaldo diario y completo del servidor que sostiene a SOMA. Sin credenciales en este
-archivo: la clave de cifrado vive en `SECRETS_VAULT.md` (local, fuera de Git) y debe tener
+archivo: la clave de cifrado vive en `Vital/SECRETS_VAULT.md` (local, ignorado por git) y debe tener
 una copia en un gestor de contraseñas.
 
 ## Qué se respalda
@@ -30,7 +30,7 @@ Dos cosas que no son obvias y por las que existe esta sección:
   dentro del contenedor (`/run/secrets`) y se incluyen en el respaldo.
 
 **No se respalda:** el código (está en GitHub), las imágenes Docker (se reconstruyen), los
-logs, ni la caché de Redis. Tampoco `SECRETS_VAULT.md`, que vive en tu PC: guárdalo aparte.
+logs, ni la caché de Redis. Tampoco la carpeta `Vital/` (vault, firma Android, llave SSH), que vive en tu PC: la respaldas tú aparte.
 
 ## Cuándo y cuánto
 
