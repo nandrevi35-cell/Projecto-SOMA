@@ -7,7 +7,15 @@ túnel.
 **Credenciales:** ninguna aparece en este archivo. Todas viven en `SECRETS_VAULT.md`
 (local, gitignored). Este documento sí se commitea: nunca pegues valores acá.
 
-**Estado:** plan preparado, no ejecutado. Análisis del 2026-10-13.
+**Estado:** **ejecutado.** El servidor local es producción y el VPS está apagado. Este documento queda como registro del plan y de lo aprendido; para operar el día a día usa [GUIA_DE_TRABAJO.md](../GUIA_DE_TRABAJO.md), que describe el estado real (verificado por SSH el 2026-10-23). Lo que acabó distinto del plan original:
+
+- **Sí hay acceso público:** `https://bancasoma.online` por Cloudflare Tunnel (sección 9). La idea de «solo LAN, sin dominio ni túnel» se abandonó.
+- **La infraestructura no se recreó en Dokploy:** Postgres, Evolution, Redis, n8n y `cloudflared` corren en `/opt/soma/docker-compose.yml` con nombres fijos. En Dokploy solo están backend y frontend.
+- **Auto-deploy:** se implementó la opción A (runner self-hosted `soma-local`), con `needs` sobre el CI.
+- **Respaldos:** restic diario a disco local + Backblaze B2 ([respaldo-y-restauracion.md](respaldo-y-restauracion.md)), no el `pg_dump` a 14 días.
+- **Pendiente:** el monitor de notificaciones (sección 4.8) no se reinstaló, y la IP sigue sin reservarse en el router (cambió otra vez, a `192.168.1.9`, ver sección 8).
+
+Análisis original del 2026-10-13.
 
 ---
 
@@ -777,6 +785,8 @@ cosas, ninguna con un error evidente. Revisarlas todas:
    cifradas** (`enc:v1:...`), así que no se pueden editar por SQL: hay que hacerlo en el
    panel (Environment). Hoy no afecta, porque el frontend llama al backend desde el
    servidor, pero conviene dejarlo coherente.
+
+**Volvió a pasar (detectado el 2026-10-23):** sin cambiar de router, el DHCP le dio `192.168.1.9` en lugar de `192.168.1.46`. La web pública siguió funcionando gracias al túnel; lo que quedó roto fue la entrada por IP en la LAN (punto 2: el dominio en Dokploy sigue en `192.168.1.46`). El acceso por llave desde la máquina de desarrollo también se había perdido porque esa máquina se reinstaló sin su `~/.ssh/id_rsa`; se generó una llave `id_ed25519` nueva y se autorizó.
 
 **Reservar una IP fija** para el servidor en el router (por su MAC) evita repetir todo esto
 cada vez que el router reparta direcciones de nuevo.
