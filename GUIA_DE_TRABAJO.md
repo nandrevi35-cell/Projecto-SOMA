@@ -192,20 +192,20 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 ## Aplicación móvil (2026-10-01)
 
-> ⚠️ **Rota desde la mudanza (2026-10-23).** Todo lo de abajo se escribió con el VPS. La versión publicada hoy es la **0.3.2** (versionCode 8, SHA-256 `5093135354be…6241`; la tabla de abajo quedó en 0.3.1). Tiene `https://bancasoma.site` escrito en el código (`mobile/src/api.ts` `apiOrigin`, `mobile/src/updates.ts`, el botón de login en `SomaApp.tsx`) y ese dominio ya no responde, así que la app instalada **no puede iniciar sesión ni buscar actualizaciones**. Hace falta una versión nueva apuntando a `bancasoma.online` (que los socios tendrán que instalar a mano, porque el actualizador tampoco alcanza el dominio viejo), y cambiar también el origen permitido en `frontend/src/lib/mobileSession.ts`. Los APK publicados siguen en `/var/lib/soma/receipts/mobile-releases` del servidor local y la página de descarga es ahora `https://bancasoma.online/descargar`.
+> **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `SECRETS_VAULT.md`).
 
 ### Versión publicada
 
-La versión Android actual está disponible en [bancasoma.site/descargar](https://bancasoma.site/descargar), también accesible desde el inicio de sesión. Quien ya tenga instalada la versión 0.2.2 o posterior puede usar **Menú → Actualizar aplicación** para descargarla dentro de SOMA. Desde una versión anterior hay que instalar manualmente una versión que incluya el actualizador.
+La versión Android actual está disponible en [bancasoma.online/descargar](https://bancasoma.online/descargar), también accesible desde el inicio de sesión. A partir de la 0.3.3, las versiones nuevas se descargan con **Menú → Actualizar aplicación**. Quien tenga la 0.3.2 o una anterior debe desinstalarla e instalar la 0.3.3 a mano (ver el aviso de arriba).
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.3.1` / `7` |
+| Versión / código Android | `0.3.3` / `9` |
 | Identificador | `site.bancasoma.app` |
-| Compatibilidad verificada en el APK | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 57 995 678 bytes, aproximadamente 55,3 MiB |
-| Fecha del manifiesto | 2026-10-02, 02:59:47 UTC |
-| SHA-256 | `056cd197c7e3c63c699bf3ea3592514700e138da778adbf0568b8764c1e4a2b7` |
+| Compatibilidad | Android 7.0 o posterior; ARM de 32 y 64 bits |
+| Tamaño | 58 002 638 bytes, aproximadamente 55,3 MiB |
+| SHA-256 del APK | `bbd66b8f0ed3bf97aa6be2ea5156af8062ae3c35f48afe96b14205334707b5e0` |
+| SHA-256 del certificado | `6bfc639fed647242fb9f0098819dd16e3c3a390832d96cdc8e5df8664394acb4` (nuevo desde 0.3.3) |
 
 ### Actualizador Android y verificación del desarrollador
 
@@ -224,13 +224,13 @@ El registro del desarrollador ante Google no está completado. Los datos públic
 - Acceder desde la administración a Usuarios, Grupos y Personal; dentro de un grupo, a Miembros, Caja, Reportes y Configuración mediante una sola barra contextual. Los formularios y operaciones administrativas se muestran en paneles web autenticados integrados en la app.
 - Actualizar la información y mostrar errores de conexión sin sustituir datos fallidos por saldos en cero.
 
-Las vistas nativas consultan `https://bancasoma.site/api/mobile`. Ese gateway de Next.js valida la sesión con NestJS, restringe las consultas según el usuario y reutiliza `frontend/src/lib/memberFinance.ts`; no se creó una segunda lógica de dinero para el teléfono. Los paneles administrativos integrados conservan las API de la web. Los cálculos usan el reloj del sistema, el ciclo del grupo y las reglas históricas de los cargos. Android guarda el token en SecureStore; la vista web de desarrollo lo mantiene solo en memoria. El instalador de producción exige HTTPS.
+Las vistas nativas consultan `https://bancasoma.online/api/mobile`. Ese gateway de Next.js valida la sesión con NestJS, restringe las consultas según el usuario y reutiliza `frontend/src/lib/memberFinance.ts`; no se creó una segunda lógica de dinero para el teléfono. Los paneles administrativos integrados conservan las API de la web. Los cálculos usan el reloj del sistema, el ciclo del grupo y las reglas históricas de los cargos. Android guarda el token en SecureStore; la vista web de desarrollo lo mantiene solo en memoria. El instalador de producción exige HTTPS.
 
 Las pantallas nativas de socio son de consulta. Los paneles administrativos integrados conservan las operaciones de la web y sus permisos; la actualización 0.3.1 fue de interfaz y no requirió migraciones, borrados de base de datos ni cambios en cargos, comprobantes o pagos existentes.
 
 ### Firma, publicación y mantenimiento
 
-El APK está firmado con la clave de producción de SOMA y no es una compilación depurable. La firma local se conserva en `~/.local/share/soma/mobile-signing/`, fuera de Git; el almacén y sus contraseñas deben respaldarse de forma segura y reutilizarse para las actualizaciones. No copiar las claves al servidor ni incluirlas en commits. Incrementar `expo.version` y `expo.android.versionCode` para cada nueva versión.
+El APK está firmado con la clave de producción de SOMA y no es una compilación depurable. La firma se conserva en `~/.local/share/soma/mobile-signing/` de la PC de desarrollo (`soma-release.jks` + `signing.env`), fuera de Git; la contraseña está en `SECRETS_VAULT.md`. **El `.jks` debe tener una copia fuera de esa PC**: la clave anterior se perdió así. No incluir las claves en commits. Herramientas de compilación (sin sudo): JDK 21, Node 22 y Android SDK instalados en `~/.local/opt/` (`jdk21`, `node22`, `android-sdk`). Incrementar `expo.version` y `expo.android.versionCode` para cada nueva versión.
 
 En producción, el instalador y su manifiesto `android.json` se almacenan en `/var/lib/soma/receipts/mobile-releases`, dentro del volumen persistente montado como `/app/storage/receipts`. El backend usa `RECEIPTS_STORAGE_PATH/mobile-releases` o la ubicación alternativa `MOBILE_RELEASES_PATH`. Los archivos sobreviven al autodeploy.
 

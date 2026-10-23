@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Installed as /root/backups/soma_monitor.sh; cron runs independently of Nest.
+# Pensado para el cron de root del servidor (p. ej. /usr/local/sbin/soma-monitor, */30); corre aunque Nest esté caído.
 set -euo pipefail
 SOMA_MONITOR_LOG=${SOMA_MONITOR_LOG:-/root/backups/monitor.log}
 SOMA_MONITOR_DB_USER=${SOMA_MONITOR_DB_USER:-nixjosue}
 SOMA_MONITOR_DB_NAME=${SOMA_MONITOR_DB_NAME:-SOMAdb}
-SOMA_MONITOR_CONTAINER=$(docker ps --filter name=postgres-copy-online --format '{{.Names}}' | head -n 1)
+SOMA_MONITOR_CONTAINER=$(docker ps --filter name=^soma-postgres$ --format '{{.Names}}' | head -n 1)
 if [ -z "$SOMA_MONITOR_CONTAINER" ]; then
   printf '%s ERROR: PostgreSQL de SOMA no encontrado\n' "$(date --iso-8601=seconds)" >> "$SOMA_MONITOR_LOG"
   exit 1

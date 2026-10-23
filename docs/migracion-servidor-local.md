@@ -16,6 +16,8 @@ túnel.
 - **IP:** no se puede reservar en el router (no lo controlamos). En su lugar el servidor se llama `soma-server` y se anuncia por mDNS como `soma-server.local` (Avahi), que sobrevive a los cambios de IP (sección 8).
 - **Pendiente:** el monitor de notificaciones (sección 4.8) no se reinstaló.
 
+- **Limpieza (2026-10-23):** se eliminaron del repo `scripts/vps-inventory.sh` (inventario del VPS, §3.1), `scripts/dokploy-deploy-poller.sh` (opción B de §2.4, nunca se usó) y `backend/n8n/registration_verification.json` (copia vieja del workflow, con nombres del VPS y secretos). Siguen en el historial de git. Las secciones que los citan quedan como registro.
+
 Análisis original del 2026-10-13.
 
 ---
