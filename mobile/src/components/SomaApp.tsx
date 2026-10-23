@@ -470,7 +470,7 @@ function Soma() {
             />
             <Pressable
               accessibilityRole="link"
-              onPress={() => Linking.openURL("https://bancasoma.site/login")}
+              onPress={() => Linking.openURL("https://bancasoma.online/login")}
               style={s.link}
             >
               <Text style={s.linkText}>Recuperar acceso</Text>

@@ -8,7 +8,7 @@ describe("management handoff failures", () => {
     const check = vi.fn().mockResolvedValue(Response.json({ active: true }));
     vi.stubGlobal("fetch", check);
     expect(await managementSessionStatus(session)).toBe("active");
-    expect(check.mock.calls[0][0]).toBe("https://bancasoma.site/api/mobile/auth/session");
+    expect(check.mock.calls[0][0]).toBe("https://bancasoma.online/api/mobile/auth/session");
     expect(check.mock.calls[0][1].headers.Authorization).toBe("Bearer native-token");
   });
   it.each(["SESSION_EXPIRED", "SESSION_REPLACED"])("ends credentials only after confirmed %s", async (code) => {

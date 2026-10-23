@@ -5,7 +5,7 @@ import { backendFetch } from './backendFetch';
 vi.mock('./backendFetch', () => ({ backendFetch: vi.fn() }));
 const fetchMock = vi.mocked(backendFetch);
 const token = (sub = 'member-1', role = 'user') => `header.${Buffer.from(JSON.stringify({ sub, role, sid: 'session-1', exp: 2000000000 })).toString('base64url')}.signature`;
-const request = (path: string, bearer = token()) => new Request(`https://bancasoma.site/api/mobile/${path}`, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
+const request = (path: string, bearer = token()) => new Request(`https://bancasoma.online/api/mobile/${path}`, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
 const group = { id: 'group-1', slug: 'group', name: 'Grupo', cycle_year: 2026, member_count: 1, members: [{ id: 'member-1', first_name: 'Ana', last_name: 'Vera', status: 'suspended' }], modules_config: {} };
 beforeEach(() => fetchMock.mockReset());
 describe('mobile gateway authorization and finance', () => {
@@ -48,12 +48,12 @@ describe('mobile gateway authorization and finance', () => {
   it('cannot proxy arbitrary backend paths or mutations', async () => {
     fetchMock.mockImplementation(async () => Response.json({ active: true }));
     expect((await mobileGateway(request('users'), ['users'])).status).toBe(404);
-    expect((await mobileGateway(new Request('https://bancasoma.site/api/mobile/groups', { method: 'POST', headers: { Authorization: `Bearer ${token()}` } }), ['groups'])).status).toBe(405);
+    expect((await mobileGateway(new Request('https://bancasoma.online/api/mobile/groups', { method: 'POST', headers: { Authorization: `Bearer ${token()}` } }), ['groups'])).status).toBe(405);
     expect(fetchMock.mock.calls.every(call => call[0] === '/auth/session')).toBe(true);
   });
   it('returns only a safe account profile after login, without cookie authentication', async () => {
     fetchMock.mockResolvedValue(Response.json({ token: token(), role: 'user', user: { id: 'member-1', first_name: 'Ana', second_name: 'Vera', cedula: 'private', password: 'private', recovery_token: 'private' } }));
-    const result = await mobileGateway(new Request('https://bancasoma.site/api/mobile/auth/login', { method: 'POST', body: JSON.stringify({ identifier: '123', password: 'pass' }) }), ['auth', 'login']);
+    const result = await mobileGateway(new Request('https://bancasoma.online/api/mobile/auth/login', { method: 'POST', body: JSON.stringify({ identifier: '123', password: 'pass' }) }), ['auth', 'login']);
     const body = await result.json();
     expect(body.user).toEqual({ id: 'member-1', name: 'Vera - Ana' });
     expect(body).not.toHaveProperty('recovery_token');

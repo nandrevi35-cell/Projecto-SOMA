@@ -14,7 +14,7 @@ describe("native API client", () => {
     vi.stubGlobal("fetch", fetch);
     expect(await api("groups", session)).toEqual([]);
     expect(fetch.mock.calls[0][0]).toBe(
-      "https://bancasoma.site/api/mobile/groups",
+      "https://bancasoma.online/api/mobile/groups",
     );
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe(
       "Bearer native-token",

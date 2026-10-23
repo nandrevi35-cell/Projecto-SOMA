@@ -19,19 +19,19 @@ describe("Android release recommendations", () => {
   });
   it("keeps downloads on the official host, ignoring supplied links", () => {
     const parsed = parseRelease({ ...release, url: "https://bad.example/app.apk" });
-    expect(downloadUrl(parsed)).toBe(`https://bancasoma.site/api/mobile-release/${release.sha256}`);
+    expect(downloadUrl(parsed)).toBe(`https://bancasoma.online/api/mobile-release/${release.sha256}`);
     expect(parseRelease({ ...release, releaseNotes: undefined }).releaseNotes).toBeUndefined();
   });
   it("checks publicly without sending a session token", async () => {
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => release });
     vi.stubGlobal("fetch", fetch);
-    expect(await fetchRelease("https://bancasoma.site")).toEqual(release);
-    expect(fetch.mock.calls[0][0]).toBe("https://bancasoma.site/api/mobile-release");
+    expect(await fetchRelease("https://bancasoma.online")).toEqual(release);
+    expect(fetch.mock.calls[0][0]).toBe("https://bancasoma.online/api/mobile-release");
     expect(fetch.mock.calls[0][1].headers).toBeUndefined();
   });
   it("does not accept an error response as a release", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
-    await expect(fetchRelease("https://bancasoma.site")).rejects.toThrow();
+    await expect(fetchRelease("https://bancasoma.online")).rejects.toThrow();
   });
 });
 

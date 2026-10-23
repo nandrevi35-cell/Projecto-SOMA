@@ -78,7 +78,7 @@ export class ApiError extends Error {
   }
 }
 
-export const apiOrigin = process.env.EXPO_PUBLIC_API_URL || "https://bancasoma.site";
+export const apiOrigin = process.env.EXPO_PUBLIC_API_URL || "https://bancasoma.online";
 if (!apiOrigin.startsWith("https://") && !__DEV__)
   throw new Error("SOMA requires HTTPS");
 

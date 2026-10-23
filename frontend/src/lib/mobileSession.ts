@@ -29,7 +29,7 @@ export async function mobileSession(request: Request): Promise<Response> {
     origin &&
     origin !== 'null' &&
     origin !== new URL(request.url).origin &&
-    origin !== 'https://bancasoma.site'
+    origin !== 'https://bancasoma.online'
   )
     return fail('Origen no autorizado.', 403);
   if (origin !== 'null' && request.headers.get('sec-fetch-site') === 'cross-site')
