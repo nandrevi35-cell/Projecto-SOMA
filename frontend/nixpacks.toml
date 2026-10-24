@@ -1,2 +1,6 @@
+# Node 24 LTS para el build/runtime del frontend en Dokploy (Nixpacks). El nixpkgs por
+# defecto de Nixpacks 1.41 es de enero de 2025 y no trae nodejs_24, por eso se fija un
+# commit de la rama estable nixos-26.05. Mantener igual que backend/nixpacks.toml.
 [phases.setup]
-nixPkgs = ["nodejs_20"]
+nixPkgs = ["nodejs_24"]
+nixpkgsArchive = "da6dc0e7b26060f2f71ce3ef7088fb56ee44fa36"
