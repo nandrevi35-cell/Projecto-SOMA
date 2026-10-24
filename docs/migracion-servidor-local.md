@@ -648,11 +648,11 @@ Antes de vincular, confirmar que Evolution arrancó con su DB restaurada y que l
 4. Habilitar `MESSAGES_UPDATE` en Evolution, conservando la configuración existente — lo
    necesitan los acuses `delivered`/`read` del panel de notificaciones.
 
-**Vincular WhatsApp antes de dejar el backend sirviendo tráfico.** Al arrancar,
-`reconcileStuckMessages` (`onApplicationBootstrap`) revisa cada `notification_logs` en
-`queued` contra el historial real de WhatsApp para decidir entre marcarlo `sent` o
-re-encolarlo. Si Evolution no está conectado, esa comprobación no se resuelve bien y
-arriesga reenvíos o fallos innecesarios.
+**Vincular WhatsApp antes de dejar el backend sirviendo tráfico.** Al arrancar (y cada
+minuto), `recoverPending` de `NotificationQueueService` retoma las entregas pendientes de
+`notification_deliveries` y, antes de repetir un envío interrumpido, consulta el historial
+real de WhatsApp. Si Evolution no está conectado, esa comprobación no se resuelve bien y
+los envíos acumulan intentos fallidos (a los 5 quedan en `review`).
 
 ### 4.8 Reinstalar crons y el poller
 
