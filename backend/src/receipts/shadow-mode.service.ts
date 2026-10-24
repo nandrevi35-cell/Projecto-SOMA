@@ -50,8 +50,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
     // NO hay reintento: si processIntake se cae a mitad -- el OCR revienta, un timeout, o
     // el proceso muere en un redeploy -- el intake queda con processed_at IS NULL para
     // siempre y el comprobante del socio se pierde en silencio. Al arrancar (y cada 15
-    // min) se reprocesan los pendientes. Mismo patrón que reconcileStuckMessages de la
-    // cola de notificaciones.
+    // min) se reprocesan los pendientes. Mismo patrón que recoverPending de la cola de
+    // notificaciones (NotificationQueueService).
     async onApplicationBootstrap(): Promise<void> {
         this.reconcileUnprocessedIntakes().catch((err) => {
             this.logger.error('Fallo al reconciliar intakes sin procesar al arrancar', err);
