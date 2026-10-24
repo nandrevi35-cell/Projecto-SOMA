@@ -23,7 +23,9 @@ Backend (`cd backend`):
 ```bash
 npm run start:dev       # nest start --watch
 npm run build            # nest build
-npm run lint             # eslint --fix
+npm run lint             # eslint --fix — OJO: reformatea TODO el backend (nunca se pasó prettier; ~14 500 avisos de formato). No lo corras en un PR de otra cosa.
+node ../scripts/lint-ratchet.mjs           # lo que corre CI: falla si alguna regla tiene más problemas que lint-baseline.json (también en frontend/)
+node ../scripts/lint-ratchet.mjs --update  # fijar la línea base después de reducir problemas
 npm test                 # jest (all tests)
 npx jest path/to/file.spec.ts        # single test file
 npx jest -t "test name"              # single test by name
