@@ -27,6 +27,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Lint sin problemas nuevos (trinquete)
+        run: node ../scripts/lint-ratchet.mjs
 
   backend-db:
     name: Backend (Postgres real)
@@ -81,6 +83,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: Lint sin problemas nuevos (trinquete)
+        run: node ../scripts/lint-ratchet.mjs
       # next build valida tipos y compilación de todo el frontend.
       - run: npm run build
         env:

@@ -1,0 +1,19 @@
+{
+  "@typescript-eslint/ban-ts-comment": 1,
+  "@typescript-eslint/no-floating-promises": 18,
+  "@typescript-eslint/no-require-imports": 2,
+  "@typescript-eslint/no-unnecessary-type-assertion": 5,
+  "@typescript-eslint/no-unsafe-argument": 1103,
+  "@typescript-eslint/no-unsafe-assignment": 905,
+  "@typescript-eslint/no-unsafe-call": 97,
+  "@typescript-eslint/no-unsafe-function-type": 2,
+  "@typescript-eslint/no-unsafe-member-access": 1425,
+  "@typescript-eslint/no-unsafe-return": 159,
+  "@typescript-eslint/no-unused-vars": 12,
+  "@typescript-eslint/require-await": 11,
+  "@typescript-eslint/unbound-method": 5,
+  "no-control-regex": 2,
+  "no-empty": 1,
+  "no-useless-escape": 11,
+  "prefer-const": 1
+}
