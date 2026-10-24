@@ -11,3 +11,9 @@
 [phases.setup]
 nixPkgs = ["nodejs_24"]
 nixpkgsArchive = "da6dc0e7b26060f2f71ce3ef7088fb56ee44fa36"
+
+# Arranca el JS ya compilado en la fase de build (`npm run build`). El default de Nixpacks
+# era `npm run start` = `nest start`, que vuelve a compilar TypeScript en cada arranque:
+# más lento justo cuando Swarm espera el healthcheck, y dependiente del CLI de desarrollo.
+[start]
+cmd = "npm run start:prod"
