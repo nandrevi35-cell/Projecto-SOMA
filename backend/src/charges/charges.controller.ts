@@ -238,12 +238,6 @@ export class ChargesController {
     }
 
     @Roles('admin')
-    @Delete('allocation/:allocationId')
-    deleteVoucherAllocation(@Param('allocationId') allocationId: string) {
-        return this.chargesService.deleteVoucherAllocation(allocationId);
-    }
-
-    @Roles('admin')
     @Delete('group/:groupId/period/:period')
     deleteMonthlyCharges(@Param('groupId') groupId: string, @Param('period') period: string) {
         return this.chargesService.deleteMonthlyCharges(groupId, period);
