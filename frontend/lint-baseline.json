@@ -1,0 +1,13 @@
+{
+  "@next/next/no-html-link-for-pages": 2,
+  "@next/next/no-img-element": 5,
+  "@typescript-eslint/no-explicit-any": 262,
+  "@typescript-eslint/no-require-imports": 2,
+  "@typescript-eslint/no-unused-vars": 106,
+  "prefer-const": 7,
+  "react-hooks/exhaustive-deps": 21,
+  "react-hooks/preserve-manual-memoization": 1,
+  "react-hooks/refs": 12,
+  "react-hooks/set-state-in-effect": 8,
+  "react/no-unescaped-entities": 4
+}
