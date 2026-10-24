@@ -4,6 +4,7 @@ import { ChargesReportsService } from './charges-reports.service';
 import { ChargesMigrationsService } from './charges-migrations.service';
 import { ChargesSuspensionService } from './charges-suspension.service';
 import { AnnualCloseoutService } from './annual-closeout.service';
+import { LedgerIntegrityService } from './ledger-integrity.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -18,12 +19,20 @@ export class ChargesController {
         private readonly migrationsService: ChargesMigrationsService,
         private readonly suspensionService: ChargesSuspensionService,
         private readonly closeoutService: AnnualCloseoutService,
+        private readonly ledgerIntegrity: LedgerIntegrityService,
     ) { }
 
     @Public()
     @Get('ping')
     ping() {
         return { message: 'pong', timestamp: new Date() };
+    }
+
+    // Misma verificación que corre cada noche a las 02:30 (solo lectura, no corrige nada).
+    @Roles('admin')
+    @Get('integrity-check')
+    integrityCheck() {
+        return this.ledgerIntegrity.check();
     }
 
     @Roles('admin')
