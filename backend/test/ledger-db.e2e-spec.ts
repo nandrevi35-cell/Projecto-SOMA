@@ -1,0 +1,113 @@
+import { ConflictException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { DatabaseService } from '../src/database.service';
+import { ChargesService } from '../src/charges/charges.service';
+import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
+
+// Flujos de pago reales contra un PostgreSQL real con TODAS las migraciones aplicadas desde
+// cero (CI: job "Backend (Postgres real)"). Tras cada flujo, la verificación nocturna de
+// integridad (LEDGER_INTEGRITY_SQL) debe quedar en cero: es la misma red de seguridad que
+// corre en producción, aplicada aquí a cada camino de escritura.
+// Sin TEST_DATABASE_URL (p. ej. `npm run test:e2e` en una PC sin Postgres) se omite.
+const describeDb = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+
+describeDb('Libro de pagos contra PostgreSQL real', () => {
+    const db = new DatabaseService();
+    const queue = { enqueue: jest.fn().mockResolvedValue(true), enqueueMedia: jest.fn().mockResolvedValue(true) } as any;
+    const charges = new ChargesService(db, queue, {} as any);
+    let groupId: string;
+    let userId: string;
+
+    // Cuotas de $10 con multa fija de $2 al vencer.
+    const config = { fees: { enabled: true, amount: 10, paymentDayOfMonth: 5, fineType: 'fixed', fineAmount: 2 } };
+
+    beforeAll(async () => { await db.onModuleInit(); });
+    afterAll(async () => { await db.getPool().end(); });
+
+    beforeEach(async () => {
+        const suffix = randomUUID().slice(0, 8);
+        const cedula = String(Math.floor(1e9 + Math.random() * 9e9));
+        userId = (await db.query(
+            `INSERT INTO users (first_name, second_name, cedula, email, password, is_active)
+             VALUES ('Prueba', 'Socio', $1, $2, 'x', true) RETURNING id`,
+            [cedula, `socio-${suffix}@test.local`],
+        )).rows[0].id;
+        groupId = (await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, modules_config) VALUES ($1, $1, 2026, $2) RETURNING id`,
+            [`grupo-${suffix}`, JSON.stringify(config)],
+        )).rows[0].id;
+        await db.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [groupId, userId]);
+    });
+
+    const fee = async (period: string, dueDate: string) => (await db.query(
+        `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+         VALUES ($1, $2, 'fee', 10, $3, $4, 'pending') RETURNING id`,
+        [groupId, userId, dueDate, period],
+    )).rows[0].id as string;
+    const charge = async (id: string) => (await db.query(
+        'SELECT status, paid_amount::float AS paid, fine_amount::float AS fine FROM charges WHERE id = $1', [id],
+    )).rows[0];
+    const pay = (items: { id: string; amount: number; fine?: number }[], paidAt: string, transactionId?: string) =>
+        charges.processBatchPayment({ charges: items, notes: '', paidAt, groupId, transactionId, bankName: transactionId ? 'Banco Prueba' : undefined });
+    const integrity = async () => (await db.query(LEDGER_INTEGRITY_SQL)).rows;
+
+    it('las migraciones crean las columnas que usa el código (slug, paid_at, datos del comprobante)', async () => {
+        const cols = (await db.query(
+            `SELECT table_name || '.' || column_name AS c FROM information_schema.columns
+             WHERE (table_name, column_name) IN (('savings_groups','slug'), ('charges','paid_at'), ('vouchers','origin_name'),
+               ('vouchers','origin_account'), ('vouchers','destination_name'), ('vouchers','destination_account'), ('vouchers','raw_text'))`,
+        )).rows.map((r) => r.c);
+        expect(cols).toHaveLength(7);
+    });
+
+    it('pago exacto de una cuota al día: queda pagada y el libro cuadra', async () => {
+        const id = await fee('2026-11', '2026-11-06T04:59:59Z');
+        await pay([{ id, amount: 10 }], '2026-11-01T15:00:00Z');
+        expect(await charge(id)).toEqual({ status: 'paid', paid: 10, fine: 0 });
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('dos abonos parciales: partial y luego paid, sin descuadre', async () => {
+        const id = await fee('2026-11', '2026-11-06T04:59:59Z');
+        await pay([{ id, amount: 4 }], '2026-11-01T15:00:00Z');
+        expect(await charge(id)).toEqual({ status: 'partial', paid: 4, fine: 0 });
+        expect(await integrity()).toEqual([]);
+        await pay([{ id, amount: 6 }], '2026-11-02T15:00:00Z');
+        expect(await charge(id)).toEqual({ status: 'paid', paid: 10, fine: 0 });
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('un comprobante repetido se rechaza sin escribir nada', async () => {
+        const a = await fee('2026-11', '2026-11-06T04:59:59Z');
+        const b = await fee('2026-12', '2026-12-06T04:59:59Z');
+        const ref = `REF-${randomUUID()}`;
+        await pay([{ id: a, amount: 10 }], '2026-11-01T15:00:00Z', ref);
+        await expect(pay([{ id: b, amount: 10 }], '2026-11-01T15:00:00Z', ref)).rejects.toBeInstanceOf(ConflictException);
+        expect(await charge(b)).toEqual({ status: 'pending', paid: 0, fine: 0 });
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('cuota vencida pagada con su multa: base y multa separadas', async () => {
+        const id = await fee('2026-01', '2026-01-06T04:59:59Z');
+        await pay([{ id, amount: 12, fine: 2 }], '2026-01-20T17:00:00Z');
+        expect(await charge(id)).toEqual({ status: 'paid', paid: 12, fine: 2 });
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('borrar un comprobante que incluía multa deja el cargo limpio (sin multa fantasma)', async () => {
+        const id = await fee('2026-01', '2026-01-06T04:59:59Z');
+        const { voucherId } = await pay([{ id, amount: 12, fine: 2 }], '2026-01-20T17:00:00Z');
+        await charges.deleteVoucherById(voucherId, 'prueba', 'admin');
+        expect(await charge(id)).toEqual({ status: 'pending', paid: 0, fine: 0 });
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('borrar el segundo de dos comprobantes deja el primero intacto', async () => {
+        const id = await fee('2026-01', '2026-01-06T04:59:59Z');
+        await pay([{ id, amount: 4, fine: 2 }], '2026-01-20T17:00:00Z');
+        const { voucherId } = await pay([{ id, amount: 8 }], '2026-01-21T17:00:00Z');
+        await charges.deleteVoucherById(voucherId, 'prueba', 'admin');
+        expect(await charge(id)).toEqual({ status: 'partial', paid: 4, fine: 2 });
+        expect(await integrity()).toEqual([]);
+    });
+});
