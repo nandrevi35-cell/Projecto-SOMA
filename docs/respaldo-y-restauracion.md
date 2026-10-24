@@ -36,12 +36,13 @@ logs, ni la caché de Redis. Tampoco la carpeta `Vital/` (vault, firma Android, 
 
 - **Todos los días a las 03:00** (hora de Ecuador): `/usr/local/sbin/soma-backup`
   (fuente en `scripts/soma-backup.sh`).
-- **Una sola copia, que sustituye a la anterior** (`KEEP_LAST=1`). La anterior solo se borra
-  **después** de que la nueva se creó y pasó `restic check` y una comprobación de que trae
-  `SOMAdb.dump`. Un respaldo fallido nunca deja al sistema sin copia.
-- Si quieres más margen, `KEEP_LAST=3` casi no cuesta espacio (la deduplicación guarda solo
-  lo que cambia) y protege de un respaldo que salga mal sin que nadie lo note. Se cambia
-  con `KEEP_LAST=3` en el cron.
+- **Historial: 14 copias diarias y una por mes de los últimos 6 meses** (`KEEP_DAILY=14`,
+  `KEEP_MONTHLY=6`, se pueden cambiar en el cron). Hasta el 2026-10-24 se guardaba una sola
+  copia: si un error borraba o corrompía datos y nadie lo notaba antes de las 03:00, el
+  respaldo de esa noche sustituía a la única copia buena. La deduplicación guarda solo lo
+  que cambia, así que el historial apenas ocupa más.
+- Las copias viejas solo se podan **después** de que la nueva se creó y pasó `restic check`
+  y una comprobación de que trae `SOMAdb.dump`. Un respaldo fallido nunca deja sin copia.
 - **Tamaño:** 464 MiB de datos ocupan unos 125 MiB cifrados y comprimidos.
 - Además queda una copia rápida de los dumps en `/root/backups/latest` (se reescribe a diario).
 
@@ -149,10 +150,50 @@ SELECT count(*) FROM pgmigrations;                    -- 50 al 2026-10-18
 
 ## Probar el respaldo
 
-Un respaldo que nunca se restauró no es un respaldo. **Una vez al mes**, restaurar
-`SOMAdb.dump` a una base temporal y comparar conteos y suma de cargos. El 2026-10-18 se
-hizo así, desde el repositorio local y desde Backblaze, y coincidió exactamente (875 cargos,
-$18 515,48, 50 migraciones).
+Un respaldo que nunca se restauró no es un respaldo. El 2026-10-18 se probó a mano, desde el
+repositorio local y desde Backblaze, y coincidió exactamente (875 cargos, $18 515,48, 50
+migraciones).
+
+**Prueba automática mensual** (`scripts/soma-restore-test.sh` → `/usr/local/sbin/soma-restore-test`,
+cron el día 1 a las 04:00): saca `SOMAdb.dump` del último snapshot local, lo restaura en un
+Postgres 15 desechable **sin red** y compara las filas de las tablas de dinero con la base
+real (nunca menos filas, ninguna tabla vacía, mismas migraciones). Solo lee producción y
+nunca restaura `evolution_db`. Resultado en `/var/lib/soma-backup/last_restore_test.json`.
+Primera corrida el 2026-10-24: OK (877 cargos, 215 comprobantes, 712 asignaciones, 52
+migraciones, idénticos a producción).
+
+Esto prueba la copia local; la de Backblaze conviene probarla a mano un par de veces al año
+como se hizo el 2026-10-18.
+
+## Monitor del servidor
+
+`scripts/soma-monitor.sh` → `/usr/local/sbin/soma-monitor`, cron cada 10 minutos. Vigila lo
+que el monitor interno del backend no puede ver porque cae con él: backend sin contenedor
+sano, frontend o Postgres detenidos, la web pública sin responder (túnel/Cloudflare/red),
+WhatsApp desconectado, respaldo fallido o viejo (>26 h, o sin llegar a B2), prueba de
+restauración fallida o vieja (>40 días) y disco >85 %. Avisa por WhatsApp a
+`ADMIN_WHATSAPP_PHONE` llamando a Evolution directamente, repite cada 6 h mientras siga el
+problema y avisa cuando se normaliza. Log en `/var/log/soma-monitor.log` (también registra
+los conteos de comprobantes y mensajes que antes guardaba `monitor-receipts-messages.sh`).
+
+- **Probar sin enviar nada:** `sudo DRY_RUN=1 /usr/local/sbin/soma-monitor`.
+- **Si el servidor entero se apaga o WhatsApp es lo que falla**, no hay por dónde avisar.
+  Para eso: crear un chequeo gratuito en un servicio tipo healthchecks.io (periodo 10 min,
+  gracia 30 min) y poner su URL en `/etc/soma-monitor.env` como `HEALTHCHECK_URL=...`
+  (permisos 600). El monitor le hace ping solo cuando todo está bien; si los pings dejan de
+  llegar, ese servicio avisa por correo.
+
+**Instalación** (desde el repo, en tu PC):
+
+```bash
+for f in soma-backup soma-restore-test soma-monitor; do
+  ssh nixjo@soma-server.local "cat > /tmp/$f && sudo install -o root -g root -m 700 /tmp/$f /usr/local/sbin/$f && rm /tmp/$f" < scripts/$f.sh
+done
+ssh nixjo@soma-server.local 'sudo crontab -l > /tmp/c
+grep -q soma-restore-test /tmp/c || echo "0 4 1 * * /usr/local/sbin/soma-restore-test >> /var/log/soma-backup.cron.log 2>&1" >> /tmp/c
+grep -q soma-monitor /tmp/c || echo "*/10 * * * * /usr/local/sbin/soma-monitor >/dev/null 2>&1" >> /tmp/c
+sudo crontab /tmp/c && rm /tmp/c && sudo crontab -l'
+```
 
 ## Si cambian las claves
 

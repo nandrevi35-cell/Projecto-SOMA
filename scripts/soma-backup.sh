@@ -14,10 +14,12 @@
 #     los cuales su base de datos no sirve para restaurar.
 #   - Archivos propios del servidor: red, systemd, cron, scripts.
 #
-# Retención: por defecto UNA copia, que sustituye a la anterior (KEEP_LAST=1). Pero la
-# anterior solo se borra DESPUÉS de que la nueva se creó y se verificó, así que un respaldo
-# fallido nunca deja sin copia. Subir KEEP_LAST (p. ej. 3) casi no cuesta espacio gracias a
-# la deduplicación y protege de un respaldo que salga mal sin que nadie lo note.
+# Retención: las últimas KEEP_DAILY copias diarias (14) y una por mes de los últimos
+# KEEP_MONTHLY meses (6). Antes era UNA sola copia: si un error borraba o corrompía datos y
+# nadie lo notaba antes de las 03:00, el respaldo de esa noche sustituía a la única copia
+# buena. Gracias a la deduplicación de restic el historial apenas ocupa espacio (solo se
+# guarda lo que cambia). Las copias viejas solo se podan DESPUÉS de que la nueva se creó y
+# se verificó, así que un respaldo fallido nunca deja sin copia.
 #
 # Destinos: SIEMPRE el repositorio local; además el remoto si existe
 # /etc/soma-backup/offsite.env (ver la documentación).
@@ -31,7 +33,8 @@ LOCAL_REPO=/var/backups/soma-restic
 LATEST=/root/backups/latest
 STATE=/var/lib/soma-backup
 LOG=/var/log/soma-backup.log
-KEEP_LAST="${KEEP_LAST:-1}"
+KEEP_DAILY="${KEEP_DAILY:-14}"
+KEEP_MONTHLY="${KEEP_MONTHLY:-6}"
 
 export RESTIC_PASSWORD_FILE="$CONF/restic.pass"
 export RESTIC_CACHE_DIR=/var/cache/restic
@@ -126,7 +129,7 @@ run_repo() { # nombre repo
   restic -r "$repo" check >/dev/null 2>&1 || fail "restic check fallo en $name: NO se borra la copia anterior"
   # grep -c (no -q): con pipefail, -q cierra la tuberia antes de tiempo y hace fallar a restic.
   [ "$(restic -r "$repo" ls latest 2>/dev/null | grep -c 'db/SOMAdb.dump')" -ge 1 ] || fail "el snapshot de $name no contiene SOMAdb.dump: NO se borra la copia anterior"
-  restic -r "$repo" forget --keep-last "$KEEP_LAST" --prune 2>&1 | tail -n 2 | tee -a "$LOG"
+  restic -r "$repo" forget --host soma-servidor --keep-daily "$KEEP_DAILY" --keep-monthly "$KEEP_MONTHLY" --prune 2>&1 | tail -n 2 | tee -a "$LOG"
   log "   $name verificado: $(restic -r "$repo" stats --mode raw-data 2>/dev/null | grep -i 'total size' | sed 's/^ *//')"
 }
 
@@ -140,5 +143,5 @@ if [ -f "$CONF/offsite.env" ]; then
 fi
 
 rm -rf "${STAGE:?}"/*   # no dejar secretos en claro en disco
-printf '{"time":"%s","ok":true,"keep_last":%s,"offsite":"%s"}\n' "$(date -Is)" "$KEEP_LAST" "$OFFSITE_OK" > "$STATE/last_status.json"
+printf '{"time":"%s","ok":true,"keep_daily":%s,"keep_monthly":%s,"offsite":"%s"}\n' "$(date -Is)" "$KEEP_DAILY" "$KEEP_MONTHLY" "$OFFSITE_OK" > "$STATE/last_status.json"
 log "=== respaldo terminado OK (remoto: $OFFSITE_OK) ==="
