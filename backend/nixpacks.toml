@@ -1,7 +1,13 @@
-# Fija Node 20 para el build/runtime del backend en Dokploy (Nixpacks). Sin esto,
-# Nixpacks usaba su Node por defecto (18), y sharp >=0.35 requiere Node >=20.9 -- en
-# Node 18 npm omite el binario @img/sharp-linux-x64 (no cumple el engine) y el backend
-# no arranca ("Could not load the sharp module using the linux-x64 runtime"). Mismo
-# patrón que frontend/nixpacks.toml.
+# Fija Node 24 LTS (soporte hasta abril de 2028) para el build/runtime del backend en
+# Dokploy (Nixpacks). Sin `nixPkgs`, Nixpacks usa su Node por defecto (18): sharp >=0.35
+# requiere Node >=20.9, así que npm omitiría el binario @img/sharp-linux-x64 y el backend
+# no arrancaría ("Could not load the sharp module using the linux-x64 runtime").
+#
+# `nixpkgsArchive`: el nixpkgs que trae Nixpacks 1.41 es de enero de 2025 (no tiene
+# nodejs_24 y su Node 20/22 son parches viejos), así que se fija un commit de la rama
+# estable nixos-26.05 (Node 24.21.0). Para actualizar Node, cambiar el commit por uno más
+# nuevo de esa rama y verificar `pkgs/development/web/nodejs/v24.nix`. Mismo valor que
+# frontend/nixpacks.toml.
 [phases.setup]
-nixPkgs = ["nodejs_20"]
+nixPkgs = ["nodejs_24"]
+nixpkgsArchive = "da6dc0e7b26060f2f71ce3ef7088fb56ee44fa36"
