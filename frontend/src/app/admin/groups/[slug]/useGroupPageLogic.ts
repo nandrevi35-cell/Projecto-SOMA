@@ -447,25 +447,18 @@ export const useGroupPageLogic = () => {
         });
     };
 
-    const handleDeleteVoucher = async (allocationId?: string) => {
+    const handleDeleteVoucher = async () => {
         try {
-            let res;
-            if (allocationId) {
-                // Delete specific split payment
-                res = await fetch(`/api/admin/charges/allocation/${allocationId}`, {
-                    method: 'DELETE'
-                });
-            } else {
-                // Legacy / Bulk revert: revert EVERYTHING sharing the current primary voucher URL
-                const primaryChargeId = voucherPreview.chargeIds?.[0];
-                if (!primaryChargeId) {
-                    toast.error("No se pudo identificar el pago a eliminar.");
-                    return;
-                }
-                res = await fetch(`/api/admin/charges/${primaryChargeId}/revert`, {
-                    method: 'DELETE'
-                });
+            // Legacy / Bulk revert: revert EVERYTHING sharing the current primary voucher URL.
+            // (El borrado de una sola asignación se retiró: no tenía proxy y descuadraba la multa.)
+            const primaryChargeId = voucherPreview.chargeIds?.[0];
+            if (!primaryChargeId) {
+                toast.error("No se pudo identificar el pago a eliminar.");
+                return;
             }
+            const res = await fetch(`/api/admin/charges/${primaryChargeId}/revert`, {
+                method: 'DELETE'
+            });
 
             if (!res.ok) throw new Error('Failed to delete voucher');
 

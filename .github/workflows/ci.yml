@@ -28,6 +28,44 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  backend-db:
+    name: Backend (Postgres real)
+    # Aplica TODAS las migraciones sobre un Postgres vacío (detecta una migración rota o un
+    # esquema que dependa de cambios hechos a mano en producción) y corre los flujos de pago
+    # reales de test/*.e2e-spec.ts, verificando el libro con LEDGER_INTEGRITY_SQL.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: soma
+          POSTGRES_PASSWORD: soma
+          POSTGRES_DB: soma_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U soma" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_USER: soma
+      DB_PASSWORD: soma
+      DB_NAME: soma_test
+      TEST_DATABASE_URL: postgresql://soma:soma@localhost:5432/soma_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Aplicar las migraciones desde cero
+        run: npm run migrate:up:prod
+      - run: npm run test:e2e
+
   frontend:
     name: Frontend (build)
     runs-on: ubuntu-latest
@@ -61,7 +99,7 @@ jobs:
     # sin ningun gate, asi que un commit que rompia el build llegaba igual a produccion.
     # Ahora un CI rojo no despliega. `mobile` queda fuera a proposito: el APK esta fuera
     # de alcance y su fallo no debe frenar la web.
-    needs: [backend, frontend]
+    needs: [backend, backend-db, frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: [self-hosted, soma-local]
     steps:

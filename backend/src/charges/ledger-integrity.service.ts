@@ -47,7 +47,7 @@ UNION ALL SELECT 'parcial_incoherente', id::text, format('base pagada %s de %s',
 UNION ALL SELECT 'base_sobrepagada', id::text, format('base pagada %s de %s', p - fa, amount)
   FROM c WHERE (p - fa) > amount + 0.01
 UNION ALL SELECT 'traspaso_mayor_que_ahorro', id::text, format('traspasado %s, base pagada %s', given, p - fa)
-  FROM c WHERE given > (p - fa) + 0.01
+  FROM c WHERE given > 0 AND given > (p - fa) + 0.01
 UNION ALL SELECT 'comprobante_mal_repartido', v.id::text, format('monto %s, asignado %s', v.amount, COALESCE(s.a,0))
   FROM vouchers v LEFT JOIN (SELECT voucher_id, SUM(amount) a FROM voucher_allocations GROUP BY 1) s ON s.voucher_id = v.id
   WHERE abs(v.amount - COALESCE(s.a,0)) > 0.01

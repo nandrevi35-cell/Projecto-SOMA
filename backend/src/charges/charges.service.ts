@@ -289,69 +289,6 @@ export class ChargesService implements OnApplicationBootstrap {
         return result.rows;
     }
 
-    async deleteVoucherAllocation(allocationId: string) {
-        const client = await this.db.getClient();
-        try {
-            await client.query('BEGIN');
-
-            const allocRes = await client.query('SELECT * FROM voucher_allocations WHERE id = $1', [allocationId]);
-            if (allocRes.rows.length === 0) {
-                await client.query('ROLLBACK');
-                return { error: 'Allocation not found' };
-            }
-
-            const alloc = allocRes.rows[0];
-            const chargeId = alloc.charge_id;
-            const amountToRemove = Number(alloc.amount);
-
-            await client.query('DELETE FROM voucher_allocations WHERE id = $1', [allocationId]);
-
-            // Bloquea la fila del charge mientras se recalcula paid_amount para evitar
-            // que un pago concurrente lea un valor a medio actualizar.
-            const chargeRes = await client.query('SELECT amount, paid_amount FROM charges WHERE id = $1 FOR UPDATE', [chargeId]);
-            const charge = chargeRes.rows[0];
-            const totalAmount = Number(charge.amount);
-            const currentPaid = Number(charge.paid_amount || 0);
-            const newPaid = roundCents(Math.max(0, currentPaid - amountToRemove));
-
-            let newStatus = 'pending';
-            if (newPaid >= totalAmount) newStatus = 'paid';
-            else if (newPaid > 0) newStatus = 'partial';
-
-            // $2 no se puede reusar en `SET status = $2` (tipado varchar por la columna) y
-            // en `CASE WHEN $2 = 'paid'` (comparación contra literal text) -- Postgres
-            // deduce dos tipos distintos para el mismo parámetro y tira "inconsistent
-            // types deduced for parameter $2 (text versus character varying)" al ejecutar,
-            // abortando la transacción de reversa. El flag va en su propio parámetro (misma
-            // corrección ya aplicada en los UPDATE de notification_logs).
-            await client.query(
-                `UPDATE charges SET
-                    paid_amount = $1,
-                    status = $2,
-                    paid_at = CASE WHEN $4 THEN paid_at ELSE NULL END,
-                    updated_at = NOW()
-                 WHERE id = $3`,
-                [newPaid, newStatus, chargeId, newStatus === 'paid']
-            );
-
-            const nextAlloc = await client.query(
-                'SELECT v.url FROM vouchers v JOIN voucher_allocations va ON v.id = va.voucher_id WHERE va.charge_id = $1 ORDER BY v.created_at DESC LIMIT 1',
-                [chargeId]
-            );
-            const nextUrl = nextAlloc.rows[0]?.url || null;
-            await client.query('UPDATE charges SET voucher_url = $1 WHERE id = $2', [nextUrl, chargeId]);
-
-            await client.query('COMMIT');
-            return { success: true, newPaid, newStatus };
-        } catch (error) {
-            await client.query('ROLLBACK');
-            console.error('Error en deleteVoucherAllocation:', error);
-            throw error;
-        } finally {
-            client.release();
-        }
-    }
-
     async updateDueDateByPeriod(groupId: string, period: string, dueDate: string, types?: string[]) {
         console.log(`Updating due date for group ${groupId}, period ${period} to ${dueDate} (Types: ${types?.join(', ') || 'ALL'})`);
 
@@ -451,24 +388,34 @@ export class ChargesService implements OnApplicationBootstrap {
                 const allocAmount = parseFloat(allocation.amount || '0');
                 amountByUser.set(charge.user_id, roundCents((amountByUser.get(charge.user_id) || 0) + allocAmount));
 
-                const currentPaidAmount = parseFloat(charge.paid_amount || '0');
-                const newPaidAmount = roundCents(Math.max(0, currentPaidAmount - allocAmount));
+                // allocation.amount incluye la multa cobrada en ese pago (allocation.fine_amount),
+                // igual que paid_amount incluye fine_amount. Antes solo se restaba paid_amount:
+                // la multa quedaba "fantasma" en fine_amount, el estado se decidía contra un
+                // paid_amount con multa incluida y computeFineBase (amount - (paid - fine))
+                // inflaba la base de las multas siguientes. Lo detecta LEDGER_INTEGRITY_SQL
+                // (multa_distinta_de_asignada) y lo cubre test/ledger-db.e2e-spec.ts.
+                const allocFine = parseFloat(allocation.fine_amount || '0');
+                const newPaidAmount = roundCents(Math.max(0, parseFloat(charge.paid_amount || '0') - allocAmount));
+                const newFineAmount = roundCents(Math.max(0, parseFloat(charge.fine_amount || '0') - allocFine));
+                const newBasePaid = roundCents(newPaidAmount - newFineAmount);
 
                 let newStatus = 'pending';
                 if (newPaidAmount > 0) {
-                    const totalAmount = parseFloat(charge.amount || '0');
-                    newStatus = newPaidAmount >= totalAmount ? 'paid' : 'partial';
+                    newStatus = newBasePaid >= parseFloat(charge.amount || '0') ? 'paid' : 'partial';
                 }
 
+                // El flag de "sigue pagado" va en su propio parámetro ($5): no se reusa $2
+                // (status) dentro de un CASE (ver CLAUDE.md, "inconsistent types deduced").
                 await client.query(
                     `UPDATE charges SET
                         paid_amount = $1,
+                        fine_amount = $4,
                         status = $2,
-                        paid_at = CASE WHEN $1::numeric = 0 THEN NULL ELSE paid_at END,
+                        paid_at = CASE WHEN $5 THEN paid_at ELSE NULL END,
                         voucher_url = CASE WHEN $1::numeric = 0 THEN NULL ELSE voucher_url END,
                         updated_at = NOW()
                     WHERE id = $3`,
-                    [newPaidAmount.toFixed(2), newStatus, charge.id]
+                    [newPaidAmount.toFixed(2), newStatus, charge.id, newFineAmount.toFixed(2), newStatus === 'paid']
                 );
             }
 
