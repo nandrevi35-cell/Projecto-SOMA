@@ -140,7 +140,7 @@ Evolution sin caché apuntando a un host inexistente.
   - `0 3 * * *` → `soma_backup.sh` (pg_dump diario de `SOMAdb`, retención 14 días)
   - `*/30 * * * *` → `soma_monitor.sh` — **obsoleto**: la migración
     `1788000000000_receipt-messaging-reliability` lo reemplaza por
-    `backend/scripts/monitor-receipts-messages.sh`. Instalar el nuevo, no copiar el viejo.
+    `scripts/soma-monitor.sh` (antes `backend/scripts/monitor-receipts-messages.sh`). Instalar el nuevo, no copiar el viejo.
 - **Certificados Traefik:** no aplican, no habrá TLS.
 - **Workflows de n8n:** exportar a JSON aparte del dump (§3.3).
 
@@ -658,13 +658,13 @@ los envíos acumulan intentos fallidos (a los 5 quedan en `review`).
 
 ```cron
 0 3 * * *    /root/backups/soma_backup.sh                >> /root/backups/backup.log 2>&1
-*/30 * * * * /root/backups/monitor-receipts-messages.sh  >> /root/backups/monitor.log 2>&1
+*/10 * * * * /usr/local/sbin/soma-monitor  >/dev/null 2>&1
 */2 * * * *  /root/soma-deploy/dokploy-deploy-poller.sh  >> /root/soma-deploy/poller.log 2>&1
 ```
 
-El del monitor es `backend/scripts/monitor-receipts-messages.sh` del repo — **reemplaza**
-al viejo `soma_monitor.sh` después de la migración `1788000000000`. Supervisa comprobantes,
-confirmaciones, entregas y programación desde el cron, incluso con el backend detenido.
+El del monitor es `scripts/soma-monitor.sh` del repo (antes
+`backend/scripts/monitor-receipts-messages.sh`) — **reemplaza** al viejo `soma_monitor.sh`.
+Ver `docs/respaldo-y-restauracion.md` → "Monitor del servidor".
 
 Editar `soma_backup.sh` con el nombre de contenedor nuevo y **probarlo a mano una vez**, no
 esperar a las 3am.
