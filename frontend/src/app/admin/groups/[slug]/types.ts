@@ -112,3 +112,9 @@ export interface GroupGlobalSummary {
         admin: GroupSummaryCategory;
     };
 }
+
+// Formas sueltas que llegan del backend sin tipar todavía (modules_config del grupo y filas de
+// préstamos). Un solo alias en vez de repetir `any` en cada firma que las recibe
+// (useGroupPageLogic y groupPageDerived); tiparlas de verdad es una tarea aparte.
+export type GroupConfig = any;
+export type LoanRecord = any;
