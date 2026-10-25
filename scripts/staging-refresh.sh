@@ -59,6 +59,34 @@ UPDATE annual_closeout_delivery_attempts SET phone = '000';
 UPDATE personal_loans SET borrower_name = 'Deudor de prueba';
 UPDATE personal_interest_settings SET account_label = 'Cuenta de prueba';
 
+-- Cuenta receptora y titular de la asignación de comprobantes: viven en
+-- modules_config.receipts y, copiados, en el rules_config de cada cargo y préstamo y en el
+-- historial de configuración. Esas tres copias están protegidas por triggers que impiden
+-- modificarlas (correcto en producción); aquí, solo en la copia de staging, se apagan durante
+-- este UPDATE y se vuelven a encender. (Detectado en la auditoría del 2026-10-25.)
+CREATE FUNCTION pg_temp.anon_receipts(c jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $f$
+  SELECT CASE WHEN jsonb_typeof(c->'receipts') = 'object' THEN
+    jsonb_set(c, '{receipts}', (c->'receipts')
+      || CASE WHEN c->'receipts' ? 'destinationAccount'
+              THEN jsonb_build_object('destinationAccount', 'XXXX' || right(regexp_replace(coalesce(c->'receipts'->>'destinationAccount', ''), '\D', '', 'g'), 4))
+              ELSE '{}'::jsonb END
+      || CASE WHEN c->'receipts' ? 'destinationName' THEN '{"destinationName": "Titular de prueba"}'::jsonb ELSE '{}'::jsonb END)
+  ELSE c END
+$f$;
+ALTER TABLE savings_groups DISABLE TRIGGER USER;
+ALTER TABLE charges DISABLE TRIGGER USER;
+ALTER TABLE loans DISABLE TRIGGER USER;
+ALTER TABLE group_configuration_history DISABLE TRIGGER USER;
+UPDATE savings_groups SET modules_config = pg_temp.anon_receipts(modules_config);
+UPDATE charges SET rules_config = pg_temp.anon_receipts(rules_config) WHERE rules_config ? 'receipts';
+UPDATE loans SET rules_config = pg_temp.anon_receipts(rules_config) WHERE rules_config ? 'receipts';
+UPDATE group_configuration_history SET applied_config = pg_temp.anon_receipts(applied_config),
+  previous_config = pg_temp.anon_receipts(previous_config);
+ALTER TABLE savings_groups ENABLE TRIGGER USER;
+ALTER TABLE charges ENABLE TRIGGER USER;
+ALTER TABLE loans ENABLE TRIGGER USER;
+ALTER TABLE group_configuration_history ENABLE TRIGGER USER;
+
 -- Mensajería, comprobantes de WhatsApp y diagnóstico: todo texto/teléfono/nombre/cuenta/OCR
 -- se reemplaza (NULL si la columna lo admite). Genérico a propósito, para no olvidar
 -- columnas que se agreguen después.
@@ -95,8 +123,14 @@ echo "4/4 Verificando..."
 leaks=$(docker exec -i "$TARGET" psql -U "$TARGET_USER" -d "$TARGET_DB" -XqAt <<'SQL'
 SELECT (SELECT count(*) FROM users WHERE telefono IS NOT NULL OR email NOT LIKE '%@staging.local' OR cedula !~ '^9')
      + (SELECT count(*) FROM notification_deliveries WHERE phone <> '[anonimizado]')
-     + (SELECT count(*) FROM notification_deliveries WHERE state NOT IN ('accepted','delivered','read','review'));
+     + (SELECT count(*) FROM notification_deliveries WHERE state NOT IN ('accepted','delivered','read','review'))
+     + (SELECT count(*) FROM savings_groups WHERE coalesce(modules_config->'receipts'->>'destinationName', 'Titular de prueba') <> 'Titular de prueba')
+     + (SELECT count(*) FROM charges WHERE coalesce(rules_config->'receipts'->>'destinationName', 'Titular de prueba') <> 'Titular de prueba')
+     + (SELECT count(*) FROM loans WHERE coalesce(rules_config->'receipts'->>'destinationName', 'Titular de prueba') <> 'Titular de prueba')
+     + (SELECT count(*) FROM group_configuration_history
+        WHERE coalesce(applied_config->'receipts'->>'destinationName', 'Titular de prueba') <> 'Titular de prueba'
+           OR coalesce(previous_config->'receipts'->>'destinationName', 'Titular de prueba') <> 'Titular de prueba');
 SQL
 )
 [ "$leaks" = 0 ] || { echo "ERROR: quedaron $leaks filas con datos reales o envíos pendientes"; exit 1; }
-echo "OK: copia anonimizada lista en $TARGET/$TARGET_DB (sin teléfonos ni cédulas reales, sin envíos pendientes)."
+echo "OK: copia anonimizada lista en $TARGET/$TARGET_DB (sin teléfonos, cédulas ni cuenta receptora reales, sin envíos pendientes)."
