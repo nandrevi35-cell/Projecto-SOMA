@@ -127,7 +127,7 @@ npm run migrate:down    # revertir la última
 ssh nixjo@soma-server.local
 sudo docker exec -it $(sudo docker ps -qf name=soma-backend) npm run migrate:up:prod
 ```
-(o panel Dokploy → soma-backend → Terminal). Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Estado al 2026-10-23: **52 aplicadas, igual a los 52 archivos** del repo (última `1788200000000_personal-interest-effective-rate`).
+(o panel Dokploy → soma-backend → Terminal). Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Estado al 2026-10-24: **53 aplicadas, igual a los 53 archivos** del repo (última `1788300000000_reconcile-schema-drift`, aplicada tras un `pg_dump` en `/root/backups/SOMAdb_pre-1788300000000_*.dump`).
 
 **Ciclo anual (commit `83a6274`):** la migración `1787400000000_group-cycle-year.ts` añade `savings_groups.cycle_year`; cada grupo va de enero a diciembre de ese mismo año. No modifica cargos, comprobantes ni pagos. Ya está aplicada en producción.
 
