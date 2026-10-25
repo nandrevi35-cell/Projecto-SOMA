@@ -1,3 +1,4 @@
+import { toCents } from '../common/money';
 import { receiptAllocationDate } from '../charges/payment-date';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
@@ -120,7 +121,7 @@ function isUnambiguousMatch(result: AllocationResult): boolean {
 
 function allocationFingerprint(result: AllocationResult): string {
     return result.allocations
-        .map((a) => `${a.chargeId}:${Math.round(a.amount * 100)}:${Math.round(a.fine * 100)}`)
+        .map((a) => `${a.chargeId}:${toCents(a.amount)}:${toCents(a.fine)}`)
         .sort()
         .join('|');
 }

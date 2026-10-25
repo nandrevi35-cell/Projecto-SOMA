@@ -1,3 +1,4 @@
+import { fromCents, splitCents, toCents } from '@/utils/money';
 import React, { useState, useMemo } from 'react';
 import { Banknote, Search, ChevronRight, XCircle, TrendingUp, Info, ArrowLeft, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -92,6 +93,11 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
     const rate = Number(groupConfig.loans?.interestRate || 0);
     const amountN = Number(requestData.amount);
     const termN = Number(requestData.termMonths);
+    // Mismo reparto que el backend al crear el préstamo (backend/src/common/money.ts): el
+    // capital en centavos y la última cuota absorbe el redondeo (100 / 3 -> 33.33, 33.33, 33.34).
+    const capitalCents = amountN > 0 && termN > 0 ? splitCents(toCents(amountN), termN) : [];
+    const interestCents = toCents(amountN * (rate / 100));
+    const money = (cents: number) => fromCents(cents).toFixed(2);
 
     return (
         <>
@@ -263,7 +269,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                 <div className="text-right">
                                                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cuota Mensual</p>
                                                     <p className="text-lg font-black text-emerald-600">
-                                                        ${((amountN / termN) + (amountN * (rate / 100))).toFixed(2)}
+                                                        ${money((capitalCents[0] ?? 0) + interestCents)}
                                                     </p>
                                                 </div>
                                             )}
@@ -284,16 +290,16 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                         {Array.from({ length: termN }).map((_, i) => (
                                                             <tr key={i} className="hover:bg-slate-50 transition-colors">
                                                                 <td className="px-6 py-3 font-bold text-slate-500">{i + 1}</td>
-                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${(amountN / termN).toFixed(2)}</td>
-                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${(amountN * (rate / 100)).toFixed(2)}</td>
-                                                                <td className="px-6 py-3 font-black text-slate-900 text-right">${((amountN / termN) + (amountN * (rate / 100))).toFixed(2)}</td>
+                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${money(capitalCents[i] ?? 0)}</td>
+                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${money(interestCents)}</td>
+                                                                <td className="px-6 py-3 font-black text-slate-900 text-right">${money((capitalCents[i] ?? 0) + interestCents)}</td>
                                                             </tr>
                                                         ))}
                                                         <tr className="bg-slate-50 font-black text-slate-800 border-t-2 border-slate-100">
                                                             <td className="px-6 py-4">TOTAL</td>
                                                             <td className="px-6 py-4 text-right">${amountN.toFixed(2)}</td>
-                                                            <td className="px-6 py-4 text-right text-emerald-600">+${(amountN * (rate / 100) * termN).toFixed(2)}</td>
-                                                            <td className="px-6 py-4 text-right text-lg">${(amountN + (amountN * (rate / 100) * termN)).toFixed(2)}</td>
+                                                            <td className="px-6 py-4 text-right text-emerald-600">+${money(interestCents * capitalCents.length)}</td>
+                                                            <td className="px-6 py-4 text-right text-lg">${money(toCents(amountN) + interestCents * capitalCents.length)}</td>
                                                         </tr>
                                                     </tbody>
                                                 </table>

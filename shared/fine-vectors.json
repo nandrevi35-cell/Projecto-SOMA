@@ -177,5 +177,136 @@
       "interestPerMonth": 25,
       "totalPerMonth": 125
     }
+  ],
+  "roundToCents": [
+    {
+      "name": "0.715 exacto sube a 0.72 (Math.round(n*100) daba 0.71)",
+      "value": 0.715,
+      "expected": 0.72
+    },
+    {
+      "name": "error acumulado de 0.65 + 1.3*0.025*2 tambien es 0.72",
+      "value": 0.7150000000000001,
+      "expected": 0.72
+    },
+    {
+      "name": "0.7149999999999999 (error binario por debajo) tambien es 0.72",
+      "value": 0.7149999999999999,
+      "expected": 0.72
+    },
+    {
+      "name": "1.0049999999999999 sube a 1.01",
+      "value": 1.005,
+      "expected": 1.01
+    },
+    {
+      "name": "1.005 sube a 1.01",
+      "value": 1.005,
+      "expected": 1.01
+    },
+    {
+      "name": "2.675 sube a 2.68",
+      "value": 2.675,
+      "expected": 2.68
+    },
+    {
+      "name": "0.285 sube a 0.29",
+      "value": 0.285,
+      "expected": 0.29
+    },
+    {
+      "name": "0.6825 baja a 0.68",
+      "value": 0.6825,
+      "expected": 0.68
+    },
+    {
+      "name": "debajo de medio centavo baja",
+      "value": 0.0049,
+      "expected": 0
+    },
+    {
+      "name": "medio centavo exacto sube",
+      "value": 0.005,
+      "expected": 0.01
+    },
+    {
+      "name": "monto ya en centavos no cambia",
+      "value": 18620.48,
+      "expected": 18620.48
+    },
+    {
+      "name": "suma binaria 0.1+0.2",
+      "value": 0.30000000000000004,
+      "expected": 0.3
+    },
+    {
+      "name": "texto desde la base (NUMERIC)",
+      "value": "99.99",
+      "expected": 99.99
+    },
+    {
+      "name": "negativo simetrico",
+      "value": -0.715,
+      "expected": -0.72
+    },
+    {
+      "name": "cero",
+      "value": 0,
+      "expected": 0
+    }
+  ],
+  "splitCents": [
+    {
+      "name": "100 en 3 cuotas: la ultima absorbe el centavo",
+      "totalCents": 10000,
+      "parts": 3,
+      "expected": [
+        3333,
+        3333,
+        3334
+      ]
+    },
+    {
+      "name": "200 en 3 cuotas",
+      "totalCents": 20000,
+      "parts": 3,
+      "expected": [
+        6666,
+        6666,
+        6668
+      ]
+    },
+    {
+      "name": "500 en 6 cuotas",
+      "totalCents": 50000,
+      "parts": 6,
+      "expected": [
+        8333,
+        8333,
+        8333,
+        8333,
+        8333,
+        8335
+      ]
+    },
+    {
+      "name": "600 en 4 cuotas exactas",
+      "totalCents": 60000,
+      "parts": 4,
+      "expected": [
+        15000,
+        15000,
+        15000,
+        15000
+      ]
+    },
+    {
+      "name": "pago unico",
+      "totalCents": 30000,
+      "parts": 1,
+      "expected": [
+        30000
+      ]
+    }
   ]
 }

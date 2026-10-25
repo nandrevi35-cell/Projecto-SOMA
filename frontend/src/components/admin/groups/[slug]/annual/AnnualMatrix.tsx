@@ -1,3 +1,4 @@
+import { roundMoney } from '@/utils/money';
 import React, { useState, useMemo } from 'react';
 import { Search, Users } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
@@ -194,7 +195,7 @@ export default function AnnualMatrix({
 
     // Formato: entero si es monto redondo, 2 decimales si hay centavos (ej. Gestión $0.50).
     const fmt = (v: number): string => {
-        const r = Math.round(v * 100) / 100;
+        const r = roundMoney(v);
         return Number.isInteger(r) ? r.toFixed(0) : r.toFixed(2);
     };
 

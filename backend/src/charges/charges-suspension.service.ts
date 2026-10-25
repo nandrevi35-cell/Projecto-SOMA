@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
@@ -8,7 +9,7 @@ import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfi
 // pendientes congelando su multa, consolidar/condonar, y el log de acciones con undo
 // todo-o-nada. Extraído verbatim de ChargesService (lógica idéntica). sendClosureReport
 // se queda en ChargesService porque lo llama GroupsService al suspender.
-const roundCents = (n: number): number => Math.round(n * 100) / 100;
+const roundCents = roundMoney;
 
 @Injectable()
 export class ChargesSuspensionService {
