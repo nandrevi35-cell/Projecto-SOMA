@@ -2,6 +2,8 @@ import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../src/database.service';
 import { ChargesService } from '../src/charges/charges.service';
+import { LoansService } from '../src/loans/loans.service';
+import { NotificationQueueService } from '../src/notifications/notification-queue.service';
 import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
 
 // Flujos de pago reales contra un PostgreSQL real con TODAS las migraciones aplicadas desde
@@ -13,7 +15,7 @@ const describeDb = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
 describeDb('Libro de pagos contra PostgreSQL real', () => {
     const db = new DatabaseService();
-    const queue = { enqueue: jest.fn().mockResolvedValue(true), enqueueMedia: jest.fn().mockResolvedValue(true) } as any;
+    const queue = { enqueue: jest.fn().mockResolvedValue(true), enqueueMedia: jest.fn().mockResolvedValue(true) } as unknown as NotificationQueueService;
     const charges = new ChargesService(db, queue, {} as any);
     let groupId: string;
     let userId: string;
@@ -99,6 +101,31 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         const { voucherId } = await pay([{ id, amount: 12, fine: 2 }], '2026-01-20T17:00:00Z');
         await charges.deleteVoucherById(voucherId, 'prueba', 'admin');
         expect(await charge(id)).toEqual({ status: 'pending', paid: 0, fine: 0 });
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('las cuotas de capital de un préstamo suman exacto lo prestado (100 / 3, 200 / 3)', async () => {
+        await db.query(
+            `UPDATE savings_groups SET modules_config = modules_config || $2::jsonb WHERE id = $1`,
+            [groupId, JSON.stringify({ loans: { enabled: true, interestRate: 5, paymentDayOfMonth: 15 } })],
+        );
+        const loans = new LoansService(db, queue);
+        // Un socio por préstamo: si compartieran meses, ON CONFLICT sumaría sus cuotas en un
+        // mismo cargo y los errores de redondeo (-0.01 y +0.01) se cancelarían, ocultando el bug.
+        for (const [amount, expected] of [[100, [33.33, 33.33, 33.34]], [200, [66.66, 66.66, 66.68]]] as const) {
+            const borrower = ((await db.query(
+                `INSERT INTO users (first_name, second_name, cedula, email, password, is_active)
+                 VALUES ('Prestatario', 'Prueba', $1, $2, 'x', true) RETURNING id`,
+                [String(Math.floor(1e9 + Math.random() * 9e9)), `prestatario-${randomUUID().slice(0, 8)}@test.local`],
+            )).rows[0] as { id: string }).id;
+            await db.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [groupId, borrower]);
+            await loans.createLoan({ groupId, userId: borrower, amount, interestRate: 5, termMonths: 3, simulatedDate: '2026-01-10T15:00:00Z' });
+            const capital = ((await db.query(
+                `SELECT array_agg(amount::float ORDER BY period) AS c FROM charges WHERE user_id = $1 AND type = 'loan_capital'`,
+                [borrower],
+            )).rows[0] as { c: number[] }).c;
+            expect(capital).toEqual(expected);
+        }
         expect(await integrity()).toEqual([]);
     });
 

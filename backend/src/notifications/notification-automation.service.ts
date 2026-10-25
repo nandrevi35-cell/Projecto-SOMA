@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Cron } from '@nestjs/schedule';
@@ -11,7 +12,7 @@ import { auditActorId } from '../common/audit-actor';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
-const roundCents = (n: number): number => Math.round(n * 100) / 100;
+const roundCents = roundMoney;
 
 const MONTH_NAMES = [
     'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',

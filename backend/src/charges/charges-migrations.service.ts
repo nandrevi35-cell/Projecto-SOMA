@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 
@@ -5,7 +6,7 @@ import { DatabaseService } from '../database.service';
 // multi-voucher y dividir cargos loan_payment combinados en loan_capital/loan_interest.
 // Utilidades admin de uso puntual (algunas ya no expuestas en la UI). Extraídas de
 // ChargesService para adelgazar ese archivo -- lógica idéntica.
-const roundCents = (n: number): number => Math.round(n * 100) / 100;
+const roundCents = roundMoney;
 
 @Injectable()
 export class ChargesMigrationsService {

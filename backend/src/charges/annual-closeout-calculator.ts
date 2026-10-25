@@ -1,3 +1,4 @@
+import { toCents } from '../common/money';
 import type { CloseoutInterestBreakdown } from './annual-closeout-interest';
 
 export interface CloseoutMember {
@@ -20,7 +21,7 @@ export interface CloseoutMember {
   outstandingDebt?: number;
 }
 
-const cents = (value: number) => Math.round(value * 100);
+const cents = (value: number) => toCents(value);
 const money = (value: number) => value / 100;
 
 export function closeoutBalance(member: CloseoutMember, paid: number) {

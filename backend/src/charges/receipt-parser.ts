@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 // Extracción y clasificación de comprobantes de pago a partir del texto plano
 // producido por OCR (tesseract.js). Puerto server-side de la lógica que hoy vive
 // solo en frontend/ReceiptOCRModal.tsx, con dos correcciones encontradas al revisar
@@ -119,7 +120,7 @@ function extractDate(cleanLines: string[], fullText: string): string {
 }
 
 function roundCents(value: number): number {
-    return Math.round(value * 100) / 100;
+    return roundMoney(value);
 }
 
 function lineContext(lines: string[], index: number): string {

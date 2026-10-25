@@ -1,3 +1,4 @@
+import { roundMoney } from '@/utils/money';
 // Capa de cálculo compartida del panel de usuario (Resumen / Aportes / Préstamos).
 // Toma los cargos crudos que devuelve /charges/user/:userId/group/:groupId y los
 // convierte en las cifras "listas para mostrar" que consumen las tarjetas, gráficas
@@ -93,7 +94,7 @@ export function conceptKeyForCharge(type: string): ConceptKey {
     }
 }
 
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const round2 = (n: number) => roundMoney(n);
 
 // Tipos que representan "ahorro" del miembro (dinero que le pertenece / recuperable).
 const SAVINGS_TYPES = new Set(['fee', 'agasajo']);

@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 // Construcción PURA del texto del "Informe de Cierre de Cuenta" (Panel de Suspensión).
 // Antes vivía dentro de ChargesService.buildClosureReportText mezclada con 4 queries;
 // se extrajo acá para poder testearla aislada y adelgazar charges.service.ts. El
@@ -7,7 +8,7 @@ import { money, safeInline, title } from '../messaging/message-catalog';
 
 // Redondeo a centavos local (evita un import circular con charges.service, que a su vez
 // importa este módulo). Misma fórmula que ChargesService.roundCents.
-const roundCents = (n: number): number => Math.round(n * 100) / 100;
+const roundCents = roundMoney;
 
 const MONTH_SHORT_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const MONTHS_LONG_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];

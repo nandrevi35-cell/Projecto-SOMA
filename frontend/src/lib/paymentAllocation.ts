@@ -1,9 +1,10 @@
+import { roundMoney } from '@/utils/money';
 // Matemática pura del reparto de un pago sobre los cargos de un miembro. Extraída de
 // MemberPaymentPanel para poder testearla sin renderizar el componente (~1200 líneas):
 // es la lógica crítica que impide sobre-llenar un cargo y terminar cobrando de más.
 // Si cambia acá, cambia en un solo lugar testeado.
 
-export const r2 = (n: number): number => Math.round(n * 100) / 100;
+export const r2 = (n: number): number => roundMoney(n);
 
 export interface ChargeLike {
     amount: number | string;

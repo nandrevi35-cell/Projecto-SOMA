@@ -1,5 +1,6 @@
 "use client";
 
+import { roundMoney } from '@/utils/money';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     UserMinus, Search, ChevronRight, Wallet, Gift, Briefcase,
@@ -12,7 +13,7 @@ import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 
 // Mismo redondeo a centavos que ChargesService.roundCents en backend -- evita que la
 // simulación en vivo del modal diverja del backend por arrastre de flotantes.
-const roundCents = (n: number) => Math.round(n * 100) / 100;
+const roundCents = (n: number) => roundMoney(n);
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 
 interface SuspensionTabProps {

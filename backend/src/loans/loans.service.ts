@@ -1,3 +1,4 @@
+import { fromCents, splitCents, toCents } from '../common/money';
 import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { roundCents } from '../charges/charges.service';
@@ -60,9 +61,14 @@ export class LoansService {
             // cargo 'loan_payment' con capital+interés combinados; los préstamos ya
             // existentes conservan ese formato (los reportes siguen soportando ambos).
             // Fórmula única: ver loan-math.ts computeLoanSplit
-            const { capitalPerMonth, interestPerMonth } = computeLoanSplit({
+            const { interestPerMonth } = computeLoanSplit({
                 amount: dto.amount, interest_rate: dto.interestRate, term_months: dto.termMonths,
             });
+            // En centavos: el capital se reparte para que las cuotas SUMEN EXACTO el monto prestado
+            // (100 / 3 -> 33.33 + 33.33 + 33.34). Antes cada cuota era capitalPerMonth.toFixed(2)
+            // y 7 préstamos quedaron con capital de 99.99, 200.01, etc. (auditoría 2026-10-24).
+            const capitalCents = splitCents(toCents(dto.amount), dto.termMonths);
+            const interestCents = toCents(interestPerMonth);
 
             for (let i = 1; i <= dto.termMonths; i++) {
                 const base = ecuadorYMD(baseDate);
@@ -89,11 +95,11 @@ export class LoansService {
                 `;
 
                 await client.query(chargeQuery, [
-                    dto.groupId, dto.userId, 'loan_capital', capitalPerMonth.toFixed(2), dueDate, period,
+                    dto.groupId, dto.userId, 'loan_capital', fromCents(capitalCents[i - 1]).toFixed(2), dueDate, period,
                     `Capital ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
                 ]);
                 await client.query(chargeQuery, [
-                    dto.groupId, dto.userId, 'loan_interest', interestPerMonth.toFixed(2), dueDate, period,
+                    dto.groupId, dto.userId, 'loan_interest', fromCents(interestCents).toFixed(2), dueDate, period,
                     `Interés ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
                 ]);
             }
@@ -506,6 +512,10 @@ export class LoansService {
             // Flat Rate: Interest is always calculated on the ORIGINAL amount, not the remaining balance.
             const newInterestPerMonth = parseFloat(loan.original_amount) * (parseFloat(loan.interest_rate) / 100);
             const newTotalMonthlyPayment = newPrincipalPerMonth + newInterestPerMonth;
+            // Igual que createLoan: el capital restante se reparte en centavos y la última cuota
+            // absorbe la diferencia, para que el plan sume exacto lo que se debe.
+            const newCapitalCents = splitCents(toCents(remainingPrincipal), remainingMonths);
+            const newInterestCents = toCents(newInterestPerMonth);
 
             // Start date logic:
             // If loan started at S, and we paid M months. Next payment is M+1 months from S.
@@ -535,11 +545,11 @@ export class LoansService {
                 `;
 
                 await client.query(chargeQuery, [
-                    loan.group_id, loan.user_id, 'loan_capital', newPrincipalPerMonth.toFixed(2), dueDate, period,
+                    loan.group_id, loan.user_id, 'loan_capital', fromCents(newCapitalCents[i - 1]).toFixed(2), dueDate, period,
                     `Capital ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`, id
                 ]);
                 await client.query(chargeQuery, [
-                    loan.group_id, loan.user_id, 'loan_interest', newInterestPerMonth.toFixed(2), dueDate, period,
+                    loan.group_id, loan.user_id, 'loan_interest', fromCents(newInterestCents).toFixed(2), dueDate, period,
                     `Interés ${instalmentNumber}/${newTermMonths} (R) - Préstamo ${id}`, id
                 ]);
             }

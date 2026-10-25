@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 // Construye el texto de WhatsApp del "plan de pago" que se envía al miembro cuando se
 // genera un préstamo a su nombre. El resumen es breve; planes largos se consultan en SOMA.
 import { money, safeInline, title } from '../messaging/message-catalog';
@@ -12,7 +13,7 @@ const CLOSING = 'Revisa tu plan en SOMA y envía el comprobante cada vez que pag
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 const pick = <T,>(arr: T[], seed: number): T => arr[((seed % arr.length) + arr.length) % arr.length];
-const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+const round2 = (n: number): number => roundMoney(Number(n) || 0);
 
 const periodLabel = (period: string): string => {
     const [y, m] = (period || '').split('-');
@@ -88,6 +89,13 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     // ¿Todas las cuotas son iguales? (un préstamo recién creado sí; uno reestructurado
     // podría variar). Si varían, la línea "Cuota mensual" apunta al calendario.
     const uniform = rows.every(r => round2(Number(r.capital) + Number(r.interest)) === cuotaMensual);
+    // El capital se reparte en centavos y la última cuota absorbe el redondeo (100 / 3 ->
+    // 33.33, 33.33, 33.34): eso no es una cuota "variable", se dice tal cual.
+    const last = rows[rows.length - 1];
+    const lastCuota = last ? round2(Number(last.capital) + Number(last.interest)) : cuotaMensual;
+    const centsAdjustedLast = !uniform && rows.length > 1
+        && rows.slice(0, -1).every(r => round2(Number(r.capital) + Number(r.interest)) === cuotaMensual)
+        && Math.abs(lastCuota - cuotaMensual) < 0.1;
 
     const plural = data.termMonths === 1 ? 'mes' : 'meses';
 
@@ -102,7 +110,9 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
         '💵 *Resumen de pago*',
         uniform
             ? `• Cuota mensual: ${money(cuotaMensual)}\n   ↳ Capital ${money(capitalPerMonth)} + Interés ${money(interestPerMonth)}`
-            : '• Cuota mensual: variable (ver calendario)',
+            : centsAdjustedLast
+                ? `• Cuota mensual: ${money(cuotaMensual)} (la última, ${money(lastCuota)}, ajusta los centavos)\n   ↳ Capital ${money(capitalPerMonth)} + Interés ${money(interestPerMonth)}`
+                : '• Cuota mensual: variable (ver calendario)',
         `• Total de intereses: ${money(totalInterest)}`,
         `• Total a pagar: ${money(totalToPay)}`,
     ].join('\n');

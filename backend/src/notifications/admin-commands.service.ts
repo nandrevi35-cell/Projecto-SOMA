@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from './notification-queue.service';
@@ -7,7 +8,7 @@ import {
     ecuadorYMD, checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase,
 } from './fine-utils';
 
-const roundCents = (n: number): number => Math.round(n * 100) / 100;
+const roundCents = roundMoney;
 
 // Comandos de admin por WhatsApp: Nixon (el humano, no el login del panel -- ese no
 // tiene teléfono, ver ADMIN_USERNAME en auth.service.ts) le escribe directo al número

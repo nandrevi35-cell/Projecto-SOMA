@@ -1,3 +1,4 @@
+import { toCents } from '../common/money';
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
@@ -328,8 +329,8 @@ export class AllocationService {
         }
         return {
             id: charge.id, userId, type: charge.type, due_date: charge.due_date,
-            baseOutstandingCents: Math.round(baseOutstanding * 100),
-            fineOutstandingCents: Math.round(fineOutstanding * 100),
+            baseOutstandingCents: toCents(baseOutstanding),
+            fineOutstandingCents: toCents(fineOutstanding),
             totalOutstandingCents: Math.round((baseOutstanding + fineOutstanding) * 100),
             overdue: checkOverdue({ type: charge.type, status: charge.status, due_date: charge.due_date, interest_waived:charge.interest_waived }, now),
         };
