@@ -1,3 +1,4 @@
+import { toCents } from '../common/money';
 import { annualPolicy, type AnnualPolicy } from '../groups/annual-policy';
 
 export interface InterestParticipant {
@@ -11,7 +12,7 @@ export interface InterestParticipant {
   ahorro: number;
 }
 
-const cents = (amount: number) => Math.round(amount * 100);
+const cents = (amount: number) => toCents(amount);
 const money = (amount: number) => amount / 100;
 
 // Largest-remainder allocation keeps every category and final payout balanced to a cent.

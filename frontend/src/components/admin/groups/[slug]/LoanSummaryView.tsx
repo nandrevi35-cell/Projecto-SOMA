@@ -1,3 +1,4 @@
+import { roundMoney } from '@/utils/money';
 import React, { useMemo } from 'react';
 import { AlertTriangle, ArrowRight, BadgeDollarSign, CalendarDays, CheckCircle2, CircleDollarSign, Landmark, RefreshCw, TrendingUp, Users } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
@@ -14,7 +15,7 @@ interface LoanSummaryViewProps {
 }
 
 const money = (value: number) => `$${value.toFixed(2)}`;
-const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+const round2 = (value: number) => roundMoney(value);
 const loanIdOf = (fee: Fee): string | undefined => (fee as any).loan_id || fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1] || undefined;
 const loanChargeTypes = new Set(['loan_capital', 'loan_interest', 'loan_payment']);
 const capitalChargeTypes = new Set(['loan_capital', 'loan_payment']);

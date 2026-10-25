@@ -1,3 +1,4 @@
+import { toCents } from '../common/money';
 import { CloseoutMember } from './annual-closeout-calculator';
 
 type PayoutMessage = {
@@ -30,9 +31,9 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
   const member = input.member;
   const firstNames = member.fullName.split(' - ')[1]?.trim() || member.fullName;
   const entitlement =
-    (Math.round(member.feeRefund * 100) +
-      Math.round(member.interestRefund * 100) +
-      Math.round(member.agasajoRefund * 100)) /
+    (toCents(member.feeRefund) +
+      toCents(member.interestRefund) +
+      toCents(member.agasajoRefund)) /
     100;
   const remaining = Math.max(
     0,
@@ -119,8 +120,8 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
 
   const group = input.groupMembers.reduce(
     (total, item) => ({
-      fees: total.fees + Math.round(item.feeRefund * 100),
-      interest: total.interest + Math.round(item.interestRefund * 100),
+      fees: total.fees + toCents(item.feeRefund),
+      interest: total.interest + toCents(item.interestRefund),
       loans: total.loans + Math.round((item.loanCapitalDisbursed || 0) * 100),
       loanCount: total.loanCount + (item.loanCount || 0),
     }),

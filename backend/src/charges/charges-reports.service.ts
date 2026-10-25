@@ -1,3 +1,4 @@
+import { roundMoney } from '../common/money';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
@@ -7,7 +8,7 @@ import { calculateInterestDistribution } from './interest-distribution-calculato
 // liquidez, distribución de interés, historial de comprobantes). Extraído de
 // ChargesService para adelgazar ese archivo -- el SQL es idéntico, sin cambio de
 // comportamiento (verificado con un diff de la salida real de los 5 endpoints).
-const roundCents = (n: number): number => Math.round(n * 100) / 100;
+const roundCents = roundMoney;
 const VOUCHER_HISTORY_GLOBAL_LIMIT = 300;
 
 @Injectable()
@@ -1078,12 +1079,12 @@ export class ChargesReportsService {
             // distinguish a consultation from an executed year-end distribution.
             asOf: new Date().toISOString(),
             totalMembers,
-            totalInterestCollected: Math.round(totalInterestCollected * 100) / 100,
-            totalInterestPending: Math.round(totalInterestPending * 100) / 100,
-            totalAhorro: Math.round(totalAhorro * 100) / 100,
+            totalInterestCollected: roundCents(totalInterestCollected),
+            totalInterestPending: roundCents(totalInterestPending),
+            totalAhorro: roundCents(totalAhorro),
             simulation: {
-                collected: Math.round(simulation.collected * 100) / 100,
-                planned: Math.round(simulation.planned * 100) / 100,
+                collected: roundCents(Number(simulation.collected)),
+                planned: roundCents(Number(simulation.planned)),
             },
             current: calculateInterestDistribution(participants, totalInterestCollected, false, policy),
             future: calculateInterestDistribution(participants, totalInterestCollected + totalInterestPending, true, policy),

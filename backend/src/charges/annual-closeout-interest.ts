@@ -1,7 +1,8 @@
+import { toCents } from '../common/money';
 import type { calculateInterestDistribution } from './interest-distribution-calculator';
 
 type Scenario = ReturnType<typeof calculateInterestDistribution>;
-const cents = (value: number) => Math.round(value * 100);
+const cents = (value: number) => toCents(value);
 const sum = (values: number[]) =>
   values.reduce((total, value) => total + cents(value), 0) / 100;
 

@@ -52,6 +52,24 @@ describe('buildLoanPlanMessage', () => {
         expect(msg).toContain('Total a pagar: $410.00');
     });
 
+    it('cuando solo la última cuota ajusta centavos (100 / 3) no la llama "variable"', () => {
+        const msg = buildLoanPlanMessage({
+            ...base,
+            amount: 100,
+            termMonths: 3,
+            installments: [
+                { period: '2026-08', capital: 33.33, interest: 5 },
+                { period: '2026-09', capital: 33.33, interest: 5 },
+                { period: '2026-10', capital: 33.34, interest: 5 },
+            ],
+        });
+        expect(msg).toContain('Cuota mensual: $38.33 (la última, $38.34, ajusta los centavos)');
+        expect(msg).toContain('Capital $33.33 + Interés $5.00');
+        expect(msg).not.toContain('variable');
+        // El total es exactamente lo prestado más el interés: 100 + 15.
+        expect(msg).toContain('Total a pagar: $115.00');
+    });
+
     it('para 1 sola cuota usa formato de pago único: sin calendario ni "Cuota mensual" redundantes', () => {
         const msg = buildLoanPlanMessage({
             ...base,

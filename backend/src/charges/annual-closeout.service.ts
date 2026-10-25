@@ -1,3 +1,4 @@
+import { roundMoney, toCents } from '../common/money';
 import {
   BadRequestException,
   ConflictException,
@@ -56,8 +57,8 @@ type PayoutRow = {
   correction_status?: string | null;
   correction_error?: string | null;
 };
-const cents = (value: number) => Math.round(value * 100);
-const money = (value: number) => Math.round(value * 100) / 100;
+const cents = (value: number) => toCents(value);
+const money = (value: number) => roundMoney(value);
 
 @Injectable()
 export class AnnualCloseoutService {

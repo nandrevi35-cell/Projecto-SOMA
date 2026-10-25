@@ -1,3 +1,4 @@
+import { roundMoney } from '@/utils/money';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronDown, Info, Settings2 } from 'lucide-react';
 import InterestAdjustmentsModal from './InterestAdjustmentsModal';
@@ -64,8 +65,8 @@ export default function InterestDistributionTab({ groupId, cycleYear, onOpenSusp
         return {
             paid, contributors: scenario.distribution.filter(member => member.attributedInterest > 0).length,
             qualifiers: scenario.distribution.filter(member => member.reachesThreshold).length,
-            released: Math.round(released * 100) / 100,
-            received: Math.round(received * 100) / 100,
+            released: roundMoney(released),
+            received: roundMoney(received),
             difference: Math.round((scenario.totalInterest - paid - scenario.unallocatedInterest) * 100) / 100,
         };
     }, [scenario]);
