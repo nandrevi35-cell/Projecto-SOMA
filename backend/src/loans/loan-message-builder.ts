@@ -1,7 +1,7 @@
 import { roundMoney } from '../common/money';
 // Construye el texto de WhatsApp del "plan de pago" que se envía al miembro cuando se
 // genera un préstamo a su nombre. El resumen es breve; planes largos se consultan en SOMA.
-import { money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
 
 const GREETINGS = [
     'Hola, {name}. Tu préstamo quedó registrado.',
@@ -21,13 +21,12 @@ const periodLabel = (period: string): string => {
     return `${MESES[idx] ?? m} ${y}`;
 };
 
-// Todas las cuotas de un préstamo vencen el día 15 del mes de su período (ver
-// createLoan / ecuadorEndOfDayUTC). Derivamos el "15/MM" del período en vez de parsear
-// due_date, que al estar guardado como fin-de-día-15 en UTC puede caer al día 16 al
-// leerlo como UTC (off-by-one de zona horaria).
-const dueLabel = (period: string): string => {
-    const m = (period || '').split('-')[1] || '';
-    return `15/${m}`;
+// Fecha límite de una cuota en hora de Ecuador (dd/mm/aaaa). Sin due_date (llamadas
+// antiguas) cae al día 15 del período, el día de pago por defecto de los préstamos.
+const dueText = (r: { period: string; dueDate?: string | Date }): string => {
+    if (r.dueDate) return ecDate(r.dueDate);
+    const [y, m] = (r.period || '').split('-');
+    return `15/${m}/${y}`;
 };
 
 export interface LoanPlanInstallment {
@@ -71,7 +70,6 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     // confunden. Se colapsa en un detalle + un único pago con su fecha límite. Para 2+
     // cuotas se mantiene el formato completo con calendario (ver abajo).
     if (rows.length === 1) {
-        const [yy, mm] = (first.period || '').split('-');
         const detalleUnico = [
             '📋 *Detalle del préstamo*',
             `• Monto otorgado: ${money(data.amount)}`,
@@ -80,8 +78,8 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
         ].join('\n');
         const pagoUnico = [
             '💵 *Tu pago*',
-            `• A pagar: ${money(cuotaMensual)} (capital ${money(capitalPerMonth)} + interés ${money(interestPerMonth)})`,
-            `• Fecha límite: ${first.dueDate ? new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil' }).format(new Date(first.dueDate)) : `15/${mm}/${yy}`} (${periodLabel(first.period)})`,
+            `• A pagar: ${money(cuotaMensual)} (${money(capitalPerMonth)} de lo prestado + ${money(interestPerMonth)} de interés)`,
+            `• Fecha límite: ${dueText(first)}`,
         ].join('\n');
         return [title('Préstamo registrado'), greeting, detalleUnico, pagoUnico, closing].join('\n\n').trim();
     }
@@ -109,9 +107,9 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     const resumen = [
         '💵 *Resumen de pago*',
         uniform
-            ? `• Cuota mensual: ${money(cuotaMensual)}\n   ↳ Capital ${money(capitalPerMonth)} + Interés ${money(interestPerMonth)}`
+            ? `• Cuota mensual: ${money(cuotaMensual)}\n   ↳ ${money(capitalPerMonth)} de lo prestado + ${money(interestPerMonth)} de interés`
             : centsAdjustedLast
-                ? `• Cuota mensual: ${money(cuotaMensual)} (la última, ${money(lastCuota)}, ajusta los centavos)\n   ↳ Capital ${money(capitalPerMonth)} + Interés ${money(interestPerMonth)}`
+                ? `• Cuota mensual: ${money(cuotaMensual)} (la última, ${money(lastCuota)}, ajusta los centavos)\n   ↳ ${money(capitalPerMonth)} de lo prestado + ${money(interestPerMonth)} de interés`
                 : '• Cuota mensual: variable (ver calendario)',
         `• Total de intereses: ${money(totalInterest)}`,
         `• Total a pagar: ${money(totalToPay)}`,
@@ -121,10 +119,14 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     const calendarLines = calendarRows.map((r) => {
         const i = rows.indexOf(r);
         const cuota = round2(Number(r.capital) + Number(r.interest));
-        return `${i + 1}. ${periodLabel(r.period)} — vence ${r.dueDate ? new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil' }).format(new Date(r.dueDate)) : dueLabel(r.period)} — ${money(cuota)}`;
+        return `${i + 1}. ${periodLabel(r.period)} — vence el ${dueText(r)} — ${money(cuota)}`;
     });
+    // El día de pago se toma de las fechas reales: es configurable por grupo, así que
+    // "el día 15" fijo podía ser falso.
+    const days = [...new Set(rows.map(r => dueText(r).slice(0, 2)))];
     const rango = rows.length > 0
-        ? `\nPagas desde ${periodLabel(rows[0].period)} hasta ${periodLabel(rows[rows.length - 1].period)}. Cada cuota vence el día 15.`
+        ? `\nPagas desde ${periodLabel(rows[0].period)} hasta ${periodLabel(rows[rows.length - 1].period)}.` +
+            (days.length === 1 ? ` Cada cuota vence el día ${Number(days[0])} del mes.` : '')
         : '';
     const omitted = rows.length > 4 ? `\n… y ${rows.length - 3} cuotas intermedias. El calendario completo está en SOMA.` : '';
     const calendario = ['🗓️ *Calendario de cuotas*', ...calendarLines].join('\n') + omitted + rango;

@@ -7,7 +7,7 @@ import { NotificationQueueService } from '../notifications/notification-queue.se
 import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
-import { buildVoucherReversalMessage } from '../messaging/message-catalog';
+import { buildReceiptConfirmationMessage, buildVoucherReversalMessage } from '../messaging/message-catalog';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -943,21 +943,33 @@ export class ChargesService implements OnApplicationBootstrap {
             for (const recipient of recipients.values()) {
                 const contributions=[...recipient.contributions.values()];
                 const paidAmount=roundCents(contributions.reduce((sum,row)=>sum+Number(row.amount),0));
-                const pending = await this.db.query(`SELECT COALESCE(SUM(amount-(COALESCE(paid_amount,0)-COALESCE(fine_amount,0))),0) AS pending
-                    FROM charges WHERE group_id=$1 AND user_id=ANY($2::uuid[]) AND status IN ('pending','partial') AND period<=$3`,
+                // Saldo hasta el mes actual: base sin pagar + multa que sigue corriendo en
+                // los cargos vencidos (antes solo la base, así que el socio leía un saldo
+                // menor al que realmente debía).
+                const pending = await this.db.query(`SELECT * FROM charges WHERE group_id=$1 AND user_id=ANY($2::uuid[])
+                    AND status IN ('pending','partial') AND period<=$3`,
                     [groupId,contributions.map(row=>row.user_id),currentPeriodKey]);
-                const pendingAmount=roundCents(Number(pending.rows[0]?.pending||0));
-                const lines=contributions.map(row=>{
-                    const member=memberById.get(row.user_id);
-                    const name=member?`${member.second_name||''} - ${member.first_name}`.trim():'Socio';
-                    return `• ${name}: $${Number(row.amount).toFixed(2)}`;
+                let pendingBase=0, pendingFine=0;
+                for (const charge of pending.rows as Array<{ amount: string; paid_amount: string | null; fine_amount: string | null }>) {
+                    pendingBase=roundCents(pendingBase+Number(charge.amount)-(Number(charge.paid_amount||0)-Number(charge.fine_amount||0)));
+                    const live=await this.computeLiveFineForCharge(this.db as unknown as PoolClient, charge, groupId, new Date());
+                    if (live) pendingFine=roundCents(pendingFine+live.outstanding);
+                }
+                const pendingAmount=roundCents(pendingBase+pendingFine);
+                const text=buildReceiptConfirmationMessage({
+                    firstName: recipient.firstName?.trim() || 'socio',
+                    groupName: String(groupName || ''),
+                    reference: (voucher.rows[0] as { transaction_id?: string | null } | undefined)?.transaction_id || null,
+                    amount: paidAmount,
+                    fineAmount: roundCents(contributions.reduce((sum,row)=>sum+Number(row.fine_total||0),0)),
+                    // Nombre en orden natural ("Ana Palma"), no "Palma - Ana".
+                    people: contributions.map(row=>{
+                        const member=memberById.get(row.user_id);
+                        return { name: member ? `${member.first_name||''} ${member.second_name||''}` : 'Socio', amount: roundCents(Number(row.amount)) };
+                    }),
+                    pendingAmount,
+                    pendingFineAmount: pendingFine,
                 });
-                const text=[`Hola, ${recipient.firstName?.trim()||'Socio'}.`, `*Pago registrado*`, groupName,
-                    voucher.rows[0]?.transaction_id?`Comprobante: ${voucher.rows[0].transaction_id}`:null,
-                    `*Importe registrado: $${paidAmount.toFixed(2)}*`,...lines,
-                    contributions.some(row=>Number(row.fine_total)>0)?`Del importe registrado, multas: $${roundCents(contributions.reduce((sum,row)=>sum+Number(row.fine_total||0),0)).toFixed(2)}.`:null,
-                    `Saldo pendiente registrado de estos socios: $${pendingAmount.toFixed(2)}.`,
-                    'El saldo incluye obligaciones hasta el mes actual; no incluye cuotas futuras.'].filter(Boolean).join('\n');
                 const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,member_name,phone,category,message,status,subtype,period,receipt_key)
                     VALUES ($1,$2,$3,$4,'receipt_status',$5,'queued',$6,$7,$8)
                     ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO UPDATE SET receipt_key=EXCLUDED.receipt_key RETURNING id`,

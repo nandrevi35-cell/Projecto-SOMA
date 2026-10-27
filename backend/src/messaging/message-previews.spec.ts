@@ -4,6 +4,15 @@ describe('galería de mensajes', () => {
   it('expone todos los estados principales sin marcadores pendientes', () => {
     const previews = getMessageCatalogPreviews();
     expect(previews.length).toBeGreaterThanOrEqual(14);
+    // Cada mensaje que el sistema envía a un socio tiene su ejemplo aquí. Antes la
+    // confirmación de pago real se armaba aparte y la galería mostraba otra distinta.
+    const ids = previews.map((item) => item.id);
+    for (const required of [
+      'verification', 'not_found', 'approval', 'recovery',
+      'receipt_full', 'receipt_partial', 'receipt_family', 'receipt_review', 'receipt_dismissed',
+      'receipt_unreadable', 'receipt_escalated', 'receipt_technical', 'voucher_reversed',
+      'debt', 'debt_family', 'suspended', 'loan', 'closure', 'annual_closeout', 'annual_correction',
+    ]) expect(ids).toContain(required);
     expect(new Set(previews.map((item) => item.id)).size).toBe(previews.length);
     for (const item of previews) {
       expect(item.message).toContain('SOMA');

@@ -1,6 +1,26 @@
 /** Copy shared by WhatsApp flows. Financial facts are supplied by their owning service. */
 
-export const money = (value: number): string => `$${Number(value).toFixed(2)}`;
+// Formato ÚNICO de dinero en WhatsApp: punto decimal y coma de miles ($4,800.50), igual
+// que el panel del socio y los comprobantes bancarios. Antes el cierre anual usaba
+// "$4.800,50" (es-EC) y el resto "$4800.50": el mismo socio veía dos formatos.
+const usd = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const money = (value: number): string => {
+  const n = Number(value);
+  return `${n < 0 ? '-' : ''}$${usd.format(Math.abs(n))}`;
+};
+
+// Fecha dd/mm/aaaa en hora de Ecuador. Nunca getDate()/getMonth(): el servidor corre en
+// UTC y un vencimiento guardado como fin del día 15 en Ecuador es el 16 en UTC.
+export const ecDate = (value: Date | string): string =>
+  new Intl.DateTimeFormat('es-EC', {
+    timeZone: 'America/Guayaquil',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(new Date(value));
+
+/** "dd/mm" en hora de Ecuador, para listas donde el año ya está claro. */
+export const ecDayMonth = (value: Date | string): string => ecDate(value).slice(0, 5);
 
 // Names, group labels and admin-entered reasons must never inject WhatsApp formatting.
 export const safeInline = (
@@ -30,8 +50,8 @@ export function buildAccessMessage(
       return [
         title('Número verificado'),
         greeting,
-        'Tu número de WhatsApp quedó verificado. Tu cuenta está pendiente de revisión por la administración.',
-        'Te avisaremos cuando puedas ingresar a SOMA.',
+        'Tu número de WhatsApp quedó verificado.',
+        'Ahora la administración revisará tu registro. Te avisaremos por aquí cuando puedas ingresar a SOMA.',
       ].join('\n\n');
     case 'verified':
       return [
@@ -43,8 +63,8 @@ export function buildAccessMessage(
     case 'notfound':
       return [
         title('Cuenta no encontrada'),
-        'No encontramos una cuenta asociada a los datos enviados.',
-        'Regístrate en bancasoma.online y vuelve a verificar tu número. Si ya te registraste, consulta con la administración.',
+        'No encontramos ninguna cuenta registrada con esa cédula.',
+        'Revisa que los 10 dígitos estén bien escritos. Si todavía no te registras, hazlo en bancasoma.online y luego vuelve a enviar tu cédula. Si ya te registraste, consulta con la administración.',
       ].join('\n\n');
     case 'approval':
       return [
@@ -66,20 +86,12 @@ export function buildAccessMessage(
 }
 
 export type ReceiptMessageType =
-  | 'receipt_registered_full'
-  | 'receipt_registered_partial'
   | 'receipt_processing_failed'
   | 'receipt_escalated';
 
 export interface ReceiptMessageInput {
   firstName: string;
-  amount?: number;
-  pendingAmount?: number;
-  paidFineAmount?: number;
-  pendingFineAmount?: number;
-  paidBy?: string;
   groupName?: string;
-  periodLabel?: string;
 }
 
 export function buildReceiptMessage(
@@ -95,67 +107,123 @@ export function buildReceiptMessage(
       title('Comprobante recibido'),
       group,
       greeting,
-      'SOMA no pudo identificar el monto con seguridad. Puede ser por la calidad de la imagen o por un formato que todavía no reconocemos. *El pago todavía no está registrado.*',
-      'Conserva el comprobante original. Si el monto se ve claramente, avisa a la administración; no necesitas reenviarlo repetidamente.',
+      'Recibimos tu comprobante, pero no pudimos leer el monto con claridad (la foto puede estar borrosa o cortada). *Tu pago todavía no está registrado.*',
+      'Guarda el comprobante. Si puedes, envía una captura más nítida donde se vea completo; si no, la administración lo revisará.',
     ]
       .filter(Boolean)
       .join('\n\n');
   }
-  if (type === 'receipt_escalated') {
-    return [
-      title('Comprobante en revisión'),
-      group,
-      greeting,
-      'El sistema sigue sin poder extraer el monto con seguridad. *El pago todavía no está registrado.*',
-      'Avisamos a la administración para revisión manual. No necesitas enviarlo una tercera vez; te confirmaremos el resultado.',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-  }
-  if (
-    input.amount === undefined ||
-    !Number.isFinite(input.amount) ||
-    input.amount < 0
-  )
+  return [
+    title('Comprobante en revisión'),
+    group,
+    greeting,
+    'Tampoco pudimos leer el monto de este comprobante. *Tu pago todavía no está registrado.*',
+    'Ya avisamos a la administración para que lo revise a mano. No hace falta que lo vuelvas a enviar; te escribiremos con el resultado.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export interface ReceiptConfirmationInput {
+  /** Quien recibe el mensaje. */
+  firstName: string;
+  groupName?: string;
+  reference?: string | null;
+  /** Total aplicado a las personas de este mensaje (incluye multas). */
+  amount: number;
+  /** Parte del total que pagó multas. */
+  fineAmount?: number;
+  /** Reparto por persona; con una sola persona no se lista. */
+  people: { name: string; amount: number }[];
+  /** Lo que esas personas aún deben hasta el mes actual (sin cuotas futuras), multas incluidas. */
+  pendingAmount: number;
+  /** Parte de pendingAmount que son multas por atraso. */
+  pendingFineAmount?: number;
+}
+
+/**
+ * Confirmación de un pago registrado (manual o automático). Es el texto que se ENVÍA:
+ * ChargesService.notifyReceiptStatus lo usa tal cual y la galería del panel lo muestra.
+ */
+export function buildReceiptConfirmationMessage(
+  input: ReceiptConfirmationInput,
+): string {
+  if (!Number.isFinite(input.amount) || input.amount < 0)
     throw new Error('El importe aplicado es obligatorio');
-  const lines = [
-    title(
-      type === 'receipt_registered_full'
-        ? 'Pago registrado'
-        : 'Pago parcial registrado',
-    ),
+  const several = input.people.length > 1;
+  const names = input.people.map((p) => safeInline(p.name, 'socio'));
+  const settled = !(input.pendingAmount > 0.004);
+  const lines: (string | null)[] = [
+    title(settled ? 'Pago registrado' : 'Pago registrado · queda saldo'),
+    input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
+    hello(input.firstName),
+    `Registramos un pago de *${money(input.amount)}*.` +
+      (input.reference ? ` Número de comprobante: ${safeInline(input.reference)}.` : ''),
   ];
-  if (group) lines.push(group);
-  lines.push(greeting, `*Aplicado a tu cuenta: ${money(input.amount)}*`);
-  if (input.paidFineAmount && input.paidFineAmount > 0)
-    lines.push(`Incluye ${money(input.paidFineAmount)} aplicados a multas.`);
-  if (input.paidBy)
-    lines.push(`Comprobante enviado por ${safeInline(input.paidBy)}.`);
-  const scope = input.periodLabel
-    ? ` hasta ${safeInline(input.periodLabel)}`
-    : ' hasta el mes actual';
-  if (type === 'receipt_registered_partial') {
-    if (
-      input.pendingAmount === undefined ||
-      !Number.isFinite(input.pendingAmount) ||
-      input.pendingAmount <= 0
-    )
-      throw new Error('El saldo pendiente debe ser positivo');
-    lines.push(`*Saldo pendiente${scope}: ${money(input.pendingAmount)}*`);
-    if (input.pendingFineAmount && input.pendingFineAmount > 0)
-      lines.push(
-        `De ese saldo, ${money(input.pendingFineAmount)} corresponde a una multa pendiente.`,
-      );
+  if (several)
     lines.push(
-      'Revisa el detalle y los vencimientos en SOMA. Si el importe no coincide, responde a este mensaje.',
+      ['Se repartió así:', ...input.people.map((p, i) => `• ${names[i]}: ${money(p.amount)}`)].join('\n'),
     );
-  } else {
+  if (input.fineAmount && input.fineAmount > 0.004)
+    lines.push(`De ese monto, ${money(input.fineAmount)} fueron para multas por pagos atrasados.`);
+  const who = several ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : null;
+  if (settled)
     lines.push(
-      `No quedan cargos pendientes registrados${scope}. Los cargos futuros no están incluidos.`,
+      `✅ ${who ? `${who} quedan` : 'Quedas'} al día hasta este mes. Las cuotas de los próximos meses se cobran en su fecha.`,
     );
-    lines.push('Puedes revisar el detalle en SOMA.');
-  }
-  return lines.join('\n\n');
+  else
+    lines.push(
+      `*${who ? `Entre ${who} todavía queda` : 'Todavía te queda'} por pagar hasta este mes: ${money(input.pendingAmount)}.*` +
+        (input.pendingFineAmount && input.pendingFineAmount > 0.004
+          ? ` Incluye ${money(input.pendingFineAmount)} de multas por atraso.`
+          : ''),
+      'Puedes ver el detalle de cada valor en SOMA.',
+    );
+  return lines.filter(Boolean).join('\n\n');
+}
+
+/** El socio envió un comprobante que no se registró solo y queda para revisión manual. */
+export function buildReceiptPendingReviewMessage(input: {
+  amount: number;
+  reference?: string | null;
+  detail?: string;
+}): string {
+  return [
+    title('Comprobante en revisión'),
+    `Recibimos tu comprobante por *${money(input.amount)}*` +
+      (input.reference ? ` (número ${safeInline(input.reference)})` : '') +
+      '.',
+    `${input.detail || 'No pudimos decidir solos a qué valores corresponde.'} Por eso la administración lo revisará a mano.`,
+    '*Todavía no está registrado*, pero no vuelvas a transferir: tu dinero no se pierde. Te escribiremos cuando quede revisado.',
+  ].join('\n\n');
+}
+
+/** Falla técnica de SOMA al procesar un comprobante (no es culpa del socio). */
+export function buildReceiptTechnicalIssueMessage(): string {
+  return [
+    title('Comprobante recibido'),
+    'Recibimos tu comprobante, pero tuvimos un problema técnico al revisarlo. *Tu pago todavía no está registrado*, pero no vuelvas a transferir: tu dinero no se pierde.',
+    'Te escribiremos cuando quede registrado.',
+  ].join('\n\n');
+}
+
+/** Cierra la promesa del aviso de revisión cuando la administración descarta el comprobante. */
+export function buildReceiptDismissedMessage(input: {
+  firstName: string;
+  amount?: number | null;
+  reason?: string | null;
+  groupName?: string;
+}): string {
+  return [
+    title('Comprobante revisado'),
+    input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
+    hello(input.firstName),
+    `La administración revisó tu comprobante${input.amount ? ` por ${money(input.amount)}` : ''} y *no lo registró como un pago nuevo*.`,
+    `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
+    'Si crees que es un error, consulta con la administración del grupo.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 export function buildVoucherReversalMessage(input: {
@@ -165,12 +233,12 @@ export function buildVoucherReversalMessage(input: {
   groupName?: string;
 }): string {
   return [
-    title('Pago revertido'),
+    title('Pago anulado'),
     input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
     hello(input.firstName),
-    `El registro de un comprobante por *${money(input.amount)}* fue revertido por la administración. Este importe ya no figura como pago aplicado.`,
+    `La administración anuló el registro de un pago de *${money(input.amount)}*. Ese dinero ya no cuenta como pagado en tu cuenta, así que los valores que cubría vuelven a aparecer como pendientes.`,
     `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
-    'Revisa tus saldos actualizados en SOMA. Si necesitas aclararlo, responde a este mensaje.',
+    'Revisa tu saldo actualizado en SOMA. Si necesitas aclararlo, responde a este mensaje.',
   ]
     .filter(Boolean)
     .join('\n\n');

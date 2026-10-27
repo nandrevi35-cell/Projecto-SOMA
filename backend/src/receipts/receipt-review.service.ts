@@ -3,6 +3,8 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AllocationService } from '../charges/allocation.service';
 import { parseReceiptText } from '../charges/receipt-parser';
 import { DatabaseService } from '../database.service';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { buildReceiptDismissedMessage } from '../messaging/message-catalog';
 import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
 import { PhoneResolutionService } from './phone-resolution.service';
 import { getContextText } from './context-text';
@@ -54,6 +56,7 @@ export class ReceiptReviewService {
         private readonly allocation: AllocationService,
         private readonly autoApply: AutoApplyService,
         private readonly phoneResolution: PhoneResolutionService,
+        private readonly notificationQueue?: NotificationQueueService,
     ) { }
 
     // "Sin resolver" = matcheó a exactamente un miembro (no ambiguo) y todavía no se
@@ -359,7 +362,48 @@ export class ReceiptReviewService {
              FROM updated RETURNING id`,
             [intakeId, adminUserId, reason],
         );
-        return (res.rowCount ?? 0) > 0;
+        const dismissed = (res.rowCount ?? 0) > 0;
+        if (dismissed) {
+            this.notifyDismissal(intakeId, reason).catch((err) =>
+                this.logger.error(`No se pudo avisar el descarte del comprobante ${intakeId}`, err as Error));
+        }
+        return dismissed;
+    }
+
+    // Al socio se le dijo "te escribiremos cuando quede revisado" (aviso de revisión o
+    // de comprobante ilegible escalado). Si la administración lo descarta, ese aviso es
+    // el cierre; si nunca se le prometió nada, no se le escribe.
+    private async notifyDismissal(intakeId: string, reason: string): Promise<void> {
+        if (!this.notificationQueue) return;
+        const promised = await this.db.query(
+            `SELECT n.group_id, n.user_id, n.phone, u.first_name, g.name AS group_name, d.parsed_amount
+             FROM notification_logs n
+             LEFT JOIN users u ON u.id = n.user_id
+             LEFT JOIN savings_groups g ON g.id = n.group_id
+             LEFT JOIN shadow_voucher_decisions d ON d.intake_id = $1
+             WHERE n.receipt_key IN ('review:' || $1, 'escalated:' || $1)
+             ORDER BY n.created_at LIMIT 1`,
+            [intakeId],
+        );
+        const row = promised.rows[0] as
+            | { group_id: string | null; user_id: string | null; phone: string | null; first_name: string | null; group_name: string | null; parsed_amount: string | null }
+            | undefined;
+        if (!row?.phone) return;
+        const text = buildReceiptDismissedMessage({
+            firstName: row.first_name || 'socio',
+            groupName: row.group_name || undefined,
+            amount: row.parsed_amount != null ? Number(row.parsed_amount) : null,
+            reason,
+        });
+        const log = await this.db.query(
+            `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, subtype, message, status, receipt_key)
+             VALUES ($1, $2, $3, $4, 'receipt_status', 'receipt_dismissed', $5, 'queued', $6)
+             ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+            [row.group_id, row.user_id, row.phone, row.first_name, text, `dismissed:${intakeId}`],
+        );
+        const logId = (log.rows[0] as { id: string } | undefined)?.id;
+        if (logId)
+            await this.notificationQueue.enqueue(row.phone, text, () => Promise.resolve(), { priority: 'high', logIds: [logId] });
     }
 
     async reviewDiagnosis(intakeId: string, adminUserId: string, cause: string, note: string): Promise<boolean> {

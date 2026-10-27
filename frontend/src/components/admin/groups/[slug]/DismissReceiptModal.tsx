@@ -49,7 +49,7 @@ export default function DismissReceiptModal({ isOpen, onClose, onConfirm, submit
                 </div>
 
                 <h3 className="text-xl font-black text-slate-900 mb-2">Descartar comprobante</h3>
-                <p className="mb-6 text-sm text-slate-500">Se quitará de pendientes. Los pagos registrados permanecen.</p>
+                <p className="mb-6 text-sm text-slate-500">Se quitará de pendientes. Los pagos registrados permanecen. Si el socio estaba esperando la revisión, recibirá este motivo por WhatsApp.</p>
 
                 <div className="mb-6 text-left">
                     <label className="block text-xs font-black text-slate-500 uppercase tracking-wider mb-2">Motivo</label>
@@ -73,7 +73,7 @@ export default function DismissReceiptModal({ isOpen, onClose, onConfirm, submit
                             type="text"
                             value={customReason}
                             onChange={(e) => setCustomReason(e.target.value)}
-                            placeholder="Describí el motivo..."
+                            placeholder="Describe el motivo..."
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200"
                         />
                     )}

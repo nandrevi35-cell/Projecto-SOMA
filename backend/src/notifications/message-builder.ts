@@ -1,5 +1,6 @@
 // Mensajes de cobro de estructura estable; la variación solo afecta el saludo.
 import { money, safeInline, title } from '../messaging/message-catalog';
+import type { FineConfig } from './fine-utils';
 
 const GREETINGS = [
     'Hola, {name}.',
@@ -13,8 +14,9 @@ export interface DebtLine {
     pending: number;
     fine: number;
     period?: string;
-    dueShort?: string;        // ' (venc. dd/mm)', solo se usa junto al desglose de multa
-    breakdownLine?: string;   // '   ↳ Multa: ...' (sin mes, se prefija al renderizar)
+    dueShort?: string;        // fecha límite 'dd/mm' (hora Ecuador)
+    fineDetail?: string;      // cómo salió la multa, en palabras (ver describeFine)
+    fineGrowsDaily?: boolean; // la multa sube cada día de atraso (regla diaria)
 }
 
 export interface BuildMessageArgs {
@@ -42,9 +44,34 @@ const formatPeriods = (periods: string[]): string => {
     const abbrs = sorted.map(periodAbbr);
     const nums = sorted.map(p => parseInt(p.split('-')[1] || '0', 10));
     const consecutive = nums.length >= 3 && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
-    const list = consecutive ? `${abbrs[0]}-${abbrs[abbrs.length - 1]}` : abbrs.join(', ');
+    const list = consecutive ? `${abbrs[0]}-${abbrs[abbrs.length - 1]}` : abbrs.length === 2 ? `${abbrs[0]} y ${abbrs[1]}` : abbrs.join(', ');
     return `${list} ${year}`;
 };
+
+const pct = (value: unknown): string => {
+    const n = parseFloat(String(value)) || 0;
+    return `${Number.isInteger(n) ? n : n.toFixed(1)} %`;
+};
+const daysLabel = (days: number): string => `${days} ${days === 1 ? 'día' : 'días'} de atraso`;
+
+/**
+ * Explica una multa en palabras para quien no conoce las reglas del grupo. Antes el
+ * mensaje decía solo "+ $28.00 multa" y "consulta el desglose", sin decir de dónde salía.
+ */
+export function describeFine(base: number, days: number, config: FineConfig): string {
+    switch (config.fineType || 'none') {
+        case 'fixed':
+            return `multa fija por pagar después de la fecha límite (${daysLabel(days)})`;
+        case 'percentage_fixed':
+            return `${pct(config.finePercentage)} de ${money(base)} por pagar después de la fecha límite`;
+        case 'daily_simple':
+            return `${daysLabel(days)} × ${pct(config.fineDailyPercentage)} diario de ${money(base)}`;
+        case 'step_cumulative':
+            return `${daysLabel(days)}: ${pct(config.fineInitialPercentage)} de ${money(base)} al pasar la fecha límite, más ${pct(config.fineDailyPercentageStep)} por cada día siguiente`;
+        default:
+            return daysLabel(days);
+    }
+}
 
 interface Group {
     concept: string;
@@ -73,14 +100,20 @@ const renderDebtList = (items: DebtLine[]): { text: string; total: number } => {
 
     let text = '';
     for (const g of groups.values()) {
+        const own = items.filter(i => i.concept === g.concept);
         const periodsLabel = g.periods.length > 0 ? formatPeriods(g.periods) : '';
-        const meta = periodsLabel;
-        const metaStr = meta ? ` (${meta})` : '';
-        const fineLabel = g.fine > 0 ? ` + ${money(g.fine)} multa` : '';
+        const metaStr = periodsLabel ? ` · ${periodsLabel}` : '';
+        const fineLabel = g.fine > 0 ? ` + ${money(g.fine)} de multa` : '';
         text += `• ${safeInline(g.concept)}${metaStr}: ${money(g.pending)}${fineLabel}\n`;
-        const dueDates = [...new Set(items.filter(i => i.concept === g.concept && i.dueShort).map(i => `${i.period ? periodAbbr(i.period) + ': ' : ''}${i.dueShort!.trim()}`))];
-        if (dueDates.length) text += `   Vencimientos: ${dueDates.join('; ')}\n`;
-
+        // Fecha límite: una sola si todas coinciden; si no, por mes ("Sep 05/09 · Oct 05/10").
+        const dues = [...new Map(own.filter(i => i.dueShort).map(i => [`${i.period}|${i.dueShort}`, i])).values()];
+        const uniqueDates = [...new Set(dues.map(i => i.dueShort))];
+        if (uniqueDates.length === 1) text += `   Fecha límite: ${uniqueDates[0]}\n`;
+        else if (uniqueDates.length > 1) text += `   Fechas límite: ${dues.map(i => `${i.period ? periodAbbr(i.period) + ' ' : ''}${i.dueShort}`).join(' · ')}\n`;
+        for (const i of own) {
+            if (i.fine > 0 && i.fineDetail)
+                text += `   Multa${i.period ? ` de ${periodAbbr(i.period)}` : ''}: ${money(i.fine)} (${i.fineDetail})\n`;
+        }
     }
     return { text: text.trim(), total };
 };
@@ -112,6 +145,7 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
 
     let grandTotal = 0;
     let hasFine = false;
+    let dailyFine = false;
     const sections: string[] = [];
     const labeled = contributors.length > 1 || contributors.some(c => c.label !== recipientFirstName);
     for (const c of contributors) {
@@ -119,15 +153,18 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
         if (!text) continue;
         grandTotal += total;
         if (c.items.some(i => i.fine > 0)) hasFine = true;
+        if (c.items.some(i => i.fine > 0 && i.fineGrowsDaily)) dailyFine = true;
         sections.push(labeled ? `*${safeInline(c.label)}:*\n${text}` : text);
     }
 
     const blocks: string[] = [title('Valores pendientes')];
     if (args.groupName) blocks.push(`Grupo: ${safeInline(args.groupName)}`);
-    blocks.push(greeting, labeled ? 'Pendientes por persona:' : 'Estos son tus valores pendientes registrados:');
+    blocks.push(greeting, labeled ? 'Estos son los valores por pagar de cada persona:' : 'Estos son tus valores por pagar:');
     blocks.push(sections.join('\n\n'));
     blocks.push(`*Total pendiente: ${money(grandTotal)}*`);
-    if (hasFine) blocks.push('🚨 El total incluye multas por mora. Consulta el desglose actualizado antes de pagar.');
+    if (hasFine) blocks.push(dailyFine
+        ? '⚠️ El total incluye multas por pagar después de la fecha límite. Esas multas suben cada día hasta que pagues.'
+        : '⚠️ El total incluye multas por pagar después de la fecha límite.');
     blocks.push('Revisa los vencimientos en SOMA. Si ya pagaste, envía tu comprobante; si algún valor no coincide, responde a este mensaje.');
 
     return blocks.join('\n\n').trim();
@@ -162,11 +199,13 @@ export function buildSuspendedDebtReminderMessage(args: BuildSuspendedDebtRemind
     const greeting = pick(GREETINGS, s).replace('{name}', safeInline(firstName, 'socio'));
 
     // No se enumeran las cuotas originales: para un socio suspendido el monto exigido
-    // se recalcula cada mes con el saldo real y los meses que faltan hasta diciembre.
-    // El mensaje comunica solo el mínimo exigido del mes y el saldo total.
-    const body = `Para ${safeInline(monthName)}, el pago mínimo de regularización es *${money(monthlyMinimum)}*.\n\n`
-        + `📌 *Saldo pendiente total: ${money(totalPending)}*\n`
-        + `Este saldo no genera multas ni intereses por mora.\n\nRevisa tu cuenta en SOMA y envía el comprobante cuando pagues.`;
-
-    return [title('Regularización de deuda'), greeting, body].join('\n\n').trim();
+    // se recalcula cada mes con el saldo real y los meses que faltan hasta diciembre
+    // (suspendedMonthlyMinimum). Se dice eso mismo, sin la palabra "regularización".
+    return [
+        title('Tu deuda pendiente'),
+        greeting,
+        `Tu cuenta en el grupo está suspendida y todavía debes *${money(totalPending)}*. Esta deuda no genera multas ni intereses.`,
+        `Para terminar de pagarla hasta diciembre, este mes (${safeInline(monthName)}) paga al menos *${money(monthlyMinimum)}*. Si pagas más, el mínimo de los próximos meses baja.`,
+        'Cuando pagues, envía la foto del comprobante a este número. Puedes ver tu saldo en SOMA.',
+    ].join('\n\n').trim();
 }

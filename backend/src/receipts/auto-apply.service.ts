@@ -7,7 +7,7 @@ import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
 import { GroupsService } from '../groups/groups.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
-import { buildAdminReceiptAlertMessage } from '../messaging/message-catalog';
+import { buildAdminReceiptAlertMessage, buildReceiptPendingReviewMessage } from '../messaging/message-catalog';
 import { buildFamilyResidualAllocation } from './multi-user-allocation';
 
 const REASON_LABELS: Record<string, string> = {
@@ -407,19 +407,20 @@ export class AutoApplyService {
         const intake = await this.db.query('SELECT phone FROM whatsapp_receipt_intakes WHERE id=$1 AND voucher_id IS NULL AND dismissed_at IS NULL', [input.intakeId]);
         const phone = intake.rows[0]?.phone;
         if (!phone) return;
+        // Motivos en palabras de un socio: qué hay que confirmar, nunca el código interno.
         const explanations: Record<string, string> = {
-            date_out_of_range: 'La fecha impresa necesita verificación.',
-            destination_account_unverified: 'La cuenta o el titular receptor necesitan verificación.',
-            missing_transaction_id: 'Falta confirmar la referencia bancaria.',
-            missing_receipt_date: 'Falta confirmar la fecha bancaria.',
-            daily_cap_reached: 'La administración revisará el registro del pago.',
-            reversed_direction: 'Necesitamos verificar la cuenta receptora y la dirección de la transferencia.',
+            date_out_of_range: 'Hay que confirmar la fecha del comprobante.',
+            destination_account_unverified: 'Hay que confirmar que la transferencia llegó a la cuenta del grupo.',
+            missing_transaction_id: 'No se ve el número del comprobante.',
+            missing_receipt_date: 'No se ve la fecha del comprobante.',
+            daily_cap_reached: 'Hoy ya se registraron varios pagos automáticos y este queda para la administración.',
+            reversed_direction: 'Parece una transferencia enviada por el grupo, no un pago hacia el grupo.',
         };
-        const message = [`*Comprobante recibido · en revisión*`, `Importe: $${input.amount.toFixed(2)}.`,
-            input.transactionId ? `Referencia: ${input.transactionId}.` : null,
-            explanations[reason] || 'Necesitamos confirmar cómo distribuir este importe.',
-            'Todavía no está registrado. No vuelvas a transferir este importe.',
-            'Te avisaremos cuando termine la revisión.'].filter(Boolean).join('\n');
+        const message = buildReceiptPendingReviewMessage({
+            amount: input.amount,
+            reference: input.transactionId,
+            detail: explanations[reason],
+        });
         const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,phone,category,subtype,message,status,receipt_key)
             VALUES ($1,$2,$3,'receipt_status','pending_review',$4,'queued',$5)
             ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,

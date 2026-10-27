@@ -499,7 +499,7 @@ N. de comprobante
         const failedOcrMatches = [{ userId: 'user-1', groupId: 'group-1', firstName: 'A', lastName: 'B', familyHeadId: null, dependentUserIds: [] }];
         const failedOcrText = 'Comprobante de transferencia\ntexto sin ningún monto reconocible';
 
-        it('avisa "reenviá el comprobante" (no escala) en la 1ra falla de OCR, cuando el teléfono resuelve a un único miembro', async () => {
+        it('avisa "reenvía el comprobante" (no escala) en la 1ra falla de OCR, cuando el teléfono resuelve a un único miembro', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }], { failureHistoryRows: [] });
             const { phoneResolution, allocation } = makeCollaborators({ matches: failedOcrMatches });
             const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
