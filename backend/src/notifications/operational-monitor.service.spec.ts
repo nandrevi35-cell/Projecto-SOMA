@@ -77,7 +77,7 @@ describe('buildStaleReceiptsText', () => {
       { id: 'c', received_at: '2026-09-20T15:00:00Z', amount: null },
     ]);
     expect(text).toContain('3 comprobantes');
-    expect(text).toContain('2026-08-16');
+    expect(text).toContain('16/08/2026');
     expect(text).toContain('$249.58');
     expect(text).toContain('Revisar Pagos');
   });

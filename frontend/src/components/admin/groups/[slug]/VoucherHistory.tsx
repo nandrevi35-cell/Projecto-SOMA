@@ -379,7 +379,7 @@ export default function VoucherHistory({ groupId, refreshTrigger, onVoucherDelet
                                     type="text"
                                     value={deleteReasonCustom}
                                     onChange={(e) => setDeleteReasonCustom(e.target.value)}
-                                    placeholder="Describí el motivo..."
+                                    placeholder="Describe el motivo..."
                                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-200"
                                 />
                             )}

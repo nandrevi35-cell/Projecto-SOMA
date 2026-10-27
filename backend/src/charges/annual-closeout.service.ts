@@ -12,7 +12,7 @@ import type { PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ChargesReportsService } from './charges-reports.service';
-import { buildAnnualCloseoutMessage } from './annual-closeout-message';
+import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from './annual-closeout-message';
 import { describeCloseoutInterest } from './annual-closeout-interest';
 import {
   CloseoutMember,
@@ -1036,10 +1036,18 @@ export class AnnualCloseoutService {
        WHERE payout.id = $1 AND payout.reversed_at IS NOT NULL`,
       [payoutId],
     );
-    const payout = result.rows[0];
+    const payout = result.rows[0] as
+      | { group_id: string; phone: string | null; full_name: string; group_name: string; year: number; amount: string; reference: string; reversal_reason: string }
+      | undefined;
     if (!payout?.phone) return;
-    const amount = `$${money(Number(payout.amount)).toFixed(2).replace('.', ',')}`;
-    const message = `*Corrección de cierre anual ${payout.year} · ${payout.group_name}*\n${payout.full_name}: la entrega de ${amount} (ref. ${payout.reference}) fue revertida. Motivo: ${payout.reversal_reason}. Esta entrega ya no cuenta como dinero recibido. Consulta con la administración el saldo actualizado.`;
+    const message = buildAnnualCloseoutCorrectionMessage({
+      fullName: payout.full_name,
+      groupName: payout.group_name,
+      year: payout.year,
+      amount: Number(payout.amount),
+      reference: payout.reference,
+      reason: payout.reversal_reason,
+    });
     const inserted = await this.db.query(
       `INSERT INTO notification_logs (group_id, phone, category, subtype, message, status, closeout_reversal_payout_id)
        VALUES ($1, $2, 'custom', 'annual_closeout_reversal', $3, 'queued', $4)
@@ -1190,8 +1198,14 @@ export class AnnualCloseoutService {
       let correction: { id: string; phone: string; message: string } | null =
         null;
       if (notice?.status === 'sent' && notice.phone) {
-        const amountText = `$${money(Number(notice.amount)).toFixed(2).replace('.', ',')}`;
-        const message = `*Corrección de cierre anual ${year} · ${notice.group_name}*\n${notice.full_name}: la entrega de ${amountText} (ref. ${notice.reference}) fue revertida. Motivo: ${reason.trim()}. Esta entrega ya no cuenta como dinero recibido. Consulta con la administración el saldo actualizado.`;
+        const message = buildAnnualCloseoutCorrectionMessage({
+          fullName: notice.full_name,
+          groupName: notice.group_name,
+          year,
+          amount: Number(notice.amount),
+          reference: notice.reference,
+          reason,
+        });
         const log = await client.query<{ id: string }>(
           `INSERT INTO notification_logs (group_id, phone, category, subtype, message, status, closeout_reversal_payout_id)
            VALUES ($1, $2, 'custom', 'annual_closeout_reversal', $3, 'queued', $4) RETURNING id`,

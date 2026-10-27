@@ -1,8 +1,13 @@
 import {
   buildAccessMessage,
   buildAdminReceiptAlertMessage,
+  buildReceiptConfirmationMessage,
+  buildReceiptDismissedMessage,
   buildReceiptMessage,
+  buildReceiptPendingReviewMessage,
   buildVoucherReversalMessage,
+  ecDate,
+  money,
 } from './message-catalog';
 
 describe('catálogo de WhatsApp', () => {
@@ -14,29 +19,56 @@ describe('catálogo de WhatsApp', () => {
     expect(text).not.toContain('$');
   });
 
-  it('distingue importe aplicado, saldo pendiente y multas', () => {
-    const text = buildReceiptMessage('receipt_registered_partial', {
-      firstName: 'Ana',
-      amount: 20,
-      pendingAmount: 7.5,
-      paidFineAmount: 2,
-      pendingFineAmount: 1.5,
-      paidBy: 'Luis',
-      groupName: 'Ahorro 2026',
+  it('confirma un pago completo sin prometer que los cargos futuros estén pagados', () => {
+    const text = buildReceiptConfirmationMessage({
+      firstName: 'Ana', groupName: 'Ahorro 2026', reference: '0045', amount: 20,
+      people: [{ name: 'Ana Vera', amount: 20 }], pendingAmount: 0,
     });
-    expect(text).toContain('Aplicado a tu cuenta: $20.00');
-    expect(text).toContain('Saldo pendiente hasta el mes actual: $7.50');
-    expect(text).toContain('$2.00 aplicados a multas');
-    expect(text).toContain('$1.50 corresponde a una multa pendiente');
-    expect(text).toContain('Comprobante enviado por Luis');
+    expect(text).toContain('*SOMA · Pago registrado*');
+    expect(text).toContain('Registramos un pago de *$20.00*. Número de comprobante: 0045.');
+    expect(text).toContain('Quedas al día hasta este mes. Las cuotas de los próximos meses se cobran en su fecha.');
+    expect(text).not.toContain('Se repartió así');
   });
 
-  it('un pago completo no promete que los cargos futuros estén saldados', () => {
-    const text = buildReceiptMessage('receipt_registered_full', {
-      firstName: 'Ana',
-      amount: 20,
+  it('distingue lo pagado, lo que fue a multas y lo que todavía falta', () => {
+    const text = buildReceiptConfirmationMessage({
+      firstName: 'Ana', amount: 20, fineAmount: 2,
+      people: [{ name: 'Ana Vera', amount: 20 }], pendingAmount: 7.5, pendingFineAmount: 1.5,
     });
-    expect(text).toContain('Los cargos futuros no están incluidos');
+    expect(text).toContain('*SOMA · Pago registrado · queda saldo*');
+    expect(text).toContain('De ese monto, $2.00 fueron para multas');
+    expect(text).toContain('*Todavía te queda por pagar hasta este mes: $7.50.* Incluye $1.50 de multas por atraso.');
+  });
+
+  it('en un pago familiar lista a cada persona con su nombre natural', () => {
+    const text = buildReceiptConfirmationMessage({
+      firstName: 'Ana', amount: 40,
+      people: [{ name: 'Ana  Vera', amount: 20 }, { name: 'Luis Vera', amount: 20 }], pendingAmount: 0,
+    });
+    expect(text).toContain('Se repartió así:\n• Ana Vera: $20.00\n• Luis Vera: $20.00');
+    expect(text).toContain('Ana Vera y Luis Vera quedan al día');
+  });
+
+  it('formatea miles con coma y decimales con punto', () => {
+    expect(money(4800.5)).toBe('$4,800.50');
+    expect(money(-12)).toBe('-$12.00');
+  });
+
+  it('fecha en hora de Ecuador aunque el servidor esté en UTC', () => {
+    expect(ecDate('2026-10-16T04:59:59.999Z')).toBe('15/10/2026');
+  });
+
+  it('el aviso de revisión no dice que el pago esté registrado y pide no volver a transferir', () => {
+    const text = buildReceiptPendingReviewMessage({ amount: 25, reference: '0045' });
+    expect(text).toContain('*Todavía no está registrado*');
+    expect(text).toContain('no vuelvas a transferir');
+    expect(text).toContain('Te escribiremos cuando quede revisado');
+  });
+
+  it('el aviso de descarte limpia el motivo escrito por el admin', () => {
+    const text = buildReceiptDismissedMessage({ firstName: 'Ana', amount: 25, reason: '*duplicado*\nver otro' });
+    expect(text).toContain('*no lo registró como un pago nuevo*');
+    expect(text).toContain('Motivo: duplicado ver otro.');
   });
 
   it('un OTP inválido no genera un mensaje de recuperación', () => {

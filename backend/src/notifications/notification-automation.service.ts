@@ -5,8 +5,8 @@ import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
-import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, buildFineBreakdownLine, computeFineBase, ChargeLike, ecuadorYMD } from './fine-utils';
-import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage } from './message-builder';
+import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ChargeLike, ecuadorYMD } from './fine-utils';
+import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage, describeFine } from './message-builder';
 import { money, safeInline, title } from '../messaging/message-catalog';
 import { auditActorId } from '../common/audit-actor';
 
@@ -61,20 +61,20 @@ export function computeFineDays(year: number, month0: number, interval: number, 
     return days;
 }
 
+// Mismos nombres que ve el socio en la app (CONCEPTS en frontend/src/lib/memberFinance.ts),
+// con "Gestión" y "Multa" dichos completos para quien no conoce la jerga del grupo.
 const getTypeLabel = (type: string): string => {
     switch (type) {
-        case 'fee': case 'Cuota': return 'Aporte';
+        case 'fee': case 'Cuota': return 'Cuota mensual';
         case 'agasajo': case 'Agasajo': return 'Agasajo';
-        case 'adminFee': case 'admin_fee': case 'Gestión': return 'Gestión';
-        // Mismo label "Préstamo" para capital e interés (ahora cargos independientes,
-        // ver plan "Valores Independientes") -- renderDebtList agrupa por concept y las
-        // suma, así el mensaje de WhatsApp sigue mostrando una sola línea "Préstamo" como
-        // antes, en vez de dos líneas separadas que confundirían al socio.
-        case 'loan_payment': case 'loan_capital': case 'loan_interest': return 'Préstamo';
+        case 'adminFee': case 'admin_fee': case 'Gestión': return 'Cuota de gestión';
+        // Capital e interés son cargos independientes, pero se suman en una sola línea:
+        // dos líneas separadas confundirían al socio.
+        case 'loan_payment': case 'loan_capital': case 'loan_interest': return 'Cuota de préstamo';
         // Multa congelada al pagar la base de un cargo vencido (ver freezeFineCharge en
-        // charges.service.ts). Se muestra como "Multa" pendiente hasta que el socio la
-        // pague -- nunca acumula nueva multa sobre sí misma.
-        case 'fine': return 'Multa';
+        // charges.service.ts): nunca acumula nueva multa sobre sí misma.
+        case 'fine': return 'Multa por atraso';
+        case 'extra_activity': return 'Actividad extra';
         default: return type;
     }
 };
@@ -86,7 +86,7 @@ const formatDueShort = (dueDate: string | Date | null): string => {
     const ec = ecuadorYMD(d);
     const dd = String(ec.day).padStart(2, '0');
     const mm = String(ec.m + 1).padStart(2, '0');
-    return ` (venc. ${dd}/${mm})`;
+    return `${dd}/${mm}`;
 };
 
 interface ResolvedContributorInfo { debtorUserId: string; debtorFirstName: string; label: string; noticeKind: string; }
@@ -578,7 +578,8 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                     ...line,
                     fine,
                     dueShort: formatDueShort(c.due_date),
-                    breakdownLine: buildFineBreakdownLine(base, days, fineConfig, fine),
+                    fineDetail: describeFine(base, days, fineConfig),
+                    fineGrowsDaily: fineConfig.fineType === 'daily_simple' || fineConfig.fineType === 'step_cumulative',
                 };
                 // Arrastrada = el cargo vencido es de un período anterior al mes en curso.
                 if ((c.period || '') < currentMonthKey) fineCarried.push(fineLine);

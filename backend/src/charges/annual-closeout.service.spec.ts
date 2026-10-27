@@ -242,10 +242,10 @@ describe('AnnualCloseoutService preview', () => {
       paidAt: '2026-09-28T18:00:00Z',
       reference: 'EJEMPLO',
     });
-    expect(preview.message).toContain('*Cierre anual 2026*');
-    expect(preview.message).toContain('Préstamos recibidos: 1 por $100,00');
-    expect(preview.message).toContain('Multas pagadas: $6,50');
-    expect(preview.message).not.toContain('Transferencia realizada');
+    expect(preview.message).toContain('*SOMA · Cierre anual 2026*');
+    expect(preview.message).toContain('Préstamos que recibiste: 1, por $100.00 en total');
+    expect(preview.message).toContain('Multas pagadas: $6.50');
+    expect(preview.message).not.toContain('Te transferimos');
     expect(
       db.query.mock.calls.every(([sql]: [string]) =>
         /^SELECT\b/i.test(sql.trim()),

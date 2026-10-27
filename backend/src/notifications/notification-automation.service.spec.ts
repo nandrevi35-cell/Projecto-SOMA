@@ -76,7 +76,7 @@ describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
         expect(queue.enqueue).toHaveBeenCalledTimes(1);
         const [phone, message] = queue.enqueue.mock.calls[0];
         expect(phone).toBe('0984875455');
-        expect(message).toContain('Saldo pendiente total: $206.69*');
+        expect(message).toContain('todavía debes *$206.69*');
         expect(message).not.toContain('Capital 2/4');
     });
 

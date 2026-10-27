@@ -327,7 +327,7 @@ describe('ChargesService.processBatchPayment', () => {
 });
 
 describe('ChargesService.notifyReceiptStatus',()=>{
-    function setup(mode='own',onlyDependent=false,hasPhone=true) {
+    function setup(mode='own',onlyDependent=false,hasPhone=true,pendingCharges:any[]=[]) {
         const rows=onlyDependent?[{user_id:'child',amount:'20.5',fine_total:'0'}]:[{user_id:'sender',amount:'20.5',fine_total:'0'},{user_id:'child',amount:'20.5',fine_total:'2'}];
         const query=jest.fn(async(sql:string)=>{
             if(sql.includes('FROM whatsapp_receipt_intakes i')) return {rows:[{user_id:'sender',phone:'593999999999',first_name:'Ana',group_name:'Grupo 2026'}]};
@@ -335,7 +335,8 @@ describe('ChargesService.notifyReceiptStatus',()=>{
             if(sql.includes('FROM group_members gm')) return {rows:[{user_id:'sender',first_name:'Ana',second_name:'Vera',telefono:'0999999999'},
                 {user_id:'child',first_name:'Daniel',second_name:'Vera',family_head_id:'sender',notification_mode:mode,telefono:hasPhone?'0987654321':null}]};
             if(sql.includes('FROM vouchers')) return {rows:[{transaction_id:'bank-123'}]};
-            if(sql.includes('AS pending')) return {rows:[{pending:0}]};
+            if(sql.includes('SELECT * FROM charges WHERE group_id')) return {rows:pendingCharges};
+            if(sql.includes('SELECT modules_config FROM savings_groups')) return {rows:[{modules_config:{fees:{fineType:'fixed',fineAmount:2}}}]};
             if(sql.includes('INSERT INTO notification_logs')) return {rows:[{id:'log-1'}]};
             if(sql.includes('UPDATE whatsapp_receipt_intakes')) return {rows:[]};
             throw new Error(sql);
@@ -347,8 +348,16 @@ describe('ChargesService.notifyReceiptStatus',()=>{
         const {service,queue}=setup();await service.notifyReceiptStatus('intake','group','voucher');
         const own=queue.enqueue.mock.calls.find(row=>row[0]==='593999999999');
         expect(own[1]).toContain('bank-123');expect(own[1]).toContain('$41.00');
-        expect(own[1]).toContain('Vera - Daniel');expect(own[1]).toContain('multas: $2.00');
+        expect(own[1]).toContain('• Daniel Vera: $20.50');expect(own[1]).toContain('$2.00 fueron para multas');
+        expect(own[1]).toContain('Ana Vera y Daniel Vera quedan al día');
         expect(queue.enqueue).toHaveBeenCalledTimes(2);
+    });
+    it('el saldo informado incluye la multa que sigue vigente en un cargo vencido',async()=>{
+        const overdue={id:'c1',type:'fee',amount:'20',paid_amount:'0',fine_amount:'0',status:'pending',due_date:'2026-01-06T04:59:59Z',period:'2026-01'};
+        const {service,queue}=setup('own',false,true,[overdue]);await service.notifyReceiptStatus('intake','group','voucher');
+        const own=queue.enqueue.mock.calls.find(row=>row[0]==='593999999999');
+        expect(own[1]).toContain('queda por pagar hasta este mes: $22.00');
+        expect(own[1]).toContain('Incluye $2.00 de multas por atraso');
     });
     it('respects head_only and collapses the national/international phone into one delivery',async()=>{
         const {service,queue}=setup('head_only');await service.notifyReceiptStatus('intake','group','voucher');

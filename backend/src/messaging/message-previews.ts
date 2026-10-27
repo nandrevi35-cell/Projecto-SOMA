@@ -1,14 +1,23 @@
+import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from '../charges/annual-closeout-message';
+import type { CloseoutMember } from '../charges/annual-closeout-calculator';
 import { buildClosureReportMessage } from '../charges/closure-report';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
 import {
   buildConsolidatedMessage,
+  buildFamilyMessage,
   buildSuspendedDebtReminderMessage,
+  describeFine,
 } from '../notifications/message-builder';
+import { buildOperationalAlertText, buildStaleReceiptsText } from '../notifications/operational-monitor.service';
 import { buildPersonalReminderMessage } from '../notifications/personal-message-builder';
 import {
   buildAccessMessage,
   buildAdminReceiptAlertMessage,
+  buildReceiptConfirmationMessage,
+  buildReceiptDismissedMessage,
   buildReceiptMessage,
+  buildReceiptPendingReviewMessage,
+  buildReceiptTechnicalIssueMessage,
   buildVoucherReversalMessage,
 } from './message-catalog';
 
@@ -19,90 +28,186 @@ export interface MessagePreview {
   message: string;
 }
 
-/** Uses the same pure builders as real sends, with deliberately fictitious data. */
+const stepFine = { fineType: 'step_cumulative' as const, fineInitialPercentage: 12.5, fineDailyPercentageStep: 2.5 };
+
+/**
+ * Galería del panel ("catálogo de mensajes"). Usa los MISMOS constructores que los envíos
+ * reales, con datos ficticios; message-previews.spec.ts comprueba que cada mensaje que el
+ * sistema envía tenga su ejemplo aquí.
+ */
 export function getMessageCatalogPreviews(): MessagePreview[] {
   const firstName = 'Ana';
   const groupName = 'Grupo de ejemplo';
+  const closeoutMember: CloseoutMember = {
+    userId: 'ejemplo',
+    fullName: 'Pérez - Ana',
+    status: 'active',
+    feeRefund: 240,
+    interestRefund: 36.42,
+    agasajoRefund: 20,
+    loanCount: 1,
+    loanCapitalDisbursed: 200,
+    finesRegistered: 3.5,
+    finesPaid: 3.5,
+    interestBreakdown: {
+      calculationMode: 'standard',
+      feeContributions: 240,
+      agasajoContributions: 20,
+      feeInterest: 27,
+      agasajoInterest: 3,
+      attributedInterest: 30,
+      personalThreshold: 19.5,
+      ownInterest: 22,
+      reachesThreshold: true,
+      bonus: 0,
+      thresholdExtra: 6.42,
+      group: {
+        policy: { thresholdPercent: 65, bonusPercent: 10, suspensionRetentionPercent: 50 },
+        fund: 640, feeFund: 590, agasajoFund: 50, feeContributions: 5200, agasajoContributions: 480,
+        memberCount: 20, qualifierCount: 12, nonQualifierCount: 8, nonQualifierBase: 210,
+        nonQualifierAward: 150, thresholdPool: 60, suspendedCount: 0, suspensionPool: 0, suspensionRecipientCount: 12,
+      },
+    },
+  };
   return [
-    {
-      id: 'verification',
-      category: 'Acceso',
-      label: 'Número verificado',
-      message: buildAccessMessage('success', { firstName }),
-    },
-    {
-      id: 'already_verified',
-      category: 'Acceso',
-      label: 'Ya verificado',
-      message: buildAccessMessage('verified', { firstName }),
-    },
-    {
-      id: 'not_found',
-      category: 'Acceso',
-      label: 'Cuenta no encontrada',
-      message: buildAccessMessage('notfound', { firstName }),
-    },
-    {
-      id: 'approval',
-      category: 'Acceso',
-      label: 'Cuenta aprobada',
-      message: buildAccessMessage('approval', { firstName }),
-    },
-    {
-      id: 'recovery',
-      category: 'Acceso',
-      label: 'Recuperar acceso',
-      message: buildAccessMessage('recovery', { firstName, otp: '123456' }),
-    },
+    { id: 'verification', category: 'Acceso', label: 'Número verificado', message: buildAccessMessage('success', { firstName }) },
+    { id: 'already_verified', category: 'Acceso', label: 'Ya verificado', message: buildAccessMessage('verified', { firstName }) },
+    { id: 'not_found', category: 'Acceso', label: 'Cuenta no encontrada', message: buildAccessMessage('notfound', { firstName }) },
+    { id: 'approval', category: 'Acceso', label: 'Cuenta aprobada', message: buildAccessMessage('approval', { firstName }) },
+    { id: 'recovery', category: 'Acceso', label: 'Recuperar acceso', message: buildAccessMessage('recovery', { firstName, otp: '123456' }) },
     {
       id: 'receipt_full',
       category: 'Comprobantes',
-      label: 'Pago registrado',
-      message: buildReceiptMessage('receipt_registered_full', {
-        firstName,
-        groupName,
-        amount: 25,
+      label: 'Pago registrado (al día)',
+      message: buildReceiptConfirmationMessage({
+        firstName, groupName, reference: '0045821736', amount: 25, people: [{ name: 'Ana Pérez', amount: 25 }], pendingAmount: 0,
       }),
     },
     {
       id: 'receipt_partial',
       category: 'Comprobantes',
-      label: 'Pago parcial',
-      message: buildReceiptMessage('receipt_registered_partial', {
-        firstName,
-        groupName,
-        amount: 25,
-        pendingAmount: 10,
-        pendingFineAmount: 2,
+      label: 'Pago registrado (queda saldo)',
+      message: buildReceiptConfirmationMessage({
+        firstName, groupName, reference: '0045821736', amount: 23.5, fineAmount: 3.5,
+        people: [{ name: 'Ana Pérez', amount: 23.5 }], pendingAmount: 22, pendingFineAmount: 2,
       }),
     },
     {
-      id: 'receipt_unreadable',
+      id: 'receipt_family',
       category: 'Comprobantes',
-      label: 'Imagen ilegible',
-      message: buildReceiptMessage('receipt_processing_failed', {
-        firstName,
-        groupName,
+      label: 'Pago registrado (familia)',
+      message: buildReceiptConfirmationMessage({
+        firstName, groupName, reference: '0045821799', amount: 41.5, fineAmount: 1.5,
+        people: [{ name: 'Ana Pérez', amount: 20 }, { name: 'Sofía Pérez', amount: 21.5 }], pendingAmount: 0,
       }),
     },
     {
-      id: 'receipt_escalated',
+      id: 'receipt_review',
       category: 'Comprobantes',
-      label: 'Revisión administrativa',
-      message: buildReceiptMessage('receipt_escalated', {
-        firstName,
-        groupName,
-      }),
+      label: 'En revisión',
+      message: buildReceiptPendingReviewMessage({ amount: 25, reference: '0045821736' }),
     },
+    {
+      id: 'receipt_dismissed',
+      category: 'Comprobantes',
+      label: 'Revisado y no registrado',
+      message: buildReceiptDismissedMessage({ firstName, groupName, amount: 25, reason: 'No corresponde a este grupo' }),
+    },
+    { id: 'receipt_unreadable', category: 'Comprobantes', label: 'Imagen ilegible', message: buildReceiptMessage('receipt_processing_failed', { firstName, groupName }) },
+    { id: 'receipt_escalated', category: 'Comprobantes', label: 'Ilegible otra vez', message: buildReceiptMessage('receipt_escalated', { firstName, groupName }) },
+    { id: 'receipt_technical', category: 'Comprobantes', label: 'Problema técnico', message: buildReceiptTechnicalIssueMessage() },
     {
       id: 'voucher_reversed',
       category: 'Comprobantes',
-      label: 'Pago revertido',
-      message: buildVoucherReversalMessage({
+      label: 'Pago anulado',
+      message: buildVoucherReversalMessage({ firstName, groupName, amount: 25, reason: 'Comprobante duplicado' }),
+    },
+    {
+      id: 'debt',
+      category: 'Cobros',
+      label: 'Valores pendientes',
+      message: buildConsolidatedMessage({
         firstName,
         groupName,
-        amount: 25,
-        reason: 'Comprobante duplicado',
+        seed: 0,
+        variant: 0,
+        items: [
+          { concept: 'Cuota mensual', period: '2026-09', pending: 20, fine: 3.5, dueShort: '05/09', fineDetail: describeFine(20, 5, stepFine), fineGrowsDaily: true },
+          { concept: 'Cuota mensual', period: '2026-10', pending: 20, fine: 0, dueShort: '05/10' },
+          { concept: 'Cuota de préstamo', period: '2026-10', pending: 55, fine: 0, dueShort: '15/10' },
+        ],
+      }),
+    },
+    {
+      id: 'debt_family',
+      category: 'Cobros',
+      label: 'Valores pendientes (familia)',
+      message: buildFamilyMessage({
+        recipientFirstName: firstName,
+        groupName,
+        seed: 0,
+        variant: 0,
+        contributors: [
+          { label: 'Tu cuenta', items: [{ concept: 'Cuota mensual', period: '2026-10', pending: 20, fine: 0, dueShort: '05/10' }] },
+          { label: 'Sofía', items: [{ concept: 'Cuota mensual', period: '2026-10', pending: 20, fine: 0, dueShort: '05/10' }] },
+        ],
+      }),
+    },
+    {
+      id: 'suspended',
+      category: 'Cobros',
+      label: 'Socio suspendido',
+      message: buildSuspendedDebtReminderMessage({ firstName, totalPending: 120, monthlyMinimum: 40, monthName: 'octubre', seed: 0 }),
+    },
+    {
+      id: 'loan',
+      category: 'Préstamos',
+      label: 'Plan de préstamo',
+      message: buildLoanPlanMessage({
+        firstName,
+        amount: 100,
+        interestRate: 5,
+        termMonths: 2,
+        groupSlug: 'grupo-de-ejemplo',
+        installments: [
+          { period: '2026-10', capital: 50, interest: 5, dueDate: '2026-10-16T04:59:59.999Z' },
+          { period: '2026-11', capital: 50, interest: 5, dueDate: '2026-11-16T04:59:59.999Z' },
+        ],
+      }),
+    },
+    {
+      id: 'closure',
+      category: 'Cierre',
+      label: 'Cierre de cuenta',
+      message: buildClosureReportMessage({
+        firstName,
+        groupName,
+        now: new Date('2026-09-25T17:00:00Z'),
+        ahorroPropio: 0,
+        deletedFeesCount: 1,
+        deletedFeesTotal: 10,
+        waivedInterestTotal: 0,
+        consolidated: false,
+        paid: [],
+        pending: [],
+      }),
+    },
+    {
+      id: 'annual_closeout',
+      category: 'Cierre',
+      label: 'Cierre anual',
+      message: buildAnnualCloseoutMessage({
+        groupName, year: 2026, member: closeoutMember, groupMembers: [closeoutMember],
+        amount: 296.42, feeAmount: 240, interestAmount: 36.42, agasajoAmount: 20, paidTotal: 296.42,
+        paidAt: new Date('2026-12-20T17:00:00Z'), reference: 'TRX-0001',
+      }),
+    },
+    {
+      id: 'annual_correction',
+      category: 'Cierre',
+      label: 'Corrección del cierre anual',
+      message: buildAnnualCloseoutCorrectionMessage({
+        fullName: 'Pérez - Ana', groupName, year: 2026, amount: 296.42, reference: 'TRX-0001', reason: 'Monto equivocado',
       }),
     },
     {
@@ -116,64 +221,19 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
-      id: 'debt',
-      category: 'Cobros',
-      label: 'Valores pendientes',
-      message: buildConsolidatedMessage({
-        firstName,
-        groupName,
-        seed: 0,
-        variant: 0,
-        items: [
-          { concept: 'Aporte', period: '2026-09', pending: 20, fine: 2 },
-          { concept: 'Préstamo', period: '2026-09', pending: 15, fine: 0 },
-        ],
-      }),
+      id: 'admin_operational',
+      category: 'Administración',
+      label: 'Atención operativa',
+      message: buildOperationalAlertText([{ kind: 'comprobante' }, { kind: 'mensaje' }]),
     },
     {
-      id: 'suspended',
-      category: 'Cobros',
-      label: 'Regularización',
-      message: buildSuspendedDebtReminderMessage({
-        firstName,
-        totalPending: 120,
-        monthlyMinimum: 30,
-        monthName: 'septiembre',
-        seed: 0,
-      }),
-    },
-    {
-      id: 'loan',
-      category: 'Préstamos',
-      label: 'Plan de préstamo',
-      message: buildLoanPlanMessage({
-        firstName,
-        amount: 100,
-        interestRate: 5,
-        termMonths: 2,
-        groupSlug: 'grupo-de-ejemplo',
-        installments: [
-          { period: '2026-10', capital: 50, interest: 5 },
-          { period: '2026-11', capital: 50, interest: 5 },
-        ],
-      }),
-    },
-    {
-      id: 'closure',
-      category: 'Cierre',
-      label: 'Cierre de cuenta',
-      message: buildClosureReportMessage({
-        firstName,
-        groupName,
-        now: new Date(2026, 8, 25),
-        ahorroPropio: 0,
-        deletedFeesCount: 1,
-        deletedFeesTotal: 10,
-        waivedInterestTotal: 0,
-        consolidated: false,
-        paid: [],
-        pending: [],
-      }),
+      id: 'admin_stale_receipts',
+      category: 'Administración',
+      label: 'Comprobantes sin resolver',
+      message: buildStaleReceiptsText([
+        { id: 'a', received_at: '2026-09-01T15:00:00Z', amount: '125.00' },
+        { id: 'b', received_at: '2026-09-17T15:00:00Z', amount: '49.58' },
+      ]),
     },
     {
       id: 'personal',
@@ -182,16 +242,8 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       message: buildPersonalReminderMessage({
         ownerName: firstName,
         monthly: true,
-        receivables: [
-          {
-            borrowerName: 'Luis',
-            description: 'Préstamo personal',
-            amount: 50,
-          },
-        ],
-        payables: [
-          { description: 'Arriendo', amount: 30, dueDate: '30/09/2026' },
-        ],
+        receivables: [{ borrowerName: 'Luis', description: 'Préstamo personal', amount: 50 }],
+        payables: [{ description: 'Arriendo', amount: 30, dueDate: '30/09/2026' }],
       }),
     },
   ];

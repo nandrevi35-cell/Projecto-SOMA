@@ -154,7 +154,7 @@ describe('AutoApplyService.tryApply', () => {
         const service = new AutoApplyService(db, makeAllocation(), charges, makeGroups(['593988888888']), queue);
         expect(await service.requestReview(baseInput(), 'reversed_direction')).toEqual({ applied: false, reason: 'reversed_direction' });
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
-        expect(queue.enqueue).toHaveBeenCalledWith('593999999999', expect.stringContaining('dirección de la transferencia'), expect.any(Function), expect.objectContaining({ logIds: ['log-1'] }));
+        expect(queue.enqueue).toHaveBeenCalledWith('593999999999', expect.stringContaining('transferencia enviada por el grupo'), expect.any(Function), expect.objectContaining({ logIds: ['log-1'] }));
         expect(queue.enqueue).toHaveBeenCalledWith('593988888888', expect.stringContaining('cuenta receptora del grupo'), expect.any(Function), expect.objectContaining({ logIds: ['log-dup'] }));
         expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (receipt_key)'), expect.arrayContaining(['review:intake-1']));
     });

@@ -1,4 +1,4 @@
-import { buildConsolidatedMessage, buildFamilyMessage, buildSuspendedDebtReminderMessage, DebtLine } from './message-builder';
+import { buildConsolidatedMessage, buildFamilyMessage, buildSuspendedDebtReminderMessage, DebtLine, describeFine } from './message-builder';
 
 // message-builder arma el texto de TODAS las notificaciones de recordatorio (día 1 /
 // día 15 / multas). No se testea el phrase-pool exacto (cambia), sino la estructura y
@@ -15,7 +15,7 @@ describe('buildConsolidatedMessage', () => {
         const msg = buildConsolidatedMessage({ firstName: 'Juan', items, seed: 1, variant: 0 });
         expect(msg).toContain('Juan');
         expect(msg).toContain('• Aporte');
-        expect(msg).toContain('$40.00 + $2.00 multa'); // 20+20 base, 2 de multa
+        expect(msg).toContain('$40.00 + $2.00 de multa'); // 20+20 base, 2 de multa
         expect(msg).toContain('• Préstamo');
         expect(msg).toContain('$50.00');
     });
@@ -27,14 +27,26 @@ describe('buildConsolidatedMessage', () => {
 
     it('incluye el aviso de multa cuando hay mora', () => {
         const msg = buildConsolidatedMessage({ firstName: 'Juan', items, seed: 1, variant: 0 });
-        expect(msg).toContain('🚨');
-        expect(msg.toLowerCase()).toContain('multa');
+        expect(msg).toContain('⚠️ El total incluye multas por pagar después de la fecha límite.');
+        expect(msg).not.toContain('suben cada día'); // la multa de estos ítems no es diaria
     });
 
-    it('sin multa: no incluye la línea 🚨', () => {
+    it('explica cada multa en palabras y avisa si sube cada día', () => {
+        const msg = buildConsolidatedMessage({ firstName: 'Juan', seed: 1, variant: 0, items: [
+            { concept: 'Cuota mensual', pending: 140, fine: 28, period: '2026-10', dueShort: '15/10',
+                fineDetail: describeFine(140, 5, { fineType: 'step_cumulative', fineInitialPercentage: 12.5, fineDailyPercentageStep: 2.5 }),
+                fineGrowsDaily: true },
+        ] });
+        expect(msg).toContain('   Fecha límite: 15/10');
+        expect(msg).toContain('   Multa de Oct: $28.00 (5 días de atraso: 12.5 % de $140.00 al pasar la fecha límite, más 2.5 % por cada día siguiente)');
+        expect(msg).toContain('Esas multas suben cada día hasta que pagues.');
+        expect(msg).not.toContain('venc.');
+    });
+
+    it('sin multa: no incluye la línea de aviso', () => {
         const clean: DebtLine[] = [{ concept: 'Aporte', pending: 10, fine: 0, period: '2026-06' }];
         const msg = buildConsolidatedMessage({ firstName: 'Ana', items: clean, seed: 3, variant: 0 });
-        expect(msg).not.toContain('🚨');
+        expect(msg).not.toContain('⚠️');
         expect(msg).toContain('Total pendiente: $10.00*');
     });
 
@@ -77,19 +89,20 @@ describe('buildSuspendedDebtReminderMessage', () => {
     it('comunica el mínimo exigido del mes y el saldo real, sin cuotas originales', () => {
         const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', ...args, seed: 1 });
         expect(msg).toContain('Arleth');
-        expect(msg).toContain('Para septiembre, el pago mínimo de regularización es *$51.67*.');
-        expect(msg).toContain('Saldo pendiente total: $206.69*');
+        expect(msg).toContain('este mes (septiembre) paga al menos *$51.67*');
+        expect(msg).toContain('todavía debes *$206.69*');
+        expect(msg).not.toContain('regularización');
         expect(msg).not.toContain('Capital 2/4');
     });
 
     it('aclara que el saldo no genera multas ni intereses por mora', () => {
         const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', ...args, seed: 1 });
-        expect(msg.toLowerCase()).toContain('no genera multas ni intereses por mora');
+        expect(msg).toContain('Esta deuda no genera multas ni intereses.');
     });
 
     it('nunca menciona multas cobradas ni política de recargos (a diferencia del recordatorio normal)', () => {
         const msg = buildSuspendedDebtReminderMessage({ firstName: 'Arleth', ...args, seed: 1 });
-        expect(msg).not.toContain('🚨');
+        expect(msg).not.toContain('⚠️');
         expect(msg.toLowerCase()).not.toContain('recargo');
     });
 

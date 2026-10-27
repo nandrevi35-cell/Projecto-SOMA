@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { createHash } from 'crypto';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from './notification-queue.service';
+import { ecDate, money } from '../messaging/message-catalog';
 
 // Un comprobante procesado pero sin resolver (sin voucher y sin descartar) más viejo que
 // esto ya no es "en curso": el admin lo olvidó en Revisar Pagos.
@@ -40,11 +41,30 @@ export function buildStaleReceiptsText(rows: StaleReceipt[]): string {
   const lines = [
     '*SOMA · Comprobantes sin resolver*',
     `Hay ${rows.length} comprobante${rows.length === 1 ? '' : 's'} de WhatsApp procesado${rows.length === 1 ? '' : 's'} hace más de ${STALE_RECEIPT_DAYS} días que nadie registró ni descartó.`,
-    `El más antiguo es del ${ecuadorDay(oldest)}.`,
+    `El más antiguo es del ${ecDate(oldest)}.`,
   ];
-  if (amounts.length) lines.push(`Montos leídos: $${total.toFixed(2)} en total.`);
+  if (amounts.length) lines.push(`Montos leídos: ${money(total)} en total.`);
   lines.push('Revísalos en *Revisar Pagos*: regístralos si son pagos reales o descártalos si no.');
   return lines.join('\n');
+}
+
+// Conteos por tipo en vez de una lista de UUIDs: desde el celular un identificador
+// interno no le dice nada al admin.
+export function buildOperationalAlertText(rows: Array<{ kind: string }>): string {
+  const count = (kind: string) => rows.filter((r) => r.kind === kind).length;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const lines = [
+    count('comprobante') && `• ${plural(count('comprobante'), 'comprobante lleva', 'comprobantes llevan')} más de 10 minutos sin procesarse`,
+    count('confirmación') && `• ${plural(count('confirmación'), 'confirmación de pago no se pudo', 'confirmaciones de pago no se pudieron')} enviar al socio`,
+    count('mensaje') && `• ${plural(count('mensaje'), 'mensaje de WhatsApp no se pudo', 'mensajes de WhatsApp no se pudieron')} entregar después de 5 intentos`,
+    count('programación') && '• Los avisos automáticos de hoy no se enviaron (falló o quedó en simulación)',
+  ].filter(Boolean);
+  return [
+    '*SOMA · Atención operativa*',
+    'Hay pendientes que necesitan revisión:',
+    lines.join('\n'),
+    'Revísalos en el panel (Revisar Pagos y Notificaciones) antes de volver a registrar pagos o reenviar mensajes.',
+  ].join('\n\n');
 }
 
 @Injectable()
@@ -66,10 +86,7 @@ export class OperationalMonitorService {
           WHERE run_day=(NOW() AT TIME ZONE 'America/Guayaquil')::date AND state IN ('failed','simulated')
         ORDER BY kind,id LIMIT 50`);
       if (!result.rows.length) return;
-      const summary = (result.rows as Array<{ kind: string; id: string }>)
-        .map((row) => `${row.kind}: ${row.id}`)
-        .join('\n');
-      const text = `*SOMA · Atención operativa*\nHay comprobantes o avisos pendientes de resolver.\n${summary}\nRevisa la bandeja antes de volver a registrar pagos o enviar mensajes.`;
+      const text = buildOperationalAlertText(result.rows as Array<{ kind: string; id: string }>);
       await this.alertAdmin(text, `monitor:${ecuadorDay(new Date())}`, result.rows);
     } catch (cause) {
       this.logger.error('No se pudo supervisar comprobantes y avisos', cause);

@@ -79,18 +79,16 @@ describe('closeout interest explanation', () => {
         thresholdPool: 70,
       },
     });
+    expect(message).toContain('Por lo que ahorraste te tocaban $100.00.');
     expect(message).toContain(
-      'Interés inicial por tus aportes: $100,00 (cuotas $100,00)',
+      'tus propios préstamos debían generar al menos $65.00 de interés (el 65 % de $100.00). Generaron $65.00, así que cumpliste',
     );
     expect(message).toContain(
-      'Regla del 65 %: tus préstamos generaron $65,00; tu mínimo era $65,00 (65 % de $100,00)',
+      '+$70.00 extra: lo que no recibieron los socios que no llegaron a ese mínimo se repartió entre quienes sí llegaron.',
     );
-    expect(message).toContain(
-      '+$70,00 por redistribución del interés no asignado a quienes no alcanzaron el mínimo',
-    );
-    expect(message).toContain('Interés final a tu favor: $170,00');
-    expect(message).not.toContain('$30,00');
-    expect(message).not.toContain('$999,00');
+    expect(message).toContain('Total de interés para ti: $170.00');
+    expect(message).not.toContain('$30.00');
+    expect(message).not.toContain('$999.00');
     expect(message).not.toMatch(/suspensión|multas|transferencia/i);
   });
 
@@ -101,14 +99,13 @@ describe('closeout interest explanation', () => {
       'b',
     );
     expect(message).toContain(
-      'Regla del 65 %: tus préstamos generaron $20,00; tu mínimo era $65,00 (65 % de $100,00)',
+      'debían generar al menos $65.00 de interés (el 65 % de $100.00). Generaron $20.00, menos de lo necesario.',
     );
     expect(message).toContain(
-      'Base por tus préstamos: $20,00\n• +$10,00 de bonificación',
+      'recibes el interés que generaron tus préstamos ($20.00) más una bonificación de $10.00 (el 10 % de lo que en promedio le toca a cada socio).',
     );
-    expect(message).toContain('Interés final a tu favor: $30,00');
-    expect(message).not.toContain('por redistribución del interés no asignado');
-    expect(message).not.toContain('$70,00 se repartieron');
+    expect(message).toContain('Total de interés para ti: $30.00');
+    expect(message).not.toContain('extra: lo que no recibieron');
   });
 
   it('separates the threshold pool from suspension redistribution and reconciles every cent', () => {
@@ -121,9 +118,9 @@ describe('closeout interest explanation', () => {
     const a = details.get('a')!;
     expect(a.group.thresholdPool).toBe(70);
     expect(a.group.suspensionPool).toBe(67.5);
-    expect(message).toContain('Interés final a tu favor: $202,51');
-    expect(message).toContain('+$35,00 por redistribución');
-    expect(message).toContain('+$67,50 del interés retenido a suspendidos');
+    expect(message).toContain('Total de interés para ti: $202.51');
+    expect(message).toContain('+$35.00 extra: lo que no recibieron');
+    expect(message).toContain('+$67.50 extra: parte del interés retenido a socios suspendidos');
     for (const m of scenario.distribution) {
       const d = details.get(m.userId)!;
       const base = d.reachesThreshold
@@ -141,9 +138,9 @@ describe('closeout interest explanation', () => {
       ),
     ).toBe(30001);
     const suspended = example(participants, 300.01, 'b').message;
-    expect(suspended).toContain('−$67,50 por retención de suspensión');
-    expect(suspended).toContain('+$35,00 por redistribución');
-    expect(suspended).toContain('Interés final a tu favor: $67,50');
+    expect(suspended).toContain('−$67.50: como tu cuenta está suspendida, se retiene el 50 % de tu interés.');
+    expect(suspended).toContain('+$35.00 extra: lo que no recibieron');
+    expect(suspended).toContain('Total de interés para ti: $67.50');
   });
 
   it('does not claim redistribution when nobody qualifies', () => {
@@ -152,9 +149,9 @@ describe('closeout interest explanation', () => {
       200,
     );
     expect(details.get('a')!.group.thresholdPool).toBe(0);
-    expect(message).toContain('Ningún socio alcanzó el mínimo del 65 %');
-    expect(message).toContain('Interés final a tu favor: $100,00');
-    expect(message).not.toContain('por redistribución del interés no asignado');
+    expect(message).toContain('Este año ningún socio llegó al mínimo del 65 %');
+    expect(message).toContain('Total de interés para ti: $100.00');
+    expect(message).not.toContain('extra: lo que no recibieron');
   });
 
   it('explains proportional fallback when proposed bonuses would reduce qualifying shares', () => {
@@ -163,10 +160,10 @@ describe('closeout interest explanation', () => {
       100,
     );
     expect(message).toContain(
-      'El fondo no alcanzaba para pagar las bonificaciones',
+      'el fondo no alcanzaba para las bonificaciones',
     );
-    expect(message).not.toContain('por redistribución del interés no asignado');
-    expect(message).toContain('Interés final a tu favor: $99,01');
+    expect(message).not.toContain('extra: lo que no recibieron');
+    expect(message).toContain('Total de interés para ti: $99.01');
   });
 
   it('retains the historical agasajo contribution even when agasajo will not be returned', () => {
@@ -183,9 +180,7 @@ describe('closeout interest explanation', () => {
       attributedInterest: 60,
       personalThreshold: 39,
     });
-    expect(message).toContain(
-      'Interés inicial por tus aportes: $60,00 (cuotas $30,00 + agasajo $30,00)',
-    );
+    expect(message).toContain('Por lo que ahorraste te tocaban $60.00.');
   });
 
   it('does not invent a 65% failure for a member without attributed interest', () => {
@@ -193,8 +188,8 @@ describe('closeout interest explanation', () => {
       [{ ...participant('a', 30), feeContributions: 0 }],
       30,
     );
-    expect(message).not.toContain('Tu cumplimiento');
-    expect(message).not.toContain('No alcanzaste');
+    expect(message).not.toContain('De dónde salen');
+    expect(message).not.toContain('menos de lo necesario');
   });
 });
 
@@ -242,25 +237,25 @@ describe('readable suspended member summary', () => {
       reference: 'EJEMPLO',
       isDraft: true,
     });
-    expect(message).toContain('*Tu devolución total: $19,58*');
-    expect(message).toContain('Cuotas de ahorro a devolver: $0,00');
-    expect(message).toContain('*Deuda pendiente con el grupo: $676,38*');
-    expect(message).toContain('no se descuenta automáticamente');
-    expect(message).toContain('mínimo era $16,22 (65 % de $24,95)');
-    expect(message).toContain('+$14,21 por redistribución');
-    expect(message).toContain('−$19,58 por retención de suspensión');
-    expect(message).toContain('*Interés final a tu favor: $19,58*');
-    expect(message.indexOf('Tu devolución total')).toBeLessThan(
-      message.indexOf('Deuda pendiente'),
+    expect(message).toContain('*Te corresponden $19.58 en total:*');
+    expect(message).toContain('Tus cuotas mensuales ahorradas: $0.00');
+    expect(message).toContain('*Además, debes al grupo $676.38.*');
+    expect(message).toContain('no se descontó de lo que te corresponde');
+    expect(message).toContain('al menos $16.22 de interés (el 65 % de $24.95)');
+    expect(message).toContain('+$14.21 extra');
+    expect(message).toContain('−$19.58: como tu cuenta está suspendida');
+    expect(message).toContain('*Total de interés para ti: $19.58*');
+    expect(message.indexOf('Te corresponden')).toBeLessThan(
+      message.indexOf('debes al grupo'),
     );
-    expect(message.indexOf('Deuda pendiente')).toBeLessThan(
-      message.indexOf('Cómo se obtuvo'),
+    expect(message.indexOf('debes al grupo')).toBeLessThan(
+      message.indexOf('De dónde salen'),
     );
-    expect(message.indexOf('Cómo se obtuvo')).toBeLessThan(
-      message.indexOf('Resumen del grupo'),
+    expect(message.indexOf('De dónde salen')).toBeLessThan(
+      message.indexOf('El grupo este año'),
     );
     expect(message.split(/\s+/).length).toBeLessThan(230);
-    expect(message).not.toMatch(/Transferencia realizada|\$656,80/);
+    expect(message).not.toMatch(/Te transferimos|\$656\.80/);
   });
 });
 
@@ -281,9 +276,9 @@ describe('saved policy in closeout messages', () => {
       bonusPercent: 5,
       suspensionRetentionPercent: 25,
     });
-    expect(message).toContain('Regla del 80 %');
-    expect(message).toContain('5 % del promedio del fondo');
-    expect(message).toContain('25 % del interés antes de la retención');
+    expect(message).toContain('(el 80 % de');
+    expect(message).toContain('el 5 % de lo que en promedio le toca a cada socio');
+    expect(message).toContain('se retiene el 25 % de tu interés');
     expect(message).not.toContain('65 %');
     expect(message).not.toContain('50 %');
   });

@@ -143,33 +143,3 @@ export const calculateFineFromDays = (baseAmount: number, daysOverdue: number, c
     }
 };
 
-/** Línea explicando de dónde sale el monto de la multa (mismo desglose que ve el admin). */
-export const buildFineBreakdownLine = (base: number, days: number, config: FineConfig, fine: number): string => {
-    const fineType = config.fineType || 'none';
-    switch (fineType) {
-        case 'fixed':
-            return `   ↳ Multa fija: $${(parseFloat(String(config.fineAmount)) || 0).toFixed(2)}`;
-        case 'percentage_fixed': {
-            const pct = parseFloat(String(config.finePercentage)) || 0;
-            return `   ↳ Multa: $${base.toFixed(2)} × ${pct}% = $${fine.toFixed(2)}`;
-        }
-        case 'daily_simple': {
-            const dailyPct = parseFloat(String(config.fineDailyPercentage)) || 0;
-            return `   ↳ Multa: $${base.toFixed(2)} × ${dailyPct}%/día × ${days} días = $${fine.toFixed(2)}`;
-        }
-        case 'step_cumulative': {
-            const initialPct = parseFloat(String(config.fineInitialPercentage)) || 0;
-            const dailyPct = parseFloat(String(config.fineDailyPercentageStep)) || 0;
-            const extraDays = Math.max(0, days - 1);
-            const initialAmt = base * initialPct / 100;
-            const dailyRate = base * dailyPct / 100;
-            // El acumulado por atraso se calcula como (fine - initialAmt) en vez de
-            // dailyRate*extraDays: así los montos mostrados SIEMPRE suman exacto al total,
-            // sin el desfase de redondeo que da multiplicar la tasa diaria ya redondeada.
-            const accruedAmt = fine - initialAmt;
-            return `   ↳ Multa: $${initialAmt.toFixed(2)} inicial (${initialPct}%) + $${accruedAmt.toFixed(2)} por atraso (${dailyPct}%/día × ${extraDays} días, ≈ $${dailyRate.toFixed(2)}/día) = $${fine.toFixed(2)}`;
-        }
-        default:
-            return '';
-    }
-};

@@ -14,7 +14,7 @@ import { HumanizationService } from '../humanization/humanization.service';
 import { AutoApplyService } from './auto-apply.service';
 import { GroupsService } from '../groups/groups.service';
 import { ecuadorPeriodKey } from '../notifications/fine-utils';
-import { buildAdminReceiptAlertMessage } from '../messaging/message-catalog';
+import { buildAdminReceiptAlertMessage, buildReceiptTechnicalIssueMessage, ecDate, safeInline, title } from '../messaging/message-catalog';
 import { diagnoseReceipt, ReceiptDiagnosis } from './receipt-diagnosis';
 import { looksLikeOwnDestination } from './payment-direction';
 import { resolveOwnTypeHint } from './single-user-intent';
@@ -129,8 +129,10 @@ export class ShadowModeService implements OnApplicationBootstrap {
     }
 
     private async notifySystemFailure(intakeId: string): Promise<void> {
-        const result = await this.db.query(`SELECT i.phone, d.matched_user_id, d.matched_group_id, d.parsed_bank_name, d.parsed_transaction_id
+        const result = await this.db.query(`SELECT i.phone, i.received_at, d.matched_user_id, d.matched_group_id, d.parsed_bank_name, d.parsed_transaction_id,
+                TRIM(CONCAT_WS(' ', u.first_name, u.second_name)) AS member_name
             FROM whatsapp_receipt_intakes i LEFT JOIN shadow_voucher_decisions d ON d.intake_id=i.id
+            LEFT JOIN users u ON u.id = d.matched_user_id
             WHERE i.id=$1 AND i.voucher_id IS NULL`, [intakeId]);
         const row = result.rows[0];
         if (!row) return;
@@ -142,9 +144,13 @@ export class ShadowModeService implements OnApplicationBootstrap {
             ? `${row.matched_group_id}:${row.matched_user_id}:${row.parsed_bank_name || ''}:${row.parsed_transaction_id}`
             : intakeId;
         for (const destination of destinations) {
+            // Sin identificadores internos: desde el celular el admin necesita saber de
+            // quién es, no un UUID.
             const message = destination.admin
-                ? `SOMA: un comprobante no pudo procesarse. Caso ${intakeId}. Revisar la bandeja de comprobantes; no registrar de nuevo un pago ya aplicado.`
-                : 'Recibimos tu comprobante. SOMA tuvo un problema técnico al validarlo y tu pago sigue en revisión. No necesitas volver a transferir. Te avisaremos cuando quede registrado.';
+                ? [title('Comprobante con error técnico'),
+                    `De: ${safeInline(row.member_name as string | null, `número ${String(row.phone)}`)}${row.received_at ? ` · recibido el ${ecDate(row.received_at as Date)}` : ''}`,
+                    'SOMA no pudo terminar de procesarlo. Ábrelo en Revisar Pagos y reintenta; no registres de nuevo un pago que ya esté aplicado.'].join('\n\n')
+                : buildReceiptTechnicalIssueMessage();
             const inserted = await this.db.query(`INSERT INTO notification_logs (group_id,user_id,phone,category,subtype,message,status,receipt_key)
                 VALUES ($1,$2,$3,'receipt_status','processing_failure',$4,'queued',$5)
                 ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
@@ -333,7 +339,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             // así que hay a quién avisarle). Si un número no matchea a nadie o es
             // ambiguo, deliberadamente no se notifica nada -- no hay una identidad
             // clara y evita filtrarle información de la app a un número desconocido.
-            await this.notifyProcessingFailure(intake.phone, matches[0].userId, matches[0].groupId);
+            await this.notifyProcessingFailure(intake.phone, matches[0].userId, matches[0].groupId, intake.id);
         }
 
         if (!shadowDecisionSaved) {
@@ -482,7 +488,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
     // countConsecutiveFailures solo vea el historial previo -- así la 1ra falla manda
     // "reenviá" y recién la 2da (o más) consecutiva escala a un administrador. Nunca
     // lanza: un problema notificando no debe afectar el resto del pipeline.
-    private async notifyProcessingFailure(phone: string, userId: string, groupId: string): Promise<void> {
+    private async notifyProcessingFailure(phone: string, userId: string, groupId: string, intakeId?: string): Promise<void> {
         try {
             const userRes = await this.db.query('SELECT first_name, second_name FROM users WHERE id = $1', [userId]);
             const firstName = userRes.rows[0]?.first_name || 'Usuario';
@@ -497,10 +503,16 @@ export class ShadowModeService implements OnApplicationBootstrap {
             const currentPeriodKey = ecuadorPeriodKey();
 
             const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status, subtype, period)
-                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', $6, $7) RETURNING id`,
-                [groupId, userId, phone, firstName, text, subtype, currentPeriodKey],
+                `INSERT INTO notification_logs (group_id, user_id, phone, member_name, category, message, status, subtype, period, receipt_key)
+                 VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', $6, $7, $8)
+                 ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+                // La escalación promete "te escribiremos con el resultado": la clave por
+                // comprobante permite cumplirlo si la administración lo descarta
+                // (ReceiptReviewService.dismissIntake).
+                [groupId, userId, phone, firstName, text, subtype, currentPeriodKey,
+                    isEscalation && intakeId ? `escalated:${intakeId}` : null],
             );
+            if (!logRes.rows.length) return;
             const logId = logRes.rows[0].id;
 
             this.notificationQueue.enqueue(phone, text, async (success, error) => {

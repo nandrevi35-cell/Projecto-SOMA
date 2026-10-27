@@ -44,14 +44,14 @@ describe('annual closeout member message', () => {
       isDraft: true,
     });
     expect(message).toContain('Hola, Ana.');
-    expect(message).toContain('*Cierre anual 2026*');
-    expect(message).toContain('interés a repartir $20,00');
-    expect(message).toContain('*Tu devolución total: $84,50*');
-    expect(message).toContain('Vista previa: saldos sujetos a aprobación.');
+    expect(message).toContain('*SOMA · Cierre anual 2026*');
+    expect(message).toContain('se reparten $20.00 de intereses');
+    expect(message).toContain('*Te corresponden $84.50 en total:*');
+    expect(message).toContain('Vista previa: los montos pueden cambiar hasta que el cierre se apruebe.');
     expect(message).not.toMatch(
       /ejemplo|transferencia|comprobante|referencia/i,
     );
-    expect(message).not.toMatch(/multa|agasajo|tus préstamos|\$0,00/i);
+    expect(message).not.toMatch(/multa|agasajo|tus préstamos|\$0\.00/i);
   });
 
   it('shows actual member activity and the components of a partial transfer', () => {
@@ -68,17 +68,14 @@ describe('annual closeout member message', () => {
       paidAt: new Date('2026-12-20T18:00:00Z'),
       reference: 'TR-1',
     });
-    expect(message).toContain('cuotas a devolver $200,00');
-    expect(message).toContain('Préstamos otorgados: 1 por $100,00');
-    expect(message).toContain('Préstamos recibidos: 1 por $100,00');
-    expect(message).toContain('Multas pagadas: $6,50');
-    expect(message).toContain('*Tu devolución total: $145,50*');
-    expect(message).toContain('*Transferencia realizada: $50,00*');
-    expect(message).toContain('Incluye: cuotas $50,00');
-    expect(message).toContain('Pendiente por entregar: $95,50');
-    expect(message).toContain('Referencia: TR-1');
-    expect(message).toContain('Comprobante adjunto.');
-    expect(message).not.toContain('interés $0,00');
+    expect(message).toContain('se devuelven $200.00 de cuotas');
+    expect(message).toContain('Se dio 1 préstamo por $100.00.');
+    expect(message).toContain('Préstamos que recibiste: 1, por $100.00 en total');
+    expect(message).toContain('Multas pagadas: $6.50');
+    expect(message).toContain('*Te corresponden $145.50 en total:*');
+    expect(message).toContain('*Te transferimos $50.00* el 20/12/2026 (referencia TR-1). Comprobante adjunto.');
+    expect(message).toContain('Hasta hoy recibiste $50.00; *falta entregarte $95.50*.');
+    expect(message).not.toContain('intereses $0.00');
   });
 
   it('omits the remaining balance once the full amount has been delivered', () => {
@@ -95,9 +92,10 @@ describe('annual closeout member message', () => {
       paidAt: new Date('2026-12-20T18:00:00Z'),
       reference: 'TR-2',
     });
-    expect(message).toContain('*Transferencia realizada: $84,50*');
-    expect(message).not.toContain('Pendiente por entregar');
-    expect(message).not.toContain('Total entregado hasta hoy');
+    expect(message).toContain('*Te transferimos $84.50*');
+    expect(message).toContain('Incluye: cuotas $80.00 · intereses $4.50.');
+    expect(message).toContain('Con esto recibiste todo lo que te corresponde.');
+    expect(message).not.toContain('falta entregarte');
   });
 
   it('describes unpaid and partially paid fines without reporting zero payments', () => {
@@ -118,15 +116,15 @@ describe('annual closeout member message', () => {
       ...base,
       member: { ...ana, finesRegistered: 5, finesPaid: 0 },
     });
-    expect(unpaid).toContain('Multas pendientes: $5,00');
-    expect(unpaid).not.toContain('pagadas: $0,00');
+    expect(unpaid).toContain('Multas sin pagar: $5.00');
+    expect(unpaid).not.toContain('pagadas: $0.00');
 
     const partial = buildAnnualCloseoutMessage({
       ...base,
       member: { ...ana, finesRegistered: 5, finesPaid: 2 },
     });
     expect(partial).toContain(
-      'Multas pagadas: $2,00\nMultas pendientes: $3,00',
+      'Multas pagadas: $2.00\nMultas sin pagar: $3.00',
     );
   });
 
@@ -145,6 +143,6 @@ describe('annual closeout member message', () => {
       reference: 'EJEMPLO',
       isDraft: true,
     });
-    expect(message).toContain('cuotas a devolver $4.140,00');
+    expect(message).toContain('se devuelven $4,140.00 de cuotas');
   });
 });

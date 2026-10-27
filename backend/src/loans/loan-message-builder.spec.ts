@@ -26,15 +26,16 @@ describe('buildLoanPlanMessage', () => {
         expect(msg).toContain('5% mensual');
         expect(msg).toContain('$30.00/mes');
         expect(msg).toContain('Cuota mensual: $180.00');
-        expect(msg).toContain('Capital $150.00 + Interés $30.00');
+        expect(msg).toContain('$150.00 de lo prestado + $30.00 de interés');
         expect(msg).toContain('Total de intereses: $120.00');
         expect(msg).toContain('Total a pagar: $720.00');
     });
 
     it('lista cada cuota con su mes y fecha de vencimiento (día 15)', () => {
         const msg = buildLoanPlanMessage(base);
-        expect(msg).toContain('1. Ago 2026 — vence 15/08 — $180.00');
-        expect(msg).toContain('4. Nov 2026 — vence 15/11 — $180.00');
+        expect(msg).toContain('1. Ago 2026 — vence el 15/08/2026 — $180.00');
+        expect(msg).toContain('4. Nov 2026 — vence el 15/11/2026 — $180.00');
+        expect(msg).toContain('Cada cuota vence el día 15 del mes.');
         expect(msg).toContain('desde Ago 2026 hasta Nov 2026');
     });
 
@@ -64,7 +65,7 @@ describe('buildLoanPlanMessage', () => {
             ],
         });
         expect(msg).toContain('Cuota mensual: $38.33 (la última, $38.34, ajusta los centavos)');
-        expect(msg).toContain('Capital $33.33 + Interés $5.00');
+        expect(msg).toContain('$33.33 de lo prestado + $5.00 de interés');
         expect(msg).not.toContain('variable');
         // El total es exactamente lo prestado más el interés: 100 + 15.
         expect(msg).toContain('Total a pagar: $115.00');
@@ -78,8 +79,8 @@ describe('buildLoanPlanMessage', () => {
             amount: 300,
         });
         expect(msg).toContain('Plazo: 1 mes (pago único)');
-        expect(msg).toContain('A pagar: $315.00 (capital $300.00 + interés $15.00)');
-        expect(msg).toContain('Fecha límite: 15/08/2026 (Ago 2026)');
+        expect(msg).toContain('A pagar: $315.00 ($300.00 de lo prestado + $15.00 de interés)');
+        expect(msg).toContain('Fecha límite: 15/08/2026');
         // No debe repetir el mismo número en calendario / resumen mensual.
         expect(msg).not.toContain('Calendario de cuotas');
         expect(msg).not.toContain('Cuota mensual');
@@ -103,5 +104,16 @@ describe('buildLoanPlanMessage', () => {
         expect(msg).toContain('https://bancasoma.online/groups/ahorro-2026');
         expect(msg).not.toContain('6. Jun');
         expect(msg).toContain('Total a pagar: $660.00');
+    });
+
+    it('usa el día de pago real del grupo, no un 15 fijo', () => {
+        // Fin del día 10 en Ecuador = día 11 a las 04:59 UTC.
+        const msg = buildLoanPlanMessage({
+            ...base,
+            installments: uniformInstallments.map((r) => ({ ...r, dueDate: `${r.period}-11T04:59:59.999Z` })),
+        });
+        expect(msg).toContain('1. Ago 2026 — vence el 10/08/2026 — $180.00');
+        expect(msg).toContain('Cada cuota vence el día 10 del mes.');
+        expect(msg).not.toContain('día 15');
     });
 });

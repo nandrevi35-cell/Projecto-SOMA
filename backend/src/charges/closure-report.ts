@@ -4,18 +4,20 @@ import { roundMoney } from '../common/money';
 // se extrajo acá para poder testearla aislada y adelgazar charges.service.ts. El
 // servicio solo hace las queries y le pasa los datos ya leídos -- ver
 // buildClosureReportText. Los importes se mantienen; el texto prioriza el resultado.
-import { money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
 
 // Redondeo a centavos local (evita un import circular con charges.service, que a su vez
 // importa este módulo). Misma fórmula que ChargesService.roundCents.
 const roundCents = roundMoney;
 
-const MONTH_SHORT_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const MONTHS_LONG_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-
+// Siempre en hora de Ecuador. Con getDate()/getMonth() el servidor (UTC) mostraba un
+// vencimiento del 15 como "16/oct" y la fecha del informe un día adelantada de noche.
 export function formatShortDate(d: Date): string {
-    return `${d.getDate()}/${MONTH_SHORT_ES[d.getMonth()]}`;
+    return ecDate(d);
 }
+
+const longDate = (d: Date): string =>
+    new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 
 // Etiqueta de cuota a partir de notes tipo "Capital 2/4 - Préstamo <uuid>" ->
 // "Capital 2/4". Si no calza el patrón (cargo legacy, notes vacío), cae al period.
@@ -82,9 +84,9 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
                 loanLines.push(`- ${safeInline(label)}: ${money(applied)} ${paidLabel}`);
             }
         } else if (r.type === 'fine') {
-            otherLines.push(`- Multa por aporte vencido: $${applied.toFixed(2)}`);
+            otherLines.push(`- Multa por atraso: ${money(applied)}`);
         } else if (r.type === 'adminFee') {
-            otherLines.push(`- Cuota de gestión: $${applied.toFixed(2)}`);
+            otherLines.push(`- Cuota de gestión: ${money(applied)}`);
         }
     }
 
@@ -99,25 +101,25 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
         totalPendiente = roundCents(totalPendiente + remaining);
         const label = installmentLabel(r.notes, r.period, 'Capital');
         const due = formatShortDate(new Date(r.dueDate));
-        pendingLines.push(`- ${safeInline(label)}: ${money(remaining)} — vence ${due}`);
+        pendingLines.push(`- ${safeInline(label)}: ${money(remaining)} — vence el ${due}`);
     }
 
     const totalCondonado = roundCents(input.deletedFeesTotal + input.waivedInterestTotal);
-    const fecha = `${now.getDate()} de ${MONTHS_LONG_ES[now.getMonth()]} de ${now.getFullYear()}`;
+    const fecha = longDate(now);
 
     let text = `${title('Cierre de cuenta')}\nGrupo: ${safeInline(input.groupName)}\n${fecha}\n\n`;
     text += `Hola, ${firstName}. Este es el resultado de tu cierre:\n\n`;
-    text += `💰 Ahorro que tenías: $${ahorroPropio.toFixed(2)}\n`;
-    text += `✅ Total condonado: $${totalCondonado.toFixed(2)}\n`;
-    text += `✅ Cubierto con tu ahorro: $${totalCubiertoConAhorro.toFixed(2)}\n`;
-    text += `📌 Saldo final pendiente: *$${totalPendiente.toFixed(2)}*\n\n`;
+    text += `💰 Ahorro que tenías: ${money(ahorroPropio)}\n`;
+    text += `✅ Total condonado: ${money(totalCondonado)}\n`;
+    text += `✅ Cubierto con tu ahorro: ${money(totalCubiertoConAhorro)}\n`;
+    text += `📌 Saldo final pendiente: *${money(totalPendiente)}*\n\n`;
 
     if (totalCondonado > 0) text += `*Condonado* significa que el grupo eliminó esa parte de la deuda; ya no tienes que pagarla.\n\n`;
 
     if (input.deletedFeesCount > 0 || input.waivedInterestTotal > 0) {
         text += `*Se te perdonó:*\n`;
-        if (input.deletedFeesCount > 0) text += `- ${input.deletedFeesCount} cuota(s) de aporte: $${input.deletedFeesTotal.toFixed(2)}\n`;
-        if (input.waivedInterestTotal > 0) text += `- Interés futuro del préstamo: $${input.waivedInterestTotal.toFixed(2)} → quedó en $0, nunca lo vas a pagar\n`;
+        if (input.deletedFeesCount > 0) text += `- ${input.deletedFeesCount} ${input.deletedFeesCount === 1 ? 'cuota mensual' : 'cuotas mensuales'}: ${money(input.deletedFeesTotal)}\n`;
+        if (input.waivedInterestTotal > 0) text += `- Interés futuro del préstamo: ${money(input.waivedInterestTotal)} → quedó en $0, nunca lo vas a pagar\n`;
         if (input.consolidated) text += `- Tu capital pendiente se consolidó en una sola cuota final\n`;
         text += `\n`;
     }
@@ -129,7 +131,7 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
         text += `*También se cubrió con tu ahorro:*\n${otherLines.join('\n')}\n\n`;
     }
     if (excedenteFamiliar > 0) {
-        text += `El excedente de tu ahorro ($${excedenteFamiliar.toFixed(2)}) se usó para ayudar a cubrir la deuda de tu familiar en el grupo.\n\n`;
+        text += `El excedente de tu ahorro (${money(excedenteFamiliar)}) se usó para ayudar a cubrir la deuda de tu familiar en el grupo.\n\n`;
     }
 
     if (pendingLines.length > 0) {

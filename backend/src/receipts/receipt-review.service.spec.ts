@@ -475,3 +475,35 @@ describe('ReceiptReviewService', () => {
         });
     });
 });
+
+describe('ReceiptReviewService.dismissIntake — aviso al socio', () => {
+    const setup = (promised: boolean) => {
+        const query = jest.fn((sql: string) => {
+            if (sql.includes('WITH updated AS')) return Promise.resolve({ rows: [{ id: 'event-1' }], rowCount: 1 });
+            if (sql.includes("receipt_key IN ('review:'")) return Promise.resolve({ rows: promised
+                ? [{ group_id: 'g', user_id: 'u', phone: '0999999999', first_name: 'Ana', group_name: 'Ahorro', parsed_amount: '25.00' }]
+                : [] });
+            if (sql.includes('INSERT INTO notification_logs')) return Promise.resolve({ rows: [{ id: 'log-1' }] });
+            return Promise.reject(new Error(sql));
+        });
+        const queue = { enqueue: jest.fn().mockResolvedValue(true) };
+        const service = new ReceiptReviewService({ query } as never, makeAllocation() as never, makeAutoApply() as never, makePhoneResolution() as never, queue as never);
+        return { query, queue, service };
+    };
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    it('si al socio se le prometió una respuesta, le avisa con el motivo', async () => {
+        const { service, queue, query } = setup(true);
+        expect(await service.dismissIntake('intake-1', 'admin', 'No corresponde a este grupo')).toBe(true);
+        await flush();
+        expect(queue.enqueue).toHaveBeenCalledWith('0999999999', expect.stringContaining('Motivo: No corresponde a este grupo.'), expect.any(Function), expect.objectContaining({ logIds: ['log-1'] }));
+        expect(query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (receipt_key)'), expect.arrayContaining(['dismissed:intake-1']));
+    });
+
+    it('si nunca se le prometió nada, no le escribe', async () => {
+        const { service, queue } = setup(false);
+        await service.dismissIntake('intake-1', 'admin', 'Duplicado');
+        await flush();
+        expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+});
