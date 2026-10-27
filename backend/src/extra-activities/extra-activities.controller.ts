@@ -19,7 +19,8 @@ export class ExtraActivitiesController {
         return this.service.updateActivity(id, dto);
     }
 
-    @Roles('admin', 'user')
+    // Solo admin: lista participantes y montos de todo el grupo (solo lo usa el panel).
+    @Roles('admin')
     @Get('group/:groupId')
     async getActivitiesByGroup(@Param('groupId') groupId: string) {
         return this.service.getActivitiesByGroup(groupId);

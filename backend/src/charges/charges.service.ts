@@ -631,6 +631,19 @@ export class ChargesService implements OnApplicationBootstrap {
         if (new Set(dto.charges.map((charge) => charge.id)).size !== dto.charges.length) {
             throw new BadRequestException('Un mismo cargo no puede aparecer más de una vez en el pago.');
         }
+        // Un pago pertenece a un solo grupo. Sin groupId se saltaban la validación de grupo
+        // y la de la multa (cualquier "fine" ≤ monto pasaba) y el voucher quedaba sin grupo;
+        // la interfaz siempre lo envía, pero el backend no debe depender de eso.
+        const groupsRes = await client.query(
+            'SELECT DISTINCT group_id FROM charges WHERE id = ANY($1::uuid[])',
+            [dto.charges.map((charge) => charge.id)],
+        );
+        const chargeGroups = (groupsRes.rows as Array<{ group_id: string }>).map((row) => row.group_id);
+        if (chargeGroups.length > 1) {
+            throw new BadRequestException('Un pago no puede incluir cargos de grupos distintos.');
+        }
+        if (!dto.groupId && chargeGroups.length === 1) dto = { ...dto, groupId: chargeGroups[0] };
+
         const fineAssessments: Record<string, Record<string, unknown>> = {};
         for (const item of dto.charges) {
             const amount = Number(item.amount);

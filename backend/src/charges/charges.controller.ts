@@ -219,7 +219,9 @@ export class ChargesController {
         return this.chargesService.revertVoucherByChargeId(id);
     }
 
-    @Roles('admin', 'user')
+    // Solo admin: un socio podía leer el comprobante (cuentas, titulares, texto OCR) de
+    // cualquier cargo con solo conocer su id. Solo lo usa el panel.
+    @Roles('admin')
     @Get(':id/vouchers')
     getVouchersByCharge(@Param('id') id: string) {
         return this.chargesService.getVouchersByCharge(id);

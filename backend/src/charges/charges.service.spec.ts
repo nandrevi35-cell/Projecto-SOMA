@@ -16,6 +16,9 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
         if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) {
             return Promise.resolve();
         }
+        if (sql.includes('SELECT DISTINCT group_id FROM charges')) {
+            return Promise.resolve({ rows: [...new Set((chargeRows as Array<{ group_id: string }>).map((row) => row.group_id))].map((group_id) => ({ group_id })) });
+        }
         if (sql.includes('SELECT image_path FROM whatsapp_receipt_intakes')) {
             return Promise.resolve({ rows: intakeRows });
         }
@@ -198,6 +201,7 @@ describe('ChargesService.processBatchPayment', () => {
         const client = makeClient();
         client.query.mockImplementation((sql: string) => {
             if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return Promise.resolve();
+            if (sql.includes('SELECT DISTINCT group_id FROM charges')) return Promise.resolve({ rows: [{ group_id: 'group-1' }] });
             if (sql.includes('SELECT id, amount, date FROM vouchers')) return Promise.resolve({ rows: [] });
             if (sql.includes('JOIN group_members gm')) return Promise.resolve({ rows: [{ id: 'charge-1' }] });
             if (sql.includes('INSERT INTO vouchers')) return Promise.resolve({ rows: [{ id: 'voucher-1' }] });
@@ -311,6 +315,27 @@ describe('ChargesService.processBatchPayment', () => {
             await expect(service.processBatchPayment(baseDto({ charges: [{ id: 'charge-1', amount: 20.01, fine: 0 }] })))
                 .rejects.toThrow(/supera su saldo pendiente/);
             expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        });
+
+        it('sin groupId lo deduce de los cargos y valida la multa igual', async () => {
+            const client = makeClient({ chargeRows: [{
+                group_id: 'group-1', amount: '20', paid_amount: '0', fine_amount: '0',
+                type: 'fee', loan_id: null, due_date: '2026-12-01', period: '2026-12', user_id: 'user-1',
+            }] });
+            const service = new ChargesService(makeDb(client) as never, makeNotificationQueue() as never, makeHumanization() as never);
+            // Una "multa" sobre un cargo que no está vencido debe rechazarse aunque no venga groupId.
+            await expect(service.processBatchPayment(baseDto({ groupId: undefined, charges: [{ id: 'charge-1', amount: 20, fine: 5 }] })))
+                .rejects.toThrow(/multa aplicada/);
+        });
+
+        it('rechaza un pago que mezcla cargos de dos grupos', async () => {
+            const client = makeClient({ chargeRows: [
+                { group_id: 'group-1', amount: '20', paid_amount: '0', fine_amount: '0', type: 'fee', loan_id: null, due_date: '2026-12-01', period: '2026-12', user_id: 'user-1' },
+                { group_id: 'group-2', amount: '20', paid_amount: '0', fine_amount: '0', type: 'fee', loan_id: null, due_date: '2026-12-01', period: '2026-12', user_id: 'user-1' },
+            ] });
+            const service = new ChargesService(makeDb(client) as never, makeNotificationQueue() as never, makeHumanization() as never);
+            await expect(service.processBatchPayment(baseDto({ groupId: undefined, charges: [{ id: 'charge-1', amount: 10 }, { id: 'charge-2', amount: 10 }] })))
+                .rejects.toThrow(/grupos distintos/);
         });
 
         it('rechaza cargos de otro grupo', async () => {
