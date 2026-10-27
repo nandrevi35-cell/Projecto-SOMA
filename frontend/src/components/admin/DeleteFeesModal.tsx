@@ -192,7 +192,7 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
                 onClose={() => setShowConfirm(false)}
                 onConfirm={handleConfirmDelete}
                 title="Confirmar Eliminación"
-                message={`¿Estás seguro de que quieres eliminar TODAS las cuotas de los ${selectedMonths.size} meses seleccionados? Esta acción es irreversible.`}
+                message={`Se eliminarán las cuotas de aporte, agasajo y gestión SIN pagos de los ${selectedMonths.size} meses seleccionados. Las que ya tienen un pago registrado, los préstamos y las actividades no se tocan. Esta acción es irreversible.`}
                 type="danger"
                 confirmText="Sí, Eliminar"
                 loading={loading}

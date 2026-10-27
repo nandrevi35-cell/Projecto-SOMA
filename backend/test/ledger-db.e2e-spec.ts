@@ -5,6 +5,7 @@ import { ChargesService } from '../src/charges/charges.service';
 import { LoansService } from '../src/loans/loans.service';
 import { NotificationQueueService } from '../src/notifications/notification-queue.service';
 import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
+import { AuthService } from '../src/auth/auth.service';
 
 // Flujos de pago reales contra un PostgreSQL real con TODAS las migraciones aplicadas desde
 // cero (CI: job "Backend (Postgres real)"). Tras cada flujo, la verificación nocturna de
@@ -126,6 +127,51 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
             )).rows[0] as { c: number[] }).c;
             expect(capital).toEqual(expected);
         }
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('eliminar las cuotas de un mes solo borra cuotas sin pagos (nunca préstamos ni dinero cobrado)', async () => {
+        const paid = await fee('2026-03', '2026-03-06T04:59:59Z');
+        const unpaid = (await db.query(
+            `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+             VALUES ($1, $2, 'agasajo', 5, '2026-03-06T04:59:59Z', '2026-03', 'pending') RETURNING id`,
+            [groupId, userId],
+        )).rows[0].id as string;
+        const loanCapital = (await db.query(
+            `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+             VALUES ($1, $2, 'loan_capital', 50, '2026-03-16T04:59:59Z', '2026-03', 'pending') RETURNING id`,
+            [groupId, userId],
+        )).rows[0].id as string;
+        await pay([{ id: paid, amount: 10 }], '2026-03-01T15:00:00Z');
+
+        expect(await charges.deleteMonthlyCharges(groupId, '2026-03')).toEqual({ deleted: 1, skipped: 1 });
+        const left = (await db.query('SELECT id FROM charges WHERE group_id = $1 AND period = $2', [groupId, '2026-03'])).rows.map((r) => r.id);
+        expect(left.sort()).toEqual([paid, loanCapital].sort());
+        expect(left).not.toContain(unpaid);
+        expect(await charge(paid)).toEqual({ status: 'paid', paid: 10, fine: 0 });
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('no se puede borrar un socio con pagos; uno sin dinero sí', async () => {
+        const auth = new AuthService(db, {} as any, {} as any, {} as any, {} as any, {} as any);
+        const id = await fee('2026-04', '2026-04-06T04:59:59Z');
+        await pay([{ id, amount: 10 }], '2026-04-01T15:00:00Z');
+        await expect(auth.deleteUser(userId)).rejects.toBeInstanceOf(ConflictException);
+        await expect(auth.bulkDeleteUsers([userId])).rejects.toBeInstanceOf(ConflictException);
+        expect(await charge(id)).toEqual({ status: 'paid', paid: 10, fine: 0 });
+
+        const idle = ((await db.query(
+            `INSERT INTO users (first_name, second_name, cedula, email, password, is_active)
+             VALUES ('Sin', 'Pagos', $1, $2, 'x', true) RETURNING id`,
+            [String(Math.floor(1e9 + Math.random() * 9e9)), `sinpagos-${randomUUID().slice(0, 8)}@test.local`],
+        )).rows[0] as { id: string }).id;
+        await db.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [groupId, idle]);
+        await db.query(
+            `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+             VALUES ($1, $2, 'fee', 10, '2026-04-06T04:59:59Z', '2026-04', 'pending')`,
+            [groupId, idle],
+        );
+        await expect(auth.bulkDeleteUsers([idle])).resolves.toMatchObject({ success: true, count: 1 });
         expect(await integrity()).toEqual([]);
     });
 

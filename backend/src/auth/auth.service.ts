@@ -1,7 +1,9 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, HttpException } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { SessionService } from './session.service';
 import { DatabaseService } from '../database.service';
 import * as bcrypt from 'bcrypt';
+import { randomInt } from 'crypto';
 import { WhatsAppService } from '../whatsapp.service';
 import { TimeService } from '../time/time.service';
 import { HumanizationService } from '../humanization/humanization.service';
@@ -9,6 +11,12 @@ import { MessageQueueService } from '../humanization/message-queue.service';
 
 // Flag to disable WhatsApp message sending (verification logic still works)
 const DISABLE_WHATSAPP_MESSAGES = false;
+
+// Intentos fallidos permitidos por código de recuperación antes de invalidarlo. El límite
+// por IP (@Throttle) no basta contra alguien que rota IPs; esto acota las adivinanzas por
+// cuenta. En memoria a propósito: hay una sola instancia del backend y, si se reinicia, lo
+// peor que pasa es que el contador vuelve a cero para un código que igual caduca en 15 min.
+const MAX_RECOVERY_ATTEMPTS = 5;
 
 @Injectable()
 export class AuthService {
@@ -20,6 +28,8 @@ export class AuthService {
         private messageQueue: MessageQueueService,
         private sessions: SessionService,
     ) { }
+
+    private readonly recoveryFailures = new Map<string, number>();
 
     async register(data: any) {
         // ... (existing register logic) ...
@@ -64,11 +74,14 @@ export class AuthService {
         }
     }
 
+    // Público: lo consulta el registro cada 3 s esperando la verificación por WhatsApp.
+    // Solo responde lo que ese flujo necesita; antes también devolvía el nombre, lo que lo
+    // convertía en un buscador público de "cédula -> nombre".
     async checkStatus(cedula: string) {
-        // ... (existing checkStatus logic) ...
+        if (!/^\d{10}$/.test(cedula || '')) return { found: false };
         try {
             const result = await this.db.query(
-                'SELECT whatsapp_verified, first_name FROM users WHERE cedula = $1',
+                'SELECT whatsapp_verified FROM users WHERE cedula = $1',
                 [cedula]
             );
 
@@ -79,7 +92,6 @@ export class AuthService {
             return {
                 found: true,
                 whatsapp_verified: result.rows[0].whatsapp_verified,
-                name: result.rows[0].first_name
             };
         } catch (error) {
             console.error('Error checking status:', error);
@@ -245,12 +257,14 @@ export class AuthService {
             throw new BadRequestException('El usuario no tiene un teléfono registrado.');
         }
 
-        // Generate 6-digit OTP
-        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        // 6 dígitos con un generador criptográfico (Math.random es predecible).
+        const otp = randomInt(100000, 1000000).toString();
 
-        // Expiration: 15 minutes from now (using SIMULATED time)
-        const now = this.timeService.now();
-        const expiresAt = new Date(now.getTime() + 15 * 60000);
+        // Caduca en 15 minutos de reloj REAL: es una regla de seguridad, no de negocio. Con el
+        // reloj simulado, mover el Reloj Global dejaba códigos que no caducaban nunca o que
+        // nacían caducados.
+        const expiresAt = new Date(Date.now() + 15 * 60000);
+        this.recoveryFailures.delete(user.id);
 
         // Save to DB (Plain text for now due to VARCHAR(6) limit)
         await this.db.query(
@@ -286,15 +300,25 @@ export class AuthService {
         }
 
         // Validate Token
-        if (user.recovery_token !== otp) {
+        if (!user.recovery_token || user.recovery_token !== otp) {
+            const failures = (this.recoveryFailures.get(user.id) || 0) + 1;
+            if (user.recovery_token && failures >= MAX_RECOVERY_ATTEMPTS) {
+                this.recoveryFailures.delete(user.id);
+                await this.db.query(
+                    'UPDATE users SET recovery_token = NULL, recovery_expires_at = NULL WHERE id = $1',
+                    [user.id]
+                );
+                throw new BadRequestException('Demasiados intentos. Solicita un código nuevo.');
+            }
+            this.recoveryFailures.set(user.id, failures);
             throw new BadRequestException('Código inválido.');
         }
 
-        // Validate Expiration
-        const now = this.timeService.now();
-        if (now > new Date(user.recovery_expires_at)) {
+        // Validate Expiration (reloj real, igual que al emitirlo)
+        if (Date.now() > new Date(user.recovery_expires_at).getTime()) {
             throw new BadRequestException('El código ha expirado.');
         }
+        this.recoveryFailures.delete(user.id);
 
         // Update Password
         const salt = await bcrypt.genSalt(10);
@@ -308,13 +332,39 @@ export class AuthService {
         return { success: true, message: 'Contraseña actualizada correctamente.' };
     }
 
+    // Un socio con historial de dinero (pagos aplicados, ahorro reclasificado o préstamos)
+    // no se puede borrar: DELETE FROM charges arrastra voucher_allocations en cascada, así
+    // que el dinero cobrado desaparecía de los reportes y la liquidez del grupo y el
+    // comprobante quedaba huérfano. Para dar de baja a alguien así está el panel de
+    // Suspensión, que conserva el historial.
+    private async assertNoFinancialHistory(client: PoolClient, ids: string[]) {
+        const res = await client.query(
+            `SELECT u.id, trim(concat_ws(' ', u.first_name, u.second_name)) AS name
+             FROM users u
+             WHERE u.id = ANY($1::uuid[]) AND (
+                EXISTS (SELECT 1 FROM charges c WHERE c.user_id = u.id AND (
+                    COALESCE(c.paid_amount, 0) <> 0
+                    OR EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)))
+                OR EXISTS (SELECT 1 FROM internal_transfers it WHERE it.from_user_id = u.id OR it.to_user_id = u.id)
+                OR EXISTS (SELECT 1 FROM loans l WHERE l.user_id = u.id))
+             FOR UPDATE OF u`,
+            [ids],
+        );
+        if (res.rows.length > 0) {
+            const names = res.rows.map((r) => r.name || r.id).join(', ');
+            throw new ConflictException(
+                `No se puede eliminar a ${names}: tiene pagos o préstamos registrados. Suspéndelo desde el panel de Suspensión del grupo para conservar su historial.`,
+            );
+        }
+    }
+
     async deleteUser(id: string) {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
+            await this.assertNoFinancialHistory(client, [id]);
 
-
-            // 2. Delete Charges
+            // Solo quedan cargos sin dinero aplicado (cuotas generadas y nunca pagadas).
             await client.query('DELETE FROM charges WHERE user_id = $1', [id]);
 
             // 3. Delete Group Memberships (Explicitly, although CASCADE should handle it)
@@ -331,6 +381,7 @@ export class AuthService {
             return { success: true, message: 'Usuario y todos sus datos asociados eliminados correctamente.' };
         } catch (error) {
             await client.query('ROLLBACK');
+            if (error instanceof HttpException) throw error;
             console.error('Error deleting user:', error);
             throw new BadRequestException('Error al eliminar usuario: ' + error.message);
         } finally {
@@ -345,10 +396,9 @@ export class AuthService {
         try {
             await client.query('BEGIN');
 
-            console.log(`Deleting bulk users: ${ids.length}`);
+            await this.assertNoFinancialHistory(client, ids);
 
-
-            // 2. Delete Charges
+            // Solo quedan cargos sin dinero aplicado (cuotas generadas y nunca pagadas).
             await client.query('DELETE FROM charges WHERE user_id = ANY($1)', [ids]);
 
             // 3. Delete Group Memberships
@@ -365,6 +415,7 @@ export class AuthService {
             };
         } catch (error) {
             await client.query('ROLLBACK');
+            if (error instanceof HttpException) throw error;
             console.error('Error in bulkDeleteUsers:', error);
             throw new BadRequestException('Error al realizar la eliminación masiva: ' + error.message);
         } finally {

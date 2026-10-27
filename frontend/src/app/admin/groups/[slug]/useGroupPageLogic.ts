@@ -91,7 +91,6 @@ export const useGroupPageLogic = () => {
     }, [currentTime]);
 
 
-
     // Unified Data Fetching
     const fetchAllData = useCallback(async (isInitial = false) => {
         if (!params.slug) return;
@@ -353,13 +352,19 @@ export const useGroupPageLogic = () => {
 
     const handleDeleteMonthlyCharges = async (periods: string[]) => {
         try {
-            await Promise.all(periods.map(async (period) => {
+            const results = await Promise.all(periods.map(async (period) => {
                 const response = await fetch(`/api/admin/groups/${params.slug}/fees/${period}`, {
                     method: 'DELETE',
                 });
                 if (!response.ok) throw new Error(`Failed to delete fees for ${period}`);
+                return response.json() as Promise<{ deleted?: number; skipped?: number }>;
             }));
-            toast.success(`Se eliminaron las cuotas de ${periods.length} meses seleccionados`);
+            const deleted = results.reduce((s, r) => s + (r.deleted || 0), 0);
+            const skipped = results.reduce((s, r) => s + (r.skipped || 0), 0);
+            toast.success(`Se eliminaron ${deleted} cuotas sin pagos de ${periods.length} meses`);
+            if (skipped > 0) {
+                toast.warning(`${skipped} cuotas con pagos registrados se conservaron. Elimina primero su comprobante desde Historial.`);
+            }
             fetchGroupDetails();
             fetchFees(); // Added refresh here too which was missing in original but useful
         } catch (error) {
@@ -368,53 +373,6 @@ export const useGroupPageLogic = () => {
         }
     };
 
-    const handleProcessPayment = async (chargeId: string, paidAmount?: number, fineAmount?: number, voucherUrl?: string, notes?: string) => {
-        try {
-            // Support for virtual summed Agasajo items
-            if (chargeId.startsWith('sum-agasajo-')) {
-                const userId = chargeId.replace('sum-agasajo-', '');
-                const m = periodData.members[userId];
-                const chargeIds = m?.charges['agasajo']?.chargeIds;
-
-                if (chargeIds && chargeIds.length > 0) {
-                    await Promise.all(chargeIds.map(async (id: string) => {
-                        const fee = fees.find((f: any) => f.id === id);
-                        if (fee && fee.status !== 'paid') {
-                            // paid_amount puede ser solo multa preservada de un reclamo de
-                            // ahorro (ver finalizeSource en charges.service.ts).
-                            const unpaidAmount = Number(fee.amount) - (Number(fee.paid_amount || 0) - Number(fee.fine_amount || 0));
-                            const currentFine = calculateFine(unpaidAmount, new Date(fee.due_date), 'agasajo', fee.rules_config ?? groupConfig, currentTime);
-                            return handleProcessPayment(id, unpaidAmount + currentFine, currentFine, voucherUrl, notes);
-                        }
-                    }));
-                    return;
-                }
-            }
-
-            const body: any = { status: 'paid' };
-            if (paidAmount !== undefined) body.paidAmount = paidAmount;
-            if (fineAmount !== undefined) body.fineAmount = fineAmount;
-            if (voucherUrl !== undefined) body.voucherUrl = voucherUrl;
-            if (notes !== undefined) body.notes = notes;
-
-            // Use simulated time for payment date
-            body.paidAt = currentTime.toISOString();
-
-            const res = await fetch(`/api/admin/charges/${chargeId}/status`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            });
-            if (!res.ok) throw new Error('Failed to update status');
-
-            toast.success('Pago registrado exitosamente');
-            setPaymentInfo(null);
-            fetchFees();
-        } catch (error) {
-            console.error(error);
-            toast.error('Error al procesar pago');
-        }
-    };
 
     // Voucher Preview State
     const [voucherPreview, setVoucherPreview] = useState<{
@@ -473,264 +431,6 @@ export const useGroupPageLogic = () => {
         }
     };
 
-
-    const handleTogglePayCharge = async (chargeId: string, currentStatus: string, baseAmount: number, fineAmount: number = 0, chargeType: string = '') => {
-        if (currentStatus === 'paid') {
-            try {
-                await fetch(`/api/admin/charges/${chargeId}/status`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'pending' })
-                });
-                toast.success('Cargo marcado como pendiente');
-                fetchFees();
-            } catch (error) {
-                console.error('Error updating charge:', error);
-                toast.error('Error al actualizar cargo');
-            }
-            return;
-        }
-
-        // Always pay with fine if it exists
-        handleProcessPayment(chargeId, Number(baseAmount) + Number(fineAmount), Number(fineAmount));
-    };
-
-
-
-    // Voucher Handling (Real OCR + Smart Matching)
-    const handleAnalyzeVoucher = async (file: File): Promise<any> => {
-        // Dynamic import to avoid SSR issues
-        const Tesseract = (await import('tesseract.js')).default;
-        const { data: { text } } = await Tesseract.recognize(file, 'spa');
-
-        console.log("OCR Raw Text:", text); // Debugging
-        const cleanLines = text.split('\n').map(l => l.trim()).filter(l => l);
-        const lowerText = text.toLowerCase();
-
-        // 1. EXTRACT AMOUNT
-        const currencyRegex = /(?:\$|USD|monto|valor|total|importe)[:\s]*\$?\s*([0-9]+[.,][0-9]{2})/gi;
-        let amountCandidates: number[] = [];
-        let match;
-        while ((match = currencyRegex.exec(text)) !== null) {
-            amountCandidates.push(parseFloat(match[1].replace(',', '.')));
-        }
-        const anyNumberRegex = /\$?\s*([0-9]+[.,][0-9]{2})/g;
-        while ((match = anyNumberRegex.exec(text)) !== null) {
-            amountCandidates.push(parseFloat(match[1].replace(',', '.')));
-        }
-        const extractedAmount = amountCandidates.length > 0 ? Math.max(...amountCandidates) : 0;
-
-        // 2. EXTRACT DATE (Fuzzy Spanish Support - handling "ene2026")
-        // Matches: 19 ene 2026, 19 ene2026, 19/01/2026
-        const dateRegex = /(\d{1,2})[\s\/\.-]+(?:de\s)?([a-zA-Z]{3,}|0?[1-9]|1[0-2])[\s\/\.-]*(?:del\s)?(20\d{2}|\d{2})/gi;
-        let extractedDate = new Date().toISOString().split('T')[0];
-
-        const dateMatches = [...text.matchAll(dateRegex)];
-        if (dateMatches.length > 0) {
-            for (const m of dateMatches) {
-                const day = m[1].padStart(2, '0');
-                let rawMonth = m[2].toLowerCase();
-                let year = m[3].length === 2 ? `20${m[3]}` : m[3];
-
-                let month = '01';
-                const monthMap: Record<string, string> = {
-                    'ene': '01', 'jan': '01', 'inv': '01',
-                    'feb': '02', 'fev': '02',
-                    'mar': '03',
-                    'abr': '04', 'apr': '04',
-                    'may': '05', 'mai': '05',
-                    'jun': '06',
-                    'jul': '07',
-                    'ago': '08', 'aug': '08',
-                    'sep': '09', 'set': '09',
-                    'oct': '10', 'out': '10',
-                    'nov': '11',
-                    'dic': '12', 'dec': '12'
-                };
-
-                if (!isNaN(parseInt(rawMonth))) {
-                    month = rawMonth.padStart(2, '0');
-                } else {
-                    const key = Object.keys(monthMap).find(k => rawMonth.includes(k));
-                    if (key) month = monthMap[key];
-                }
-
-                const parsed = new Date(`${year}-${month}-${day}`);
-                if (!isNaN(parsed.getTime())) {
-                    extractedDate = `${year}-${month}-${day}`;
-                    break;
-                }
-            }
-        }
-
-        // 3. EXTRACT NAMES & ACCOUNTS
-        let originOwner = "";
-        let destinationOwner = "";
-        let originAccount = "";
-        let destinationAccount = "";
-
-        // Heuristic: iterate lines to find Context blocks
-        let currentContext = 'unknown'; // 'origin' | 'destination'
-
-        for (let i = 0; i < cleanLines.length; i++) {
-            const line = cleanLines[i].toLowerCase();
-
-            // Detect Context
-            if (line.includes('origen') || line.includes('debita')) currentContext = 'origin';
-            if (line.includes('destino') || line.includes('beneficia') || line.includes('acredita')) currentContext = 'destination';
-
-            // Extract Name
-            if (line.includes('nombre')) {
-                const namePart = cleanLines[i].split(/nombre[:\s]*/i)[1] || "";
-                // If empty, check next line
-                const nameVal = namePart.trim() || (cleanLines[i + 1] && !cleanLines[i + 1].includes(':') ? cleanLines[i + 1] : "");
-
-                if (nameVal) {
-                    if (currentContext === 'origin' && !originOwner) originOwner = nameVal;
-                    else if (currentContext === 'destination' && !destinationOwner) destinationOwner = nameVal;
-                    // If context is unknown, assume first is Origin, second is Dest
-                    else if (currentContext === 'unknown') {
-                        if (!originOwner) originOwner = nameVal;
-                        else if (!destinationOwner) destinationOwner = nameVal;
-                    }
-                }
-            }
-
-            // Extract Account
-            if (line.includes('cuenta')) {
-                const accMatch = cleanLines[i].match(/(\d[\d\.]+\d|\*{4,}\d+)/);
-                // If match on this line?
-                let accVal = accMatch ? accMatch[0] : "";
-                // If not, check next line
-                if (!accVal && cleanLines[i + 1]) {
-                    const nextMatch = cleanLines[i + 1].match(/(\d[\d\.]+\d|\*{4,}\d+)/);
-                    if (nextMatch) accVal = nextMatch[0];
-                }
-
-                if (accVal) {
-                    if (currentContext === 'origin' && !originAccount) originAccount = accVal;
-                    else if (currentContext === 'destination' && !destinationAccount) destinationAccount = accVal;
-                }
-            }
-        }
-
-        const configuredDestination = groupConfig.receipts?.destinationAccount;
-        const receivingAccount = configuredDestination === undefined ? '' : String(configuredDestination);
-        if (receivingAccount && destinationAccount.endsWith(receivingAccount.slice(-4))) {
-            destinationAccount = receivingAccount;
-        }
-
-        // 4. IDENTIFY BANK & TX ID
-        let bankName = "";
-        if (lowerText.includes('pichincha')) bankName = "Banco Pichincha";
-        else if (lowerText.includes('guayaquil')) bankName = "Banco Guayaquil";
-        else if (lowerText.includes('produbanco')) bankName = "Produbanco";
-        else if (lowerText.includes('pacifico')) bankName = "Banco del Pacífico";
-        else if (lowerText.includes('internacional')) bankName = "Banco Internacional";
-
-        const txRegex = /(?:documento|comprobante|transacción|referencia)[:\s]*(\d+)/i;
-        const txMatch = text.match(txRegex);
-        const transactionId = txMatch ? txMatch[1] : "";
-
-        // 5. SMART MATCHING
-        let matchedCharges: any[] = [];
-        let note = "";
-
-        // Attempt Member Match by Name if truncated
-        let matchedMemberId = selectedVoucherMemberId;
-
-        // If we extracted a name but don't have a selected member, OR if we want to cross-verify
-        if (originOwner || destinationOwner) {
-            // Try to find a member that matches
-            const nameToSearch = (originOwner + " " + destinationOwner).toLowerCase().replace(/\./g, '');
-            const foundMember = Object.values(periodData.members).find((m: any) => {
-                const mName = `${m.first_name} ${m.last_name} ${m.second_last_name}`.toLowerCase();
-                // Check if the extracted partial name is inside the full member name
-                return mName.includes(nameToSearch.split(' ')[0]); // Simple check first word
-            });
-            if (foundMember && !matchedMemberId) {
-                matchedMemberId = (foundMember as any).user_id;
-                note = `Miembro detectado por nombre: ${(foundMember as any).first_name}`;
-            }
-        }
-
-        if (matchedMemberId && periodData.members[matchedMemberId] && extractedAmount > 0) {
-            const member = periodData.members[matchedMemberId];
-            const pendingCharges = Object.values(member.charges).filter((c: any) => c.status !== 'paid');
-
-            const totalPending = pendingCharges.reduce((sum: number, c: any) => sum + Number(c.amount) + Number(c.fine || 0), 0);
-            if (Math.abs(totalPending - extractedAmount) < 0.05) {
-                matchedCharges = pendingCharges;
-                note = note ? note + " | Coincide Total." : "Coincide con el total pendiente.";
-            } else {
-                const exactMatch = pendingCharges.find((c: any) => Math.abs(Number(c.amount) + Number(c.fine || 0) - extractedAmount) < 0.05);
-                if (exactMatch) {
-                    matchedCharges = [exactMatch];
-                    note = note ? note + " | Coincide Cargo." : `Coincide con el cargo: ${(exactMatch as any).type}`;
-                }
-            }
-        }
-
-        return {
-            bankName,
-            transactionId,
-            amount: extractedAmount > 0 ? extractedAmount : undefined,
-            date: extractedDate,
-            originAccount,
-            originOwner,
-            destinationAccount,
-            destinationOwner,
-            matchedCharges,
-            note,
-            rawText: cleanLines.join('\n')
-        }
-
-        setShowVoucherModal(false);
-        setSelectedVoucherMemberId(null);
-    };
-
-
-    const handleConfirmVoucher = async (data: any) => {
-        console.log('Voucher Confirmed:', data);
-
-        const itemsToPay = data.allocations || data.matchedCharges || [];
-        const voucherUrl = "processed-metadata-only";
-
-        // Bundle all extracted OCR data into a structured JSON string
-        const structuredNotes = JSON.stringify({
-            bankName: data.bankName,
-            transactionId: data.transactionId,
-            originOwner: data.originOwner,
-            originAccount: data.originAccount,
-            destinationOwner: data.destinationOwner,
-            destinationAccount: data.destinationAccount,
-            recordedAt: data.recordedAt,
-            analysisNote: data.note,
-            rawText: data.rawText?.substring(0, 1000)
-        });
-
-        if (itemsToPay.length > 0) {
-            let processedCount = 0;
-            // Process payments for all allocated/matched charges
-            for (const item of itemsToPay) {
-                const chargeId = item.feeId || item.id;
-                const amount = Number(item.amount);
-                const fine = Number(item.fine || 0);
-
-                if (chargeId) {
-                    await handleProcessPayment(chargeId, amount, fine, voucherUrl, structuredNotes);
-                    processedCount++;
-                }
-            }
-            toast.success(`Pago de $${data.amount} aplicado a ${processedCount} cargos seleccionados.`);
-        } else {
-            toast.error('No hay cargos seleccionados para pagar.');
-        }
-
-        setShowVoucherModal(false);
-        setSelectedVoucherMemberId(null);
-        await fetchFees(); // Refresh data
-    };
 
     const handleAssignFamilyHead = async (memberId: string, familyHeadId: string | null) => {
         try {
@@ -1088,9 +788,6 @@ export const useGroupPageLogic = () => {
     const feesByMonth = useMemo(() => computeFeesByMonth({ currentTime, fees, members: group?.members, groupConfig, loans, stableDayKey }), [fees, stableDayKey, group?.members, loans, groupConfig]);
 
 
-
-
-
     // Global Summary
     const groupGlobalSummary: GroupGlobalSummary = useMemo(() => computeGroupGlobalSummary({ currentTime, fees, groupConfig, loans }), [fees, currentTime, loans, groupConfig]);
 
@@ -1183,14 +880,9 @@ export const useGroupPageLogic = () => {
         handleDeleteCharge,
         handleGenerateFees,
         handleDeleteMonthlyCharges,
-        handleProcessPayment,
-        handleTogglePayCharge,
-        handleAnalyzeVoucher,
         confirmDeleteCharge,
         showChargeDeleteConfirm,
         setShowChargeDeleteConfirm,
-
-        handleConfirmVoucher,
         handleAssignFamilyHead,
         handleSetNotificationMode,
         handleSetGroupAdmin,

@@ -387,7 +387,7 @@ export class PersonalInterestService implements OnApplicationBootstrap {
 
     /** Conciliación: el banco acreditó otro monto que el calculado; el movimiento se ajusta a lo real. */
     async reconcileAccrual(userId: string, accrualId: string, bankAmount: number, actor: string) {
-        const amount = Math.round(bankAmount * 100) / 100;
+        const amount = fromCents(toCents(bankAmount));
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');

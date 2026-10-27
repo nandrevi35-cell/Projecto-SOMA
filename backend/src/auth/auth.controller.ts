@@ -25,6 +25,8 @@ export class AuthController {
     }
 
     @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 30, ttl: 60000 } }) // el registro consulta cada 3 s; más que eso es barrido de cédulas
     @Get('check-status/:cedula')
     async checkStatus(@Param('cedula') cedula: string) {
         return await this.authService.checkStatus(cedula);

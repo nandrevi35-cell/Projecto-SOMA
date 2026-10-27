@@ -113,38 +113,6 @@ export class BatchPayDto {
     intakeId?: string;
 }
 
-export class UpdateChargeStatusDto {
-    @IsIn(['pending', 'partial', 'paid'])
-    status: string;
-
-    @IsOptional()
-    @IsNumber()
-    @Min(0)
-    paidAmount?: number;
-
-    @IsOptional()
-    @IsNumber()
-    @Min(0)
-    fineAmount?: number;
-
-    @IsOptional()
-    @IsString()
-    voucherUrl?: string;
-
-    @IsOptional()
-    @IsString()
-    notes?: string;
-
-    @IsOptional()
-    @IsISO8601()
-    paidAt?: string;
-}
-
-export class DeleteVoucherDto {
-    @IsString()
-    voucherUrl: string;
-}
-
 export class DeleteVoucherReasonDto {
     @IsOptional()
     @IsString()

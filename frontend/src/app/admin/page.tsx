@@ -282,7 +282,7 @@ function AdminPageContent() {
         setConfirmData({
             isOpen: true,
             title: '¿Eliminar Usuario Permanente?',
-            message: `Esta acción no se puede deshacer. Se eliminarán permanentemente todos los datos de ${formatMemberName(user)}, incluyendo su historial de pagos y cuentas bancarias.`,
+            message: `Esta acción no se puede deshacer. Se eliminarán permanentemente los datos de ${formatMemberName(user)}. Si tiene pagos o préstamos registrados no se podrá eliminar: suspéndelo desde su grupo.`,
             type: 'error',
             action: async () => {
                 try {
@@ -309,7 +309,7 @@ function AdminPageContent() {
         setConfirmData({
             isOpen: true,
             title: '¿Eliminar Usuarios Permanentemente?',
-            message: `Vas a eliminar ${ids.length} usuarios. Esta acción es IRREVERSIBLE y borrará todos sus cargos, aportes y cuentas bancarias.`,
+            message: `Vas a eliminar ${ids.length} usuarios. Esta acción es IRREVERSIBLE. Si alguno tiene pagos o préstamos registrados no se eliminará ninguno: suspéndelos desde su grupo.`,
             type: 'error',
             action: async () => {
                 try {
