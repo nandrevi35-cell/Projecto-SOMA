@@ -1,4 +1,5 @@
-import { cookies } from 'next/headers';
+import { cookies, headers as requestHeaders } from 'next/headers';
+import { clientIpFromHeaders } from './clientIp';
 import { NextResponse } from 'next/server';
 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
@@ -22,6 +23,14 @@ async function getSessionToken(): Promise<string | undefined> {
     }
 }
 
+async function requestClientIp(): Promise<string | undefined> {
+    try {
+        return clientIpFromHeaders(await requestHeaders());
+    } catch {
+        return undefined; // fuera del contexto de una request (no debería pasar en un route handler)
+    }
+}
+
 const RETRY_DELAYS_MS = [300, 900];
 
 /**
@@ -40,6 +49,10 @@ export async function backendFetch(path: string, options: RequestInit = {}, expl
         ...(options.headers as Record<string, string> | undefined),
     };
     if (token) headers['Authorization'] = `Bearer ${token}`;
+    // El backend confía en un salto de proxy (trust proxy: 1), así que su req.ip pasa a
+    // ser esta IP y el límite de intentos del login vuelve a ser por persona.
+    const ip = await requestClientIp();
+    if (ip) headers['X-Forwarded-For'] = ip;
 
     let lastError: unknown;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {

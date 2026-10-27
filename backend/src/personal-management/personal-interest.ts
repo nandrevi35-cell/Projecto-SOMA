@@ -1,3 +1,4 @@
+import { toCents as sharedToCents } from '../common/money';
 // Cálculo del interés de una cuenta de interés flexible. Funciones PURAS (sin base de datos,
 // sin reloj): todo lo que decide un monto vive acá para poder probarlo contra los pagos reales
 // del banco.
@@ -78,8 +79,10 @@ export function businessDaysBetween(from: string, to: string, holidays: Readonly
     return result;
 }
 
+// Redondeo único del backend (common/money.ts): `Math.round(x * 100)` falla en medios
+// centavos (0.715 -> 71).
 export function toCents(value: number | string): number {
-    return Math.round(Number(value) * 100);
+    return sharedToCents(value);
 }
 
 export function fromCents(cents: number): number {

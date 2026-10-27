@@ -9,7 +9,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, UpdateChargeStatusDto, DeleteVoucherDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -198,21 +198,9 @@ export class ChargesController {
     }
 
     @Roles('admin')
-    @Patch(':id/status')
-    async updateChargeStatus(@Param('id') id: string, @Body() body: UpdateChargeStatusDto) {
-        return await this.chargesService.updateChargeStatus(id, body.status, body.paidAmount, body.fineAmount, body.voucherUrl, body.notes, body.paidAt);
-    }
-
-    @Roles('admin')
     @Delete(':id')
     deleteCharge(@Param('id') id: string) {
         return this.chargesService.deleteCharge(id);
-    }
-
-    @Roles('admin')
-    @Delete('voucher/by-url')
-    deleteVoucher(@Body() body: DeleteVoucherDto) {
-        return this.chargesService.deleteVoucher(body.voucherUrl);
     }
 
     @Roles('admin')

@@ -137,146 +137,38 @@ export class ChargesService implements OnApplicationBootstrap {
         }
     }
 
-    async deleteMonthlyCharges(groupId: string, period: string) {
-        console.log(`Deleting charges for group ${groupId} and period ${period}`);
+    // "Eliminar cuotas" del modal de Aportes: deshace una generación de cuotas del mes.
+    // Antes era `DELETE FROM charges WHERE group_id AND period` a secas: borraba TODO el
+    // mes (cuotas de préstamo, actividades extra, multas congeladas) y también cargos ya
+    // pagados -- voucher_allocations cae en cascada, así que el dinero cobrado desaparecía
+    // de los reportes y el comprobante quedaba huérfano. Ahora solo toca cuotas recurrentes
+    // (fee/agasajo/gestión) sin ningún dinero aplicado; las que tienen pagos se reportan
+    // en `skipped` y se resuelven borrando antes su comprobante, como en deleteCharge.
+    async deleteMonthlyCharges(groupId: string, period: string): Promise<{ deleted: number; skipped: number }> {
         const result = await this.db.query(
-            'DELETE FROM charges WHERE group_id = $1 AND period = $2',
+            `WITH candidates AS (
+                SELECT c.id,
+                       (COALESCE(c.paid_amount, 0) <> 0
+                        OR EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)
+                        OR EXISTS (SELECT 1 FROM internal_transfers it WHERE it.to_charge_id = c.id OR it.from_charge_id = c.id)
+                       ) AS has_money
+                FROM charges c
+                WHERE c.group_id = $1 AND c.period = $2
+                  AND c.type IN ('fee', 'agasajo', 'adminFee', 'admin_fee')
+                FOR UPDATE OF c
+            ), removed AS (
+                DELETE FROM charges WHERE id IN (SELECT id FROM candidates WHERE NOT has_money) RETURNING id
+            )
+            SELECT (SELECT COUNT(*) FROM removed)::int AS deleted,
+                   (SELECT COUNT(*) FROM candidates WHERE has_money)::int AS skipped`,
             [groupId, period]
         );
-        return { deleted: (result as any).rowCount };
+        const { deleted, skipped } = result.rows[0];
+        this.logger.log(`Cuotas ${period} del grupo ${groupId}: ${deleted} eliminadas, ${skipped} con pagos conservadas`);
+        return { deleted, skipped };
     }
 
 
-
-    async updateChargeStatus(chargeId: string, status: string, paidAmount?: number, fineAmount?: number, voucherUrl?: string, notes?: string, paidAt?: string) {
-        const client = await this.db.getClient();
-        try {
-            await client.query('BEGIN');
-
-            // Bloquea la fila del charge para que dos pagos simultáneos no se pisen al sumar paid_amount.
-            const currentChargeRes = await client.query('SELECT amount, paid_amount, fine_amount FROM charges WHERE id = $1 FOR UPDATE', [chargeId]);
-            if (currentChargeRes.rows.length === 0) {
-                await client.query('ROLLBACK');
-                return { error: 'Charge not found' };
-            }
-
-            const current = currentChargeRes.rows[0];
-            const totalToPay = Number(current.amount);
-            const previouslyPaid = Number(current.paid_amount || 0);
-
-            let newStatus = status;
-            let finalPaidAmount = previouslyPaid;
-
-            if (paidAmount !== undefined) {
-                finalPaidAmount = roundCents(previouslyPaid + Number(paidAmount));
-                if (finalPaidAmount >= totalToPay) {
-                    newStatus = 'paid';
-                } else if (finalPaidAmount > 0) {
-                    newStatus = 'partial';
-                }
-            }
-
-            if (voucherUrl && paidAmount !== undefined && Number(paidAmount) > 0) {
-                let voucherId;
-                let voucherDate = paidAt ? new Date(paidAt) : new Date();
-
-                if (notes && notes.startsWith('{')) {
-                    try {
-                        const parsed = JSON.parse(notes);
-                        if (parsed.recordedAt) voucherDate = new Date(parsed.recordedAt);
-                    } catch (e) { }
-                }
-
-                const vRes = await client.query(
-                    `INSERT INTO vouchers (url, amount, notes, date, created_at)
-                     VALUES ($1, $2, $3, $4, NOW())
-                     RETURNING id`,
-                    [null, paidAmount, notes, voucherDate]
-                );
-                voucherId = vRes.rows[0].id;
-
-                await client.query(
-                    'INSERT INTO voucher_allocations (voucher_id, charge_id, amount) VALUES ($1, $2, $3)',
-                    [voucherId, chargeId, paidAmount]
-                );
-            }
-
-            let query = `UPDATE charges SET status = $1, updated_at = NOW()`;
-            const params: any[] = [newStatus, chargeId];
-
-            if (newStatus === 'paid') {
-                if (paidAt) {
-                    query += `, paid_at = $${params.length + 1}`;
-                    params.push(paidAt);
-                } else {
-                    query += `, paid_at = NOW()`;
-                }
-            }
-
-            if (paidAmount !== undefined) {
-                query += `, paid_amount = $${params.length + 1}`;
-                params.push(finalPaidAmount);
-            }
-
-            if (fineAmount !== undefined) {
-                query += `, fine_amount = $${params.length + 1}`;
-                params.push(fineAmount);
-            }
-
-            if (voucherUrl !== undefined) {
-                query += `, voucher_url = $${params.length + 1}`;
-                params.push(null);
-            }
-
-            if (notes !== undefined) {
-                query += `, notes = $${params.length + 1}`;
-                params.push(notes);
-            }
-
-            query += ` WHERE id = $2 RETURNING *`;
-            const result = await client.query(query, params);
-            const updatedCharge = result.rows[0];
-
-            // Auto-complete loan: si esta cuota quedó pagada, revisa si TODAS las cuotas del
-            // préstamo ya están pagadas -- soporta tanto el modelo viejo (un solo cargo
-            // 'loan_payment' combinado) como el nuevo (Fase 2: 'loan_capital'/'loan_interest'
-            // independientes, ambos deben estar 'paid' para dar el préstamo por completado).
-            if (updatedCharge && ['loan_payment', 'loan_capital', 'loan_interest'].includes(updatedCharge.type) && updatedCharge.status === 'paid') {
-                // loan_id es la relación real (siempre poblada por createLoan/restructureLoan/
-                // la migración de Fase 4) -- se prefiere sobre parsear notes, que solo queda
-                // como respaldo para cargos muy antiguos que no lo tuvieran seteado.
-                const loanId = updatedCharge.loan_id || updatedCharge.notes?.match(/Préstamo\s+([a-f0-9-]+)/i)?.[1];
-                if (loanId) {
-                    const cuotaStats = await client.query(
-                        `SELECT
-                        COUNT(*) as total,
-                        COUNT(*) FILTER (WHERE status = 'paid') as paid
-                     FROM charges
-                     WHERE type IN ('loan_payment', 'loan_capital', 'loan_interest')
-                       AND (loan_id = $1 OR notes ILIKE $2)`,
-                        [loanId, `%${loanId}%`]
-                    );
-                    const { total, paid } = cuotaStats.rows[0];
-                    if (Number(total) > 0 && Number(paid) === Number(total)) {
-                        await client.query(
-                            `UPDATE loans SET status = 'paid', updated_at = NOW() WHERE id = $1 AND status != 'paid'`,
-                            [loanId]
-                        );
-                        console.log(`[AUTO-COMPLETE] Loan ${loanId} marked as paid (${paid}/${total} cuotas)`);
-                    }
-                }
-            }
-
-            await client.query('COMMIT');
-            return updatedCharge;
-        } catch (error) {
-            await client.query('ROLLBACK');
-            console.error('Error en updateChargeStatus:', error);
-            throw error;
-        } finally {
-            client.release();
-        }
-    }
 
     async getVouchersByCharge(chargeId: string) {
         const query = `
@@ -319,34 +211,6 @@ export class ChargesService implements OnApplicationBootstrap {
         }
         await this.db.query('DELETE FROM charges WHERE id = $1', [chargeId]);
         return { success: true };
-    }
-
-    // Panel de Suspensión (Fase 4): compensa el ahorro consolidado de un socio
-    // (fee/agasajo con status='paid') contra sus deudas pendientes (fee/agasajo/
-    // adminFee/loan_payment) REASIGNANDO las voucher_allocations existentes en vez
-    // de crear un pago nuevo. Es la única forma de no inflar getGlobalCollections/
-    // getLiquidity: ese dinero YA fue contado como recaudado en su tipo original
-    // (fee/agasajo); crear un voucher nuevo por el mismo valor para "pagar" la
-    // deuda lo contaría dos veces. Al mover la allocation, el total
-    // SUM(voucher_allocations) del grupo no cambia -- solo se reclasifica de qué
-    // cargo se considera cubierto. Esto puede reabrir una cuota de un mes ya
-    // cerrado como 'partial'/'pending' (comportamiento esperado y confirmado).
-
-    async deleteVoucher(voucherUrl: string) {
-        const query = `
-            UPDATE charges 
-            SET status = 'pending', 
-                paid_at = NULL, 
-                paid_amount = NULL, 
-                fine_amount = 0, 
-                voucher_url = NULL,
-                notes = NULL
-            WHERE voucher_url = $1
-            RETURNING *;
-        `;
-        const result = await this.db.query(query, [voucherUrl]);
-        console.log(`Reverted ${result.rowCount} charges for voucher: ${voucherUrl}`);
-        return { reverted: result.rowCount, charges: result.rows };
     }
 
     // Transaccional con FOR UPDATE (auditoría, hallazgo real: antes corría con queries

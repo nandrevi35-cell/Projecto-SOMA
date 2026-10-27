@@ -589,58 +589,6 @@ describe('ChargesService.deleteCharge', () => {
     });
 });
 
-describe('ChargesService.updateChargeStatus', () => {
-    function makeClientForUpdate(overrides: Partial<{ current: any; found: boolean }> = {}) {
-        const current = overrides.current ?? { amount: '100', paid_amount: '20', fine_amount: '0' };
-        const found = overrides.found ?? true;
-        const query = jest.fn((sql: string, params?: any[]) => {
-            if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
-            if (sql.includes('SELECT amount, paid_amount, fine_amount FROM charges')) return Promise.resolve({ rows: found ? [current] : [] });
-            if (sql.includes('UPDATE charges SET status = $1')) return Promise.resolve({ rows: [{ type: 'fee', status: params![0] }] });
-            throw new Error(`Unexpected query: ${sql}`);
-        });
-        return { query, release: jest.fn() };
-    }
-    const makeDbUpd = (client: any) => ({ getClient: jest.fn().mockResolvedValue(client), query: jest.fn().mockResolvedValue({ rows: [] }) } as any);
-    const findUpdate = (client: any) => client.query.mock.calls.find(([s]: [string]) => s.includes('UPDATE charges SET status = $1'));
-
-    it('acumula un pago parcial -> status partial', async () => {
-        const client = makeClientForUpdate({ current: { amount: '100', paid_amount: '20' } });
-        const service = new ChargesService(makeDbUpd(client), makeNotificationQueue(), makeHumanization());
-        const res = await service.updateChargeStatus('c1', 'pending', 30);
-        expect(res.status).toBe('partial');
-        const call = findUpdate(client);
-        expect(call[1][0]).toBe('partial');
-        expect(call[1]).toContain(50); // 20 + 30
-    });
-
-    it('acumula hasta cubrir el total -> status paid', async () => {
-        const client = makeClientForUpdate({ current: { amount: '100', paid_amount: '80' } });
-        const service = new ChargesService(makeDbUpd(client), makeNotificationQueue(), makeHumanization());
-        const res = await service.updateChargeStatus('c1', 'pending', 30);
-        expect(res.status).toBe('paid'); // 80 + 30 = 110 >= 100
-        const call = findUpdate(client);
-        expect(call[1][0]).toBe('paid');
-        expect(call[1]).toContain(110);
-    });
-
-    it('cargo inexistente -> error', async () => {
-        const client = makeClientForUpdate({ found: false });
-        const service = new ChargesService(makeDbUpd(client), makeNotificationQueue(), makeHumanization());
-        const res = await service.updateChargeStatus('missing', 'paid', 10);
-        expect(res).toEqual({ error: 'Charge not found' });
-    });
-
-    it('sin paidAmount solo cambia el status (no toca paid_amount)', async () => {
-        const client = makeClientForUpdate({ current: { amount: '100', paid_amount: '0' } });
-        const service = new ChargesService(makeDbUpd(client), makeNotificationQueue(), makeHumanization());
-        await service.updateChargeStatus('c1', 'pending');
-        const call = findUpdate(client);
-        expect(call[0]).not.toContain('paid_amount');
-        expect(call[1][0]).toBe('pending');
-    });
-});
-
 describe('ChargesSuspensionService.deletePendingFeesForMember', () => {
     function makeClientForDelFees(overrides: Partial<{ candidates: any[]; allocByCharge: Record<string, boolean>; config: any }> = {}) {
         const candidates = overrides.candidates ?? [];
