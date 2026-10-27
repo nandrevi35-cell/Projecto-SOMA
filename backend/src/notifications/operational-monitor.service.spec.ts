@@ -1,0 +1,93 @@
+import {
+  OperationalMonitorService,
+  buildStaleReceiptsText,
+  ecuadorWeekStart,
+} from './operational-monitor.service';
+
+describe('OperationalMonitorService.staleReceipts', () => {
+  const stale = [
+    { id: 'a', received_at: '2026-08-16T15:00:00Z', amount: '200.00' },
+    { id: 'b', received_at: '2026-09-17T15:52:48Z', amount: '49.58' },
+  ];
+  const make = (rows: unknown[], inserted = true) => {
+    const db = {
+      query: jest.fn((sql: string) =>
+        Promise.resolve({
+          rows: sql.includes('INSERT INTO notification_logs')
+            ? inserted
+              ? [{ id: 'log-1' }]
+              : []
+            : rows,
+        }),
+      ),
+    };
+    const queue = { enqueue: jest.fn().mockResolvedValue(true) };
+    return { db, queue, service: new OperationalMonitorService(db as never, queue as never) };
+  };
+
+  beforeEach(() => {
+    process.env.ADMIN_WHATSAPP_PHONE = '0999999999';
+  });
+  afterEach(() => {
+    delete process.env.ADMIN_WHATSAPP_PHONE;
+  });
+
+  it('busca solo comprobantes procesados, sin resolver y de más de 3 días', async () => {
+    const { db, service } = make([]);
+    await service.staleReceipts();
+    const [sql, params] = db.query.mock.calls[0];
+    expect(sql).toContain('processed_at IS NOT NULL');
+    expect(sql).toContain('voucher_id IS NULL');
+    expect(sql).toContain('dismissed_at IS NULL');
+    expect(params).toEqual([3]);
+  });
+
+  it('sin comprobantes viejos no avisa', async () => {
+    const { db, queue, service } = make([]);
+    await service.staleReceipts();
+    expect(db.query).toHaveBeenCalledTimes(1);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('avisa al admin con una clave semanal que no repite el mismo conjunto', async () => {
+    const { db, queue, service } = make(stale);
+    await service.staleReceipts();
+    const insert = db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO notification_logs'));
+    expect(insert![1][2]).toMatch(/^monitor-stale:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
+    expect(queue.enqueue).toHaveBeenCalledWith(
+      '0999999999',
+      expect.stringContaining('2 comprobantes'),
+      expect.any(Function),
+      expect.objectContaining({ priority: 'high', logIds: ['log-1'] }),
+    );
+  });
+
+  it('si el aviso de esta semana ya existe no lo vuelve a encolar', async () => {
+    const { queue, service } = make(stale, false);
+    await service.staleReceipts();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildStaleReceiptsText', () => {
+  it('resume cantidad, el más antiguo y el total leído', () => {
+    const text = buildStaleReceiptsText([
+      { id: 'a', received_at: '2026-09-17T15:00:00Z', amount: '49.58' },
+      { id: 'b', received_at: '2026-08-16T15:00:00Z', amount: '200.00' },
+      { id: 'c', received_at: '2026-09-20T15:00:00Z', amount: null },
+    ]);
+    expect(text).toContain('3 comprobantes');
+    expect(text).toContain('2026-08-16');
+    expect(text).toContain('$249.58');
+    expect(text).toContain('Revisar Pagos');
+  });
+});
+
+describe('ecuadorWeekStart', () => {
+  it('devuelve el lunes de la semana en hora de Ecuador', () => {
+    expect(ecuadorWeekStart(new Date('2026-10-27T15:00:00Z'))).toBe('2026-10-26'); // martes
+    expect(ecuadorWeekStart(new Date('2026-10-26T13:30:00Z'))).toBe('2026-10-26'); // lunes 08:30
+    // Lunes 02:00 UTC todavía es domingo en Ecuador: cuenta para la semana anterior.
+    expect(ecuadorWeekStart(new Date('2026-11-02T02:00:00Z'))).toBe('2026-10-26');
+  });
+});
