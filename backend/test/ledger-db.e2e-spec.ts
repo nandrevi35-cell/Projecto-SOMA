@@ -175,6 +175,27 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         expect(await integrity()).toEqual([]);
     });
 
+    it('no se puede dar un préstamo con cuotas en los mismos meses que otro (ni en paralelo)', async () => {
+        await db.query(
+            `UPDATE savings_groups SET modules_config = modules_config || $2::jsonb WHERE id = $1`,
+            [groupId, JSON.stringify({ loans: { enabled: true, interestRate: 5, paymentDayOfMonth: 15 } })],
+        );
+        const loans = new LoansService(db, queue);
+        const loan = (simulatedDate: string, termMonths: number) =>
+            loans.createLoan({ groupId, userId, amount: 100, interestRate: 5, termMonths, simulatedDate });
+        // Dos pedidos simultáneos para los mismos meses: solo uno debe quedar.
+        const results = await Promise.allSettled([loan('2026-01-10T15:00:00Z', 2), loan('2026-01-10T15:00:00Z', 2)]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        await expect(loan('2026-02-10T15:00:00Z', 2)).rejects.toThrow(/ya tiene cuotas de otro préstamo en 2026-03/);
+        // Después de la última cuota (Feb-Mar) sí se puede.
+        await expect(loan('2026-03-10T15:00:00Z', 1)).resolves.toMatchObject({ success: true });
+        const merged = (await db.query(
+            `SELECT count(*)::int AS n FROM charges WHERE user_id = $1 AND notes LIKE '% | %'`, [userId],
+        )).rows[0] as { n: number };
+        expect(merged.n).toBe(0);
+        expect(await integrity()).toEqual([]);
+    });
+
     it('borrar el segundo de dos comprobantes deja el primero intacto', async () => {
         const id = await fee('2026-01', '2026-01-06T04:59:59Z');
         await pay([{ id, amount: 4, fine: 2 }], '2026-01-20T17:00:00Z');

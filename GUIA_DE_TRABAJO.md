@@ -13,7 +13,7 @@ Dokploy (PaaS self-hosted sobre Docker Swarm) sigue siendo quien compila y ejecu
 ### Cómo llegar al servidor
 
 - **Por nombre: `soma-server.local`** (desde el 2026-10-23). El servidor lo anuncia en la red con mDNS (Avahi), así que **sigue funcionando aunque cambie la IP**. La IP la asigna el router por DHCP, ya cambió dos veces (`192.168.0.196` → `192.168.1.46` → `192.168.1.9`) y no se puede reservar porque no controlamos el router.
-- **SSH:** `ssh nixjo@soma-server.local`. Acceso por llave (la de la máquina de desarrollo está en `~nixjo/.ssh/authorized_keys`); la contraseña está en `Vital/SECRETS_VAULT.md`. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
+- **SSH:** `ssh nixjo@soma-server.local`. **Solo por llave** (`~nixjo/.ssh/authorized_keys`; hay 3 autorizadas). Desde el 2026-10-27 el login por contraseña está desactivado (`/etc/ssh/sshd_config.d/00-soma-hardening.conf`), porque el servidor tiene IPv6 pública y su firewall IPv6 acepta todo. Para autorizar una máquina nueva hay que hacerlo desde una que ya tenga acceso (o en la consola física): `ssh-copy-id` ya no sirve con contraseña. La contraseña de `nixjo` (vault) sigue sirviendo para `sudo` en consola local. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
 - No tiene puerto ethernet detectado: si cambia la red WiFi, el equipo queda sin red y hay que editar `/etc/netplan/00-installer-config.yaml` desde la consola física.
 - La tapa, el botón de encendido y la suspensión están desactivados (`/etc/systemd/logind.conf.d/soma-*.conf`, `sleep/suspend.target` enmascarados): se puede cerrar la tapa sin apagar el servidor.
 
