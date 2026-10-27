@@ -14,7 +14,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     }
 
     try {
-        const groupRes = await backendFetch(`/groups/${slug}`, { cache: 'no-store' });
+        // member-view comprueba que el socio pertenece al grupo y no trae datos personales
+        // del resto; /groups/:slug (admin) devolvía cédula, correo y teléfono de todos.
+        const groupRes = await backendFetch(`/groups/${encodeURIComponent(slug)}/member-view`, { cache: 'no-store' });
         if (!groupRes.ok) return NextResponse.json({ error: 'Grupo no encontrado' }, { status: 404 });
         const group = await groupRes.json();
 

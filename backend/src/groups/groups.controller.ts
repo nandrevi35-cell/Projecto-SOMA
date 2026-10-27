@@ -28,7 +28,10 @@ export class GroupsController {
         return this.groupsService.addMembers(id, body.members);
     }
 
-    @Roles('admin', 'user')
+    // Solo admin: devuelve datos de TODOS los miembros. El socio usa las rutas acotadas a él
+    // (member-view, charges/user/..., loans/user/...). Antes aceptaba 'user' y cualquier socio
+    // con sesión podía leerlo a través de los proxies /api/admin/*.
+    @Roles('admin')
     @Get(':id')
     getGroup(@Param('id') id: string) {
         return this.groupsService.getGroup(id);
@@ -158,7 +161,10 @@ export class GroupsController {
         return this.groupsService.generateFees(id, body);
     }
 
-    @Roles('admin', 'user')
+    // Solo admin: devuelve datos de TODOS los miembros. El socio usa las rutas acotadas a él
+    // (member-view, charges/user/..., loans/user/...). Antes aceptaba 'user' y cualquier socio
+    // con sesión podía leerlo a través de los proxies /api/admin/*.
+    @Roles('admin')
     @Get(':id/fees')
     getGroupFees(@Param('id') slugOrId: string) {
         return this.groupsService.getGroupFees(slugOrId);

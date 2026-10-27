@@ -15,7 +15,10 @@ export class LoansController {
         return this.loansService.createLoan(dto);
     }
 
-    @Roles('admin', 'user')
+    // Solo admin: devuelve datos de TODOS los miembros. El socio usa las rutas acotadas a él
+    // (member-view, charges/user/..., loans/user/...). Antes aceptaba 'user' y cualquier socio
+    // con sesión podía leerlo a través de los proxies /api/admin/*.
+    @Roles('admin')
     @Get('group/:groupId')
     async getLoansByGroup(@Param('groupId') groupId: string) {
         return this.loansService.getLoansByGroup(groupId);

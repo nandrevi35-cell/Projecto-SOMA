@@ -27,6 +27,22 @@ function isTokenExpired(token: string | undefined): boolean {
 export function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
+    // Segunda barrera para los proxies del panel: una sesión que no es de admin no llega al
+    // backend por /api/admin/*. El backend sigue siendo quien autoriza (este JWT no se
+    // verifica aquí); esto evita depender solo de que cada ruta del backend tenga @Roles bien.
+    if (pathname.startsWith('/api/admin')) {
+        let role: string | undefined;
+        try {
+            const raw = request.cookies.get('soma_session')?.value;
+            const parsed = raw ? JSON.parse(raw) : null;
+            role = parsed && !isTokenExpired(parsed.token) ? parsed.role : undefined;
+        } catch {
+            role = undefined;
+        }
+        if (role !== 'admin') return NextResponse.json({ message: 'No autorizado' }, { status: role ? 403 : 401 });
+        return NextResponse.next();
+    }
+
     // Skip middleware for static files and API routes
     if (
         pathname.startsWith('/_next') ||
@@ -108,6 +124,7 @@ export const config = {
         '/dashboard/:path*',
         '/groups/:path*',
         '/admin/:path*',
+        '/api/admin/:path*',
         '/login',
     ],
 };
