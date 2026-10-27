@@ -1,6 +1,7 @@
 import { fromCents, splitCents, toCents } from '../common/money';
 import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
+import type { PoolClient } from 'pg';
 import { roundCents } from '../charges/charges.service';
 import { computeLoanSplit } from '../charges/loan-math';
 import { ecuadorYMD } from '../notifications/fine-utils';
@@ -16,6 +17,34 @@ export class LoansService {
         private db: DatabaseService,
         private notificationQueue: NotificationQueueService,
     ) { }
+
+    // charges tiene UNIQUE (group_id, user_id, period, type) y las cuotas se insertan con
+    // ON CONFLICT ... DO UPDATE SET amount = charges.amount + EXCLUDED.amount: si el socio ya
+    // tiene una cuota de préstamo ese mes, la nueva se SUMA a la existente y le pisa el
+    // loan_id, así que el préstamo anterior pierde el registro de esos meses. Decisión del
+    // grupo (2026-10-27): no se permiten préstamos con cuotas en los mismos meses.
+    private async assertNoOverlappingLoanInstallments(
+        client: PoolClient, groupId: string, userId: string, periods: string[], excludeLoanId?: string,
+    ): Promise<void> {
+        // Serializa por socio: dos préstamos creados a la vez pasarían ambos la consulta y
+        // se fusionarían igual. El lock se libera con la transacción.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext('loan-installments:' || $1 || ':' || $2))`, [groupId, userId]);
+        const res = await client.query(
+            `SELECT DISTINCT period FROM charges
+             WHERE group_id = $1 AND user_id = $2 AND period = ANY($3::text[])
+               AND type IN ('loan_capital', 'loan_interest', 'loan_payment')
+               AND ($4::uuid IS NULL OR loan_id IS DISTINCT FROM $4::uuid)
+             ORDER BY period`,
+            [groupId, userId, periods, excludeLoanId ?? null],
+        );
+        const taken = (res.rows as Array<{ period: string }>).map((row) => row.period);
+        if (taken.length) {
+            throw new BadRequestException(
+                `El socio ya tiene cuotas de otro préstamo en ${taken.join(', ')}. ` +
+                'Un préstamo nuevo debe empezar después de la última cuota del anterior (o consolida/reestructura el anterior primero).',
+            );
+        }
+    }
 
     async createLoan(dto: { groupId: string, userId: string, amount: number, interestRate: number, termMonths: number, notes?: string, simulatedDate?: string }) {
         const client = await this.db.getPool().connect();
@@ -69,6 +98,15 @@ export class LoansService {
             // y 7 préstamos quedaron con capital de 99.99, 200.01, etc. (auditoría 2026-10-24).
             const capitalCents = splitCents(toCents(dto.amount), dto.termMonths);
             const interestCents = toCents(interestPerMonth);
+
+            const periodFor = (i: number) => {
+                const base = ecuadorYMD(baseDate);
+                const targetMonth = base.m + i;
+                return `${base.y + Math.floor(targetMonth / 12)}-${String((targetMonth % 12) + 1).padStart(2, '0')}`;
+            };
+            await this.assertNoOverlappingLoanInstallments(
+                client, dto.groupId, dto.userId, Array.from({ length: dto.termMonths }, (_, k) => periodFor(k + 1)), String(loanId),
+            );
 
             for (let i = 1; i <= dto.termMonths; i++) {
                 const base = ecuadorYMD(baseDate);
@@ -493,6 +531,29 @@ export class LoansService {
             const originalPrincipalPerMonth = parseFloat(loan.original_amount) / parseInt(loan.term_months);
             const principalPaid = originalPrincipalPerMonth * monthsPaid;
             const remainingPrincipal = parseFloat(loan.original_amount) - principalPaid;
+
+            // Solo se borran y regeneran las cuotas 'pending'. Una cuota con abono parcial
+            // quedaría viva y el ON CONFLICT le SUMARÍA la cuota nueva del mismo mes,
+            // duplicando lo que se le cobra al socio. Se exige resolverla antes.
+            const partialRes = await client.query(
+                `SELECT period FROM charges WHERE loan_id = $1 AND status = 'partial' ORDER BY period`,
+                [id],
+            );
+            if (partialRes.rows.length) {
+                throw new BadRequestException(
+                    `El préstamo tiene cuotas con abono parcial (${(partialRes.rows as Array<{ period: string }>).map((r) => r.period).join(', ')}). ` +
+                    'Completa ese pago o elimina el comprobante antes de reestructurar.',
+                );
+            }
+            {
+                const owner = loan as { created_at: string | Date; group_id: string; user_id: string };
+                const base = ecuadorYMD(new Date(owner.created_at));
+                const periods = Array.from({ length: newTermMonths - monthsPaid }, (_, k) => {
+                    const targetMonth = base.m + monthsPaid + k + 1;
+                    return `${base.y + Math.floor(targetMonth / 12)}-${String((targetMonth % 12) + 1).padStart(2, '0')}`;
+                });
+                await this.assertNoOverlappingLoanInstallments(client, owner.group_id, owner.user_id, periods, id);
+            }
 
             // 3. Update Loan Term
             await client.query('UPDATE loans SET term_months = $1, updated_at = NOW() WHERE id = $2', [newTermMonths, id]);

@@ -37,10 +37,12 @@ describe('LoansService.getLiquidity', () => {
 });
 
 describe('LoansService.createLoan', () => {
-    function makeClient(config: any = { enabled: true, interestRate: 5, paymentDayOfMonth: 15 }, member: any = { status: 'active' }) {
+    function makeClient(config: any = { enabled: true, interestRate: 5, paymentDayOfMonth: 15 }, member: any = { status: 'active' }, takenPeriods: string[] = []) {
         const chargeInserts: any[][] = [];
         const query = jest.fn((sql: string, params?: any[]) => {
             if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT DISTINCT period FROM charges')) return Promise.resolve({ rows: takenPeriods.map((period) => ({ period })) });
             if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { loans: config } }] });
             if (sql.includes('FROM group_members')) return Promise.resolve({ rows: member ? [member] : [] });
             if (sql.includes('INSERT INTO loans')) return Promise.resolve({ rows: [{ id: 'loan-1', created_at: new Date('2026-07-15') }] });
@@ -114,6 +116,7 @@ function makeTxClient(cfg: { loan?: any; countPaid?: number; charges?: any[] }) 
     let insertChargeId = 0;
     const query = jest.fn((sql: string, params?: any[]) => {
         if (/^\s*(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return Promise.resolve({ rows: [] });
+        if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
         if (sql.includes('FROM loans WHERE id')) return Promise.resolve({ rows: cfg.loan ? [cfg.loan] : [] });
         if (sql.includes('COUNT(*) as count')) return Promise.resolve({ rows: [{ count: String(cfg.countPaid ?? 0) }] });
         if (/^\s*SELECT .* FROM charges/.test(sql)) return Promise.resolve({ rows: cfg.charges ?? [] });
@@ -198,5 +201,51 @@ describe('LoansService.restructureLoan', () => {
         const client = makeTxClient({ loan: activeLoan, countPaid: 3 });
         const svc = new LoansService(dbOf(client), makeQueue());
         await expect(svc.restructureLoan('loan-1', 3)).rejects.toThrow();
+    });
+});
+
+describe('LoansService — préstamos con cuotas en los mismos meses', () => {
+    const txClient = (taken: string[], partial: string[] = []) => {
+        const inserts: unknown[][] = [];
+        const query = jest.fn((sql: string, params?: unknown[]) => {
+            if (/^\s*(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { loans: { enabled: true, interestRate: 5, paymentDayOfMonth: 15 } } }] });
+            if (sql.includes('FROM group_members')) return Promise.resolve({ rows: [{ status: 'active' }] });
+            if (sql.includes('INSERT INTO loans')) return Promise.resolve({ rows: [{ id: 'loan-2', created_at: new Date('2026-07-15') }] });
+            if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT DISTINCT period FROM charges')) return Promise.resolve({ rows: taken.map((period) => ({ period })) });
+            if (sql.includes("status = 'partial'")) return Promise.resolve({ rows: partial.map((period) => ({ period })) });
+            if (sql.includes('FROM loans WHERE id')) return Promise.resolve({ rows: [activeLoan] });
+            if (sql.includes('COUNT(*) as count')) return Promise.resolve({ rows: [{ count: '1' }] });
+            if (/^\s*SELECT .* FROM charges/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('INSERT INTO charges')) { inserts.push(params ?? []); return Promise.resolve({ rows: [] }); }
+            if (/^\s*(UPDATE|DELETE)/.test(sql)) return Promise.resolve({ rows: [] });
+            return Promise.reject(new Error(sql));
+        });
+        return { query, release: jest.fn(), inserts };
+    };
+    const dbFor = (client: unknown) => ({ getClient: () => Promise.resolve(client), getPool: () => ({ connect: () => Promise.resolve(client) }) }) as never;
+
+    it('rechaza un préstamo nuevo cuyas cuotas caen en meses de otro préstamo, sin crear cuotas', async () => {
+        const client = txClient(['2026-08']);
+        const svc = new LoansService(dbFor(client), makeQueue() as never);
+        await expect(svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 100, interestRate: 5, termMonths: 2, simulatedDate: '2026-07-15T15:00:00Z' }))
+            .rejects.toThrow(/ya tiene cuotas de otro préstamo en 2026-08/);
+        expect(client.inserts).toHaveLength(0);
+        expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+    });
+
+    it('no reestructura si hay una cuota con abono parcial (se duplicaría al regenerar)', async () => {
+        const client = txClient([], ['2026-03']);
+        const svc = new LoansService(dbFor(client), makeQueue() as never);
+        await expect(svc.restructureLoan('loan-1', 6)).rejects.toThrow(/abono parcial \(2026-03\)/);
+        expect(client.inserts).toHaveLength(0);
+    });
+
+    it('no reestructura hacia meses donde el socio ya tiene cuotas de otro préstamo', async () => {
+        const client = txClient(['2026-06']);
+        const svc = new LoansService(dbFor(client), makeQueue() as never);
+        await expect(svc.restructureLoan('loan-1', 6)).rejects.toThrow(/2026-06/);
+        expect(client.inserts).toHaveLength(0);
     });
 });
