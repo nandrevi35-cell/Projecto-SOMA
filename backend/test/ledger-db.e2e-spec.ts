@@ -264,6 +264,15 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         await expect(loan('2026-12-10T15:00:00Z', 1)).rejects.toThrow(/ya no quedan meses/);
         const { loanId } = (await loan('2026-11-10T15:00:00Z', 1)) as { loanId: string };
         await expect(loans.restructureLoan(loanId, 3)).rejects.toThrow(/terminar en diciembre/);
+
+        // Interés cobrado con el capital pendiente: reestructurar sumaría la cuota nueva al cargo pagado.
+        const early = (await loan('2026-01-10T15:00:00Z', 3)) as { loanId: string };
+        const interest = ((await db.query(
+            `SELECT id, amount::float AS amount FROM charges WHERE loan_id = $1 AND type = 'loan_interest' AND period = '2026-02'`, [early.loanId],
+        )).rows[0] as { id: string; amount: number });
+        await pay([{ id: interest.id, amount: interest.amount }], '2026-02-01T15:00:00Z');
+        await expect(loans.restructureLoan(early.loanId, 5)).rejects.toThrow(/pagadas o condonadas en 2026-02/);
+        expect(await integrity()).toEqual([]);
         expect((await db.query(`SELECT count(*)::int AS n FROM charges WHERE user_id = $1 AND period > '2026-12'`, [userId])).rows[0]).toEqual({ n: 0 });
     });
 

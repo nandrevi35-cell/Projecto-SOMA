@@ -588,6 +588,19 @@ export class LoansService {
                 });
                 await this.assertLoanWithinCycle(client, owner.group_id, periods);
                 await this.assertNoOverlappingLoanInstallments(client, owner.group_id, owner.user_id, periods, id);
+                // Solo se regeneran las cuotas 'pending'; si en uno de esos meses queda una cuota
+                // pagada o condonada (p. ej. interés cobrado o condonado con el capital pendiente),
+                // el ON CONFLICT le sumaría la cuota nueva a un cargo ya cerrado.
+                const settled = await client.query(
+                    `SELECT DISTINCT period FROM charges WHERE loan_id = $1 AND status <> 'pending' AND period = ANY($2::text[]) ORDER BY period`,
+                    [id, periods],
+                );
+                if (settled.rows.length) {
+                    throw new BadRequestException(
+                        `El préstamo tiene cuotas ya pagadas o condonadas en ${(settled.rows as Array<{ period: string }>).map((r) => r.period).join(', ')}, ` +
+                        'meses que la reestructuración volvería a generar. Para un socio que se retira usa Consolidar capital en Suspensión.',
+                    );
+                }
             }
 
             // 3. Update Loan Term
