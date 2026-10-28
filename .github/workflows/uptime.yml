@@ -1,0 +1,44 @@
+name: Disponibilidad (externa)
+
+# Revisión desde FUERA de la casa. El monitor del servidor (scripts/soma-monitor.sh) no puede
+# avisar si se cae el servidor entero, la luz o el internet de la casa, o el túnel de
+# Cloudflare; este job corre en los servidores de GitHub y, si falla, GitHub manda un correo
+# (notificaciones de Actions: "workflows fallidos"). No requiere cuentas ni secretos.
+#
+# Comprueba, por la URL pública:
+#  - el frontend responde (/api/build-id no depende del backend)
+#  - el backend y Postgres responden (/api/auth/status hace una consulta real a la base;
+#    con una cédula inexistente devuelve {"found":false})
+# Reintenta antes de fallar para no avisar por un parpadeo de red.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: bancasoma.online
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Frontend, backend y base de datos
+        run: |
+          set -u
+          check() {
+            local front back
+            front=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 https://bancasoma.online/api/build-id)
+            back=$(curl -s --max-time 20 'https://bancasoma.online/api/auth/status?cedula=0000000000')
+            echo "frontend=$front backend=$back"
+            [ "$front" = "200" ] && [ "$back" = '{"found":false}' ]
+          }
+          for intento in 1 2 3; do
+            if check; then echo "OK"; exit 0; fi
+            echo "Intento $intento falló"; sleep 30
+          done
+          echo "::error::bancasoma.online no responde bien desde internet (3 intentos)."
+          exit 1

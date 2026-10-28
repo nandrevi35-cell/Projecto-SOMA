@@ -153,6 +153,8 @@ sudo docker exec soma-postgres pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
 ```
 
 ### Monitor del servidor
+**Monitor externo:** `.github/workflows/uptime.yml` corre cada ~10 min en servidores de GitHub (fuera de la casa) y comprueba por la URL pública el frontend (`/api/build-id`) y el backend + Postgres (`/api/auth/status` con una cédula inexistente). Si falla 3 veces seguidas, el workflow falla y GitHub manda un correo (Settings → Notifications → Actions: "Send notifications for failed workflows only"). Cubre lo que el monitor del servidor no puede: servidor apagado, sin luz o sin internet, o túnel caído. GitHub desactiva los workflows programados tras 60 días sin actividad en el repo.
+
 `scripts/soma-monitor.sh` (cron cada 10 min, instalado en `/usr/local/sbin/soma-monitor`) avisa por WhatsApp si el backend, el frontend, Postgres, la web pública, WhatsApp, el respaldo, la prueba de restauración o el disco fallan, incluso con el backend caído. Reemplaza a `monitor-receipts-messages.sh` y al `soma_monitor.sh` del VPS. Instalación, prueba en seco (`sudo DRY_RUN=1 /usr/local/sbin/soma-monitor`) y el aviso externo opcional (`HEALTHCHECK_URL`): [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md) → "Monitor del servidor". Para revisar los envíos a mano:
 ```bash
 sudo docker exec soma-postgres psql -U nixjosue -d SOMAdb -c \
