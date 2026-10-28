@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useTime } from '@/context/TimeContext';
 import { Member, GroupDetails, Fee } from './types';
 import type { GroupConfig, LoanRecord } from './types';
+import { apiErrorMessage } from '@/lib/apiPayloads';
 import { computeFeesByMonth, computePeriodData, computeMemberGlobalPending, computeSortedMembers } from './groupPageDerived';
 
 export const useGroupPageLogic = () => {
@@ -186,15 +187,17 @@ export const useGroupPageLogic = () => {
     const handleRemoveMember = async () => {
         if (!group || !memberToRemove) return;
         try {
-            await fetch(`/api/admin/groups/${group.id}/members/${memberToRemove.id}`, {
+            const res = await fetch(`/api/admin/groups/${group.id}/members/${memberToRemove.id}`, {
                 method: 'DELETE'
             });
+            if (!res.ok) throw new Error(apiErrorMessage(await res.json().catch(() => null), 'Error al eliminar miembro'));
             fetchGroupDetails();
+            fetchFees();
             setMemberToRemove(null);
             toast.success('Miembro eliminado correctamente');
         } catch (error) {
             console.error('Error removing member:', error);
-            toast.error('Error al eliminar miembro');
+            toast.error(error instanceof Error ? error.message : 'Error al eliminar miembro');
         }
     };
 
@@ -659,14 +662,14 @@ export const useGroupPageLogic = () => {
             const res = await fetch(`/api/admin/loans/delete/${loanToDelete.id}`, {
                 method: 'POST'
             });
-            if (!res.ok) throw new Error('Error al eliminar préstamo');
+            if (!res.ok) throw new Error(apiErrorMessage(await res.json().catch(() => null), 'No se pudo eliminar el préstamo'));
             toast.success('Préstamo eliminado');
             setLoanToDelete(null);
             fetchLoans();
             fetchFees();
             fetchLiquidity();
         } catch (error) {
-            toast.error('No se pudo eliminar el préstamo');
+            toast.error(error instanceof Error ? error.message : 'No se pudo eliminar el préstamo');
         }
     };
 

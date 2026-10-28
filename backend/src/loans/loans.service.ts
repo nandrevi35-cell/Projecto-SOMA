@@ -1,5 +1,5 @@
 import { fromCents, splitCents, toCents } from '../common/money';
-import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import type { PoolClient } from 'pg';
 import { roundCents } from '../charges/charges.service';
@@ -397,7 +397,25 @@ export class LoansService {
         try {
             await client.query('BEGIN');
 
-            // 1. Delete associated loan_payment charges (identified by notes containing loanId)
+            const loan = await client.query('SELECT id FROM loans WHERE id = $1 FOR UPDATE', [loanId]);
+            if (!loan.rows.length) throw new NotFoundException('Préstamo no encontrado');
+            // Borrar las cuotas arrastra en cascada sus voucher_allocations: un préstamo con
+            // pagos cobrados desaparecía de los reportes y dejaba comprobantes sin asignar
+            // (auditoría 2026-10-28). Solo se elimina un préstamo registrado por error, sin dinero.
+            const money = await client.query(
+                `SELECT 1 FROM charges c
+                  WHERE c.loan_id = $1
+                    AND (COALESCE(c.paid_amount, 0) > 0
+                         OR EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)
+                         OR EXISTS (SELECT 1 FROM internal_transfers it WHERE it.from_charge_id = c.id OR it.to_charge_id = c.id))
+                  LIMIT 1`,
+                [loanId],
+            );
+            if (money.rows.length) {
+                throw new ConflictException('Este préstamo ya tiene pagos registrados y no se puede eliminar. Si el monto o el plazo están mal, usa Reestructurar.');
+            }
+
+            // 1. Cuotas del préstamo (ninguna tiene dinero, verificado arriba)
             await client.query(
                 `DELETE FROM charges WHERE loan_id = $1`,
                 [loanId]

@@ -63,6 +63,10 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
             f.notes?.includes(loan.id)
         ).length;
         const progress = term > 0 ? Math.min((paidCount / term) * 100, 100) : 0;
+        // Con dinero cobrado el backend rechaza el borrado (arrastraría los pagos); se usa Reestructurar.
+        const hasPayments = fees.some(f =>
+            (f.loan_id === loan.id || f.notes?.includes(loan.id)) && Number(f.paid_amount || 0) > 0
+        );
 
         return (
             <div
@@ -132,14 +136,14 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
                                             <RefreshCw className="w-4 h-4" />
                                         </button>
                                     )}
-                                    <button
+                                    {!hasPayments && <button
                                         onClick={() => onDelete({ id: loan.id, memberName: member ? formatMemberName(member) : 'Desconocido', amount })}
                                         className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 transition-all hover:bg-rose-50 hover:text-rose-600"
                                         title="Eliminar"
                                         aria-label="Eliminar préstamo"
                                     >
                                         <Trash2 className="w-4 h-4" />
-                                    </button>
+                                    </button>}
                                 </div>
                             </div>
                         </div>

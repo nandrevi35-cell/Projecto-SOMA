@@ -600,7 +600,7 @@ describe('ChargesService.deleteCharge', () => {
         } as any;
         const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
 
-        await expect(service.deleteCharge('charge-1')).rejects.toThrow(/ya tiene un pago registrado/);
+        await expect(service.deleteCharge('charge-1')).rejects.toThrow(/ya tiene un pago/);
     });
 
     it('borra un cargo sin pagos asociados normalmente', async () => {

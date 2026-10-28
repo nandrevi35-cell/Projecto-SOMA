@@ -3,7 +3,7 @@
   "@next/next/no-img-element": 5,
   "@typescript-eslint/no-explicit-any": 245,
   "@typescript-eslint/no-require-imports": 2,
-  "@typescript-eslint/no-unused-vars": 64,
+  "@typescript-eslint/no-unused-vars": 63,
   "prefer-const": 4,
   "react-hooks/exhaustive-deps": 21,
   "react-hooks/preserve-manual-memoization": 1,
