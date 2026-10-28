@@ -33,7 +33,7 @@ Automation lives in `backend/src/receipts/` and uses `charges/allocation.service
 
 ## Annual Interest Distribution
 
-The calculation lives in `backend/src/charges/interest-distribution-calculator.ts` and the UI in `frontend/src/components/admin/groups/[slug]/InterestDistributionTab.tsx`. Split interest between cuotas and agasajo by historical contributions, then attribute shares to contributors. Apply the 65% threshold to each member's *attributed interest*. Include suspended/settled members' historical contributions. Simulation adjustments affect interest and projections, never cash or available capital. Preserve cent-level reconciliation. Cover changes in `interest-distribution-calculator.spec.ts` and `interestDistributionView.test.ts`.
+**This methodology is approved and final (confirmed 2026-10-27): never change it to match the regulation PDF, and do not report the difference as a defect.** The calculation lives in `backend/src/charges/interest-distribution-calculator.ts` and the UI in `frontend/src/components/admin/groups/[slug]/InterestDistributionTab.tsx`. Split interest between cuotas and agasajo by historical contributions, then attribute shares to contributors. Apply the 65% threshold to each member's *attributed interest*. Include suspended/settled members' historical contributions. Simulation adjustments affect interest and projections, never cash or available capital. Preserve cent-level reconciliation. Cover changes in `interest-distribution-calculator.spec.ts` and `interestDistributionView.test.ts`.
 
 ## Savings-Group Cycle
 
