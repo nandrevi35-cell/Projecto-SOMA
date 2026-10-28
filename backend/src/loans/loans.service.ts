@@ -46,6 +46,22 @@ export class LoansService {
         }
     }
 
+    // Un grupo dura exactamente su cycle_year (enero-diciembre); el año siguiente es un grupo
+    // nuevo. Una cuota fuera del ciclo quedaría cobrándose en un grupo ya cerrado.
+    private async assertLoanWithinCycle(client: PoolClient, groupId: string, periods: string[]) {
+        const res = await client.query('SELECT cycle_year FROM savings_groups WHERE id = $1', [groupId]);
+        const cycleYear = Number((res.rows[0] as { cycle_year?: number } | undefined)?.cycle_year);
+        const outside = periods.filter((period) => !period.startsWith(`${cycleYear}-`));
+        if (!outside.length) return;
+        if (outside.length === periods.length) {
+            throw new BadRequestException(`El grupo cierra en diciembre de ${cycleYear}: ya no quedan meses del ciclo para cobrar cuotas.`);
+        }
+        throw new BadRequestException(
+            `Las cuotas deben terminar en diciembre de ${cycleYear}, cuando cierra el grupo; ` +
+            `este plazo llega hasta ${outside[outside.length - 1]}. Elige un plazo más corto.`,
+        );
+    }
+
     async createLoan(dto: { groupId: string, userId: string, amount: number, interestRate: number, termMonths: number, notes?: string, simulatedDate?: string }) {
         const client = await this.db.getPool().connect();
         try {
@@ -104,9 +120,9 @@ export class LoansService {
                 const targetMonth = base.m + i;
                 return `${base.y + Math.floor(targetMonth / 12)}-${String((targetMonth % 12) + 1).padStart(2, '0')}`;
             };
-            await this.assertNoOverlappingLoanInstallments(
-                client, dto.groupId, dto.userId, Array.from({ length: dto.termMonths }, (_, k) => periodFor(k + 1)), String(loanId),
-            );
+            const periods = Array.from({ length: dto.termMonths }, (_, k) => periodFor(k + 1));
+            await this.assertLoanWithinCycle(client, dto.groupId, periods);
+            await this.assertNoOverlappingLoanInstallments(client, dto.groupId, dto.userId, periods, String(loanId));
 
             for (let i = 1; i <= dto.termMonths; i++) {
                 const base = ecuadorYMD(baseDate);
@@ -521,7 +537,7 @@ export class LoansService {
             await client.query('BEGIN');
 
             const loanRes = await client.query('SELECT * FROM loans WHERE id = $1', [id]);
-            if (loanRes.rows.length === 0) throw new Error('Loan not found');
+            if (loanRes.rows.length === 0) throw new NotFoundException('Préstamo no encontrado');
             const loan = loanRes.rows[0];
 
             // 1. Calculate progress
@@ -536,7 +552,7 @@ export class LoansService {
             const monthsPaid = parseInt(paidChargesRes.rows[0].count);
 
             if (newTermMonths <= monthsPaid) {
-                throw new Error('New term cannot be less than or equal to already paid months.');
+                throw new BadRequestException('El nuevo plazo debe ser mayor a los meses ya pagados.');
             }
 
             const schedule = await client.query('SELECT due_date FROM charges WHERE loan_id = $1 ORDER BY due_date LIMIT 1', [id]);
@@ -570,6 +586,7 @@ export class LoansService {
                     const targetMonth = base.m + monthsPaid + k + 1;
                     return `${base.y + Math.floor(targetMonth / 12)}-${String((targetMonth % 12) + 1).padStart(2, '0')}`;
                 });
+                await this.assertLoanWithinCycle(client, owner.group_id, periods);
                 await this.assertNoOverlappingLoanInstallments(client, owner.group_id, owner.user_id, periods, id);
             }
 

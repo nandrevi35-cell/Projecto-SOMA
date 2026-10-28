@@ -78,8 +78,8 @@ export class ChargesService implements OnApplicationBootstrap {
     async createBulkCharges(charges: any[]) {
         if (!charges.length) return { created: 0, charges: [] };
 
-        // Solo los aportes regulares pertenecen necesariamente al ciclo; los
-        // cronogramas de préstamos pueden vencer después de diciembre.
+        // Solo se validan aquí los aportes regulares; las cuotas de préstamo tampoco pasan
+        // de diciembre, pero eso lo controla LoansService (assertLoanWithinCycle).
         const recurring = charges.filter(c => ['fee', 'Cuota', 'agasajo', 'Agasajo', 'adminFee', 'admin_fee'].includes(c.type || 'fee'));
         for (const groupId of new Set(recurring.map(c => c.group_id))) {
             const group = await this.db.query('SELECT cycle_year FROM savings_groups WHERE id = $1', [groupId]);

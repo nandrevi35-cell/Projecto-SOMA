@@ -37,12 +37,13 @@ describe('LoansService.getLiquidity', () => {
 });
 
 describe('LoansService.createLoan', () => {
-    function makeClient(config: any = { enabled: true, interestRate: 5, paymentDayOfMonth: 15 }, member: any = { status: 'active' }, takenPeriods: string[] = []) {
+    function makeClient(config: any = { enabled: true, interestRate: 5, paymentDayOfMonth: 15 }, member: any = { status: 'active' }, takenPeriods: string[] = [], cycleYear = 2026) {
         const chargeInserts: any[][] = [];
         const query = jest.fn((sql: string, params?: any[]) => {
             if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
             if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
             if (sql.includes('SELECT DISTINCT period FROM charges')) return Promise.resolve({ rows: takenPeriods.map((period) => ({ period })) });
+            if (sql.includes('SELECT cycle_year')) return Promise.resolve({ rows: [{ cycle_year: cycleYear }] });
             if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { loans: config } }] });
             if (sql.includes('FROM group_members')) return Promise.resolve({ rows: member ? [member] : [] });
             if (sql.includes('INSERT INTO loans')) return Promise.resolve({ rows: [{ id: 'loan-1', created_at: new Date('2026-07-15') }] });
@@ -59,7 +60,7 @@ describe('LoansService.createLoan', () => {
         const client = makeClient();
         const svc = new LoansService(makeDb(client), makeQueue());
         // $600, 5% mensual, 4 meses -> capital 150/mes, interés 30/mes
-        const res = await svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 600, interestRate: 5, termMonths: 4 });
+        const res = await svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 600, interestRate: 5, termMonths: 4, simulatedDate: '2026-01-10T15:00:00Z' });
         expect(res).toMatchObject({ success: true, loanId: 'loan-1' });
 
         const capitals = client.chargeInserts.filter((p) => p[2] === 'loan_capital');
@@ -73,7 +74,7 @@ describe('LoansService.createLoan', () => {
     it('préstamo de 1 cuota -> un solo par', async () => {
         const client = makeClient({ enabled: true, interestRate: 10 });
         const svc = new LoansService(makeDb(client), makeQueue());
-        await svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 300, interestRate: 10, termMonths: 1 });
+        await svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 300, interestRate: 10, termMonths: 1, simulatedDate: '2026-01-10T15:00:00Z' });
         expect(client.chargeInserts.filter((p) => p[2] === 'loan_capital')).toHaveLength(1);
         expect(client.chargeInserts.filter((p) => p[2] === 'loan_interest')[0][3]).toBe('30.00'); // 300 * 10%
     });
@@ -88,7 +89,7 @@ describe('LoansService.createLoan', () => {
         expect(capital[5]).toBe('2026-10');
     });
     it('respeta el día configurado y limita febrero al último día', async () => {
-        const client = makeClient({ enabled: true, interestRate: 5, paymentDayOfMonth: 31 });
+        const client = makeClient({ enabled: true, interestRate: 5, paymentDayOfMonth: 31 }, undefined, [], 2027);
         await new LoansService(makeDb(client), makeQueue()).createLoan({ groupId: 'g1', userId: 'u1', amount: 100, interestRate: 5, termMonths: 1, simulatedDate: '2027-01-10T15:00:00Z' });
         expect(client.chargeInserts[0][4].toISOString()).toBe('2027-03-01T04:59:59.999Z');
     });
@@ -117,6 +118,7 @@ function makeTxClient(cfg: { loan?: any; countPaid?: number; charges?: any[] }) 
     const query = jest.fn((sql: string, params?: any[]) => {
         if (/^\s*(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return Promise.resolve({ rows: [] });
         if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
+        if (sql.includes('SELECT cycle_year')) return Promise.resolve({ rows: [{ cycle_year: 2026 }] });
         if (sql.includes('FROM loans WHERE id')) return Promise.resolve({ rows: cfg.loan ? [cfg.loan] : [] });
         if (sql.includes('COUNT(*) as count')) return Promise.resolve({ rows: [{ count: String(cfg.countPaid ?? 0) }] });
         if (/^\s*SELECT .* FROM charges/.test(sql)) return Promise.resolve({ rows: cfg.charges ?? [] });
@@ -209,6 +211,7 @@ describe('LoansService — préstamos con cuotas en los mismos meses', () => {
         const inserts: unknown[][] = [];
         const query = jest.fn((sql: string, params?: unknown[]) => {
             if (/^\s*(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return Promise.resolve({ rows: [] });
+            if (sql.includes('SELECT cycle_year')) return Promise.resolve({ rows: [{ cycle_year: 2026 }] });
             if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ modules_config: { loans: { enabled: true, interestRate: 5, paymentDayOfMonth: 15 } } }] });
             if (sql.includes('FROM group_members')) return Promise.resolve({ rows: [{ status: 'active' }] });
             if (sql.includes('INSERT INTO loans')) return Promise.resolve({ rows: [{ id: 'loan-2', created_at: new Date('2026-07-15') }] });
