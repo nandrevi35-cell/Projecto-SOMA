@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { validarCedula, validarNombre, validarTelefono, validarEmail } from '@/utils/validation';
 import { toast } from 'sonner';
+import { apiErrorMessage, registrationPayload } from '@/lib/apiPayloads';
 
 export const useRegistrationLogic = () => {
     // Form State
@@ -130,10 +131,7 @@ export const useRegistrationLogic = () => {
                 const response = await fetch('/api/auth/register', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        ...formData,
-                        celular: formData.telefono
-                    }),
+                    body: JSON.stringify(registrationPayload(formData)),
                 });
 
                 const result = await response.json();
@@ -141,7 +139,7 @@ export const useRegistrationLogic = () => {
                 if (result.success) {
                     setIsSuccess(true);
                 } else {
-                    toast.error(result.message || 'Error al registrar');
+                    toast.error(apiErrorMessage(result, 'Error al registrar'));
                 }
             } catch (error) {
                 console.error("Registration error:", error);

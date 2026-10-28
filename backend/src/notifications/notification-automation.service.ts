@@ -269,7 +269,10 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                  ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
                 [c.groupId, c.userId, c.firstName, c.phone, message, `weekly:${c.groupId}:${c.userId}:${weekStart.toISOString()}`],
             );
-            const logId = logRes.rows[0].id;
+            // Otra instancia (p. ej. el backend viejo durante un despliegue start-first) ya lo
+            // registró: no hay fila y antes `rows[0].id` cortaba el ciclo para el resto.
+            if (!logRes.rows.length) continue;
+            const logId = (logRes.rows[0] as { id: string }).id;
 
             void this.queue.enqueue(c.phone, message, async (success, error) => {
                 await this.db.query(

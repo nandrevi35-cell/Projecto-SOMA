@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, Length, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Length, Matches, MinLength } from 'class-validator';
 
 export class RegisterDto {
     @IsString()
@@ -23,7 +23,10 @@ export class RegisterDto {
     @IsString()
     fechaNacimiento?: string;
 
+    // Mismo formato que exige el formulario. De este número depende reconocer de quién es
+    // cada comprobante de WhatsApp (phone-resolution), así que no se acepta cualquier texto.
     @IsString()
+    @Matches(/^09\d{8}$/, { message: 'El celular debe empezar con 09 y tener 10 dígitos.' })
     telefono: string;
 
     @IsEmail()
