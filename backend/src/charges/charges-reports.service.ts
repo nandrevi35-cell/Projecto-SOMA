@@ -1,7 +1,6 @@
 import { roundMoney } from '../common/money';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
-import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
 import { calculateInterestDistribution } from './interest-distribution-calculator';
 
 // Reportes / métricas de SOLO LECTURA del panel admin (recaudado mensual y global,

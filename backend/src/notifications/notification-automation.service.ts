@@ -271,7 +271,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
             );
             const logId = logRes.rows[0].id;
 
-            this.queue.enqueue(c.phone, message, async (success, error) => {
+            void this.queue.enqueue(c.phone, message, async (success, error) => {
                 await this.db.query(
                     `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                     [success ? 'sent' : 'failed', error || null, logId],
@@ -444,7 +444,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         );
         const logId = logRes.rows[0].id;
 
-        this.queue.enqueue(adminPhone, message, async (success, error) => {
+        void this.queue.enqueue(adminPhone, message, async (success, error) => {
             await this.db.query(
                 `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                 [success ? 'sent' : 'failed', error || null, logId],

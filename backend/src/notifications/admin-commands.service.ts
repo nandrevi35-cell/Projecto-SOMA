@@ -66,7 +66,7 @@ export class AdminCommandsService {
         );
         const logId = logRes.rows[0].id;
 
-        this.queue.enqueue(phone, message, async (success, error) => {
+        void this.queue.enqueue(phone, message, async (success, error) => {
             await this.db.query(
                 `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                 [success ? 'sent' : 'failed', error || null, logId],

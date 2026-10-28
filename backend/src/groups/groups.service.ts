@@ -22,8 +22,8 @@ export class GroupsService {
             .toLowerCase()
             .trim()
             .replace(/\s+/g, '-')        // Replace spaces with -
-            .replace(/[^\w\-]+/g, '')    // Remove all non-word chars
-            .replace(/\-\-+/g, '-')      // Replace multiple - with single -
+            .replace(/[^\w-]+/g, '')    // Remove all non-word chars
+            .replace(/--+/g, '-')      // Replace multiple - with single -
             .replace(/^-+/, '')          // Trim - from start
             .replace(/-+$/, '');         // Trim - from end
     }
@@ -50,7 +50,7 @@ export class GroupsService {
             await client.query('INSERT INTO notification_automation_config (group_id, enabled, dry_run) VALUES ($1, false, true)', [group.id]);
             await client.query('COMMIT');
             return { success: true, group };
-        } catch (error) {
+        } catch {
             await client.query('ROLLBACK');
             throw new BadRequestException('No se pudo crear el grupo y sus miembros');
         } finally {

@@ -33,30 +33,16 @@ export default function GroupDetailPage() {
         showUnifiedConfig, setShowUnifiedConfig, // New state
         memberToRemove, setMemberToRemove,
         showAddModal, setShowAddModal,
-        showGenerateFeesModal, setShowGenerateFeesModal,
-        showDeleteFeesModal, setShowDeleteFeesModal,
-        feeSearchQuery, setFeeSearchQuery,
-        selectedMonthDate, setSelectedMonthDate,
-        selectedLoanMonthDate, setSelectedLoanMonthDate,
+        selectedMonthDate,
         showEditDueDateModal, setShowEditDueDateModal,
         newDueDate, setNewDueDate,
         selectedDueDateTypes, setSelectedDueDateTypes,
         updatingDueDate,
-        paymentInfo, setPaymentInfo,
         fineExplanation, setFineExplanation,
-        showVoucherModal, setShowVoucherModal,
-        selectedVoucherMemberId, setSelectedVoucherMemberId,
 
         // Data & Derived
-        groupGlobalSummary,
-        periodData,
         sortedMembers,
-        showAgasajoColumn,
-        showAdminColumn,
         currentTime,
-        calculateFine,
-        loanChargesMonthly,
-        monthlyCashFlow,
 
         // Handlers
         fetchGroupDetails,
@@ -68,7 +54,6 @@ export default function GroupDetailPage() {
         getAvatarColor,
         calculateAge,
         handleUpdateDueDate,
-        handleDeleteCharge,
         handleGenerateFees,
         handleDeleteMonthlyCharges,
         handleAssignFamilyHead,
@@ -82,26 +67,12 @@ export default function GroupDetailPage() {
         handleUndoMemberAction,
         handleSendClosureReport,
 
-        showChargeDeleteConfirm,
-        setShowChargeDeleteConfirm,
-        confirmDeleteCharge,
-
-        // Voucher Handlers
-        handleViewVoucher,
-        handleDeleteVoucher,
-        voucherPreview,
-        setVoucherPreview,
-
         // Loans
-        loans, liquidity, loadingLoans,
-        loanToDelete, setLoanToDelete,
+        loans, liquidity, loanToDelete, setLoanToDelete,
         handleLoanRequest, handleDeleteLoan,
         handleRestructureSuccess,
 
         navigateMonth,
-        navigateLoanMonth,
-        navigateActivityMonth,
-        selectedActivityMonthDate,
         router,
         searchParams,
         params

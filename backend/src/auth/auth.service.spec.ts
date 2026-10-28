@@ -1,5 +1,6 @@
 import { AuthService } from './auth.service';
 import * as bcrypt from 'bcrypt';
+import { createHmac } from 'crypto';
 
 jest.mock('bcrypt', () => ({ compare: jest.fn() }));
 
@@ -47,10 +48,13 @@ describe('login session replacement', () => {
 });
 
 describe('password recovery code', () => {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'secreto-de-prueba';
+  const stored = (code: string, userId = 'member') =>
+    createHmac('sha256', process.env.JWT_SECRET!).update(`recovery:${userId}:${code}`).digest('hex');
   const user = (over: Record<string, unknown> = {}) => ({
     id: 'member',
     telefono: '0999999999',
-    recovery_token: '123456',
+    recovery_token: stored('123456'),
     recovery_expires_at: new Date(Date.now() + 60_000).toISOString(),
     ...over,
   });
@@ -80,8 +84,9 @@ describe('password recovery code', () => {
   it('el código emitido vence en 15 minutos reales', async () => {
     const { db, service } = make(user({ recovery_token: null }));
     await service.recoverRequest('1234567890');
-    const [, [otp, expiresAt]] = db.query.mock.calls[1];
-    expect(otp).toMatch(/^\d{6}$/);
+    const [, [token, expiresAt]] = db.query.mock.calls[1];
+    // Se guarda el HMAC del código, nunca los 6 dígitos.
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
     expect(Math.abs((expiresAt as Date).getTime() - (Date.now() + 15 * 60000))).toBeLessThan(5000);
   });
 
@@ -99,5 +104,14 @@ describe('password recovery code', () => {
       expect.stringContaining('recovery_token = NULL'),
       ['member'],
     );
+  });
+
+  it('acepta el código correcto y rechaza el de otra cuenta aunque los dígitos coincidan', () => {
+    const { service } = make(user());
+    const internals = service as unknown as { recoveryCodeMatches(userId: string, stored: string, code: string): boolean };
+    const ok = internals.recoveryCodeMatches('member', stored('123456'), '123456');
+    const otherAccount = internals.recoveryCodeMatches('otro', stored('123456'), '123456');
+    expect(ok).toBe(true);
+    expect(otherAccount).toBe(false);
   });
 });

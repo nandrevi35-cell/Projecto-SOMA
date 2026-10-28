@@ -35,7 +35,7 @@ describe('OperationalMonitorService.staleReceipts', () => {
   it('busca solo comprobantes procesados, sin resolver y de más de 3 días', async () => {
     const { db, service } = make([]);
     await service.staleReceipts();
-    const [sql, params] = db.query.mock.calls[0];
+    const [sql, params] = (db.query.mock.calls as unknown as Array<[string, unknown[]]>)[0];
     expect(sql).toContain('processed_at IS NOT NULL');
     expect(sql).toContain('voucher_id IS NULL');
     expect(sql).toContain('dismissed_at IS NULL');
@@ -52,8 +52,9 @@ describe('OperationalMonitorService.staleReceipts', () => {
   it('avisa al admin con una clave semanal que no repite el mismo conjunto', async () => {
     const { db, queue, service } = make(stale);
     await service.staleReceipts();
-    const insert = db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO notification_logs'));
-    expect(insert![1][2]).toMatch(/^monitor-stale:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
+    const calls = db.query.mock.calls as unknown as Array<[string, unknown[]]>;
+    const insert = calls.find(([sql]) => sql.includes('INSERT INTO notification_logs'));
+    expect(insert?.[1][2]).toMatch(/^monitor-stale:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
     expect(queue.enqueue).toHaveBeenCalledWith(
       '0999999999',
       expect.stringContaining('2 comprobantes'),

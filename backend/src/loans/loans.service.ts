@@ -245,7 +245,7 @@ export class LoansService {
             // como 'failed' con su error, visible en el panel.
             await this.db.query('UPDATE loans SET notified_at = NOW() WHERE id = $1', [loanId]);
 
-            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+            void this.notificationQueue.enqueue(phone, text, async (success, error) => {
                 try {
                     // $1 no se puede reusar en SET status = $1 y en CASE WHEN ... -- Postgres
                     // deduce dos tipos distintos para el mismo parámetro. El booleano
@@ -572,7 +572,6 @@ export class LoansService {
             const newPrincipalPerMonth = remainingPrincipal / remainingMonths;
             // Flat Rate: Interest is always calculated on the ORIGINAL amount, not the remaining balance.
             const newInterestPerMonth = parseFloat(loan.original_amount) * (parseFloat(loan.interest_rate) / 100);
-            const newTotalMonthlyPayment = newPrincipalPerMonth + newInterestPerMonth;
             // Igual que createLoan: el capital restante se reparte en centavos y la última cuota
             // absorbe la diferencia, para que el plan sume exacto lo que se debe.
             const newCapitalCents = splitCents(toCents(remainingPrincipal), remainingMonths);
