@@ -110,6 +110,7 @@ export default function PrestamosAnnualModal({
                 currentTime={currentTime}
                 liquidity={liquidity}
                 onSubmit={handleLoanRequest}
+                cycleYear={cycleYear}
             />
 
             <LoanHistoryModal

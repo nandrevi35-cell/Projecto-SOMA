@@ -252,6 +252,21 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         expect(rows).toEqual({ paid: 0.3, parts: [0.1, 0.2] });
     });
 
+    it('las cuotas de un préstamo no pasan de diciembre: el grupo dura un solo año', async () => {
+        await db.query(
+            `UPDATE savings_groups SET modules_config = modules_config || $2::jsonb WHERE id = $1`,
+            [groupId, JSON.stringify({ loans: { enabled: true, interestRate: 5, paymentDayOfMonth: 15 } })],
+        );
+        const loans = new LoansService(db, queue);
+        const loan = (simulatedDate: string, termMonths: number) =>
+            loans.createLoan({ groupId, userId, amount: 100, interestRate: 5, termMonths, simulatedDate });
+        await expect(loan('2026-11-10T15:00:00Z', 2)).rejects.toThrow(/terminar en diciembre de 2026.*2027-01/);
+        await expect(loan('2026-12-10T15:00:00Z', 1)).rejects.toThrow(/ya no quedan meses/);
+        const { loanId } = (await loan('2026-11-10T15:00:00Z', 1)) as { loanId: string };
+        await expect(loans.restructureLoan(loanId, 3)).rejects.toThrow(/terminar en diciembre/);
+        expect((await db.query(`SELECT count(*)::int AS n FROM charges WHERE user_id = $1 AND period > '2026-12'`, [userId])).rows[0]).toEqual({ n: 0 });
+    });
+
     it('la confirmación de un pago por WhatsApp informa lo pagado y el saldo con la multa vigente', async () => {
         await db.query(`UPDATE users SET telefono = '0999000111' WHERE id = $1`, [userId]);
         const overdue = await fee('2026-01', '2026-01-06T04:59:59Z'); // vencida: multa fija de $2

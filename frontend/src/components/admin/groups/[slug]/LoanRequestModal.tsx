@@ -13,12 +13,13 @@ interface LoanRequestModalProps {
     currentTime: Date;
     liquidity: { totalPaid: number; totalApproved: number; availableLiquidity: number };
     onSubmit: (data: any) => Promise<boolean | void>;
+    cycleYear?: number;
 }
 
 // Extraído de LoansTab (Request Modal). Formulario auto-contenido para solicitar un
 // préstamo: selección de socio → monto/plazo → simulación → confirmación (con aviso si
 // supera la liquidez disponible). onSubmit === handleLoanRequest del hook.
-export default function LoanRequestModal({ isOpen, onClose, members, groupConfig, currentTime, liquidity, onSubmit }: LoanRequestModalProps) {
+export default function LoanRequestModal({ isOpen, onClose, members, groupConfig, currentTime, liquidity, onSubmit, cycleYear }: LoanRequestModalProps) {
     const [requestData, setRequestData] = useState({ userId: '', amount: '', termMonths: '1' });
     const [memberSearch, setMemberSearch] = useState('');
     const [showLiquidityConfirm, setShowLiquidityConfirm] = useState(false);
@@ -98,6 +99,10 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
     const capitalCents = amountN > 0 && termN > 0 ? splitCents(toCents(amountN), termN) : [];
     const interestCents = toCents(amountN * (rate / 100));
     const money = (cents: number) => fromCents(cents).toFixed(2);
+    // El grupo cierra en diciembre de su año y las cuotas empiezan el mes siguiente: el backend
+    // rechaza cualquier cuota fuera del ciclo (LoansService.assertLoanWithinCycle).
+    const maxTerm = cycleYear ? (cycleYear - currentTime.getFullYear()) * 12 + 11 - currentTime.getMonth() : Infinity;
+    const termTooLong = termN > maxTerm;
 
     return (
         <>
@@ -229,9 +234,10 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                 {[1, 2, 3, 6].map(months => (
                                                     <button
                                                         key={months}
+                                                        disabled={months > maxTerm}
                                                         type="button"
                                                         onClick={() => setRequestData({ ...requestData, termMonths: months.toString() })}
-                                                        className={`py-2 rounded-lg border font-black text-sm transition-all ${termN === months
+                                                        className={`py-2 rounded-lg border font-black text-sm transition-all disabled:cursor-not-allowed disabled:opacity-40 ${termN === months
                                                             ? 'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-200'
                                                             : 'bg-white border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600'}`}
                                                     >
@@ -249,6 +255,13 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                     className={`w-full px-4 py-3 bg-slate-50 border focus:bg-white border-slate-200 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 rounded-xl font-bold text-slate-800 focus:outline-none transition-all text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${![1, 2, 3, 6].includes(termN) && termN > 0 ? 'border-indigo-500 bg-white' : ''}`}
                                                 />
                                             </div>
+                                            {termTooLong && (
+                                                <p className="mt-2 text-xs font-bold text-rose-600">
+                                                    {maxTerm > 0
+                                                        ? `El grupo cierra en diciembre de ${cycleYear}: el plazo máximo hoy es ${maxTerm} ${maxTerm === 1 ? 'mes' : 'meses'}.`
+                                                        : `El grupo cierra en diciembre de ${cycleYear}: ya no quedan meses para cobrar cuotas.`}
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -333,7 +346,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                             {requestData.userId && (
                                 <button
                                     onClick={onSubmitRequest}
-                                    disabled={amountN <= 0 || termN <= 0 || amountN > liquidity.availableLiquidity}
+                                    disabled={amountN <= 0 || termN <= 0 || termTooLong || amountN > liquidity.availableLiquidity}
                                     className="px-8 py-3 bg-slate-900 hover:bg-black text-white text-xs font-black rounded-xl shadow-lg shadow-slate-900/20 hover:shadow-xl hover:shadow-slate-900/30 transition-all flex items-center gap-2.5 disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed"
                                 >
                                     Crear Préstamo
