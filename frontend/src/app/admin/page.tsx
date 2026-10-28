@@ -10,6 +10,7 @@ import Toast, { ToastType } from '@/components/ui/Toast';
 import { useTime } from '@/context/TimeContext';
 import AdminSidebar from '@/components/admin/Sidebar';
 import { formatMemberName } from '@/lib/memberName';
+import { apiErrorMessage, userUpdatePayload } from '@/lib/apiPayloads';
 
 interface UserData {
     id: string;
@@ -341,14 +342,14 @@ function AdminPageContent() {
             const res = await fetch(`/api/admin/users/${editingUser.id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...editingUser, ...editForm })
+                body: JSON.stringify(userUpdatePayload({ ...editingUser, ...editForm }))
             });
             if (res.ok) {
                 showToast('Usuario actualizado correctamente', 'success');
                 fetchUsers();
                 setEditingUser(null);
             } else {
-                showToast('Error al actualizar usuario', 'error');
+                showToast(apiErrorMessage(await res.json().catch(() => null), 'Error al actualizar usuario'), 'error');
             }
         } catch (e) {
             showToast('Error de red', 'error');

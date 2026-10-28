@@ -67,12 +67,15 @@ export class AuthService {
                 [cedula]
             );
 
+            // Nunca se devuelve la fila del usuario: es un endpoint público y antes cualquiera
+            // que escribiera una cédula ajena (cuenta sin verificar) recibía su correo,
+            // teléfono, fecha de nacimiento y hash de contraseña.
             if (existingUser.rows.length > 0) {
-                const user = existingUser.rows[0];
+                const user = existingUser.rows[0] as { whatsapp_verified: boolean };
                 if (user.whatsapp_verified) {
                     throw new BadRequestException('El usuario ya está registrado y verificado.');
                 }
-                return { success: true, user, message: 'Usuario existente' };
+                return { success: true, message: 'Usuario existente' };
             }
 
             // Hash Password
@@ -85,11 +88,11 @@ export class AuthService {
             const result = await this.db.query(
                 `INSERT INTO users (first_name, middle_name, second_name, second_last_name, cedula, fecha_nacimiento, telefono, email, password, whatsapp_verified, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10, $10)
-         RETURNING *`,
+         RETURNING id`,
                 [data.first_name, data.middle_name, data.last_name, data.second_last_name, cedula, data.fechaNacimiento, data.telefono, email, hashedPassword, now]
             );
 
-            return { success: true, user: result.rows[0] };
+            return { success: true, userId: (result.rows[0] as { id: string }).id };
         } catch (error) {
             if (error instanceof BadRequestException) {
                 throw error;
@@ -163,7 +166,7 @@ export class AuthService {
         }
 
         const token = await this.sessions.issue(user.id, 'user');
-        return { success: true, role: 'user', token, user: { ...user, password: undefined } };
+        return { success: true, role: 'user', token, user: { ...user, password: undefined, recovery_token: undefined, recovery_expires_at: undefined } };
     }
 
     async getPendingUsers() {

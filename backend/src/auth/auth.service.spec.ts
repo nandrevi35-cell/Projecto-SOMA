@@ -2,7 +2,11 @@ import { AuthService } from './auth.service';
 import * as bcrypt from 'bcrypt';
 import { createHmac } from 'crypto';
 
-jest.mock('bcrypt', () => ({ compare: jest.fn() }));
+jest.mock('bcrypt', () => ({
+  compare: jest.fn(),
+  genSalt: jest.fn().mockResolvedValue('salt'),
+  hash: jest.fn().mockResolvedValue('hash-secreto'),
+}));
 
 describe('login session replacement', () => {
   const sessions = { issue: jest.fn().mockResolvedValue('new-token') };
@@ -113,5 +117,35 @@ describe('password recovery code', () => {
     const otherAccount = internals.recoveryCodeMatches('otro', stored('123456'), '123456');
     expect(ok).toBe(true);
     expect(otherAccount).toBe(false);
+  });
+});
+
+describe('registro público', () => {
+  const make = (existing: Record<string, unknown> | null) => {
+    const db = {
+      query: jest.fn((sql: string) =>
+        Promise.resolve({
+          rows: sql.startsWith('SELECT')
+            ? existing ? [existing] : []
+            : [{ id: 'nuevo', password: 'hash-secreto', email: 'x@y.ec' }],
+        }),
+      ),
+    };
+    const service = new AuthService(
+      db as never, {} as never, { now: () => new Date() } as never, {} as never, {} as never, {} as never,
+    );
+    return service;
+  };
+
+  it('no devuelve datos de una cuenta existente sin verificar', async () => {
+    const service = make({ id: 'otro', whatsapp_verified: false, password: 'hash-ajeno', email: 'ajeno@y.ec', telefono: '0999999999' });
+    const result = await service.register({ cedula: '0912345678', email: 'a@b.ec', password: 'abcdef' });
+    expect(JSON.stringify(result)).not.toMatch(/hash|ajeno|0999999999/);
+  });
+
+  it('al crear una cuenta no devuelve el hash de la contraseña', async () => {
+    const service = make(null);
+    const result = await service.register({ cedula: '0912345678', email: 'a@b.ec', password: 'abcdef' });
+    expect(result).toEqual({ success: true, userId: 'nuevo' });
   });
 });
