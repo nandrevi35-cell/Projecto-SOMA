@@ -589,39 +589,43 @@ describe('ChargesService.deleteVoucherById', () => {
 });
 
 describe('ChargesService.deleteCharge', () => {
-    it('rechaza borrar un cargo que ya tiene un pago registrado (voucher_allocations)', async () => {
-        const db = {
+    const makeDb = (hasMoney: boolean) => {
+        const client = {
             query: jest.fn().mockImplementation((sql: string) => {
+                if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes('FOR UPDATE') || sql.includes('DELETE FROM charges WHERE id')) {
+                    return Promise.resolve({ rows: [] });
+                }
                 if (sql.includes('SELECT 1 FROM voucher_allocations WHERE charge_id')) {
-                    return Promise.resolve({ rows: [{ x: 1 }] });
+                    return Promise.resolve({ rows: hasMoney ? [{ x: 1 }] : [] });
                 }
                 throw new Error(`Unexpected query: ${sql}`);
             }),
-        } as any;
+            release: jest.fn(),
+        };
+        return { client, db: { getClient: jest.fn().mockResolvedValue(client) } as never };
+    };
+
+    it('rechaza borrar un cargo que ya tiene un pago registrado (voucher_allocations)', async () => {
+        const { client, db } = makeDb(true);
         const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
 
         await expect(service.deleteCharge('charge-1')).rejects.toThrow(/ya tiene un pago/);
+        expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        expect(client.query.mock.calls.some(([sql]: [string]) => sql.startsWith('DELETE'))).toBe(false);
     });
 
     it('borra un cargo sin pagos asociados normalmente', async () => {
-        const db = {
-            query: jest.fn().mockImplementation((sql: string) => {
-                if (sql.includes('SELECT 1 FROM voucher_allocations WHERE charge_id')) {
-                    return Promise.resolve({ rows: [] });
-                }
-                if (sql.includes('DELETE FROM charges WHERE id')) {
-                    return Promise.resolve({ rows: [] });
-                }
-                throw new Error(`Unexpected query: ${sql}`);
-            }),
-        } as any;
+        const { client, db } = makeDb(false);
         const service = new ChargesService(db, makeNotificationQueue(), makeHumanization());
 
         const result = await service.deleteCharge('charge-1');
 
         expect(result).toEqual({ success: true });
+        expect(client.query).toHaveBeenCalledWith('COMMIT');
+        expect(client.release).toHaveBeenCalled();
     });
 });
+
 
 describe('ChargesSuspensionService.deletePendingFeesForMember', () => {
     function makeClientForDelFees(overrides: Partial<{ candidates: any[]; allocByCharge: Record<string, boolean>; config: any }> = {}) {
