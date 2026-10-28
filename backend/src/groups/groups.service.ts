@@ -5,6 +5,7 @@ import { TimeService } from '../time/time.service';
 import { ChargesService } from '../charges/charges.service';
 import { configuredGroupCharges, validateGroupConfig } from './group-config';
 import { auditActorId } from '../common/audit-actor';
+import { roundMoney } from '../common/money';
 
 @Injectable()
 export class GroupsService {
@@ -698,31 +699,41 @@ export class GroupsService {
     }
 
     async payLiquidityMovement(id: string, payAmount: number) {
-        // Obtenemos el movimiento actual para saber tipo y montos
-        const moveRes = await this.db.query('SELECT * FROM liquidity_movements WHERE id = $1', [id]);
-        if (moveRes.rows.length === 0) throw new BadRequestException('Movimiento no encontrado');
+        // Transacción con FOR UPDATE y centavos: antes eran dos queries sueltas, así que un
+        // doble clic registraba dos abonos aunque paid_amount quedara topado, y la resta en
+        // flotante podía guardar abonos de 0.30000000000000004.
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const moveRes = await client.query('SELECT amount, paid_amount FROM liquidity_movements WHERE id = $1 FOR UPDATE', [id]);
+            if (moveRes.rows.length === 0) throw new BadRequestException('Movimiento no encontrado');
+            const move = moveRes.rows[0] as { amount: string; paid_amount: string };
+            const currentPaid = roundMoney(Number(move.paid_amount));
+            const totalAmount = roundMoney(Number(move.amount));
+            const remaining = roundMoney(totalAmount - currentPaid);
 
-        const move = moveRes.rows[0];
-        const currentPaid = Number(move.paid_amount);
-        const totalAmount = Number(move.amount);
+            // Sin monto (o 0) se paga el total restante; nunca más que lo que falta.
+            const toPay = payAmount > 0 ? roundMoney(payAmount) : remaining;
+            const appliedAmount = Math.min(toPay, remaining);
+            const finalPaid = roundMoney(currentPaid + appliedAmount);
 
-        // Si payAmount es 0 o null, pagamos el total restante
-        const toPay = payAmount > 0 ? payAmount : (totalAmount - currentPaid);
-
-        // No permitimos pagar más del total (opcional, pero buena práctica)
-        const finalPaid = Math.min(totalAmount, currentPaid + toPay);
-        const appliedAmount = finalPaid - currentPaid;
-
-        const res = await this.db.query(
-            'UPDATE liquidity_movements SET paid_amount = $1 WHERE id = $2 RETURNING *',
-            [finalPaid, id]
-        );
-        if (appliedAmount > 0) {
-            await this.db.query(
-                'INSERT INTO liquidity_movement_payments (movement_id, amount, paid_at) VALUES ($1, $2, NOW())',
-                [id, appliedAmount]
+            const res = await client.query(
+                'UPDATE liquidity_movements SET paid_amount = $1 WHERE id = $2 RETURNING *',
+                [finalPaid, id]
             );
+            if (appliedAmount > 0) {
+                await client.query(
+                    'INSERT INTO liquidity_movement_payments (movement_id, amount, paid_at) VALUES ($1, $2, NOW())',
+                    [id, appliedAmount]
+                );
+            }
+            await client.query('COMMIT');
+            return res.rows[0] as Record<string, unknown>;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
         }
-        return res.rows[0];
     }
 }
