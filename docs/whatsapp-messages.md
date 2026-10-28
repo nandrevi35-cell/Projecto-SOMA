@@ -22,7 +22,7 @@ Escribe para un socio que no conoce términos financieros ni las reglas del grup
 - **Promesas**: si un mensaje dice «te escribiremos», tiene que existir el aviso que lo cumple (p. ej. `buildReceiptDismissedMessage` cuando la administración descarta un comprobante en revisión).
 - **Alertas al admin**: nombre del socio y conteos, nunca UUID.
 
-Pendiente de decisión: varios mensajes dicen «responde a este mensaje», pero las respuestas llegan al buzón automático de comprobantes y nadie las ve dentro de SOMA.
+«Responde a este mensaje» es válido: además de quedar como pista para comprobantes, las respuestas las lee la administración directamente en el WhatsApp del número de SOMA.
 
 ## Implementación y revisión
 
