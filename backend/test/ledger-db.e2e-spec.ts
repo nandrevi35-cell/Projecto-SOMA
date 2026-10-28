@@ -236,6 +236,22 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         expect(await integrity()).toEqual([]);
     });
 
+    it('recuperar una salida de caja dos veces a la vez registra un solo abono, en centavos', async () => {
+        const groups = new GroupsService(db, {} as never, charges);
+        const move = ((await db.query(
+            `INSERT INTO liquidity_movements (group_id, type, amount, description, period) VALUES ($1, 'out', 0.3, 'Prueba', '2026-06') RETURNING id`,
+            [groupId],
+        )).rows[0] as { id: string }).id;
+        await groups.payLiquidityMovement(move, 0.1);
+        await Promise.all([groups.payLiquidityMovement(move, 0.2), groups.payLiquidityMovement(move, 0.2)]);
+        const rows = (await db.query(
+            `SELECT m.paid_amount::float AS paid, array_agg(p.amount::float ORDER BY p.amount) AS parts
+               FROM liquidity_movements m JOIN liquidity_movement_payments p ON p.movement_id = m.id
+              WHERE m.id = $1 GROUP BY m.paid_amount`, [move],
+        )).rows[0] as { paid: number; parts: number[] };
+        expect(rows).toEqual({ paid: 0.3, parts: [0.1, 0.2] });
+    });
+
     it('la confirmación de un pago por WhatsApp informa lo pagado y el saldo con la multa vigente', async () => {
         await db.query(`UPDATE users SET telefono = '0999000111' WHERE id = $1`, [userId]);
         const overdue = await fee('2026-01', '2026-01-06T04:59:59Z'); // vencida: multa fija de $2
