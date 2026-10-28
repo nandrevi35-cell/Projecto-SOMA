@@ -8,6 +8,8 @@
 
 **Documento de referencia:** `2026.- Reglamento interno grupo de ahorro y credito.pdf`, 6 páginas, proporcionado por el administrador. SHA-256: `e93586319edfc1236f4fd9185ec28f367bef3b1c9d86b751eb89496521629f34`.
 
+> **Resolución (2026-10-27):** la administración confirmó que la metodología de reparto de intereses que aplica SOMA (atribución por aportes de cuotas y agasajo y mínimo del 65 % sobre la atribución individual, ver `AGENTS.md`) es **la correcta y no debe modificarse**. Las divergencias de reparto descritas abajo frente al PDF no son defectos. El vencimiento del agasajo 2026 en mayo también responde a un aplazamiento acordado por el grupo (H1).
+
 ## 1. Dictamen
 
 **SOMA no se adapta íntegramente al reglamento entregado.** Los importes ordinarios, la tasa de préstamo y varias fórmulas de multa coinciden. Sin embargo, la metodología del reparto anual es distinta y cambia tanto la elegibilidad como el dinero asignado a cada socio. También hay diferencias comprobadas en el vencimiento del agasajo y el recargo diario de préstamos.
