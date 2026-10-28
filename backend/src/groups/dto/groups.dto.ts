@@ -1,4 +1,3 @@
-import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min, Matches, MaxLength } from 'class-validator';
 
 export class CreateGroupDto {

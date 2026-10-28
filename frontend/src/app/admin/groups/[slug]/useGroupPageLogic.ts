@@ -2,10 +2,9 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { useTime } from '@/context/TimeContext';
-import { Member, GroupDetails, Fee, GroupGlobalSummary } from './types';
+import { Member, GroupDetails, Fee } from './types';
 import type { GroupConfig, LoanRecord } from './types';
-import { calculateFine } from '@/utils/financialUtils';
-import { computeFeesByMonth, computeGroupGlobalSummary, computePeriodData, computeMemberGlobalPending, computeSortedMembers, computeLoanChargesMonthly, computeMonthlyCashFlow } from './groupPageDerived';
+import { computeFeesByMonth, computePeriodData, computeMemberGlobalPending, computeSortedMembers } from './groupPageDerived';
 
 export const useGroupPageLogic = () => {
     const params = useParams();
@@ -32,22 +31,12 @@ export const useGroupPageLogic = () => {
     const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
     const [loanToDelete, setLoanToDelete] = useState<any | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
-    const [showGenerateFeesModal, setShowGenerateFeesModal] = useState(false);
-    const [showDeleteFeesModal, setShowDeleteFeesModal] = useState(false);
     const [feeSearchQuery, setFeeSearchQuery] = useState('');
     const [selectedMonthDate, setSelectedMonthDate] = useState<Date>(currentTime);
-    const [selectedLoanMonthDate, setSelectedLoanMonthDate] = useState<Date>(currentTime);
-    const [selectedActivityMonthDate, setSelectedActivityMonthDate] = useState<Date>(currentTime);
     const [showEditDueDateModal, setShowEditDueDateModal] = useState(false);
     const [newDueDate, setNewDueDate] = useState('');
     const [selectedDueDateTypes, setSelectedDueDateTypes] = useState<string[]>(['fee']);
     const [updatingDueDate, setUpdatingDueDate] = useState(false);
-    const [paymentInfo, setPaymentInfo] = useState<{
-        chargeId: string;
-        baseAmount: number;
-        fineAmount: number;
-        chargeType: string;
-    } | null>(null);
     const [fineExplanation, setFineExplanation] = useState<{
         show: boolean;
         chargeType: string;
@@ -58,18 +47,12 @@ export const useGroupPageLogic = () => {
         fineAmount: number;
         memberName: string;
     } | null>(null);
-    const [showVoucherModal, setShowVoucherModal] = useState(false);
-    const [selectedVoucherMemberId, setSelectedVoucherMemberId] = useState<string | null>(null);
 
     // Loans State
     const [loans, setLoans] = useState<LoanRecord[]>([]);
     const [liquidity, setLiquidity] = useState({ totalPaid: 0, totalApproved: 0, availableLiquidity: 0 });
     const [loadingLoans, setLoadingLoans] = useState(false);
-    const [voucherSimIndex, setVoucherSimIndex] = useState(0);
 
-    // Confirmation Modals State
-    const [chargeToDelete, setChargeToDelete] = useState<string | null>(null);
-    const [showChargeDeleteConfirm, setShowChargeDeleteConfirm] = useState(false);
 
     // Sync selectedMonthDate once when simulated time arrives from API
     // (currentTime starts as real new Date() until TimeContext API resolves)
@@ -83,8 +66,6 @@ export const useGroupPageLogic = () => {
             // If month/year differs, the simulated time arrived — sync
             if (initMonth !== simMonth || initYear !== simYear) {
                 setSelectedMonthDate(new Date(currentTime));
-                setSelectedLoanMonthDate(new Date(currentTime));
-                setSelectedActivityMonthDate(new Date(currentTime));
                 monthSyncedRef.current = true;
             }
         }
@@ -111,8 +92,6 @@ export const useGroupPageLogic = () => {
                     ? currentTime.getMonth()
                     : currentTime.getFullYear() < groupData.cycle_year ? 0 : 11;
                 setSelectedMonthDate(previous => new Date(groupData.cycle_year, previous.getFullYear() === groupData.cycle_year ? previous.getMonth() : cycleMonth, 1));
-                setSelectedLoanMonthDate(previous => new Date(groupData.cycle_year, previous.getFullYear() === groupData.cycle_year ? previous.getMonth() : cycleMonth, 1));
-                setSelectedActivityMonthDate(previous => new Date(groupData.cycle_year, previous.getFullYear() === groupData.cycle_year ? previous.getMonth() : cycleMonth, 1));
             }
             setGroupConfig(groupData.modules_config || {});
             setFees(feesData.fees || []);
@@ -296,39 +275,6 @@ export const useGroupPageLogic = () => {
         }
     };
 
-    const handleDeleteCharge = async (chargeId: string) => {
-        setChargeToDelete(chargeId);
-        setShowChargeDeleteConfirm(true);
-    };
-
-    const confirmDeleteCharge = async () => {
-        if (!chargeToDelete) return;
-        try {
-            if (chargeToDelete.startsWith('sum-agasajo-')) {
-                const userId = chargeToDelete.replace('sum-agasajo-', '');
-                const m = periodData.members[userId];
-                const chargeIds = m?.charges['agasajo']?.chargeIds;
-
-                if (chargeIds && chargeIds.length > 0) {
-                    await Promise.all(chargeIds.map((id: string) =>
-                        fetch(`/api/admin/charges/${id}`, { method: 'DELETE' })
-                    ));
-                }
-            } else {
-                await fetch(`/api/admin/charges/${chargeToDelete}`, { method: 'DELETE' });
-            }
-
-            toast.success('Cargo(s) eliminado(s)');
-            fetchFees();
-        } catch (error) {
-            console.error('Error deleting charge:', error);
-            toast.error('Error al eliminar cargo');
-        } finally {
-            setShowChargeDeleteConfirm(false);
-            setChargeToDelete(null);
-        }
-    };
-
     const handleGenerateFees = async (data: any) => {
         try {
             const response = await fetch(`/api/admin/groups/${params.slug}/fees`, {
@@ -370,64 +316,6 @@ export const useGroupPageLogic = () => {
         } catch (error) {
             console.error('Error deleting fees:', error);
             toast.error('Error al eliminar cuotas. Intente nuevamente.');
-        }
-    };
-
-
-    // Voucher Preview State
-    const [voucherPreview, setVoucherPreview] = useState<{
-        isOpen: boolean;
-        voucherUrl?: string;
-        date: string;
-        amount: number;
-        description: string;
-        chargeIds?: string[];
-        notes?: string;
-        vouchers?: any[];
-    }>({ isOpen: false, date: '', amount: 0, description: '' });
-
-    const handleViewVoucher = (
-        voucherUrl: string | undefined,
-        date: string,
-        amount: number,
-        description: string,
-        chargeIds?: string[],
-        notes?: string,
-        vouchers?: any[]
-    ) => {
-        setVoucherPreview({
-            isOpen: true,
-            voucherUrl,
-            date,
-            amount,
-            description,
-            chargeIds,
-            notes,
-            vouchers: vouchers || []
-        });
-    };
-
-    const handleDeleteVoucher = async () => {
-        try {
-            // Legacy / Bulk revert: revert EVERYTHING sharing the current primary voucher URL.
-            // (El borrado de una sola asignación se retiró: no tenía proxy y descuadraba la multa.)
-            const primaryChargeId = voucherPreview.chargeIds?.[0];
-            if (!primaryChargeId) {
-                toast.error("No se pudo identificar el pago a eliminar.");
-                return;
-            }
-            const res = await fetch(`/api/admin/charges/${primaryChargeId}/revert`, {
-                method: 'DELETE'
-            });
-
-            if (!res.ok) throw new Error('Failed to delete voucher');
-
-            toast.success('Comprobante eliminado/revertido correctamente');
-            setVoucherPreview(prev => ({ ...prev, isOpen: false }));
-            fetchFees();
-        } catch (error) {
-            console.error('Error deleting voucher:', error);
-            toast.error('Error al eliminar comprobante');
         }
     };
 
@@ -788,9 +676,6 @@ export const useGroupPageLogic = () => {
     const feesByMonth = useMemo(() => computeFeesByMonth({ currentTime, fees, members: group?.members, groupConfig, loans, stableDayKey }), [fees, stableDayKey, group?.members, loans, groupConfig]);
 
 
-    // Global Summary
-    const groupGlobalSummary: GroupGlobalSummary = useMemo(() => computeGroupGlobalSummary({ currentTime, fees, groupConfig, loans }), [fees, currentTime, loans, groupConfig]);
-
     // Period Data Logic
     const currentMonthKey = `${selectedMonthDate.getFullYear()}-${String(selectedMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
@@ -803,8 +688,6 @@ export const useGroupPageLogic = () => {
 
     const sortedMembers = useMemo(() => computeSortedMembers({ feeSearchQuery, memberGlobalPending, periodMembers: periodData.members }), [periodData.members, memberGlobalPending, feeSearchQuery]);
 
-    const showAgasajoColumn = groupConfig.agasajo?.enabled && sortedMembers.some((m: any) => Object.values(m.charges).some((c: any) => c.type === 'agasajo' || c.type === 'Agasajo'));
-    const showAdminColumn = groupConfig.adminFee?.enabled && sortedMembers.some((m: any) => m.charges['adminFee'] || m.charges['admin_fee']);
 
     const navigateMonth = (direction: 'prev' | 'next') => {
         const newDate = new Date(selectedMonthDate);
@@ -812,26 +695,6 @@ export const useGroupPageLogic = () => {
         newDate.setFullYear(cycleYear, Math.max(0, Math.min(11, newDate.getMonth() + (direction === 'next' ? 1 : -1))), 1);
         setSelectedMonthDate(newDate);
     };
-
-    const navigateLoanMonth = (direction: 'prev' | 'next') => {
-        const newDate = new Date(selectedLoanMonthDate);
-        const cycleYear = group?.cycle_year ?? newDate.getFullYear();
-        newDate.setFullYear(cycleYear, Math.max(0, Math.min(11, newDate.getMonth() + (direction === 'next' ? 1 : -1))), 1);
-        setSelectedLoanMonthDate(newDate);
-    };
-
-    const navigateActivityMonth = (direction: 'prev' | 'next') => {
-        const newDate = new Date(selectedActivityMonthDate);
-        const cycleYear = group?.cycle_year ?? newDate.getFullYear();
-        newDate.setFullYear(cycleYear, Math.max(0, Math.min(11, newDate.getMonth() + (direction === 'next' ? 1 : -1))), 1);
-        setSelectedActivityMonthDate(newDate);
-    };
-
-    // Loan Management Derived
-    const loanChargesMonthly = useMemo(() => computeLoanChargesMonthly({ fees, selectedLoanMonthDate }), [fees, selectedLoanMonthDate]);
-
-    // Monthly Cash Flow (Real money entered in the selected month, regardless of fee period)
-    const monthlyCashFlow = useMemo(() => computeMonthlyCashFlow({ fees, selectedMonthDate }), [fees, selectedMonthDate]);
 
     return {
         // State
@@ -843,29 +706,18 @@ export const useGroupPageLogic = () => {
         memberToRemove, setMemberToRemove,
         loanToDelete, setLoanToDelete,
         showAddModal, setShowAddModal,
-        showGenerateFeesModal, setShowGenerateFeesModal,
-        showDeleteFeesModal, setShowDeleteFeesModal,
         feeSearchQuery, setFeeSearchQuery,
         selectedMonthDate, setSelectedMonthDate,
-        selectedLoanMonthDate, setSelectedLoanMonthDate,
         showEditDueDateModal, setShowEditDueDateModal,
         newDueDate, setNewDueDate,
         selectedDueDateTypes, setSelectedDueDateTypes,
         updatingDueDate,
-        paymentInfo, setPaymentInfo,
         fineExplanation, setFineExplanation,
-        showVoucherModal, setShowVoucherModal,
 
         // Data & Derived
-        groupGlobalSummary,
         periodData,
         sortedMembers,
-        showAgasajoColumn,
-        showAdminColumn,
         currentTime,
-        calculateFine,
-        loanChargesMonthly,
-        monthlyCashFlow,
 
         // Handlers
         fetchGroupDetails,
@@ -877,12 +729,8 @@ export const useGroupPageLogic = () => {
         getAvatarColor,
         calculateAge,
         handleUpdateDueDate,
-        handleDeleteCharge,
         handleGenerateFees,
         handleDeleteMonthlyCharges,
-        confirmDeleteCharge,
-        showChargeDeleteConfirm,
-        setShowChargeDeleteConfirm,
         handleAssignFamilyHead,
         handleSetNotificationMode,
         handleSetGroupAdmin,
@@ -893,14 +741,7 @@ export const useGroupPageLogic = () => {
         handleSettleMemberSavings,
         handleUndoMemberAction,
         handleSendClosureReport,
-        selectedVoucherMemberId,
-        setSelectedVoucherMemberId,
 
-        // New Voucher Handlers
-        handleViewVoucher,
-        handleDeleteVoucher,
-        voucherPreview,
-        setVoucherPreview,
 
         // Loans
         loans,
@@ -911,9 +752,6 @@ export const useGroupPageLogic = () => {
         handleRestructureSuccess,
 
         navigateMonth,
-        navigateLoanMonth,
-        navigateActivityMonth,
-        selectedActivityMonthDate,
         router,
         searchParams,
         params,

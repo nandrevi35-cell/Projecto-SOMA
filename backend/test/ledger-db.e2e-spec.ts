@@ -196,6 +196,37 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         expect(await integrity()).toEqual([]);
     });
 
+    it('la confirmación de un pago por WhatsApp informa lo pagado y el saldo con la multa vigente', async () => {
+        await db.query(`UPDATE users SET telefono = '0999000111' WHERE id = $1`, [userId]);
+        const overdue = await fee('2026-01', '2026-01-06T04:59:59Z'); // vencida: multa fija de $2
+        const current = await fee('2026-10', '2026-11-06T04:59:59Z');
+        const intakeId = ((await db.query(
+            `INSERT INTO whatsapp_receipt_intakes (message_id, phone, image_path) VALUES ($1, '593999000111', '/tmp/x.jpg') RETURNING id`,
+            [`msg-${randomUUID()}`],
+        )).rows[0] as { id: string }).id;
+        await db.query(
+            `INSERT INTO shadow_voucher_decisions (intake_id, phone_match_count, matched_user_id, matched_group_id) VALUES ($1, 1, $2, $3)`,
+            [intakeId, userId, groupId],
+        );
+        (queue.enqueue as jest.Mock).mockClear();
+        const { voucherId } = await charges.processBatchPayment({
+            charges: [{ id: current, amount: 10 }], notes: '', paidAt: new Date().toISOString(), groupId,
+            transactionId: `REF-${randomUUID().slice(0, 8)}`, bankName: 'Banco Prueba', intakeId,
+        });
+        await charges.notifyReceiptStatus(intakeId, groupId, voucherId);
+
+        const sent = (queue.enqueue as jest.Mock).mock.calls.map((call) => call[1] as string);
+        expect(sent.length).toBeGreaterThan(0);
+        const text = sent[sent.length - 1];
+        expect(text).toContain('Registramos un pago de *$10.00*');
+        expect(text).toContain('Número de comprobante: REF-');
+        // Queda la cuota de enero ($10) más su multa vigente ($2).
+        expect(text).toContain('Todavía te queda por pagar hasta este mes: $12.00.');
+        expect(text).toContain('Incluye $2.00 de multas por atraso.');
+        expect(await charge(overdue)).toEqual({ status: 'pending', paid: 0, fine: 0 });
+        expect(await integrity()).toEqual([]);
+    });
+
     it('borrar el segundo de dos comprobantes deja el primero intacto', async () => {
         const id = await fee('2026-01', '2026-01-06T04:59:59Z');
         await pay([{ id, amount: 4, fine: 2 }], '2026-01-20T17:00:00Z');

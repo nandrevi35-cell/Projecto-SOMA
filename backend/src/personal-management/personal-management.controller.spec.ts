@@ -25,7 +25,7 @@ describe('PersonalManagementController access', () => {
     expect(guard.canActivate(context(controller.myDashboard, 'user'))).toBe(
       true,
     );
-    controller.myDashboard({ sub: 'owner', role: 'user' }, '2026-10');
+    void controller.myDashboard({ sub: 'owner', role: 'user' }, '2026-10');
     expect(service.getDashboard).toHaveBeenCalledWith('owner', '2026-10');
   });
 

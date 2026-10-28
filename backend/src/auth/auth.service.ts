@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { SessionService } from './session.service';
 import { DatabaseService } from '../database.service';
 import * as bcrypt from 'bcrypt';
-import { randomInt } from 'crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import { WhatsAppService } from '../whatsapp.service';
 import { TimeService } from '../time/time.service';
 import { HumanizationService } from '../humanization/humanization.service';
@@ -18,6 +18,15 @@ const DISABLE_WHATSAPP_MESSAGES = false;
 // peor que pasa es que el contador vuelve a cero para un código que igual caduca en 15 min.
 const MAX_RECOVERY_ATTEMPTS = 5;
 
+interface RecoveryUser {
+    id: string;
+    telefono: string | null;
+    first_name: string | null;
+    second_name: string | null;
+    recovery_token: string | null;
+    recovery_expires_at: string | Date | null;
+}
+
 @Injectable()
 export class AuthService {
     constructor(
@@ -30,6 +39,22 @@ export class AuthService {
     ) { }
 
     private readonly recoveryFailures = new Map<string, number>();
+
+    // El código se guarda como HMAC (clave = JWT_SECRET), nunca en texto plano: con una copia
+    // de la base no se puede recuperar ni probar offline (6 dígitos serían triviales con un
+    // hash sin clave). Ligado al usuario para que el mismo código no sirva en otra cuenta.
+    private hashRecoveryCode(userId: string, code: string): string {
+        const secret = process.env.JWT_SECRET;
+        if (!secret) throw new Error('JWT_SECRET no configurado');
+        return createHmac('sha256', secret).update(`recovery:${userId}:${code}`).digest('hex');
+    }
+
+    private recoveryCodeMatches(userId: string, stored: string | null, code: unknown): boolean {
+        if (!stored || typeof code !== 'string' || !/^\d{6}$/.test(code)) return false;
+        const expected = Buffer.from(this.hashRecoveryCode(userId, code), 'hex');
+        const actual = Buffer.from(stored, 'hex');
+        return actual.length === expected.length && timingSafeEqual(actual, expected);
+    }
 
     async register(data: any) {
         // ... (existing register logic) ...
@@ -189,7 +214,7 @@ export class AuthService {
             });
 
             // Add to queue - messages sent one by one with random delays between each
-            this.messageQueue.enqueue(user.telefono, humanResponse.text);
+            void this.messageQueue.enqueue(user.telefono, humanResponse.text);
         }
 
         return { success: true, user: result.rows[0] };
@@ -246,7 +271,7 @@ export class AuthService {
 
     async recoverRequest(cedula: string) {
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
-        const user = result.rows[0];
+        const user = result.rows[0] as RecoveryUser | undefined;
 
         if (!user) {
             // Security: Don't reveal if user exists or not, but for UX we might want to say "Check your info"
@@ -266,22 +291,21 @@ export class AuthService {
         const expiresAt = new Date(Date.now() + 15 * 60000);
         this.recoveryFailures.delete(user.id);
 
-        // Save to DB (Plain text for now due to VARCHAR(6) limit)
         await this.db.query(
             'UPDATE users SET recovery_token = $1, recovery_expires_at = $2 WHERE id = $3',
-            [otp, expiresAt, user.id]
+            [this.hashRecoveryCode(user.id, otp), expiresAt, user.id]
         );
 
         // Send Humanized WhatsApp message
         if (!DISABLE_WHATSAPP_MESSAGES) {
             const humanResponse = this.humanization.getResponse('recovery', {
-                firstName: user.first_name,
-                lastName: user.second_name,
+                firstName: user.first_name || '',
+                lastName: user.second_name || undefined,
                 otp: otp
             });
 
             // Use the queue for consistent delivery (even for single messages)
-            this.messageQueue.enqueue(user.telefono, humanResponse.text);
+            void this.messageQueue.enqueue(user.telefono, humanResponse.text);
         } else {
             console.log(`[DISABLED] Would send OTP ${otp} to ${user.telefono}`);
         }
@@ -293,14 +317,14 @@ export class AuthService {
         const { cedula, otp, newPassword } = body;
 
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
-        const user = result.rows[0];
+        const user = result.rows[0] as RecoveryUser | undefined;
 
         if (!user) {
             throw new BadRequestException('Usuario no encontrado.');
         }
 
         // Validate Token
-        if (!user.recovery_token || user.recovery_token !== otp) {
+        if (!this.recoveryCodeMatches(user.id, user.recovery_token, otp)) {
             const failures = (this.recoveryFailures.get(user.id) || 0) + 1;
             if (user.recovery_token && failures >= MAX_RECOVERY_ATTEMPTS) {
                 this.recoveryFailures.delete(user.id);
@@ -315,7 +339,7 @@ export class AuthService {
         }
 
         // Validate Expiration (reloj real, igual que al emitirlo)
-        if (Date.now() > new Date(user.recovery_expires_at).getTime()) {
+        if (!user.recovery_expires_at || Date.now() > new Date(user.recovery_expires_at).getTime()) {
             throw new BadRequestException('El código ha expirado.');
         }
         this.recoveryFailures.delete(user.id);

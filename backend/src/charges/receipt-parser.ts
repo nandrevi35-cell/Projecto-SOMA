@@ -98,7 +98,7 @@ function extractDate(cleanLines: string[], fullText: string): string {
         }
 
         // "2026/jun./13" (año primero, formato de recibos de depósito físico)
-        const reversedDateMatch = source.match(/(\d{4})[\/.\-]\s?([a-zA-Z]{3,})\.?[\/.\-]\s?(\d{1,2})/);
+        const reversedDateMatch = source.match(/(\d{4})[/.-]\s?([a-zA-Z]{3,})\.?[/.-]\s?(\d{1,2})/);
         if (reversedDateMatch) {
             const key = monthKeyFor(reversedDateMatch[2]);
             if (key) {
@@ -108,7 +108,7 @@ function extractDate(cleanLines: string[], fullText: string): string {
         }
 
         // "16/01/2026", "16-01-2026", "16.01.2026" (con o sin hora)
-        const numDateMatch = source.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/);
+        const numDateMatch = source.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
         if (numDateMatch) {
             const date = validIsoDate(numDateMatch[3], numDateMatch[2], numDateMatch[1]);
             if (date) return date;

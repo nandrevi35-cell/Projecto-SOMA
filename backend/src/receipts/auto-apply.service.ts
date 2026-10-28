@@ -467,7 +467,7 @@ export class AutoApplyService {
         for (const phone of adminPhones) {
             const logId = await this.insertAdminAlert(input, phone, message, currentPeriodKey, memberName);
             if (!logId) continue; // ya se había alertado este mismo mensaje hoy -- no se repite
-            this.notificationQueue.enqueue(phone, message, this.alertResultCallback(logId), { priority: 'high' , logIds: [logId]});
+            void this.notificationQueue.enqueue(phone, message, this.alertResultCallback(logId), { priority: 'high' , logIds: [logId]});
         }
     }
 

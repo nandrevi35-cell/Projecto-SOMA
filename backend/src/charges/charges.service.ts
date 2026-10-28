@@ -380,7 +380,7 @@ export class ChargesService implements OnApplicationBootstrap {
             );
             const logId = logRes.rows[0].id;
 
-            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+            void this.notificationQueue.enqueue(phone, text, async (success, error) => {
                 try {
                     // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent' --
                     // Postgres deduce dos tipos distintos para el mismo parámetro (varchar
@@ -498,7 +498,7 @@ export class ChargesService implements OnApplicationBootstrap {
             );
             const logId = logRes.rows[0].id;
 
-            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+            void this.notificationQueue.enqueue(phone, text, async (success, error) => {
                 try {
                     await this.db.query(
                         `UPDATE notification_logs

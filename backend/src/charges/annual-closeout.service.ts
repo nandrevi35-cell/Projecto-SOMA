@@ -981,7 +981,7 @@ export class AnnualCloseoutService {
       file_name: string;
     },
   ) {
-    this.notifications?.enqueueMedia(
+    void this.notifications?.enqueueMedia(
       notice.phone,
       notice.message,
       {
@@ -1055,7 +1055,7 @@ export class AnnualCloseoutService {
       [payout.group_id, payout.phone, message, payoutId],
     );
     if (!inserted.rows.length) return;
-    this.notifications?.enqueue(
+    void this.notifications?.enqueue(
       payout.phone,
       message,
       async (success, error) => {
@@ -1215,7 +1215,7 @@ export class AnnualCloseoutService {
       }
       await client.query('COMMIT');
       if (correction) {
-        this.notifications?.enqueue(
+        void this.notifications?.enqueue(
           correction.phone,
           correction.message,
           async (success, error) => {

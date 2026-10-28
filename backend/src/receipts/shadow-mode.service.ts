@@ -515,7 +515,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             if (!logRes.rows.length) return;
             const logId = logRes.rows[0].id;
 
-            this.notificationQueue.enqueue(phone, text, async (success, error) => {
+            void this.notificationQueue.enqueue(phone, text, async (success, error) => {
                 try {
                     // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent' --
                     // Postgres deduce dos tipos distintos para el mismo parámetro (varchar
@@ -557,7 +557,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 [groupId, userId, phone, memberName, message, currentPeriodKey],
             );
             const logId = logRes.rows[0].id;
-            this.notificationQueue.enqueue(phone, message, async (success, error) => {
+            void this.notificationQueue.enqueue(phone, message, async (success, error) => {
                 try {
                     // $1 no se puede reusar en SET status = $1 y en CASE WHEN $1 = 'sent' --
                     // Postgres deduce dos tipos distintos para el mismo parámetro (varchar

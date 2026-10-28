@@ -140,7 +140,7 @@ export class PersonalReminderService {
         if (!logId) throw new Error('No se pudo crear el registro de notificación personal');
         createdLogId = logId;
         for (const item of items) await this.db.query('UPDATE personal_reminder_deliveries SET notification_log_id = $1 WHERE id = $2', [logId, item.deliveryId]);
-        this.queue.enqueue(first.phone, message, async (success, error) => {
+        void this.queue.enqueue(first.phone, message, async (success, error) => {
           const updates: Promise<unknown>[] = items.map(item => this.db.query(`UPDATE personal_reminder_deliveries SET status = $1, sent_at = CASE WHEN $3 THEN NOW() ELSE sent_at END WHERE id = $2`, [success ? 'sent' : 'failed', item.deliveryId, success]));
           if (success) {
             updates.push(...obligationItems.filter(({ row }) => row.due_on < today).map(item => this.db.query('UPDATE personal_obligations SET remind_after = NULL, updated_at = NOW() WHERE id = $1', [item.row.source_id])));
