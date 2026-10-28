@@ -6,6 +6,7 @@ import { LoansService } from '../src/loans/loans.service';
 import { NotificationQueueService } from '../src/notifications/notification-queue.service';
 import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
 import { AuthService } from '../src/auth/auth.service';
+import { GroupsService } from '../src/groups/groups.service';
 
 // Flujos de pago reales contra un PostgreSQL real con TODAS las migraciones aplicadas desde
 // cero (CI: job "Backend (Postgres real)"). Tras cada flujo, la verificación nocturna de
@@ -193,6 +194,45 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
             `SELECT count(*)::int AS n FROM charges WHERE user_id = $1 AND notes LIKE '% | %'`, [userId],
         )).rows[0] as { n: number };
         expect(merged.n).toBe(0);
+        expect(await integrity()).toEqual([]);
+    });
+
+    it('un préstamo, un socio o un grupo con dinero cobrado no se pueden borrar', async () => {
+        await db.query(
+            `UPDATE savings_groups SET modules_config = modules_config || $2::jsonb WHERE id = $1`,
+            [groupId, JSON.stringify({ loans: { enabled: true, interestRate: 5, paymentDayOfMonth: 15 } })],
+        );
+        const loans = new LoansService(db, queue);
+        const groups = new GroupsService(db, {} as never, charges);
+        const { loanId } = (await loans.createLoan({ groupId, userId, amount: 100, interestRate: 5, termMonths: 2, simulatedDate: '2026-05-10T15:00:00Z' })) as { loanId: string };
+        const capital = ((await db.query(
+            `SELECT id FROM charges WHERE loan_id = $1 AND type = 'loan_capital' ORDER BY period LIMIT 1`, [loanId],
+        )).rows[0] as { id: string }).id;
+        await pay([{ id: capital, amount: 50 }], '2026-06-01T15:00:00Z');
+
+        // Antes: el borrado arrastraba en cascada el pago y dejaba el comprobante sin asignar.
+        await expect(loans.deleteLoan(loanId)).rejects.toBeInstanceOf(ConflictException);
+        await expect(groups.removeMember(groupId, userId)).rejects.toBeInstanceOf(ConflictException);
+        await expect(groups.deleteGroup(groupId)).rejects.toBeInstanceOf(ConflictException);
+        expect(await charge(capital)).toEqual({ status: 'paid', paid: 50, fine: 0 });
+        expect(await integrity()).toEqual([]);
+
+        // Registrado por error, sin pagos: sí se elimina con sus cuotas.
+        const other = ((await db.query(
+            `INSERT INTO users (first_name, second_name, cedula, email, password, is_active)
+             VALUES ('Sin', 'Pagos', $1, $2, 'x', true) RETURNING id`,
+            [String(Math.floor(1e9 + Math.random() * 9e9)), `error-${randomUUID().slice(0, 8)}@test.local`],
+        )).rows[0] as { id: string }).id;
+        await db.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [groupId, other]);
+        const mistake = (await loans.createLoan({ groupId, userId: other, amount: 40, interestRate: 5, termMonths: 1, simulatedDate: '2026-05-10T15:00:00Z' })) as { loanId: string };
+        await expect(loans.deleteLoan(mistake.loanId)).resolves.toEqual({ success: true });
+        await db.query(
+            `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+             VALUES ($1, $2, 'fee', 10, '2026-06-06T04:59:59Z', '2026-06', 'pending')`,
+            [groupId, other],
+        );
+        await expect(groups.removeMember(groupId, other)).resolves.toEqual({ success: true, removedCharges: 1 });
+        expect((await db.query('SELECT count(*)::int AS n FROM charges WHERE user_id = $1', [other])).rows[0]).toEqual({ n: 0 });
         expect(await integrity()).toEqual([]);
     });
 

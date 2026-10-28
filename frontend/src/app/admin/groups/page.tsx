@@ -8,6 +8,8 @@ import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import AdminSidebar from '@/components/admin/Sidebar';
 import { useTime } from '@/context/TimeContext';
 import { formatMemberName } from '@/lib/memberName';
+import { apiErrorMessage } from '@/lib/apiPayloads';
+import { toast } from 'sonner';
 
 const ICON_MAP: any = {
     PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck
@@ -36,11 +38,15 @@ export default function GroupsPage() {
         if (!groupToDelete) return;
 
         try {
-            await fetch(`/api/admin/groups?id=${groupToDelete.id}`, { method: 'DELETE' });
+            const res = await fetch(`/api/admin/groups?id=${groupToDelete.id}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error(apiErrorMessage(await res.json().catch(() => null), 'No se pudo eliminar el grupo'));
+            toast.success('Grupo eliminado');
             fetchGroups();
             setGroupToDelete(null);
         } catch (error) {
             console.error('Error deleting group', error);
+            toast.error(error instanceof Error ? error.message : 'No se pudo eliminar el grupo');
+            setGroupToDelete(null);
         }
     };
 

@@ -1,5 +1,5 @@
 import { AnnualPolicyDto } from './dto/annual-policy.dto';
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { ChargesService } from '../charges/charges.service';
@@ -233,23 +233,59 @@ export class GroupsService {
     }
 
     async removeMember(groupId: string, userId: string) {
-        await this.db.query(
-            'DELETE FROM group_members WHERE group_id = $1 AND user_id = $2',
-            [groupId, userId]
-        );
-        return { success: true };
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`member:${groupId}:${userId}`]);
+            // Quitar la fila de group_members dejaba sus cargos, pagos y préstamos en el grupo
+            // pero fuera de toda lista (y fuera del cierre anual). Con historial se suspende.
+            const history = await client.query(
+                `SELECT 1 WHERE EXISTS (
+                     SELECT 1 FROM charges c
+                      WHERE c.group_id = $1 AND c.user_id = $2
+                        AND (COALESCE(c.paid_amount, 0) > 0
+                             OR EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)
+                             OR EXISTS (SELECT 1 FROM internal_transfers it WHERE it.from_charge_id = c.id OR it.to_charge_id = c.id)))
+                  OR EXISTS (SELECT 1 FROM loans l WHERE l.group_id = $1 AND l.user_id = $2)`,
+                [groupId, userId],
+            );
+            if (history.rows.length) {
+                throw new ConflictException('Este socio ya tiene pagos o préstamos en el grupo y no se puede quitar. Usa la pestaña Suspensión.');
+            }
+            // Sin dinero: sus cuotas sin pagar se van con él, para no dejar deuda de alguien que ya no está.
+            const removedCharges = await client.query('DELETE FROM charges WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
+            await client.query('DELETE FROM group_members WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
+            await client.query('COMMIT');
+            return { success: true, removedCharges: removedCharges.rowCount ?? 0 };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     async deleteGroup(id: string) {
         if (!id) throw new BadRequestException('ID de grupo requerido');
 
+        // El borrado arrastra en cascada cargos, comprobantes y préstamos de todo el año.
+        // Solo se permite para un grupo creado por error, sin movimientos de dinero.
+        const activity = await this.db.query(
+            `SELECT 1 WHERE EXISTS (SELECT 1 FROM vouchers WHERE group_id = $1)
+                         OR EXISTS (SELECT 1 FROM loans WHERE group_id = $1)
+                         OR EXISTS (SELECT 1 FROM charges WHERE group_id = $1 AND COALESCE(paid_amount, 0) > 0)
+                         OR EXISTS (SELECT 1 FROM liquidity_movements WHERE group_id = $1)`,
+            [id],
+        );
+        if (activity.rows.length) {
+            throw new ConflictException('Este grupo ya tiene pagos, préstamos o movimientos y no se puede eliminar.');
+        }
         try {
-            // Delete group (Cascade will remove members)
             await this.db.query('DELETE FROM savings_groups WHERE id = $1', [id]);
             return { success: true };
         } catch (error) {
             console.error('SERVER ERROR deleting group:', error);
-            throw new BadRequestException('Error al eliminar el grupo');
+            throw new BadRequestException('No se pudo eliminar el grupo: todavía tiene historial asociado.');
         }
     }
     async getUserGroups(userId: string) {
