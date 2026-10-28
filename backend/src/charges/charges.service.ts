@@ -205,16 +205,29 @@ export class ChargesService implements OnApplicationBootstrap {
         // aunque el dinero sí se haya cobrado. Hay que borrar el voucher primero (que
         // sí revierte el cargo correctamente vía deleteVoucherById) y recién ahí este
         // cargo queda sin allocations y se puede borrar.
-        const allocRes = await this.db.query(
-            `SELECT 1 WHERE EXISTS (SELECT 1 FROM voucher_allocations WHERE charge_id = $1)
-                         OR EXISTS (SELECT 1 FROM internal_transfers WHERE from_charge_id = $1 OR to_charge_id = $1)`,
-            [chargeId],
-        );
-        if (allocRes.rows.length > 0) {
-            throw new ConflictException('Este cargo ya tiene un pago o un traspaso de ahorro registrado. Elimina el comprobante desde Historial (o deshaz la liquidación en Suspensión) antes de borrar el cargo.');
+        // FOR UPDATE: los pagos bloquean el cargo igual, así un pago que llega en ese
+        // instante no se pierde en la cascada del DELETE.
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT id FROM charges WHERE id = $1 FOR UPDATE', [chargeId]);
+            const allocRes = await client.query(
+                `SELECT 1 WHERE EXISTS (SELECT 1 FROM voucher_allocations WHERE charge_id = $1)
+                             OR EXISTS (SELECT 1 FROM internal_transfers WHERE from_charge_id = $1 OR to_charge_id = $1)`,
+                [chargeId],
+            );
+            if (allocRes.rows.length > 0) {
+                throw new ConflictException('Este cargo ya tiene un pago o un traspaso de ahorro registrado. Elimina el comprobante desde Historial (o deshaz la liquidación en Suspensión) antes de borrar el cargo.');
+            }
+            await client.query('DELETE FROM charges WHERE id = $1', [chargeId]);
+            await client.query('COMMIT');
+            return { success: true };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
         }
-        await this.db.query('DELETE FROM charges WHERE id = $1', [chargeId]);
-        return { success: true };
     }
 
     // Transaccional con FOR UPDATE (auditoría, hallazgo real: antes corría con queries
