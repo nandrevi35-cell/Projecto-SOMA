@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ecuadorToday, fmt, FREQUENCY_LABEL } from "./format";
 import { api } from "./usePersonal";
 import { btnGhost, btnPrimary, Field, inputClass, Modal, Segmented } from "./ui";
-import type { Dashboard, MovementKind, PersonalLoan } from "./types";
+import type { Dashboard, MovementKind, PersonalLoan, Plan } from "./types";
 
 interface FormProps {
   userId: string;
@@ -88,64 +88,6 @@ export function MovementForm({ userId, data, onClose, onSaved }: FormProps & { d
   );
 }
 
-// ------------------------------------------------------------------------- pago
-export function ObligationForm({ userId, data, onClose, onSaved }: FormProps & { data: Dashboard }) {
-  const today = ecuadorToday();
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
-  const [frequency, setFrequency] = useState<"one_time" | "weekly" | "monthly" | "yearly">("monthly");
-  const [dueOn, setDueOn] = useState(today);
-  const [dayOfMonth, setDayOfMonth] = useState(String(Number(today.slice(8))));
-  const [dayOfWeek, setDayOfWeek] = useState("1");
-  const [categoryId, setCategoryId] = useState("");
-  const { saving, error, run } = useSubmit(onSaved, onClose);
-  const categories = data.categories.filter((c) => c.kind === "expense");
-
-  return (
-    <Modal title="Nuevo pago" subtitle="Un pago que debes hacer: único o recurrente." onClose={onClose} busy={saving}>
-      <Form onSubmit={(e) => {
-        e.preventDefault();
-        void run(() => api(`/api/admin/personal/${userId}/obligations`, "POST", {
-          kind: "expense", frequency, description, amount: Number(amount), dueOn,
-          dayOfMonth: ["monthly", "yearly"].includes(frequency) ? Number(dayOfMonth) : undefined,
-          dayOfWeek: frequency === "weekly" ? Number(dayOfWeek) : undefined,
-          categoryId: categoryId || undefined,
-        }), "Pago agregado.");
-      }}>
-        <Field label="Concepto"><input required value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} placeholder="Ej.: Plan de celular" maxLength={255} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Monto (USD)"><input required type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} placeholder="0,00" /></Field>
-          <Field label="Primer vencimiento"><input required type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} className={inputClass} /></Field>
-        </div>
-        <Field label="Frecuencia">
-          <select value={frequency} onChange={(e) => setFrequency(e.target.value as typeof frequency)} className={inputClass}>
-            {Object.entries(FREQUENCY_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </Field>
-        {["monthly", "yearly"].includes(frequency) && (
-          <Field label="Día del mes"><input type="number" min="1" max="31" value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} className={inputClass} /></Field>
-        )}
-        {frequency === "weekly" && (
-          <Field label="Día de la semana">
-            <select value={dayOfWeek} onChange={(e) => setDayOfWeek(e.target.value)} className={inputClass}>
-              {["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"].map((name, i) => <option key={name} value={i}>{name}</option>)}
-            </select>
-          </Field>
-        )}
-        {categories.length > 0 && (
-          <Field label="Categoría (opcional)">
-            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
-              <option value="">Sin categoría</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </Field>
-        )}
-        <Footer saving={saving} error={error} label="Guardar pago" onClose={onClose} />
-      </Form>
-    </Modal>
-  );
-}
-
 // ------------------------------------------------------------------------ préstamo
 export function LoanForm({ userId, onClose, onSaved }: FormProps) {
   const [borrowerName, setBorrowerName] = useState("");
@@ -217,6 +159,123 @@ export function PostponeForm({ title, subtitle, url, onClose, onSaved }: Omit<Fo
       }}>
         <Field label="Posponer por (días)"><input required type="number" min="1" max="365" value={days} onChange={(e) => setDays(e.target.value)} className={inputClass} /></Field>
         <Footer saving={saving} error={localError || error} label="Posponer" onClose={onClose} />
+      </Form>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------------ planificación
+type Repeat = "one_time" | "weekly" | "monthly" | "yearly";
+
+/**
+ * Crea o edita lo planificado. Un gasto que se REPITE (arriendo, plan de celular, cuotas) se guarda
+ * como pago por realizar recurrente (`/obligations`): la proyección lo cuenta en cada vencimiento y se
+ * confirma uno a la vez. Lo que ocurre una sola vez, gasto o ingreso, es una planificación (`/plans`).
+ * Nada de esto mueve el saldo real hasta que se marca como cumplido.
+ */
+export function PlanForm({ userId, data, plan, initialKind = "expense", onClose, onSaved }: FormProps & { data: Dashboard; plan?: Plan; initialKind?: MovementKind }) {
+  const [kind, setKind] = useState<MovementKind>(plan?.kind ?? initialKind);
+  const [repeat, setRepeat] = useState<Repeat>("one_time");
+  const [description, setDescription] = useState(plan?.description ?? "");
+  const [amount, setAmount] = useState(plan ? String(Number(plan.amount)) : "");
+  const [plannedOn, setPlannedOn] = useState(plan?.planned_on.slice(0, 10) ?? ecuadorToday());
+  const [categoryId, setCategoryId] = useState(plan?.category_id ?? "");
+  const [notes, setNotes] = useState(plan?.notes ?? "");
+  const { saving, error, run } = useSubmit(onSaved, onClose);
+  const categories = data.categories.filter((c) => c.kind === kind && c.name !== "Intereses");
+  const income = kind === "income";
+  // Solo los gastos nuevos pueden repetirse (los pagos por realizar son gastos).
+  const recurring = !plan && !income && repeat !== "one_time";
+  const date = new Date(`${plannedOn}T12:00:00`);
+  const weekday = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][date.getDay()];
+
+  const submit = () => {
+    if (recurring) {
+      return api(`/api/admin/personal/${userId}/obligations`, "POST", {
+        kind: "expense", frequency: repeat, description, amount: Number(amount), dueOn: plannedOn,
+        dayOfMonth: repeat === "weekly" ? undefined : date.getDate(),
+        dayOfWeek: repeat === "weekly" ? date.getDay() : undefined,
+        categoryId: categoryId || undefined,
+      });
+    }
+    const body = { kind, description, amount: Number(amount), plannedOn, categoryId: categoryId || undefined, notes: notes.trim() || undefined };
+    return plan ? api(`/api/admin/personal/${userId}/plans/${plan.id}`, "PUT", body) : api(`/api/admin/personal/${userId}/plans`, "POST", body);
+  };
+
+  return (
+    <Modal
+      title={plan ? "Editar planificación" : income ? "Planificar ingreso" : "Planificar gasto"}
+      subtitle={income ? "Dinero que esperas recibir. Se suma solo en la planificación." : "Dinero que vas a pagar. Se aparta solo en la planificación."}
+      onClose={onClose}
+      busy={saving}
+    >
+      <Form onSubmit={(e) => { e.preventDefault(); void run(submit, plan ? "Planificación actualizada." : "Agregado a la planificación."); }}>
+        <Segmented label="Tipo" value={kind} onChange={(next) => { setKind(next); setCategoryId(""); }} options={[{ value: "expense", label: "Gasto" }, { value: "income", label: "Ingreso" }]} />
+        <Field label="Concepto">
+          <input list="personal-plan-descriptions" required value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} placeholder={income ? "Ej.: Sueldo de noviembre" : "Ej.: Matrícula de la universidad"} maxLength={255} />
+          <datalist id="personal-plan-descriptions">{data.descriptions.map((d) => <option key={d} value={d} />)}</datalist>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Monto (USD)"><input required inputMode="decimal" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} placeholder="0,00" /></Field>
+          <Field label={income ? "¿Cuándo llega?" : recurring ? "Primer pago" : "¿Cuándo pagas?"}><input required type="date" value={plannedOn} onChange={(e) => setPlannedOn(e.target.value)} className={inputClass} /></Field>
+        </div>
+        {!plan && !income && (
+          <Field
+            label="Repetir"
+            hint={recurring
+              ? repeat === "weekly" ? `Cada ${weekday}. Se confirma un pago a la vez.` : repeat === "monthly" ? `El día ${date.getDate()} de cada mes. Se confirma un pago a la vez.` : `Cada ${date.getDate()} de ${date.toLocaleDateString("es-EC", { month: "long" })}. Se confirma un pago a la vez.`
+              : undefined}
+          >
+            <select value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)} className={inputClass}>
+              {Object.entries(FREQUENCY_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </Field>
+        )}
+        {categories.length > 0 && (
+          <Field label="Categoría (opcional)" hint="Se usará en el movimiento real cuando lo marques como cumplido.">
+            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
+              <option value="">Sin categoría</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+        )}
+        {!recurring && <Field label="Nota (opcional)"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} className={inputClass} /></Field>}
+        <Footer saving={saving} error={error} label={plan ? "Guardar cambios" : "Agregar a la planificación"} onClose={onClose} />
+      </Form>
+    </Modal>
+  );
+}
+
+/** Marca una planificación como cumplida: aquí SÍ se registra el movimiento real. */
+export function CompletePlanForm({ userId, plan, onClose, onSaved }: FormProps & { plan: Plan }) {
+  const today = ecuadorToday();
+  const planned = plan.planned_on.slice(0, 10);
+  const [amount, setAmount] = useState(String(Number(plan.amount)));
+  const [occurredOn, setOccurredOn] = useState(planned < today ? planned : today);
+  const [notes, setNotes] = useState("");
+  const [localError, setLocalError] = useState("");
+  const { saving, error, run } = useSubmit(onSaved, onClose);
+  const income = plan.kind === "income";
+  const value = Number(amount);
+  const valid = Number.isFinite(value) && value > 0;
+
+  return (
+    <Modal title={income ? "Confirmar ingreso recibido" : "Confirmar gasto realizado"} subtitle={`${plan.description} · planificado ${fmt(plan.amount)}`} onClose={onClose} busy={saving}>
+      <Form onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid) { setLocalError("Ingresa un monto válido."); return; }
+        setLocalError("");
+        void run(() => api(`/api/admin/personal/${userId}/plans/${plan.id}/complete`, "POST", { amount: Math.round(value * 100) / 100, occurredOn, notes: notes.trim() || undefined }), income ? "Ingreso registrado." : "Gasto registrado.");
+      }}>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Monto real (USD)"><input required inputMode="decimal" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} /></Field>
+          <Field label="Fecha real"><input required type="date" max={today} value={occurredOn} onChange={(e) => setOccurredOn(e.target.value)} className={inputClass} /></Field>
+        </div>
+        <Field label="Nota (opcional)"><input value={notes} onChange={(e) => setNotes(e.target.value)} className={inputClass} maxLength={500} /></Field>
+        <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm text-slate-600">
+          Se registrará un {income ? "ingreso" : "gasto"} real de <strong className="tabular-nums text-slate-900">{valid ? fmt(value) : "—"}</strong> en tus movimientos y desde ahora {income ? "se suma a" : "se resta de"} tu saldo. Confírmalo solo si ya ocurrió.
+        </p>
+        <Footer saving={saving} error={localError || error} label={income ? "Sí, ya lo recibí" : "Sí, ya lo pagué"} onClose={onClose} />
       </Form>
     </Modal>
   );

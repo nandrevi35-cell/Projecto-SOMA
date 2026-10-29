@@ -5,6 +5,8 @@ import { CreateRecurrenceDto, LinkGroupDto, SetPersonalCategoryBudgetDto } from 
 import { ChargesReportsService } from '../charges/charges-reports.service';
 import { ecuadorYMD } from '../notifications/fine-utils';
 import { PersonalInterestService } from './personal-interest.service';
+import { PersonalPlansService } from './personal-plans.service';
+import { nextPersonalObligationDueDate } from './personal-planning';
 
 const DEFAULT_CATEGORIES = [
     ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
@@ -12,19 +14,8 @@ const DEFAULT_CATEGORIES = [
     ['expense', 'Transporte', '#8b5cf6'], ['expense', 'Servicios', '#0ea5e9'], ['expense', 'Otros', '#64748b'],
 ];
 
-export function nextPersonalObligationDueDate(dueOn: string | Date, frequency: string, preferredDay?: number | null): string {
-    const raw = dueOn instanceof Date ? dueOn.toISOString().slice(0, 10) : String(dueOn).slice(0, 10);
-    const [year, month, day] = raw.split('-').map(Number);
-    if (frequency === 'weekly') {
-        const next = new Date(Date.UTC(year, month - 1, day + 7));
-        return next.toISOString().slice(0, 10);
-    }
-    const targetYear = frequency === 'yearly' ? year + 1 : month === 12 ? year + 1 : year;
-    const targetMonth = frequency === 'yearly' ? month : month === 12 ? 1 : month + 1;
-    const requestedDay = Math.max(1, Math.min(31, Number(preferredDay || day)));
-    const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
-    return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(Math.min(requestedDay, lastDay)).padStart(2, '0')}`;
-}
+// Vive en el módulo puro de planificación (la proyección expande con ella los pagos recurrentes).
+export { nextPersonalObligationDueDate };
 
 function ecuadorDateKey(now = new Date()): string {
     const ec = ecuadorYMD(now);
@@ -37,7 +28,7 @@ function rejectFutureDate(value: string, label: string): void {
 
 @Injectable()
 export class PersonalManagementService {
-    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService) {}
+    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService, private readonly plans?: PersonalPlansService) {}
 
     async listProfiles() {
         const result = await this.db.query(`
@@ -119,7 +110,14 @@ export class PersonalManagementService {
             try { interest = await this.interest.getOverview(userId, { linkedCapital }); }
             catch (error) { console.error('[personal] No se pudo cargar el interés:', (error as Error).message); }
         }
-        return { profile: profile.rows[0], month: period, interest, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        // Igual que el interés: si la tabla de planificación aún no existe (la migración se aplica a mano
+        // después del despliegue), el resto de la gestión personal sigue funcionando y `plans` llega null.
+        let plans = null;
+        if (this.plans) {
+            try { plans = await this.plans.listForDashboard(userId); }
+            catch (error) { console.error('[personal] No se pudo cargar la planificación:', (error as Error).message); }
+        }
+        return { profile: profile.rows[0], month: period, interest, plans, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
