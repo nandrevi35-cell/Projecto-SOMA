@@ -54,7 +54,29 @@ const baseData = {
   loans: [{ id: "l", borrower_name: "María López", description: "Préstamo", original_amount: "24", outstanding_amount: "14", lent_on: "2026-01-01", reminder_due: false, payments: [{ id: "p", amount: "10", paid_on: "2026-02-01" }] }],
 };
 
-let current: typeof baseData;
+const matricula = { id: "p1", kind: "expense", amount: "300", planned_on: "2099-11-30", description: "Matrícula", status: "planned" };
+const sueldo = { id: "p2", kind: "income", amount: "500", planned_on: "2099-12-15", description: "Sueldo", status: "planned" };
+const planning = {
+  today: "2099-10-29", until: "2099-12-15", maxUntil: "2104-12-31",
+  personalBalance: 100, plannedExpense: 300, plannedIncome: 500, available: -200, projectedWithoutInterest: 300,
+  interest: { enabled: true, included: true, effectiveRate: 0.0475, groupCapital: 0, fromDate: "2099-10-30", total: 0.9, approximate: false },
+  endBalance: 300.9,
+  lowest: { date: "2099-11-30", balance: -199.6 },
+  firstShortfall: { date: "2099-11-30", balance: -199.6 },
+  events: [
+    { id: "payment:o:2020-01-01", source: "payment", refId: "o", description: "Luz", actionable: true, frequency: "monthly", plannedOn: "2020-01-01", appliedOn: "2099-10-29", overdue: true, kind: "expense", amount: 5, interestBefore: 0, balanceAfter: 95 },
+    { id: "payment:o:2099-11-01", source: "payment", refId: "o", description: "Luz", actionable: false, frequency: "monthly", plannedOn: "2099-11-01", appliedOn: "2099-11-01", overdue: false, kind: "expense", amount: 5, interestBefore: 0, balanceAfter: 90 },
+    { id: "plan:p1", source: "plan", refId: "p1", description: "Matrícula", actionable: true, plannedOn: "2099-11-30", appliedOn: "2099-11-30", overdue: false, kind: "expense", amount: 300, interestBefore: 0.4, balanceAfter: -199.6 },
+    { id: "plan:p2", source: "plan", refId: "p2", description: "Sueldo", actionable: true, plannedOn: "2099-12-15", appliedOn: "2099-12-15", overdue: false, kind: "income", amount: 500, interestBefore: 0, balanceAfter: 300.4 },
+  ],
+  points: [{ date: "2099-10-29", balance: 100 }, { date: "2099-11-30", balance: -199.6 }, { date: "2099-12-15", balance: 300.4 }],
+  months: [
+    { month: "2099-11", income: 0, expense: 300, interest: 0.4, endBalance: -199.6 },
+    { month: "2099-12", income: 500, expense: 0, interest: 0.5, endBalance: 300.9 },
+  ],
+};
+
+let current: typeof baseData & { plans?: unknown[] | null };
 const posts = () => vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method && options.method !== "GET");
 
 beforeEach(() => {
@@ -63,7 +85,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string) => ({
       ok: true,
-      json: async () => (String(url).endsWith("/groups") ? [] : String(url).includes("/interest/projection") ? projection : String(url).includes("?month=") ? current : {}),
+      json: async () => (String(url).endsWith("/groups") ? [] : String(url).includes("/interest/projection") ? projection : String(url).includes("/plans/projection") ? planning : String(url).includes("?month=") ? current : {}),
     })),
   );
 });
@@ -99,11 +121,11 @@ describe("gestión personal: resumen", () => {
   });
 });
 
-describe("gestión personal: pagos", () => {
+describe("gestión personal: pagos por realizar (dentro de Planificación)", () => {
   it("pide confirmación antes de descontar un pago y no envía nada hasta confirmar", async () => {
     await open();
-    goTo("Por pagar");
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar pago" }));
+    goTo("Planificación");
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmar pago/ }));
     expect(screen.getByText(/se descontarán/)).toBeInTheDocument();
     expect(posts()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Sí, ya pagué" }));
@@ -115,8 +137,8 @@ describe("gestión personal: pagos", () => {
 
   it("pide confirmación antes de eliminar un pendiente y envía solo el vencimiento elegido", async () => {
     await open();
-    goTo("Por pagar");
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar pendiente Luz" }));
+    goTo("Planificación");
+    fireEvent.click(await screen.findByRole("button", { name: "Eliminar pendiente Luz" }));
     expect(screen.getByText("Eliminar pago pendiente")).toBeInTheDocument();
     expect(posts()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
@@ -131,11 +153,14 @@ describe("gestión personal: pagos", () => {
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/confirm"))).toBe(false);
   });
 
-  it("separa los pagos pendientes de los confirmados", async () => {
+  it("ya no hay una pestaña aparte de Por pagar; el pago recurrente cuenta cada mes y solo el actual se confirma", async () => {
+    current = { ...baseData, plans: [] };
     await open();
-    goTo("Por pagar");
-    fireEvent.click(screen.getByRole("button", { name: "Confirmados" }));
-    await waitFor(() => expect(screen.getByText("Luz pagada")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Por pagar" })).not.toBeInTheDocument();
+    goTo("Planificación");
+    await screen.findByText("Próximo vencimiento");
+    expect(screen.getAllByText("Luz")).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /Confirmar pago/ })).toHaveLength(1);
   });
 });
 
@@ -253,5 +278,45 @@ describe("gestión personal: movimientos", () => {
     fireEvent.click(screen.getByRole("button", { name: "Interés", pressed: false }));
     expect(screen.queryByText("Luz pagada")).not.toBeInTheDocument();
     expect(screen.getByText("Interés cuenta de interés flexible")).toBeInTheDocument();
+  });
+});
+
+describe("gestión personal: planificación", () => {
+  it("aparta los gastos planificados solo en esta vista, avisa cuánto falta y suma el interés proyectado", async () => {
+    current = { ...baseData, plans: [matricula, sueldo] };
+    await open();
+    goTo("Planificación");
+    await screen.findByText("Tu dinero planificado");
+    expect(screen.getAllByText("Dinero disponible").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Te faltan \$?200,00 sin contar ingresos/)).toBeInTheDocument();
+    expect(screen.getByText("Interés proyectado")).toBeInTheDocument();
+    expect(screen.getByText(/No alcanza/)).toBeInTheDocument();
+    expect(screen.getByText("Matrícula")).toBeInTheDocument();
+    expect(screen.getByText(/Queda .*199,60/)).toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("al cumplir envía solo monto, fecha y nota, y el movimiento se registra recién ahí", async () => {
+    current = { ...baseData, plans: [matricula] };
+    await open();
+    goTo("Planificación");
+    await screen.findByText("Matrícula");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Cumplido$/ })[0]);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/Se registrará un gasto real/)).toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sí, ya lo pagué" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [url, options] = posts()[0];
+    expect(url).toBe("/api/admin/personal/u/plans/p1/complete");
+    expect(Object.keys(JSON.parse(String(options?.body)))).toEqual(["amount", "occurredOn"]);
+    expect(JSON.parse(String(options?.body)).amount).toBe(300);
+  });
+
+  it("sigue funcionando si la planificación no se pudo cargar (plans: null)", async () => {
+    current = { ...baseData, plans: null };
+    await open();
+    goTo("Planificación");
+    expect(screen.getByText("La planificación aún no está disponible")).toBeInTheDocument();
   });
 });

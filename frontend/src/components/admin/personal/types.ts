@@ -48,6 +48,68 @@ export interface Obligation {
   category_name?: string;
 }
 
+/** Gasto o ingreso PREVISTO. No mueve el saldo real hasta que se marca como cumplido. */
+export interface Plan {
+  id: string;
+  kind: MovementKind;
+  amount: string;
+  planned_on: string;
+  description: string;
+  notes?: string | null;
+  category_id?: string | null;
+  category_name?: string | null;
+  category_color?: string | null;
+  status: "planned" | "completed" | "cancelled";
+  /** `payment`: un pago por realizar ya confirmado, en el historial. */
+  source?: "plan" | "payment";
+  transaction_id?: string | null;
+  /** Monto y fecha del movimiento real, cuando se cumplió. */
+  actual_amount?: string | null;
+  actual_on?: string | null;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
+}
+
+/** Un evento de la proyección: una planificación propia o un vencimiento de un pago por realizar. */
+export interface PlanningEvent {
+  id: string;
+  source: "plan" | "payment";
+  /** id de la planificación o del pago por realizar. */
+  refId: string;
+  description: string;
+  /** Solo el vencimiento actual de un pago se confirma/pospone/elimina; los siguientes son previsión. */
+  actionable: boolean;
+  frequency?: string;
+  plannedOn: string;
+  /** El planificado, u hoy si la fecha ya pasó sin cumplirse. */
+  appliedOn: string;
+  overdue: boolean;
+  kind: MovementKind;
+  amount: number;
+  /** Interés proyectado desde el evento anterior hasta este. */
+  interestBefore: number;
+  balanceAfter: number;
+}
+
+/** Respuesta de `GET /api/admin/personal/:userId/plans/projection`. Solo dinero personal. */
+export interface PlanningProjection {
+  today: string;
+  until: string;
+  maxUntil: string;
+  personalBalance: number;
+  plannedExpense: number;
+  plannedIncome: number;
+  available: number;
+  projectedWithoutInterest: number;
+  interest: { enabled: boolean; included: boolean; effectiveRate: number | null; groupCapital: number; fromDate: string | null; total: number; approximate: boolean };
+  endBalance: number;
+  lowest: { date: string; balance: number };
+  firstShortfall: { date: string; balance: number } | null;
+  events: PlanningEvent[];
+  points: { date: string; balance: number }[];
+  months: { month: string; income: number; expense: number; interest: number; endBalance: number }[];
+}
+
 export interface PersonalLoan {
   id: string;
   borrower_name: string;
@@ -138,15 +200,16 @@ export interface Dashboard {
   obligations: Obligation[];
   loans: PersonalLoan[];
   descriptions: string[];
+  /** `null` si la planificación no pudo cargarse (p. ej. la migración aún no se aplicó). */
+  plans: Plan[] | null;
 }
 
-export type Tab = "summary" | "interest" | "payables" | "receivables" | "movements";
+export type Tab = "summary" | "planning" | "interest" | "receivables" | "movements";
 
 /** Acciones que la página orquesta (modales, confirmaciones, navegación). Los paneles solo las invocan. */
 export interface PageActions {
   goTo: (tab: Tab) => void;
   newMovement: () => void;
-  newObligation: () => void;
   newLoan: () => void;
   confirmObligation: (obligation: Obligation) => void;
   postponeObligation: (obligation: Obligation) => void;
@@ -154,6 +217,10 @@ export interface PageActions {
   loanPayment: (loan: PersonalLoan) => void;
   postponeLoan: (loan: PersonalLoan) => void;
   manageGroups: () => void;
+  newPlan: (kind: MovementKind) => void;
+  editPlan: (plan: Plan) => void;
+  completePlan: (plan: Plan) => void;
+  cancelPlan: (plan: Plan) => void;
 }
 
 export interface ProjectionMonth {

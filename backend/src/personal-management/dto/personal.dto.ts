@@ -100,3 +100,19 @@ export class HolidayDto {
     @IsDateString() date!: string;
     @IsString() @IsNotEmpty() @MaxLength(80) name!: string;
 }
+
+export class PersonalPlanDto {
+    @IsIn(['income', 'expense']) kind!: 'income' | 'expense';
+    @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(10_000_000) amount!: number;
+    @IsDateString() plannedOn!: string;
+    @IsString() @IsNotEmpty() @MaxLength(255) description!: string;
+    @IsOptional() @IsString() categoryId?: string;
+    @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}
+
+/** Monto y fecha REALES al cumplir; si faltan se usan el monto planificado y la fecha de hoy. */
+export class CompletePersonalPlanDto {
+    @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(10_000_000) amount?: number;
+    @IsOptional() @IsDateString() occurredOn?: string;
+    @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}

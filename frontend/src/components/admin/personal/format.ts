@@ -3,6 +3,12 @@ export const money = new Intl.NumberFormat("es-EC", { style: "currency", currenc
 /** `$4.761,07`. Acepta strings de SQL (`"12.50"`). */
 export const fmt = (value: number | string | null | undefined) => money.format(Number(value ?? 0));
 
+/** Como `fmt`, pero un negativo se lee `−$512,65` (Intl da `$-512,65`). Para saldos proyectados. */
+export const fmtBalance = (value: number | string | null | undefined) => {
+  const n = Number(value ?? 0);
+  return n < 0 ? `−${money.format(-n)}` : money.format(n);
+};
+
 /** `+$0,62` / `−$12,32`: para listas donde el signo es parte del dato. */
 export const fmtSigned = (value: number, kind: "income" | "expense") =>
   `${kind === "income" ? "+" : "−"}${money.format(Math.abs(value))}`;

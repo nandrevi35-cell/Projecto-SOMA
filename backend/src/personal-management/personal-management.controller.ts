@@ -2,14 +2,15 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, DeactivateObligationDto, HolidayDto, LinkGroupDto, PostponeObligationDto, ReconcileInterestDto, SetPersonalCategoryBudgetDto, UpdateInterestSettingsDto } from './dto/personal.dto';
+import { CompletePersonalPlanDto, ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, DeactivateObligationDto, HolidayDto, LinkGroupDto, PersonalPlanDto, PostponeObligationDto, ReconcileInterestDto, SetPersonalCategoryBudgetDto, UpdateInterestSettingsDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
 import { PersonalInterestService } from './personal-interest.service';
+import { PersonalPlansService } from './personal-plans.service';
 
 @Controller('personal-management')
 @Roles('admin')
 export class PersonalManagementController {
-    constructor(private readonly service: PersonalManagementService, private readonly interest: PersonalInterestService) {}
+    constructor(private readonly service: PersonalManagementService, private readonly interest: PersonalInterestService, private readonly plans: PersonalPlansService) {}
     @Get() list() { return this.service.listProfiles(); }
     // Feriados bancarios: globales. Declaradas antes de ':userId' para que ese parámetro no las capture.
     @Get('interest/holidays') holidays() { return this.interest.listHolidays(); }
@@ -27,6 +28,13 @@ export class PersonalManagementController {
     @Post(':userId/obligations/:obligationId/confirm') confirmObligation(@Param('userId') userId: string, @Param('obligationId') id: string, @Body() dto: ConfirmObligationDto, @CurrentUser() actor: AuthUser) { return this.service.confirmObligation(userId, id, dto.dueOn, actor.sub); }
     @Post(':userId/obligations/:obligationId/deactivate') deactivateObligation(@Param('userId') userId: string, @Param('obligationId') id: string, @Body() dto: DeactivateObligationDto) { return this.service.deactivateObligation(userId, id, dto.dueOn); }
     @Post(':userId/obligations/:obligationId/postpone') postponeObligation(@Param('userId') userId: string, @Param('obligationId') id: string, @Body() dto: PostponeObligationDto) { return this.service.postponeObligation(userId, id, dto.days); }
+    @Get(':userId/plans/projection') planProjection(@Param('userId') userId: string, @Query('until') until?: string, @Query('interest') interest?: string) {
+        return this.plans.getProjection(userId, { until, withInterest: interest !== '0' });
+    }
+    @Post(':userId/plans') createPlan(@Param('userId') userId: string, @Body() dto: PersonalPlanDto, @CurrentUser() actor: AuthUser) { return this.plans.create(userId, dto, actor.sub); }
+    @Put(':userId/plans/:planId') updatePlan(@Param('userId') userId: string, @Param('planId') id: string, @Body() dto: PersonalPlanDto, @CurrentUser() actor: AuthUser) { return this.plans.update(userId, id, dto, actor.sub); }
+    @Post(':userId/plans/:planId/complete') completePlan(@Param('userId') userId: string, @Param('planId') id: string, @Body() dto: CompletePersonalPlanDto, @CurrentUser() actor: AuthUser) { return this.plans.complete(userId, id, dto, actor.sub); }
+    @Post(':userId/plans/:planId/cancel') cancelPlan(@Param('userId') userId: string, @Param('planId') id: string, @CurrentUser() actor: AuthUser) { return this.plans.cancel(userId, id, actor.sub); }
     @Post(':userId/loans') loan(@Param('userId') userId: string, @Body() dto: CreatePersonalLoanDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoan(userId, dto, actor.sub); }
     @Post(':userId/loans/:loanId/payments') loanPayment(@Param('userId') userId: string, @Param('loanId') id: string, @Body() dto: CreatePersonalLoanPaymentDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoanPayment(userId, id, dto, actor.sub); }
     @Post(':userId/loans/:loanId/postpone') postponeLoan(@Param('userId') userId: string, @Param('loanId') id: string, @Body() dto: PostponeObligationDto) { return this.service.postponePersonalLoan(userId, id, dto.days); }

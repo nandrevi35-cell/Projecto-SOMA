@@ -154,9 +154,12 @@ export function Overview({ data, actions }: { data: Dashboard; actions: PageActi
   const income = Number(summary.income) - Number(summary.loan_recovered);
   const expense = Number(summary.expense);
   const net = income - expense;
-  const payablesTotal = data.obligations.filter((o) => o.kind === "expense").reduce((sum, o) => sum + Number(o.amount), 0);
+  // Por pagar: los pagos por realizar (vencimiento actual) y los gastos planificados.
+  const plannedExpenses = (data.plans ?? []).filter((p) => p.status === "planned" && p.kind === "expense");
+  const payablesTotal = data.obligations.filter((o) => o.kind === "expense").reduce((sum, o) => sum + Number(o.amount), 0)
+    + plannedExpenses.reduce((sum, p) => sum + Number(p.amount), 0);
   const receivablesTotal = data.loans.reduce((sum, l) => sum + Number(l.outstanding_amount), 0);
-  const payablesCount = data.obligations.filter((o) => o.kind === "expense").length;
+  const payablesCount = data.obligations.filter((o) => o.kind === "expense").length + plannedExpenses.length;
 
   return (
     <div className="space-y-6">
@@ -170,7 +173,7 @@ export function Overview({ data, actions }: { data: Dashboard; actions: PageActi
           hint={interestMonth > 0 ? `Incluye ${fmt(interestMonth)} de interés` : "Sin contar abonos de préstamos"} />
         <Stat label="Gastos del mes" tone="rose" icon={<ArrowUpRight className="h-4 w-4" />} value={fmt(expense)}
           hint={<span className={net >= 0 ? "text-emerald-700" : "text-rose-700"}>Neto {net >= 0 ? "+" : "−"}{fmt(Math.abs(net))}</span>} />
-        <button type="button" onClick={() => actions.goTo("payables")} className="text-left">
+        <button type="button" onClick={() => actions.goTo("planning")} className="text-left">
           <Stat label="Por pagar" tone="amber" icon={<Receipt className="h-4 w-4" />} value={fmt(payablesTotal)}
             hint={payablesCount ? `${payablesCount} ${payablesCount === 1 ? "pago pendiente" : "pagos pendientes"}` : "Sin pagos pendientes"} />
         </button>

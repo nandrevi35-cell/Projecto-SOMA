@@ -10,37 +10,39 @@ import { formatMemberName } from "@/lib/memberName";
 import { fmt } from "@/components/admin/personal/format";
 import { GroupsDialog } from "@/components/admin/personal/GroupsDialog";
 import { InterestPanel } from "@/components/admin/personal/InterestPanel";
-import { LoanForm, LoanPaymentForm, MovementForm, ObligationForm, PostponeForm } from "@/components/admin/personal/Forms";
+import { CompletePlanForm, LoanForm, LoanPaymentForm, MovementForm, PlanForm, PostponeForm } from "@/components/admin/personal/Forms";
 import { MonthNav } from "@/components/admin/personal/MonthNav";
 import { MovementsPanel } from "@/components/admin/personal/MovementsPanel";
 import { Overview } from "@/components/admin/personal/Overview";
-import { PayablesPanel } from "@/components/admin/personal/PayablesPanel";
+import { PlanningPanel } from "@/components/admin/personal/PlanningPanel";
 import { ReceivablesPanel } from "@/components/admin/personal/ReceivablesPanel";
-import type { LinkedGroup, Obligation, PageActions, PersonalLoan, Tab } from "@/components/admin/personal/types";
+import type { LinkedGroup, MovementKind, Obligation, PageActions, PersonalLoan, Plan, Tab } from "@/components/admin/personal/types";
 import { api, usePersonalDashboard } from "@/components/admin/personal/usePersonal";
 import { btnPrimary, Eyebrow } from "@/components/admin/personal/ui";
 
 type Dialog =
   | null
   | { type: "movement" }
-  | { type: "obligation" }
   | { type: "loan" }
   | { type: "groups" }
   | { type: "loanPayment"; loan: PersonalLoan }
   | { type: "postponeLoan"; loan: PersonalLoan }
-  | { type: "postponeObligation"; obligation: Obligation };
+  | { type: "postponeObligation"; obligation: Obligation }
+  | { type: "plan"; kind: MovementKind; plan?: Plan }
+  | { type: "completePlan"; plan: Plan };
 
 type Confirm =
   | null
   | { type: "payment"; obligation: Obligation }
   | { type: "deleteObligation"; obligation: Obligation }
   | { type: "unlink"; group: LinkedGroup }
+  | { type: "cancelPlan"; plan: Plan }
   | { type: "remove" };
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "summary", label: "Resumen" },
+  { id: "planning", label: "Planificación" },
   { id: "interest", label: "Interés" },
-  { id: "payables", label: "Por pagar" },
   { id: "receivables", label: "Por cobrar" },
   { id: "movements", label: "Movimientos" },
 ];
@@ -62,7 +64,6 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
     () => ({
       goTo: setTab,
       newMovement: () => setDialog({ type: "movement" }),
-      newObligation: () => setDialog({ type: "obligation" }),
       newLoan: () => setDialog({ type: "loan" }),
       confirmObligation: (obligation) => setConfirm({ type: "payment", obligation }),
       postponeObligation: (obligation) => setDialog({ type: "postponeObligation", obligation }),
@@ -70,6 +71,10 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
       loanPayment: (loan) => setDialog({ type: "loanPayment", loan }),
       postponeLoan: (loan) => setDialog({ type: "postponeLoan", loan }),
       manageGroups: () => setDialog({ type: "groups" }),
+      newPlan: (kind) => setDialog({ type: "plan", kind }),
+      editPlan: (plan) => setDialog({ type: "plan", kind: plan.kind, plan }),
+      completePlan: (plan) => setDialog({ type: "completePlan", plan }),
+      cancelPlan: (plan) => setConfirm({ type: "cancelPlan", plan }),
     }),
     [],
   );
@@ -87,6 +92,9 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
       } else if (confirm.type === "deleteObligation") {
         await api(`/api/admin/personal/${userId}/obligations/${confirm.obligation.id}/deactivate`, "POST", { dueOn: confirm.obligation.due_on.slice(0, 10) });
         toast.success("Pendiente eliminado.");
+      } else if (confirm.type === "cancelPlan") {
+        await api(`/api/admin/personal/${userId}/plans/${confirm.plan.id}/cancel`, "POST");
+        toast.success("Planificación cancelada.");
       } else if (confirm.type === "unlink") {
         await api(`/api/admin/personal/${userId}/groups/${confirm.group.id}/unlink`, "POST");
         toast.success("Grupo desvinculado.");
@@ -113,6 +121,9 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
       case "deleteObligation":
         return { type: "danger" as const, title: "Eliminar pago pendiente", text: "Eliminar pendiente",
           message: `Se retirará ${confirm.obligation.description} (${fmt(confirm.obligation.amount)}) de los pendientes y no se volverán a programar sus pagos. Los pagos ya confirmados y el saldo registrado se conservarán.` };
+      case "cancelPlan":
+        return { type: "danger" as const, title: "Cancelar planificación", text: "Cancelar planificación",
+          message: `${confirm.plan.description} (${fmt(confirm.plan.amount)}) dejará de contarse en la planificación. No se registra ni se borra ningún movimiento real.` };
       case "unlink":
         return { type: "danger" as const, title: "Desvincular grupo", text: "Desvincular",
           message: `El capital de ${confirm.group.name} dejará de formar parte de los valores personales.` };
@@ -183,8 +194,8 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
               </nav>
 
               {tab === "summary" && <Overview data={data} actions={actions} />}
+              {tab === "planning" && <PlanningPanel userId={userId} data={data} actions={actions} />}
               {tab === "interest" && <InterestPanel userId={userId} data={data} onChanged={load} />}
-              {tab === "payables" && <PayablesPanel data={data} actions={actions} />}
               {tab === "receivables" && <ReceivablesPanel data={data} actions={actions} />}
               {tab === "movements" && <MovementsPanel data={data} actions={actions} />}
             </>
@@ -193,7 +204,6 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
       </main>
 
       {data && dialog?.type === "movement" && <MovementForm userId={userId} data={data} onClose={closeDialog} onSaved={load} />}
-      {data && dialog?.type === "obligation" && <ObligationForm userId={userId} data={data} onClose={closeDialog} onSaved={load} />}
       {dialog?.type === "loan" && <LoanForm userId={userId} onClose={closeDialog} onSaved={load} />}
       {dialog?.type === "loanPayment" && <LoanPaymentForm userId={userId} loan={dialog.loan} onClose={closeDialog} onSaved={load} />}
       {dialog?.type === "postponeLoan" && (
@@ -202,6 +212,8 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
       {dialog?.type === "postponeObligation" && (
         <PostponeForm title="Posponer recordatorio de pago" subtitle={dialog.obligation.description} url={`/api/admin/personal/${userId}/obligations/${dialog.obligation.id}/postpone`} onClose={closeDialog} onSaved={load} />
       )}
+      {data && dialog?.type === "plan" && <PlanForm key={dialog.plan?.id ?? dialog.kind} userId={userId} data={data} plan={dialog.plan} initialKind={dialog.kind} onClose={closeDialog} onSaved={load} />}
+      {dialog?.type === "completePlan" && <CompletePlanForm userId={userId} plan={dialog.plan} onClose={closeDialog} onSaved={load} />}
       {data && dialog?.type === "groups" && (
         <GroupsDialog userId={userId} data={data} onClose={closeDialog} onSaved={load} onUnlink={(group) => { closeDialog(); setConfirm({ type: "unlink", group }); }} />
       )}
