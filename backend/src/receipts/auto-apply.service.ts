@@ -424,7 +424,11 @@ export class AutoApplyService {
         const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,phone,category,subtype,message,status,receipt_key)
             VALUES ($1,$2,$3,'receipt_status','pending_review',$4,'queued',$5)
             ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
-            [input.groupId,input.userId,phone,message,`review:${input.intakeId}`]);
+            // Una vez por transacción, no por intake: dos copias del mismo comprobante (otra
+            // captura del mismo pago) no deben avisar dos veces al socio.
+            [input.groupId,input.userId,phone,message,input.transactionId?.trim()
+                ? `review:tx:${input.userId}:${input.transactionId.trim()}`
+                : `review:${input.intakeId}`]);
         if (log.rows.length) await this.notificationQueue.enqueue(phone,message,async()=>{}, { priority:'high',logIds:[log.rows[0].id] });
     }
 

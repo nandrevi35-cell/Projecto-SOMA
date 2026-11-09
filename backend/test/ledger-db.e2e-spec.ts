@@ -4,6 +4,12 @@ import { DatabaseService } from '../src/database.service';
 import { ChargesService } from '../src/charges/charges.service';
 import { LoansService } from '../src/loans/loans.service';
 import { NotificationQueueService } from '../src/notifications/notification-queue.service';
+import { OperationalMonitorService } from '../src/notifications/operational-monitor.service';
+import { ReceiptsWebhookService } from '../src/receipts/receipts-webhook.service';
+import { ShadowModeService } from '../src/receipts/shadow-mode.service';
+import { mkdtemp } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
 import { AuthService } from '../src/auth/auth.service';
 import { GroupsService } from '../src/groups/groups.service';
@@ -290,7 +296,8 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         );
         (queue.enqueue as jest.Mock).mockClear();
         const { voucherId } = await charges.processBatchPayment({
-            charges: [{ id: current, amount: 10 }], notes: '', paidAt: new Date().toISOString(), groupId,
+            // Fecha fija antes del vencimiento: con la fecha real, la cuota "al día" queda atrasada pasado el 6 de noviembre de 2026.
+            charges: [{ id: current, amount: 10 }], notes: '', paidAt: '2026-11-01T15:00:00Z', groupId,
             transactionId: `REF-${randomUUID().slice(0, 8)}`, bankName: 'Banco Prueba', intakeId,
         });
         await charges.notifyReceiptStatus(intakeId, groupId, voucherId);
@@ -314,5 +321,87 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         await charges.deleteVoucherById(voucherId, 'prueba', 'admin');
         expect(await charge(id)).toEqual({ status: 'partial', paid: 4, fine: 2 });
         expect(await integrity()).toEqual([]);
+    });
+
+    // La misma foto enviada dos veces crea dos intakes; registrar uno a mano dejaba el otro
+    // "sin resolver" y la alerta semanal lo reportaba (caso real, 2026-11-04).
+    describe('comprobante de WhatsApp enviado dos veces', () => {
+        const intake = async (transactionId: string, receivedAt = '2026-11-04T21:03:37Z') => {
+            const id = ((await db.query(
+                `INSERT INTO whatsapp_receipt_intakes (message_id, phone, image_path, received_at, processed_at)
+                 VALUES ($1, '593999000111', '/tmp/x.jpg', $2, $2) RETURNING id`,
+                [`msg-${randomUUID()}`, receivedAt],
+            )).rows[0] as { id: string }).id;
+            await db.query(
+                `INSERT INTO shadow_voucher_decisions (intake_id, phone_match_count, matched_user_id, matched_group_id,
+                   parsed_transaction_id, parsed_bank_name, parsed_amount)
+                 VALUES ($1, 1, $2, $3, $4, 'Banco Prueba', 10)`,
+                [id, userId, groupId, transactionId],
+            );
+            return id;
+        };
+        const state = async (id: string) => (await db.query(
+            'SELECT voucher_id, dismissed_by FROM whatsapp_receipt_intakes WHERE id = $1', [id],
+        )).rows[0] as { voucher_id: string | null; dismissed_by: string | null };
+
+        it('registrar una copia descarta la otra como duplicada y no toca otros comprobantes', async () => {
+            const ref = `REF-${randomUUID().slice(0, 8)}`;
+            const first = await intake(ref);
+            const twin = await intake(ref);
+            const other = await intake(`REF-${randomUUID().slice(0, 8)}`);
+            const id = await fee('2026-11', '2026-11-06T04:59:59Z');
+            const { voucherId } = await charges.processBatchPayment({
+                charges: [{ id, amount: 10 }], notes: '', paidAt: '2026-11-04T22:00:00Z', groupId,
+                transactionId: ref, bankName: 'Banco Prueba', intakeId: first,
+            });
+            expect(await state(first)).toEqual({ voucher_id: voucherId, dismissed_by: null });
+            expect(await state(twin)).toEqual({ voucher_id: null, dismissed_by: 'auto' });
+            expect(await state(other)).toEqual({ voucher_id: null, dismissed_by: null });
+            expect(await integrity()).toEqual([]);
+        });
+
+        it('la alerta de comprobantes sin resolver ignora una copia ya registrada', async () => {
+            const ref = `REF-${randomUUID().slice(0, 8)}`;
+            const id = await fee('2026-11', '2026-11-06T04:59:59Z');
+            await pay([{ id, amount: 10 }], '2026-11-04T22:00:00Z', ref);
+            // Copia que quedó suelta antes de este arreglo (como la de producción), y uno
+            // realmente pendiente como control.
+            const twin = await intake(ref, '2026-01-01T15:00:00Z');
+            const pending = await intake(`REF-${randomUUID().slice(0, 8)}`, '2026-01-01T15:00:00Z');
+            // La base es compartida con otros casos: se mira qué comprobantes selecciona la
+            // alerta, no si avisó.
+            let selected: string[] = [];
+            const spy = {
+                query: async (sql: string, params?: unknown[]) => {
+                    const result = await db.query(sql, params);
+                    if (sql.includes('FROM whatsapp_receipt_intakes i')) selected = result.rows.map((r: { id: string }) => r.id);
+                    return result;
+                },
+            } as unknown as DatabaseService;
+            const alerts = { enqueue: jest.fn().mockResolvedValue(true) } as unknown as NotificationQueueService;
+            await new OperationalMonitorService(spy, alerts).staleReceipts();
+            expect(selected).toContain(pending);
+            expect(selected).not.toContain(twin);
+        });
+
+        it('la misma foto recibida dos veces a la vez crea un solo comprobante', async () => {
+            const previous = process.env.RECEIPTS_STORAGE_PATH;
+            process.env.RECEIPTS_STORAGE_PATH = await mkdtemp(join(tmpdir(), 'soma-receipts-'));
+            try {
+                const processIntake = jest.fn().mockResolvedValue(undefined);
+                const webhook = new ReceiptsWebhookService(db, { processIntake } as unknown as ShadowModeService);
+                const phone = `5939${String(Math.floor(1e7 + Math.random() * 9e7))}`;
+                const imageBase64 = Buffer.from(`foto-${randomUUID()}`).toString('base64');
+                const send = () => webhook.ingest({ messageId: `msg-${randomUUID()}`, phone, imageBase64, mimetype: 'image/jpeg' });
+                const [a, b] = await Promise.all([send(), send()]);
+                expect(a.intakeId).toBe(b.intakeId);
+                expect([a.deduped, b.deduped].sort()).toEqual([false, true]);
+                expect(processIntake).toHaveBeenCalledTimes(1);
+                const { rows } = await db.query('SELECT count(*)::int AS n FROM whatsapp_receipt_intakes WHERE phone = $1', [phone]);
+                expect(rows).toEqual([{ n: 1 }]);
+            } finally {
+                process.env.RECEIPTS_STORAGE_PATH = previous;
+            }
+        });
     });
 });

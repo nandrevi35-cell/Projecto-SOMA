@@ -156,7 +156,14 @@ describe('AutoApplyService.tryApply', () => {
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
         expect(queue.enqueue).toHaveBeenCalledWith('593999999999', expect.stringContaining('transferencia enviada por el grupo'), expect.any(Function), expect.objectContaining({ logIds: ['log-1'] }));
         expect(queue.enqueue).toHaveBeenCalledWith('593988888888', expect.stringContaining('cuenta receptora del grupo'), expect.any(Function), expect.objectContaining({ logIds: ['log-dup'] }));
-        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (receipt_key)'), expect.arrayContaining(['review:intake-1']));
+        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (receipt_key)'), expect.arrayContaining(['review:tx:user-1:40000001']));
+        // Otra copia del mismo comprobante (otro intake, mismo N°) usa la misma clave: el
+        // ON CONFLICT evita un segundo "Comprobante en revisión" al socio.
+        await service.requestReview({ ...baseInput(), intakeId: 'intake-2' }, 'reversed_direction');
+        const reviewKeys = ((db as { query: jest.Mock }).query.mock.calls as Array<[string, unknown[]]>)
+            .filter(([sql]) => sql.includes("'pending_review'"))
+            .map(([, params]) => params[4]);
+        expect(reviewKeys).toEqual(['review:tx:user-1:40000001', 'review:tx:user-1:40000001']);
     });
 
     it('aplica el pago cuando se cumplen todos los criterios', async () => {

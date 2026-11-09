@@ -42,6 +42,13 @@ describe('OperationalMonitorService.staleReceipts', () => {
     expect(params).toEqual([3]);
   });
 
+  it('ignora comprobantes cuyo N° de transacción ya está registrado, igual que Revisar Pagos', async () => {
+    const { db, service } = make([]);
+    await service.staleReceipts();
+    const [sql] = (db.query.mock.calls as unknown as Array<[string, unknown[]]>)[0];
+    expect(sql).toMatch(/NOT \(d\.parsed_transaction_id IS NOT NULL AND EXISTS \(\s*SELECT 1 FROM vouchers v/);
+  });
+
   it('sin comprobantes viejos no avisa', async () => {
     const { db, queue, service } = make([]);
     await service.staleReceipts();

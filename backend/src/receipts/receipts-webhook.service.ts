@@ -1,6 +1,6 @@
 import { Injectable, Logger, PayloadTooLargeException } from '@nestjs/common';
-import { randomUUID } from 'crypto';
-import { mkdir, writeFile } from 'fs/promises';
+import { createHash, randomUUID } from 'crypto';
+import { mkdir, unlink, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { DatabaseService } from '../database.service';
 import { WhatsappReceiptWebhookDto } from './dto/whatsapp-receipt-webhook.dto';
@@ -14,6 +14,10 @@ const MIME_EXTENSIONS: Record<string, string> = {
     'image/png': 'png',
     'image/webp': 'webp',
 };
+
+interface IntakeIdRow {
+    id: string;
+}
 
 export interface IngestResult {
     intakeId: string;
@@ -47,6 +51,15 @@ export class ReceiptsWebhookService {
             throw new PayloadTooLargeException('La imagen supera el tamaño máximo permitido');
         }
 
+        // La misma foto enviada dos veces desde el mismo teléfono llega con otro message_id:
+        // es el mismo comprobante, no se crea una segunda fila (ni un segundo "en revisión").
+        const imageSha256 = createHash('sha256').update(buffer).digest('hex');
+        const sameImage = await this.findSameImage(dto.phone, imageSha256);
+        if (sameImage) {
+            this.logger.log(`Mensaje ${dto.messageId}: misma imagen que el intake ${sameImage}, se ignora (dedupe)`);
+            return { intakeId: sameImage, deduped: true };
+        }
+
         const extension = MIME_EXTENSIONS[dto.mimetype.toLowerCase()] || 'bin';
         const datePrefix = new Date().toISOString().slice(0, 10); // subcarpeta por día, evita un directorio plano gigante
         const dir = join(this.storagePath, datePrefix);
@@ -56,23 +69,20 @@ export class ReceiptsWebhookService {
         const imagePath = join(dir, fileName);
         await writeFile(imagePath, buffer);
 
-        // ON CONFLICT como red de seguridad ante una carrera (dos requests concurrentes
-        // para el mismo messageId que pasaron el chequeo de arriba al mismo tiempo).
-        const inserted = await this.db.query(
-            `INSERT INTO whatsapp_receipt_intakes (message_id, phone, caption, image_path, mimetype)
-             VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (message_id) DO NOTHING
-             RETURNING id`,
-            [dto.messageId, dto.phone, dto.caption || null, imagePath, dto.mimetype],
-        );
+        // ON CONFLICT como red de seguridad ante una carrera: dos requests concurrentes para el
+        // mismo messageId, o la misma foto enviada dos veces (llegan con menos de un segundo de
+        // diferencia), que pasaron los chequeos de arriba al mismo tiempo.
+        const inserted = await this.insertIntake(dto, imagePath, imageSha256);
 
         if (inserted.rows.length === 0) {
             // Perdimos la carrera contra otra request concurrente: la fila ya existe.
+            await unlink(imagePath).catch(() => undefined);
             const raceWinner = await this.db.query(
                 'SELECT id FROM whatsapp_receipt_intakes WHERE message_id = $1',
                 [dto.messageId],
             );
-            return { intakeId: raceWinner.rows[0].id, deduped: true };
+            const winnerId = (raceWinner.rows as IntakeIdRow[])[0]?.id ?? (await this.findSameImage(dto.phone, imageSha256));
+            return { intakeId: winnerId, deduped: true };
         }
 
         this.logger.log(`Comprobante ingerido: ${dto.messageId} (${dto.phone}) -> ${imagePath}`);
@@ -85,5 +95,42 @@ export class ReceiptsWebhookService {
         });
 
         return { intakeId, deduped: false };
+    }
+
+    // image_sha256 llega con la migración 1788600000000, que se aplica a mano DESPUÉS de
+    // desplegar: hasta entonces la columna no existe (42703) y se ingiere como antes, sin
+    // dedupe por imagen, para no perder ningún comprobante en ese intervalo.
+    private async findSameImage(phone: string, imageSha256: string): Promise<string | null> {
+        try {
+            const res = await this.db.query(
+                'SELECT id FROM whatsapp_receipt_intakes WHERE phone = $1 AND image_sha256 = $2',
+                [phone, imageSha256],
+            );
+            return (res.rows as IntakeIdRow[])[0]?.id ?? null;
+        } catch (error) {
+            if ((error as { code?: string }).code === '42703') return null;
+            throw error;
+        }
+    }
+
+    private async insertIntake(dto: WhatsappReceiptWebhookDto, imagePath: string, imageSha256: string): Promise<{ rows: IntakeIdRow[] }> {
+        try {
+            return await this.db.query(
+                `INSERT INTO whatsapp_receipt_intakes (message_id, phone, caption, image_path, mimetype, image_sha256)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT DO NOTHING
+                 RETURNING id`,
+                [dto.messageId, dto.phone, dto.caption || null, imagePath, dto.mimetype, imageSha256],
+            );
+        } catch (error) {
+            if ((error as { code?: string }).code !== '42703') throw error;
+            return this.db.query(
+                `INSERT INTO whatsapp_receipt_intakes (message_id, phone, caption, image_path, mimetype)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (message_id) DO NOTHING
+                 RETURNING id`,
+                [dto.messageId, dto.phone, dto.caption || null, imagePath, dto.mimetype],
+            );
+        }
     }
 }

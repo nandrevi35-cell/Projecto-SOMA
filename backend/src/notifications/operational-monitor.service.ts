@@ -107,6 +107,14 @@ export class OperationalMonitorService {
          LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
          WHERE i.processed_at IS NOT NULL AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
            AND i.received_at < NOW() - make_interval(days => $1)
+           -- Mismo criterio que Revisar Pagos (receipt-review.service.ts): un comprobante
+           -- cuyo N° de transacción ya está en un voucher no está pendiente, aunque no esté
+           -- ligado (p. ej. la foto enviada dos veces y registrada desde la otra copia).
+           AND NOT (d.parsed_transaction_id IS NOT NULL AND EXISTS (
+               SELECT 1 FROM vouchers v
+               WHERE v.transaction_id = d.parsed_transaction_id
+                 AND COALESCE(v.bank_name, '') = COALESCE(d.parsed_bank_name, '')
+           ))
          ORDER BY i.received_at
          LIMIT 200`,
         [STALE_RECEIPT_DAYS],
