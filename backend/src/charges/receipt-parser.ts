@@ -251,11 +251,12 @@ export function parseReceiptText(text: string): ParsedReceipt {
         }
     }
 
-    // Pichincha's pale destination label/mask is sometimes read as "Cuerracestiro 7 0824".
-    // Keep only the four printed digits from that known destination field. Verification
-    // of the holder and configured full account belongs to AutoApplyService.
+    // Pichincha's pale destination label/mask is sometimes read as "Cuerracestiro 7 0824"
+    // or "Cierra cestira 2 0824" (caso real, 04-nov-2026). Keep only the four printed digits
+    // from that known destination field. Verification of the holder and configured full
+    // account belongs to AutoApplyService.
     if (!destinationAccount && /pichincha/i.test(text)) {
-        const destinationLine = cleanLines.find(line => /^(?:cuerr?a|cur+r?a)\s*(?:cestir[ao]|cestino|destino|destira)\b/i.test(line));
+        const destinationLine = cleanLines.find(line => /^(?:cuerr?a|cur+r?a|cierr?a)\s*(?:cestir[ao]|cestino|destino|destira)\b/i.test(line));
         const suffix = destinationLine?.match(/(?:^|[^\d])(\d{4})\s*$/);
         if (suffix) destinationAccount = suffix[1];
     }
@@ -300,7 +301,9 @@ export function parseReceiptText(text: string): ParsedReceipt {
     // Los recibos físicos reales imprimen «Documento. - 123456» o incluso
     // «Documento. * 123456». El OCR conserva el número pero intercala esos
     // signos; exigir la etiqueta evita tomar un número de cuenta por referencia.
-    const txRegex = /(?:documento|comprobante|transacci[oó]n|referencia|no\.)[ \t.:*#-]*(?:\r?\n[ \t]*)?(\d{5,})/i;
+    // La barra vertical es el borde de la tarjeta de Pichincha leído como "|" (caso real:
+    // "N. de comprobante | 73617841").
+    const txRegex = /(?:documento|comprobante|transacci[oó]n|referencia|no\.)[ \t.:*#|-]*(?:\r?\n[ \t]*)?(\d{5,})/i;
     let txMatch = text.match(txRegex);
     if (!txMatch) {
         // Bancos como Pichincha imprimen "N° de comprobante <dígitos>", pero tesseract
@@ -308,7 +311,7 @@ export function parseReceiptText(text: string): ParsedReceipt {
         // "comprobarie", "comprobarte", "comprabarie" -- el prefijo "compr" sobrevive
         // en esos casos, así que se usa como respaldo (exigiendo 5+ dígitos para no
         // matchear ruido de otra línea, ej. un número de cuenta corto).
-        const fuzzyTxRegex = /compr\w*[:\s]+(\d{5,})/i;
+        const fuzzyTxRegex = /compr\w*[:\s|]+(\d{5,})/i;
         txMatch = text.match(fuzzyTxRegex);
     }
     if (!txMatch) {
@@ -325,7 +328,8 @@ export function parseReceiptText(text: string): ParsedReceipt {
         // ahí mismo. Se buscan las últimas 3 líneas antes del ancla, de más cercana a
         // más lejana, y se toma la primera con 5+ dígitos.
         const lines = text.split('\n');
-        const verifyIdx = lines.findIndex((line) => /verificar la transacci[oó]n/i.test(line));
+        // "Verificala transacción" (sin la r) también es real.
+        const verifyIdx = lines.findIndex((line) => /verificar?\s*la transacci[oó]n/i.test(line));
         if (verifyIdx > 0) {
             for (let i = verifyIdx - 1; i >= Math.max(0, verifyIdx - 3); i--) {
                 const lineMatch = lines[i].match(/(\d{5,})/);
