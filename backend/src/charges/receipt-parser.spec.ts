@@ -335,10 +335,45 @@ Nombre: Andrade Velez Nixon J...`;
 });
 
 
-it.each(['Cuerracestiro 7 0824', 'Currracestira 0824', 'Cuerracestira 2 0824'])('recovers the destination suffix from the known pale Pichincha label: %s', label => {
+it.each(['Cuerracestiro 7 0824', 'Currracestira 0824', 'Cuerracestira 2 0824', 'Cierra cestira 2 0824'])('recovers the destination suffix from the known pale Pichincha label: %s', label => {
     const parsed = parseReceiptText(PICHINCHA_APP.replace('Cuenta destino\n*** *** 0824', label));
     expect(parsed.destinationAccount).toBe('0824');
     expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
+});
+
+it('lee el comprobante de Pichincha cuyo destino el OCR convirtió en "Cierra cestira" (caso real, 04-nov-2026)', () => {
+    const text = `* BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 20.50
+A Andrade Velez Nixon Josue
+El 04 de noviembre de 2026
+De Andrade Leones Jenny Maribel
+Cierra cestira 2 0824
+CLErtTa ONE 221537 5157
+N.cocomprobarta 313092949
+* - - 1`;
+    const parsed = parseReceiptText(text);
+    expect(parsed.destinationAccount).toBe('0824');
+    expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
+    expect(parsed.transactionId).toBe('313092949');
+    expect(parsed.date).toBe('2026-11-04');
+});
+
+it('lee el N° de comprobante aunque el OCR ponga una barra vertical antes del número (caso real, oct-2026)', () => {
+    const text = `BANCO PICHINCHA
+$ 236.83
+. El 15 de octubre de 2026 -
+N. de comprobante | 73617841`;
+    expect(parseReceiptText(text).transactionId).toBe('73617841');
+});
+
+it('ancla el N° por posición también con "Verificala transacción" (sin la r)', () => {
+    const text = `BANCO PICHINCHA
+$ 20.00
+El 15 de octubre de 2026
+N xq cmprbnt 73617841
+— Verificala transacción con est 2QR |`;
+    expect(parseReceiptText(text).transactionId).toBe('73617841');
 });
 
 it('does not extract a suffix from a longer account on a corrupted destination line', () => {
