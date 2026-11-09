@@ -900,6 +900,23 @@ export class ChargesService implements OnApplicationBootstrap {
             );
         }
 
+        if (dto.transactionId) {
+            // Otras copias del mismo comprobante (la foto enviada dos veces crea dos
+            // intakes) quedan descartadas como duplicadas, igual que en auto-apply: si
+            // no, la alerta de comprobantes sin resolver las sigue contando. Mismo
+            // criterio de duplicado que el chequeo de arriba (N° + banco).
+            await client.query(
+                `UPDATE whatsapp_receipt_intakes i
+                 SET dismissed_at = NOW(), dismissed_by = 'auto', dismissed_reason = $3
+                 FROM shadow_voucher_decisions d
+                 WHERE d.intake_id = i.id AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
+                   AND btrim(d.parsed_transaction_id) = btrim($1)
+                   AND lower(btrim(COALESCE(d.parsed_bank_name, ''))) = lower(btrim(COALESCE($2, '')))`,
+                [dto.transactionId, dto.bankName || null,
+                    `Comprobante duplicado: la transacción ya fue aplicada en el voucher ${voucherId}`],
+            );
+        }
+
         return { voucherId, count: dto.charges.length };
     }
 

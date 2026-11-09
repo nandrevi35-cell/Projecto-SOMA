@@ -51,6 +51,10 @@ function makeClient(overrides: Partial<{ intakeRows: any[]; chargeRows: any[]; d
         if (sql.includes('UPDATE whatsapp_receipt_intakes SET voucher_id')) {
             return Promise.resolve({ rows: [] });
         }
+        // Descarte de otras copias del mismo comprobante (cubierto en test/ledger-db.e2e-spec.ts).
+        if (sql.includes("SET dismissed_at = NOW(), dismissed_by = 'auto'")) {
+            return Promise.resolve({ rows: [] });
+        }
         // computeLiveFineForCharge: la cuota por defecto no está vencida (due_date = hoy)
         // así que nunca llega a pedir modules_config; si llegara, devuelve sin multa configurada.
         if (sql.includes('modules_config FROM savings_groups')) {
