@@ -19,7 +19,7 @@ anónimas** y **sin WhatsApp**, para probar ahí primero.
 
 ## Montarlo (una vez, ~30 min)
 
-Decisiones tomadas para que sea simple y privado: **solo red local** (no se publica en el
+Decisiones tomadas para que sea simple y privado: **sin acceso público** (no se publica en el
 túnel de Cloudflare), sin despliegue automático y sin conexión con Evolution ni n8n.
 
 1. **Base de datos.** Añadir a `/opt/soma/docker-compose.yml` y levantarla
@@ -61,8 +61,10 @@ túnel de Cloudflare), sin despliegue automático y sin conexión con Evolution 
 
 4. **Frontend en Dokploy** — `soma-staging-frontend`: build path `/frontend`, sin
    autodeploy, `BACKEND_URL=http://<nombre interno de soma-staging-backend>:3001`,
-   `SESSION_COOKIE_SECURE=false` (solo red local y datos anónimos), y publicar el puerto
-   3000 del contenedor como **3100** en el host. Queda en `http://soma-server.local:3100`.
+   `SESSION_COOKIE_SECURE=false` (solo por túnel SSH y datos anónimos), y publicar el puerto
+   3000 del contenedor como **3100** en el host. En el VPS ese puerto queda bloqueado desde
+   internet (regla `DOCKER-USER`): se abre por túnel SSH,
+   `ssh -L 3100:localhost:3100 nixjo@45.81.4.48`, y queda en `http://localhost:3100`.
 
 5. **Comprobar:** entrar con el admin de staging, ver que los socios se llaman "Socio 01 …",
    y que `sudo docker logs <staging-backend>` no muestra intentos de envío a Evolution.
