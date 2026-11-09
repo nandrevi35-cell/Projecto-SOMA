@@ -116,9 +116,13 @@ conteos y la suma de cargos, y que `/health` del backend responda.
 
 ### B) El servidor entero se perdió
 
-1. **Sistema:** Ubuntu Server, zona horaria `America/Guayaquil`, WiFi/red, Docker y Dokploy
-   (ver `docs/migracion-servidor-local.md` §2, incluida la trampa de Docker en Ubuntu 26.04).
-   Ajustes de `sistema/` y de `/etc/systemd`, `/etc/netplan`, `daemon.json` desde el respaldo.
+1. **Sistema:** Ubuntu Server (el VPS de Contabo usa 24.04), zona horaria `America/Guayaquil`,
+   SSH solo con llave, swap, Docker 29.9.0 y Dokploy v0.30.8. En un servidor con IP pública
+   también el firewall de `GUIA_DE_TRABAJO.md` §1 (`ufw` + regla `DOCKER-USER`, IPv4 e IPv6),
+   porque Docker publica sus puertos saltándose `ufw`. Ajustes de `sistema/` y `daemon.json`
+   desde el respaldo. La mudanza del 2026-11-09 al VPS se hizo en caliente (copia binaria de
+   los volúmenes desde el servidor vivo, con los dos secretos de Dokploy copiados) y es la
+   referencia más reciente; detalle en `GUIA_DE_TRABAJO.md`.
 2. **Infraestructura:** copiar `/opt/soma` desde el respaldo (trae el compose y
    `cloudflared.env`) y `docker compose up -d`. **`evolution-api` NO arranca** (va detrás
    del perfil `whatsapp`): es a propósito, ver abajo.
@@ -187,9 +191,9 @@ los conteos de comprobantes y mensajes que antes guardaba `monitor-receipts-mess
 
 ```bash
 for f in soma-backup soma-restore-test soma-monitor; do
-  ssh nixjo@soma-server.local "cat > /tmp/$f && sudo install -o root -g root -m 700 /tmp/$f /usr/local/sbin/$f && rm /tmp/$f" < scripts/$f.sh
+  ssh nixjo@45.81.4.48 "cat > /tmp/$f && sudo install -o root -g root -m 700 /tmp/$f /usr/local/sbin/$f && rm /tmp/$f" < scripts/$f.sh
 done
-ssh nixjo@soma-server.local 'sudo crontab -l > /tmp/c
+ssh nixjo@45.81.4.48 'sudo crontab -l > /tmp/c
 grep -q soma-restore-test /tmp/c || echo "0 4 1 * * /usr/local/sbin/soma-restore-test >> /var/log/soma-backup.cron.log 2>&1" >> /tmp/c
 grep -q soma-monitor /tmp/c || echo "*/10 * * * * /usr/local/sbin/soma-monitor >/dev/null 2>&1" >> /tmp/c
 sudo crontab /tmp/c && rm /tmp/c && sudo crontab -l'

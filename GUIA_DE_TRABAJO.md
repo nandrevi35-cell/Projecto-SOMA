@@ -89,7 +89,7 @@ Diferencia importante respecto al VPS: el job tiene `needs: [backend, frontend]`
 git add <archivos-del-trabajo>
 git commit -m "<tipo>(<alcance>): <descripción>"
 git push origin dev
-gh run watch          # CI + job "Deploy (servidor local)"
+gh run watch          # CI + job "Deploy (VPS)"
 ```
 
 Para ver el build o los logs en vivo: panel de Dokploy (`http://localhost:3000` con el túnel SSH de la sección 1; logs de compilación también en `/etc/dokploy/logs/<servicio>/`) → servicio → Deployments / Logs, o por SSH `sudo docker service logs -f soma-backend-bzwric`. Si el runner está caído (VPS apagado o sin red), el job `deploy` queda en cola hasta que vuelva; también se puede redesplegar a mano desde el panel de Dokploy.

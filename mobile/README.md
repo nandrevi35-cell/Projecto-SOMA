@@ -59,9 +59,9 @@ El backend sirve el instalador desde el volumen persistente de comprobantes, sub
 
 ```bash
 H=<sha256>   # el de release/android.json
-scp release/$H.apk release/android.json nixjo@soma-server.local:/tmp/
+scp release/$H.apk release/android.json nixjo@45.81.4.48:/tmp/
 # La carpeta solo la lee root (sin sudo, sha256sum falla). El manifiesto solo se publica si el hash coincide.
-ssh nixjo@soma-server.local "D=/var/lib/soma/receipts/mobile-releases; \
+ssh nixjo@45.81.4.48 "D=/var/lib/soma/receipts/mobile-releases; \
   sudo install -m 644 /tmp/$H.apk \$D/ && echo '$H  '\$D/$H.apk | sudo sha256sum -c - \
   && sudo install -m 644 /tmp/android.json \$D/android.json.new && sudo mv \$D/android.json.new \$D/android.json"
 curl -s https://bancasoma.online/api/mobile-release                 # debe mostrar la versión nueva

@@ -93,10 +93,11 @@ jobs:
           NEXT_TELEMETRY_DISABLED: '1'
 
   deploy:
-    name: Deploy (servidor local)
-    # Corre en el runner self-hosted del propio servidor. La GitHub App de Dokploy no
-    # sirve ahi: depende de un webhook ENTRANTE y el servidor esta en una red local sin
-    # URL publica. El runner invierte la direccion -- se conecta saliente a GitHub y
+    name: Deploy (VPS)
+    # Corre en el runner self-hosted del propio servidor (VPS de Contabo, runner
+    # `soma-contabo`). La GitHub App de Dokploy no sirve ahi: depende de un webhook
+    # ENTRANTE y el panel de Dokploy no esta expuesto a internet (el firewall solo deja
+    # pasar SSH). El runner invierte la direccion -- se conecta saliente a GitHub y
     # recibe el job por esa misma conexion.
     #
     # `needs` es el verdadero cambio de fondo: antes Dokploy desplegaba directo del push

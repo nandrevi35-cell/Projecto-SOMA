@@ -1,5 +1,10 @@
 # Migración de SOMA a un servidor en red local
 
+> **Documento histórico.** Desde el 2026-11-09 producción ya no está en el servidor de casa
+> sino en un VPS de Contabo (`45.81.4.48`); ver `GUIA_DE_TRABAJO.md` §1. Lo de abajo describe
+> la mudanza de octubre de 2026 y sigue siendo útil como referencia (orden del corte, sesión de
+> WhatsApp, nodos de n8n), pero sus direcciones y accesos ya no son los actuales.
+
 Plan operativo para mover la producción de SOMA desde el VPS `147.93.179.98` (Dokploy) a
 un PC físico Linux, **accesible solo dentro de la red local**, sin dominio público ni
 túnel.
