@@ -4,36 +4,37 @@ Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves
 
 ---
 
-## 🔐 1. Infraestructura (servidor local + Dokploy)
+## 🔐 1. Infraestructura (VPS Contabo + Dokploy)
 
-Desde octubre de 2026 SOMA **ya no corre en un VPS**: vive en un PC físico de la casa (portátil Dell Inspiron 14-3467, Ubuntu 26.04 LTS, hostname `nixjo`) conectado por **WiFi** a la red `NETLIFE-FLIA ANDRADE VELEZ`. Su nombre en la red es **`soma-server`** (antes `nixjo`, igual que el PC de desarrollo, lo que generaba conflicto). El VPS anterior (`147.93.179.98`, dominio `bancasoma.site`) está apagado y su dominio ya no responde. La historia y el razonamiento de la mudanza están en [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md).
+Desde el **2026-11-09** SOMA corre en un **VPS de Contabo** (Cloud VPS 4, instancia `vmi3741457`, región EU): Ubuntu 24.04.5 LTS, 4 vCPU, 7,9 GiB RAM + 4 GiB de swap, 96 GB de disco, hostname `soma-server`, zona horaria `America/Guayaquil`. **IP pública fija `45.81.4.48`.** Se migró desde el servidor de casa (portátil en la red local, producción del 2026-10-13 al 2026-11-09) con una copia binaria de todos los volúmenes: mismas credenciales, mismas imágenes (mismo ID) y mismas versiones de Docker 29.9.0, Dokploy v0.30.8, Traefik v3.6.25, n8n 2.43.4 y Evolution 2.3.7. El servidor de casa quedó **detenido pero intacto** (ver "Servidor de casa" abajo). La historia de la mudanza anterior está en [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md).
 
-Dokploy (PaaS self-hosted sobre Docker Swarm) sigue siendo quien compila y ejecuta backend y frontend, pero **el resto de la infraestructura ya no está en Dokploy**: va en un `docker-compose` aparte (ver tabla).
+Dokploy (PaaS self-hosted sobre Docker Swarm) compila y ejecuta backend y frontend; **el resto de la infraestructura no está en Dokploy**: va en un `docker-compose` aparte (ver tabla).
 
 ### Cómo llegar al servidor
 
-- **Por nombre: `soma-server.local`** (desde el 2026-10-23). El servidor lo anuncia en la red con mDNS (Avahi), así que **sigue funcionando aunque cambie la IP**. La IP la asigna el router por DHCP, ya cambió dos veces (`192.168.0.196` → `192.168.1.46` → `192.168.1.9`) y no se puede reservar porque no controlamos el router.
-- **SSH:** `ssh nixjo@soma-server.local`. **Solo por llave** (`~nixjo/.ssh/authorized_keys`; hay 3 autorizadas). Desde el 2026-10-27 el login por contraseña está desactivado (`/etc/ssh/sshd_config.d/00-soma-hardening.conf`), porque el servidor tiene IPv6 pública y su firewall IPv6 acepta todo. Para autorizar una máquina nueva hay que hacerlo desde una que ya tenga acceso (o en la consola física): `ssh-copy-id` ya no sirve con contraseña. La contraseña de `nixjo` (vault) sigue sirviendo para `sudo` en consola local. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que todos los comandos de Docker van con `sudo`.
-- No tiene puerto ethernet detectado: si cambia la red WiFi, el equipo queda sin red y hay que editar `/etc/netplan/00-installer-config.yaml` desde la consola física.
-- La tapa, el botón de encendido y la suspensión están desactivados (`/etc/systemd/logind.conf.d/soma-*.conf`, `sleep/suspend.target` enmascarados): se puede cerrar la tapa sin apagar el servidor.
+- **SSH:** `ssh nixjo@45.81.4.48` (o `root@45.81.4.48`). **Solo por llave**: la contraseña está desactivada en SSH (`/etc/ssh/sshd_config.d/10-soma.conf`, root solo con llave) y fail2ban está activo. La llave autorizada es `~/.ssh/id_ed25519` de la PC de desarrollo (copia en `Vital/ssh/`, también cargada como *Secret* en el panel de Contabo). Para autorizar otra máquina, hacerlo desde una que ya tenga acceso, o por la consola VNC del panel de Contabo. `nixjo` tiene **sudo sin contraseña** y no está en el grupo `docker`, así que los comandos de Docker van con `sudo`.
+- **Panel del proveedor:** https://my.contabo.com → VPS → `vmi3741457` (reinicio, consola VNC, reinstalación, *Secrets*).
 
 ### Direcciones
 
 | Qué | Dirección | Alcance |
 | --- | --- | --- |
 | **App SOMA (pública)** | https://bancasoma.online | Internet, por Cloudflare Tunnel |
-| App SOMA (red local) | `http://soma-server.local` vía Traefik | Solo LAN — carga, pero el login no se mantiene (ver abajo) |
-| Panel Dokploy | `http://soma-server.local:3000` | Solo LAN |
-| n8n | `http://soma-server.local:5678` | Solo LAN |
-| Evolution Manager (vincular WhatsApp) | `http://soma-server.local:8080/manager/` | Solo LAN |
+| Panel Dokploy | `http://localhost:3000` | Solo por túnel SSH |
+| n8n | `http://localhost:5678` | Solo por túnel SSH |
+| Evolution Manager (vincular WhatsApp) | `http://localhost:8080/manager/` | Solo por túnel SSH |
 
-Los nombres `.local` funcionan en Linux (con `nss-mdns`), Windows 10/11, macOS e iOS. En Android depende del navegador; si no resuelve, usar la IP. Por IP directa (`http://192.168.1.9`) la app da 404, porque Traefik solo responde al nombre.
+Túnel SSH para abrir los tres paneles desde la PC de desarrollo:
 
-Credenciales de cada uno: `Vital/SECRETS_VAULT.md`. **No publicar** Dokploy, n8n ni Evolution en el túnel ni abrir puertos en el router.
+```bash
+ssh -L 3000:localhost:3000 -L 5678:localhost:5678 -L 8080:localhost:8080 nixjo@45.81.4.48
+```
 
-- **Cloudflare Tunnel:** contenedor `cloudflared` (en `/opt/soma/docker-compose.yml`, token en `/opt/soma/cloudflared.env`, permisos 600). Es una conexión saliente: no depende de la IP del servidor ni del router. Ruta publicada: `bancasoma.online` → `http://soma-frontend-ddjwy1:3000` (nombre interno del servicio, no pasa por Traefik). «Always Use HTTPS» está activo.
-- **Entrada por la LAN:** Traefik enruta por cabecera `Host`; el dominio del frontend en Dokploy es `soma-server.local`. El frontend no tiene `SESSION_COOKIE_SECURE=false`, así que el navegador descarta la cookie de sesión por HTTP plano y **el login rebota**. Para usar la app, entrar por `https://bancasoma.online` también desde casa.
-- **mDNS (Avahi):** paquete `avahi-daemon`, limitado a la interfaz WiFi con `allow-interfaces=wlp1s0` en `/etc/avahi/avahi-daemon.conf`. Sin ese límite anunciaría también las IPs internas de Docker (`172.x`) y los clientes podrían resolver a una dirección inalcanzable. Si se renombra el equipo (`hostnamectl set-hostname`), cambia el nombre `.local` y hay que actualizar `/etc/hosts` (`127.0.1.1`) y el dominio de Traefik.
+Credenciales de cada uno: `Vital/SECRETS_VAULT.md`. **No publicar** Dokploy, n8n ni Evolution en el túnel de Cloudflare ni abrir sus puertos.
+
+- **Firewall:** desde internet solo responde el puerto 22. `ufw` filtra lo que escucha el host, pero Docker publica puertos saltándose `ufw`; por eso el servicio `soma-docker-firewall` (`/usr/local/sbin/soma-docker-firewall`, se aplica cada vez que arranca Docker) pone en la cadena `DOCKER-USER`, **para IPv4 e IPv6**, una regla que descarta todo lo que entra por `eth0` salvo respuestas. Si se añade un servicio que deba ser público, no basta con `ufw allow`: hay que pasar por esa regla (lo recomendado es publicarlo por el túnel de Cloudflare).
+- **Cloudflare Tunnel:** contenedor `cloudflared` (en `/opt/soma/docker-compose.yml`, token en `/opt/soma/cloudflared.env`, permisos 600). Es una conexión saliente: no depende de la IP del servidor. Ruta publicada: `bancasoma.online` → `http://soma-frontend-ddjwy1:3000` (nombre interno del servicio, no pasa por Traefik). «Always Use HTTPS» está activo. **Nunca debe haber dos `cloudflared` con este token a la vez** (Cloudflare repartiría el tráfico entre ambos servidores).
+- **Traefik** sigue corriendo porque Dokploy lo gestiona, pero no recibe tráfico de internet. Su ruta `soma-server.local` es un resto del servidor de casa.
 
 ### Acceso Admin de la App
 - Ir a `/login`, hacer **5 clics** sobre el logo de SOMA para revelar el formulario de admin.
@@ -55,33 +56,30 @@ Dokploy clona por SSH (`git@github.com:nandrevi35-cell/Projecto-SOMA.git`) con u
 | Contenedor | Qué es | Notas |
 | --- | --- | --- |
 | `soma-postgres` | Postgres 15, base `SOMAdb` | volumen `soma_soma-pgdata` |
-| `evolution-api` | WhatsApp (Evolution API) | puerto 8080 publicado en el host. Tiene `profiles: ["whatsapp"]`: un `docker compose up -d` simple **no** lo levanta, hay que usar `docker compose --profile whatsapp up -d` |
+| `evolution-api` | WhatsApp (Evolution API) | puerto 8080 publicado en el host (bloqueado desde internet). Tiene `profiles: ["whatsapp"]`: un `docker compose up -d` simple **no** lo levanta, hay que usar `docker compose --profile whatsapp up -d` |
 | `evolution-postgres` | base `evolution_db` | contiene la sesión de WhatsApp |
 | `evolution-redis` | caché de Evolution | sin contraseña |
-| `n8n` | automatización (verificación de cédula, recibos) | puerto 5678 publicado en el host |
+| `n8n` | automatización (verificación de cédula, recibos) | puerto 5678 publicado en el host (bloqueado desde internet) |
 | `n8n-postgres` | base interna de n8n | |
 | `cloudflared` | túnel público | ver arriba |
 
+Las imágenes del compose usan etiquetas como `latest`; en el VPS se descargaron **por digest** con el mismo ID que en el servidor de casa. Un `docker compose pull` las actualizaría: no hacerlo sin querer cambiar de versión.
+
 Para operar esa parte: `cd /opt/soma && sudo docker compose --profile whatsapp ps` (o `up -d`, `logs -f <servicio>`, `restart <servicio>`).
 
-Otros datos persistentes en el host: comprobantes y APK en `/var/lib/soma/receipts` (montado en el backend como `/app/storage/receipts`), configuración de Dokploy en `/etc/dokploy`. El disco tiene ~850 GB libres.
+Otros datos persistentes en el host: comprobantes y APK en `/var/lib/soma/receipts` (montado en el backend como `/app/storage/receipts`), configuración de Dokploy en `/etc/dokploy`. El disco es de 96 GB: vigilar el espacio (el monitor avisa por encima del 85 %).
 
-### Si cambia la IP del servidor
+`SERVER_URL` de Evolution (en el compose) sigue con una IP antigua de la red de casa; solo afecta a las URLs que Evolution genera hacia sí mismo y no se usa.
 
-Con el nombre `soma-server.local` ya no hace falta conocer la IP: SSH, Dokploy, n8n, Evolution y la entrada por la LAN siguen funcionando, y la web pública tampoco depende de ella (el túnel es saliente). Otros puntos (detalle en la sección 8 de [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md)):
+### Servidor de casa (detenido)
 
-1. Si `soma-server.local` no resuelve: comprobar que tu equipo está en la misma red WiFi y, en el servidor, `systemctl status avahi-daemon`. Para encontrar la IP a mano: barrer el puerto 22 de la subred o buscar la MAC `5c:ea:1d:1a:31:4b` con `ip neigh`.
-2. Si los despliegues fallan al clonar con `Temporary failure in name resolution`: `sudo docker service update --force <servicio>`. Ya está fijado `/etc/docker/daemon.json` con DNS `1.1.1.1`/`8.8.8.8` para evitarlo.
-3. `SERVER_URL` de Evolution (en el compose) quedó con una IP antigua; solo afecta a las URLs que Evolution genera hacia sí mismo.
-4. Si la red WiFi cambia de nombre o de contraseña, el equipo se queda sin red: editar `/etc/netplan/00-installer-config.yaml` desde la consola física.
-
-**No conviene fijar la IP en el propio servidor** sin acceso al router: no se sabe qué rango reparte, puede chocar con otro equipo, y un error deja sin red a un servidor que solo tiene WiFi.
+El portátil `soma-server.local` (Ubuntu 26.04, red WiFi de la casa) quedó como respaldo para volver atrás: servicios de Swarm en 0 réplicas, contenedores del compose detenidos, las tareas de SOMA del crontab de root comentadas con `# MIGRADO-A-CONTABO` y su runner `soma-local` deshabilitado. **Nunca levantar ahí `evolution-api` ni `cloudflared` mientras el VPS esté en producción**: el primero le roba la sesión de WhatsApp y el segundo le quita tráfico.
 
 ---
 
 ## 🛠️ 2. Despliegue
 
-Ya no se usa la GitHub App de Dokploy: necesita un webhook entrante y el servidor está en una red local sin URL pública. Lo reemplaza el job **`deploy`** de `.github/workflows/ci.yml`, que corre en un **runner self-hosted de GitHub Actions instalado en el propio servidor** (`soma-local`, servicio systemd `actions.runner.nandrevi35-cell-Projecto-SOMA.soma-local`, corre como `nixjo` en `~/actions-runner`, arranca con el equipo). El runner se conecta saliente a GitHub, recibe el job y llama a los webhooks de despliegue de Dokploy (secrets del repo `DOKPLOY_WEBHOOK_BACKEND` / `DOKPLOY_WEBHOOK_FRONTEND`).
+No se usa la GitHub App de Dokploy: necesita un webhook entrante, y en el VPS el panel de Dokploy no está expuesto a internet (solo SSH). Lo reemplaza el job **`deploy`** de `.github/workflows/ci.yml`, que corre en un **runner self-hosted de GitHub Actions instalado en el propio servidor** (runner `soma-contabo` con la etiqueta `soma-local` que pide el job; servicio systemd `actions.runner.nandrevi35-cell-Projecto-SOMA.soma-contabo`, corre como `nixjo` en `~/actions-runner`, arranca con el equipo). El runner del servidor de casa (`soma-local`) sigue registrado pero sin conexión. El runner se conecta saliente a GitHub, recibe el job y llama a los webhooks de despliegue de Dokploy (secrets del repo `DOKPLOY_WEBHOOK_BACKEND` / `DOKPLOY_WEBHOOK_FRONTEND`).
 
 Diferencia importante respecto al VPS: el job tiene `needs: [backend, frontend]`, así que **un CI rojo ya no despliega**. El job `mobile` no bloquea el despliegue.
 
@@ -94,7 +92,7 @@ git push origin dev
 gh run watch          # CI + job "Deploy (servidor local)"
 ```
 
-Para ver el build o los logs en vivo: panel de Dokploy (`http://soma-server.local:3000`) → servicio → Deployments / Logs, o por SSH `sudo docker service logs -f soma-backend-bzwric`. Si el runner está caído (servidor apagado o sin red), el job `deploy` queda en cola hasta que vuelva; también se puede redesplegar a mano desde el panel de Dokploy.
+Para ver el build o los logs en vivo: panel de Dokploy (`http://localhost:3000` con el túnel SSH de la sección 1; logs de compilación también en `/etc/dokploy/logs/<servicio>/`) → servicio → Deployments / Logs, o por SSH `sudo docker service logs -f soma-backend-bzwric`. Si el runner está caído (VPS apagado o sin red), el job `deploy` queda en cola hasta que vuelva; también se puede redesplegar a mano desde el panel de Dokploy.
 
 **Versión de Node:** ambos servicios corren en **Node 24 LTS** (verificado: v24.21.0, desde el 2026-10-24; antes 20.18.1, ya sin soporte), fijado por `nixpacks.toml` en cada carpeta con `nixPkgs = ["nodejs_24"]` y `nixpkgsArchive` apuntando a un commit de la rama estable nixos-26.05 (el nixpkgs que trae el Nixpacks de Dokploy es de enero de 2025 y no tiene Node 24). Para actualizar Node, cambiar ese commit en los dos archivos. El backend arranca con `npm run start:prod` (`node dist/main`), sin recompilar en cada arranque. Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en un contenedor Node-20 linux real **antes** de desplegar (los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma).
 
@@ -126,7 +124,7 @@ npm run migrate:down    # revertir la última
 
 **Aplicar migraciones en PRODUCCIÓN:** las migraciones NO se corren solas en el deploy. Tras desplegar el código nuevo, entra al contenedor del backend y corre `npm run migrate:up:prod`:
 ```bash
-ssh nixjo@soma-server.local
+ssh nixjo@45.81.4.48
 sudo docker exec -it $(sudo docker ps -qf name=soma-backend) npm run migrate:up:prod
 ```
 (o panel Dokploy → soma-backend → Terminal). Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Estado al 2026-10-24: **53 aplicadas, igual a los 53 archivos** del repo (última `1788300000000_reconcile-schema-drift`, aplicada tras un `pg_dump` en `/root/backups/SOMAdb_pre-1788300000000_*.dump`).
@@ -136,7 +134,7 @@ sudo docker exec -it $(sudo docker ps -qf name=soma-backend) npm run migrate:up:
 Para conectarte directamente a `SOMAdb`:
 
 ```bash
-ssh nixjo@soma-server.local
+ssh nixjo@45.81.4.48
 sudo docker exec -it soma-postgres psql -U nixjosue -d SOMAdb
 ```
 
@@ -145,7 +143,7 @@ sudo docker exec -it soma-postgres psql -U nixjosue -d SOMAdb
 ### Respaldo (automatizado)
 **Desde el 2026-10-18** un respaldo **completo** corre solo todos los días a las 03:00 (cron de root): `/usr/local/sbin/soma-backup` (fuente: `scripts/soma-backup.sh`). Guarda, cifrado con restic, las 4 bases (SOMAdb, Evolution, n8n y Dokploy), los comprobantes, la configuración de Dokploy, el túnel, las variables de entorno reales y los secretos de Dokploy, en un repositorio local (`/var/backups/soma-restic`) **y** en Backblaze B2. Conserva **14 copias diarias y una mensual de los últimos 6 meses** (antes una sola), y una prueba automática restaura `SOMAdb` cada mes (`scripts/soma-restore-test.sh`). Detalle, destino remoto y cómo restaurar: [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md). La clave de cifrado está en `Vital/SECRETS_VAULT.md` y **sin ella el respaldo no se puede abrir**.
 
-Comprobar que corrió: `sudo cat /var/lib/soma-backup/last_status.json` → `{"ok":true,...,"offsite":"ok"}` con fecha de hoy (verificado el 2026-10-23).
+Comprobar que corrió: `sudo cat /var/lib/soma-backup/last_status.json` → `{"ok":true,...,"offsite":"ok"}` con fecha de hoy (verificado en el VPS el 2026-11-09: el repositorio local `/var/backups/soma-restic` y el remoto en B2 se copiaron tal cual y siguen con la misma etiqueta de host `soma-servidor`).
 
 Además queda una copia rápida de los dumps en `/root/backups/latest`. Los `SOMAdb_*.sql.gz` de `/root/backups` (13–18 de octubre) y `soma_backup.sh` son restos del esquema anterior y ya no se generan. Para un respaldo manual puntual de la base:
 ```bash
@@ -153,7 +151,7 @@ sudo docker exec soma-postgres pg_dump -U nixjosue SOMAdb > SOMA_$(date +%F).sql
 ```
 
 ### Monitor del servidor
-**Monitor externo:** `.github/workflows/uptime.yml` corre cada ~10 min en servidores de GitHub (fuera de la casa) y comprueba por la URL pública el frontend (`/api/build-id`) y el backend + Postgres (`/api/auth/status` con una cédula inexistente). Si falla 3 veces seguidas, el workflow falla y GitHub manda un correo (Settings → Notifications → Actions: "Send notifications for failed workflows only"). Cubre lo que el monitor del servidor no puede: servidor apagado, sin luz o sin internet, o túnel caído. GitHub desactiva los workflows programados tras 60 días sin actividad en el repo.
+**Monitor externo:** `.github/workflows/uptime.yml` corre cada ~10 min en servidores de GitHub (fuera del VPS) y comprueba por la URL pública el frontend (`/api/build-id`) y el backend + Postgres (`/api/auth/status` con una cédula inexistente). Si falla 3 veces seguidas, el workflow falla y GitHub manda un correo (Settings → Notifications → Actions: "Send notifications for failed workflows only"). Cubre lo que el monitor del servidor no puede: VPS apagado o sin red, o túnel caído. GitHub desactiva los workflows programados tras 60 días sin actividad en el repo.
 
 `scripts/soma-monitor.sh` (cron cada 10 min, instalado en `/usr/local/sbin/soma-monitor`) avisa por WhatsApp si el backend, el frontend, Postgres, la web pública, WhatsApp, el respaldo, la prueba de restauración o el disco fallan, incluso con el backend caído. Reemplaza a `monitor-receipts-messages.sh` y al `soma_monitor.sh` del VPS. Instalación, prueba en seco (`sudo DRY_RUN=1 /usr/local/sbin/soma-monitor`) y el aviso externo opcional (`HEALTHCHECK_URL`): [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md) → "Monitor del servidor". Para revisar los envíos a mano:
 ```bash
@@ -165,7 +163,7 @@ sudo docker exec soma-postgres psql -U nixjosue -d SOMAdb -c \
 
 ## 🤖 4. WhatsApp (Evolution API + n8n)
 
-Estado al 2026-10-23: instancia **SOMA** en `open` (conectada, número `593979400335`), webhook de la instancia → `http://n8n:5678/webhook/SOMA` con eventos `MESSAGES_UPSERT` y `MESSAGES_UPDATE`.
+Estado al 2026-11-09 (tras la mudanza al VPS, reconectó sola sin QR): instancia **SOMA** en `open` (conectada, número `593979400335`), webhook de la instancia → `http://n8n:5678/webhook/SOMA` con eventos `MESSAGES_UPSERT` y `MESSAGES_UPDATE`.
 
 La verificación de cédula por WhatsApp funciona así:
 1. El usuario escribe `"Mi cédula es: XXXXXXXXXX"` al número vinculado en Evolution API.
@@ -173,9 +171,9 @@ La verificación de cédula por WhatsApp funciona así:
 3. El workflow **"Verificación Humanizada SOMA (Fixed)"** en n8n extrae la cédula, consulta `SOMAdb`, genera una respuesta humanizada (vía el backend), espera un delay aleatorio, y responde por WhatsApp.
 
 Si el número de WhatsApp se desvincula (expiración de sesión, cambio de teléfono, etc.):
-1. Desde un equipo en la misma red, entrar a `http://soma-server.local:8080/manager/` con la API key (ver vault).
+1. Abrir el túnel SSH de la sección 1 y entrar a `http://localhost:8080/manager/` con la API key (ver vault).
 2. Seleccionar la instancia **SOMA** → Conectar → escanear el QR con el número correspondiente.
-3. Verificar que el webhook de la instancia siga apuntando a `http://n8n:5678/webhook/SOMA` y que el workflow esté **activo** en n8n (`http://soma-server.local:5678`).
+3. Verificar que el webhook de la instancia siga apuntando a `http://n8n:5678/webhook/SOMA` y que el workflow esté **activo** en n8n (`http://localhost:5678`, por el mismo túnel).
 
 Comprobar el estado por SSH:
 ```bash
@@ -191,7 +189,7 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 ```
 
 ---
-**Última actualización:** 2026-10-23 — secciones 1–4 reescritas para el servidor local (`192.168.1.9`), despliegue por runner self-hosted, contenedores con nombre fijo en `/opt/soma`, túnel `bancasoma.online`; verificado por SSH contra el servidor. Anteriores: SOMA Android 0.3.1 (2026-10-01); ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-11-09 — mudanza al VPS de Contabo (`45.81.4.48`): sección 1 reescrita, accesos por SSH y túnel SSH, runner `soma-contabo`, firewall `DOCKER-USER`; verificado por SSH contra el VPS. Anteriores: 2026-10-23 — secciones 1–4 reescritas para el servidor local (`192.168.1.9`), despliegue por runner self-hosted, contenedores con nombre fijo en `/opt/soma`, túnel `bancasoma.online`; verificado por SSH contra el servidor. Anteriores: SOMA Android 0.3.1 (2026-10-01); ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-10-01)
