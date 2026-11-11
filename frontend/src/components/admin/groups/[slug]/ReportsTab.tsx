@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, ChartPie, CircleDollarSign, X } from 'lucide-react';
+import { ArrowUpRight, CircleDollarSign, X } from 'lucide-react';
 import GeneralSummaryTab from './GeneralSummaryTab';
-import InterestDistributionTab from './InterestDistributionTab';
 import AnnualCloseoutTab from './AnnualCloseoutTab';
 
 interface ReportsTabProps {
@@ -15,15 +14,14 @@ interface ReportsTabProps {
   onOpenSuspensionDetails?: (memberId: string) => void;
 }
 
-type AnnualView = 'distribution' | 'closeout' | null;
 
 export default function ReportsTab({ groupId, cycleYear, groupConfig, loansEnabled, onOpenSuspensionDetails }: ReportsTabProps) {
-  const [annualView, setAnnualView] = useState<AnnualView>(null);
+  const [annualOpen, setAnnualOpen] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!annualView) return;
+    if (!annualOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     closeButtonRef.current?.focus();
@@ -33,7 +31,7 @@ export default function ReportsTab({ groupId, cycleYear, groupConfig, loansEnabl
       if (document.querySelectorAll('[role="dialog"][aria-modal="true"]').length > 1) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        setAnnualView(null);
+        setAnnualOpen(false);
       }
       if (event.key !== 'Tab') return;
       const dialog = document.getElementById('annual-report-dialog');
@@ -57,51 +55,38 @@ export default function ReportsTab({ groupId, cycleYear, groupConfig, loansEnabl
       document.removeEventListener('keydown', onKeyDown);
       openerRef.current?.focus();
     };
-  }, [annualView]);
+  }, [annualOpen]);
 
-  const openView = (view: Exclude<AnnualView, null>, opener: HTMLButtonElement) => {
+  const openAnnual = (opener: HTMLButtonElement) => {
     openerRef.current = opener;
-    setAnnualView(view);
+    setAnnualOpen(true);
   };
 
-  const title = annualView === 'distribution' ? 'Repartición anual' : 'Cierre anual';
+  const title = `Cierre del ciclo ${cycleYear}`;
 
   return (
     <div className="space-y-6">
       <div className="mx-auto flex max-w-7xl flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0">
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Informes del ciclo</p>
-          <p className="mt-0.5 text-sm font-semibold text-slate-800">Consulta el reparto o gestiona las devoluciones sin salir del resumen.</p>
+          <p className="mt-0.5 text-sm font-semibold text-slate-800">Reparto de intereses, recibo de cada socio, aprobación y entregas, paso a paso.</p>
         </div>
-        <div className={`grid gap-2 sm:flex sm:shrink-0 ${loansEnabled ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {loansEnabled && (
-            <button
-              type="button"
-              onClick={(event) => openView('distribution', event.currentTarget)}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 sm:text-sm"
-            >
-              <ChartPie size={17} aria-hidden="true" />
-              <span>Repartición anual</span>
-              <ArrowUpRight size={14} className="hidden sm:block" aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={(event) => openView('closeout', event.currentTarget)}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 sm:text-sm"
-          >
-            <CircleDollarSign size={17} aria-hidden="true" />
-            <span>Cierre anual</span>
-            <ArrowUpRight size={14} className="hidden sm:block" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={(event) => openAnnual(event.currentTarget)}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+        >
+          <CircleDollarSign size={17} aria-hidden="true" />
+          <span>Cierre del ciclo</span>
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </button>
       </div>
 
       <GeneralSummaryTab groupId={groupId} cycleYear={cycleYear} groupConfig={groupConfig} />
 
-      {annualView && typeof document !== 'undefined' && createPortal(
+      {annualOpen && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[90] flex items-stretch justify-center bg-slate-950/70 sm:p-4 lg:p-6" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setAnnualView(null);
+          if (event.target === event.currentTarget) setAnnualOpen(false);
         }}>
           <div
             id="annual-report-dialog"
@@ -112,8 +97,8 @@ export default function ReportsTab({ groupId, cycleYear, groupConfig, loansEnabl
           >
             <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
               <div className="flex min-w-0 items-center gap-3">
-                <span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${annualView === 'distribution' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
-                  {annualView === 'distribution' ? <ChartPie size={19} aria-hidden="true" /> : <CircleDollarSign size={19} aria-hidden="true" />}
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                  <CircleDollarSign size={19} aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
                   <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Informes del ciclo</p>
@@ -123,7 +108,7 @@ export default function ReportsTab({ groupId, cycleYear, groupConfig, loansEnabl
               <button
                 ref={closeButtonRef}
                 type="button"
-                onClick={() => setAnnualView(null)}
+                onClick={() => setAnnualOpen(false)}
                 aria-label={`Cerrar ${title.toLowerCase()}`}
                 className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
               >
@@ -131,11 +116,7 @@ export default function ReportsTab({ groupId, cycleYear, groupConfig, loansEnabl
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-7 lg:px-8">
-              {annualView === 'distribution' ? (
-                <InterestDistributionTab groupId={groupId} cycleYear={cycleYear} onOpenSuspensionDetails={onOpenSuspensionDetails} />
-              ) : (
-                <AnnualCloseoutTab groupId={groupId} cycleYear={cycleYear} onOpenSuspensionDetails={onOpenSuspensionDetails} />
-              )}
+              <AnnualCloseoutTab groupId={groupId} cycleYear={cycleYear} onOpenSuspensionDetails={onOpenSuspensionDetails} showInterest={loansEnabled} />
             </div>
           </div>
         </div>,

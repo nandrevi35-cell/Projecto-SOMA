@@ -7,34 +7,28 @@ import ReportsTab from './ReportsTab';
 vi.mock('./GeneralSummaryTab', () => ({
   default: () => <div>Resumen mensual</div>,
 }));
-vi.mock('./InterestDistributionTab', () => ({
-  default: () => <div>Contenido del reparto</div>,
-}));
 vi.mock('./AnnualCloseoutTab', () => ({
-  default: () => <div>Contenido del cierre</div>,
+  default: ({ showInterest }: { showInterest?: boolean }) => <div>Contenido del cierre{showInterest ? ' con reparto' : ' sin reparto'}</div>,
 }));
 
-describe('ReportsTab annual dialogs', () => {
-  it('keeps annual reports collapsed until opened and closes with Escape', async () => {
+describe('ReportsTab annual dialog', () => {
+  it('keeps the cycle closeout collapsed until opened and closes with Escape', async () => {
     const user = userEvent.setup();
     render(<ReportsTab groupId="group-1" cycleYear={2026} loansEnabled />);
     expect(screen.getByText('Resumen mensual')).toBeInTheDocument();
-    expect(screen.queryByText('Contenido del reparto')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Contenido del cierre/)).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /repartición anual/i }));
-    expect(screen.getByRole('dialog', { name: 'Repartición anual' })).toBeInTheDocument();
-    expect(screen.getByText('Contenido del reparto')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /cierre del ciclo/i }));
+    expect(screen.getByRole('dialog', { name: 'Cierre del ciclo 2026' })).toBeInTheDocument();
+    expect(screen.getByText('Contenido del cierre con reparto')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /cierre anual/i }));
-    expect(screen.getByRole('dialog', { name: 'Cierre anual' })).toBeInTheDocument();
-    expect(screen.getByText('Contenido del cierre')).toBeInTheDocument();
   });
 
-  it('hides the interest distribution when loans are disabled', () => {
+  it('leaves out the interest distribution when loans are disabled', async () => {
+    const user = userEvent.setup();
     render(<ReportsTab groupId="group-1" cycleYear={2026} loansEnabled={false} />);
-    expect(screen.queryByRole('button', { name: /repartición anual/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /cierre anual/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /cierre del ciclo/i }));
+    expect(screen.getByText('Contenido del cierre sin reparto')).toBeInTheDocument();
   });
 });

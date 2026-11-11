@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays } from "lucide-react";
+import { buildMemberLedgers, cycleNextStep, nextMemberToPay, type CycleView, type DistributionReport, type LedgerFilter, type MemberLedger } from '@/lib/annualCycle';
 import { responseOrError, fileBase64 } from './annual-closeout/closeoutShared';
 import type { AgasajoMode, CloseoutMember, Payout, Closeout } from './annual-closeout/closeoutShared';
 import { ReversePayoutModal } from './annual-closeout/ReversePayoutModal';
@@ -9,11 +10,20 @@ import { RecordPayoutModal } from './annual-closeout/RecordPayoutModal';
 import { DraftMessageModal } from './annual-closeout/DraftMessageModal';
 import { ConfirmFreezeModal } from './annual-closeout/ConfirmFreezeModal';
 import { CloseoutPayoutHistory } from './annual-closeout/CloseoutPayoutHistory';
-import { CloseoutMembersTable } from './annual-closeout/CloseoutMembersTable';
 import { CloseoutOverviewGrid } from './annual-closeout/CloseoutOverviewGrid';
-import { CloseoutSummaryPanel } from './annual-closeout/CloseoutSummaryPanel';
+import InterestAdjustmentsModal from './InterestAdjustmentsModal';
+import { CycleJourney, type JourneyStep } from './annual-cycle/CycleJourney';
+import { CycleTotalsHero } from './annual-cycle/CycleTotalsHero';
+import { InterestFlowPanel } from './annual-cycle/InterestFlowPanel';
+import { MemberLedgerList } from './annual-cycle/MemberLedgerList';
+import { MemberLedgerDrawer } from './annual-cycle/MemberLedgerDrawer';
 
-export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspensionDetails }: { groupId: string; cycleYear?: number; onOpenSuspensionDetails?: (memberId: string) => void }) {
+/**
+ * Cierre del ciclo: un solo lugar, en cuatro pasos, para entender el reparto de intereses,
+ * revisar el recibo de cada socio, aprobar y entregar. Todo el estado y las acciones con
+ * dinero viven aquí; los paneles de annual-cycle/ solo pintan.
+ */
+export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspensionDetails, showInterest = true }: { groupId: string; cycleYear?: number; onOpenSuspensionDetails?: (memberId: string) => void; showInterest?: boolean }) {
   const year = cycleYear ?? new Date().getFullYear();
   const [data, setData] = useState<Closeout | null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,6 +32,13 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
   const [mode, setMode] = useState<AgasajoMode>("none");
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState("");
+  const [view, setView] = useState<CycleView | null>(null);
+  const [filter, setFilter] = useState<LedgerFilter>("all");
+  const [ledgerMemberId, setLedgerMemberId] = useState<string | null>(null);
+  const [report, setReport] = useState<DistributionReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(showInterest);
+  const [interestMode, setInterestMode] = useState<"current" | "future">("current");
+  const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [payoutMember, setPayoutMember] = useState<CloseoutMember | null>(null);
   const [payoutKey, setPayoutKey] = useState("");
   const [debtReviewed, setDebtReviewed] = useState(false);
@@ -66,9 +83,24 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
     }
   }, [baseUrl]);
 
+  const loadReport = useCallback(async () => {
+    if (!showInterest) return;
+    setReportLoading(true);
+    try {
+      setReport(await responseOrError(fetch(`/api/admin/charges/group/${groupId}/distribution/${year}`, { cache: "no-store" })));
+    } catch {
+      setReport(null);
+    } finally {
+      setReportLoading(false);
+    }
+  }, [groupId, year, showInterest]);
+
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    void loadReport();
+  }, [loadReport]);
   useEffect(() => {
     if (!data?.payouts.some((payout) => payout.notificationStatus === "queued" || payout.correctionStatus === "queued")) return;
     const timer = window.setInterval(() => void load(true), 15000);
@@ -90,6 +122,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
   useEffect(() => {
     const refresh = () => {
       void load();
+      void loadReport();
     };
     window.addEventListener("interest-simulation-adjustments-changed", refresh);
     return () =>
@@ -97,30 +130,19 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
         "interest-simulation-adjustments-changed",
         refresh,
       );
-  }, [load]);
+  }, [load, loadReport]);
 
-  const filtered = useMemo(
-    () =>
-      (data?.members || []).filter((member) =>
-        member.fullName
-          .toLocaleLowerCase("es")
-          .includes(search.toLocaleLowerCase("es")),
-      ),
-    [data?.members, search],
+  const ledgers = useMemo(
+    () => (data ? buildMemberLedgers(data, report?.current ?? null) : []),
+    [data, report],
   );
+  const ledgerMember = ledgers.find((member) => member.userId === ledgerMemberId) ?? null;
   const configChanged =
     data &&
     (mode !== data.mode ||
       [...selected].sort().join("|") !==
         [...data.selectedUserIds].sort().join("|"));
   const freezeAllowed = new Date() >= new Date(year, 11, 1);
-  const cashShortfall = data ? Math.max(0, data.totals.remaining - data.cashAvailable) : 0;
-  const cashCoverage = data && data.totals.remaining > 0.009
-    ? Math.min(100, Math.max(0, data.cashAvailable / data.totals.remaining * 100))
-    : 100;
-  const paidProgress = data && data.totals.entitlement > 0
-    ? Math.min(100, Math.max(0, data.totals.paid / data.totals.entitlement * 100))
-    : 0;
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     setSaving(true);
@@ -317,35 +339,64 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
     }
   };
 
+  const preparePayout = (member: CloseoutMember) => {
+    setPayoutMember(member);
+    setPayoutKey(crypto.randomUUID());
+    setAmount(member.remaining.toFixed(2));
+    setReference("");
+    setProofFile(null);
+    setProofPreviewUrl("");
+    setError("");
+  };
+
+  const next = data ? cycleNextStep(data, { year, configChanged: !!configChanged, freezeAllowed }) : null;
+  const defaultView: CycleView = data?.status === "frozen" ? "members" : showInterest ? "interest" : "members";
+  const activeView = view ?? defaultView;
+  const deliveredCount = data ? data.members.filter((member) => member.paymentStatus === "paid").length : 0;
+  const owedCount = data ? data.members.filter((member) => member.paymentStatus !== "none").length : 0;
+  const steps: JourneyStep[] = data ? [
+    ...(showInterest ? [{
+      view: "interest" as const,
+      title: "Cómo se reparte el interés",
+      caption: report ? `Se ganaron $${report.current.totalInterest.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Las reglas, con tus números",
+      done: true,
+    }] : []),
+    { view: "members", title: "Recibo de cada socio", caption: `${data.members.length} socios`, done: data.status === "frozen" },
+    { view: "approval", title: "Agasajo y aprobación", caption: data.status === "frozen" ? "Aprobado" : freezeAllowed ? "Listo para aprobar" : "Desde diciembre", done: data.status === "frozen" },
+    { view: "deliveries", title: "Entregas", caption: data.status === "frozen" ? `${deliveredCount} de ${owedCount} entregados` : "Tras aprobar", done: data.status === "frozen" && data.totals.remaining <= 0.009 },
+  ] : [];
+
+  const runNextAction = () => {
+    if (!data || !next) return;
+    if (next.action === "save-agasajo") { setView("approval"); void saveAgasajo(); }
+    else if (next.action === "members") setView("members");
+    else if (next.action === "approve") setView("approval");
+    else if (next.action === "deliveries") setView("deliveries");
+    else if (next.action === "deliver") {
+      const member = nextMemberToPay(data.members);
+      setView("members");
+      if (member) setLedgerMemberId(member.userId);
+    }
+  };
+
   return (
     <section
-      className="mx-auto max-w-7xl space-y-6 pb-10 text-slate-800"
+      className="mx-auto max-w-6xl space-y-5 pb-10 text-slate-800"
       aria-labelledby="closeout-title"
     >
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-black uppercase tracking-[0.2em] text-emerald-700">
-            Devoluciones a socios
-          </p>
-          <h2
-            id="closeout-title"
-            className="mt-2 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl"
-          >
-            Cierre anual
+          <h2 id="closeout-title" className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+            Cierre del ciclo {year}
           </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">
-            Revisa el reparto de cada socio, aprueba los saldos y registra las
-            entregas.
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-500">
+            Cuánto le toca a cada socio, por qué, y el registro de lo que ya se le entregó.
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pt-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {data && (
-            <span
-              className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${data.status === "draft" ? "bg-slate-200/70 text-slate-600" : "bg-emerald-100 text-emerald-800"}`}
-            >
-              <span
-                className={`size-1.5 rounded-full ${data.status === "draft" ? "bg-slate-400" : "bg-emerald-600"}`}
-              />
+            <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${data.status === "draft" ? "bg-slate-200/70 text-slate-600" : "bg-emerald-100 text-emerald-800"}`}>
+              <span className={`size-1.5 rounded-full ${data.status === "draft" ? "bg-slate-400" : "bg-emerald-600"}`} />
               {data.status === "draft" ? "Borrador" : "Aprobado"}
             </span>
           )}
@@ -355,84 +406,91 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
         </div>
       </header>
 
-      {error && (
-        <p
-          role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
-        >
+      {error && !payoutMember && !reversing && !confirmFreeze && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
           {error}
         </p>
       )}
       {loading ? (
-        <div
-          role="status"
-          className="rounded-2xl border border-slate-200 bg-white p-6"
-        >
-          <p className="text-sm text-slate-500">Cargando cierre anual…</p>
-          <div
-            aria-hidden="true"
-            className="mt-5 grid gap-4 motion-safe:animate-pulse sm:grid-cols-3"
-          >
-            <div className="h-32 rounded-xl bg-emerald-50" />
-            <div className="h-32 rounded-xl bg-slate-100" />
-            <div className="h-32 rounded-xl bg-slate-100" />
+        <div role="status" className="rounded-2xl border border-slate-200 bg-white p-6">
+          <p className="text-sm text-slate-500">Cargando el cierre…</p>
+          <div aria-hidden="true" className="mt-5 grid gap-4 motion-safe:animate-pulse sm:grid-cols-3">
+            <div className="h-24 rounded-xl bg-emerald-50" />
+            <div className="h-24 rounded-xl bg-slate-100" />
+            <div className="h-24 rounded-xl bg-slate-100" />
           </div>
         </div>
       ) : (
-        data && (
+        data && next && (
           <>
-            <CloseoutSummaryPanel
-              cashCoverage={cashCoverage}
-              cashShortfall={cashShortfall}
-              data={data}
-              paidProgress={paidProgress}
-            />
+            <CycleJourney steps={steps} view={activeView} onView={setView} next={next} onAction={runNextAction} busy={saving} />
+            <CycleTotalsHero data={data} year={year} />
 
-            <CloseoutOverviewGrid
-              configChanged={configChanged}
-              data={data}
-              freezeAllowed={freezeAllowed}
-              mode={mode}
-              saveAgasajo={saveAgasajo}
-              saving={saving}
-              selected={selected}
-              setConfirmFreeze={setConfirmFreeze}
-              setMode={setMode}
-              setSelected={setSelected}
-              year={year}
-            />
-
-            <CloseoutMembersTable
-              configChanged={configChanged}
-              data={data}
-              filtered={filtered}
-              onOpenSuspensionDetails={onOpenSuspensionDetails}
-              previewDraft={previewDraft}
-              search={search}
-              setAmount={setAmount}
-              setError={setError}
-              setPayoutKey={setPayoutKey}
-              setPayoutMember={setPayoutMember}
-              setProofFile={setProofFile}
-              setProofPreviewUrl={setProofPreviewUrl}
-              setReference={setReference}
-              setSearch={setSearch}
-              year={year}
-            />
-
-            <CloseoutPayoutHistory
-              baseUrl={baseUrl}
-              data={data}
-              retryNotification={retryNotification}
-              saving={saving}
-              setError={setError}
-              setReversalReason={setReversalReason}
-              setReversing={setReversing}
-            />
+            {activeView === "interest" && showInterest && (
+              <InterestFlowPanel
+                report={report}
+                loading={reportLoading}
+                mode={interestMode}
+                setMode={setInterestMode}
+                onAdjust={() => setAdjustmentsOpen(true)}
+                onSeeMembers={() => setView("members")}
+              />
+            )}
+            {activeView === "members" && (
+              <MemberLedgerList
+                members={ledgers}
+                filter={filter}
+                setFilter={setFilter}
+                search={search}
+                setSearch={setSearch}
+                onOpen={(member) => setLedgerMemberId(member.userId)}
+                frozen={data.status === "frozen"}
+              />
+            )}
+            {activeView === "approval" && (
+              <CloseoutOverviewGrid
+                configChanged={configChanged}
+                data={data}
+                freezeAllowed={freezeAllowed}
+                mode={mode}
+                saveAgasajo={saveAgasajo}
+                saving={saving}
+                selected={selected}
+                setConfirmFreeze={setConfirmFreeze}
+                setMode={setMode}
+                setSelected={setSelected}
+                year={year}
+              />
+            )}
+            {activeView === "deliveries" && (
+              <CloseoutPayoutHistory
+                baseUrl={baseUrl}
+                data={data}
+                retryNotification={retryNotification}
+                saving={saving}
+                setError={setError}
+                setReversalReason={setReversalReason}
+                setReversing={setReversing}
+              />
+            )}
           </>
         )
       )}
 
+      {ledgerMember && data && (
+        <MemberLedgerDrawer
+          member={ledgerMember}
+          payouts={data.payouts}
+          frozen={data.status === "frozen"}
+          onClose={() => setLedgerMemberId(null)}
+          onPrepare={(member: MemberLedger) => { const original = data.members.find((m) => m.userId === member.userId); if (original) preparePayout(original); }}
+          onPreviewDraft={(member: MemberLedger) => { const original = data.members.find((m) => m.userId === member.userId); if (original) void previewDraft(original); }}
+          onOpenSuspensionDetails={onOpenSuspensionDetails}
+        />
+      )}
+      {showInterest && (
+        <InterestAdjustmentsModal isOpen={adjustmentsOpen} onClose={() => setAdjustmentsOpen(false)} groupId={groupId} year={year} />
+      )}
       {confirmFreeze && data && (
         <ConfirmFreezeModal
           data={data}
