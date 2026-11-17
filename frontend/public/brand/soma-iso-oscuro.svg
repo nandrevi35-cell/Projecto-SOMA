@@ -1,0 +1,7 @@
+<svg width="350" height="350" xmlns="http://www.w3.org/2000/svg" viewBox="165 71 350 350"><defs>
+<mask id="dh" maskUnits="userSpaceOnUse" x="150" y="60" width="380" height="380"><rect x="150" y="60" width="380" height="380" fill="#fff"/><circle cx="335.7" cy="132.4" r="54.3" fill="#000"/><path d="M469.0 160.0C438.9 275.1 327.4 338.1 209.0 308.0C320.3 307.5 403.1 267.9 443.0 160.0Q445.0 155.0 455.0 155.5Q468.0 155.5 469.0 160.0Z" fill="#000" stroke="#000" stroke-width="20.6" stroke-linejoin="round"/></mask>
+<mask id="db" maskUnits="userSpaceOnUse" x="150" y="60" width="380" height="380"><rect x="150" y="60" width="380" height="380" fill="#fff"/><path d="M275 180A60 11 0 0 1 395 180A60 15 0 0 1 275 180Z" fill="#000"/></mask>
+</defs>
+<g mask="url(#dh)" fill="#F6F3EA"><path mask="url(#db)" fill-rule="evenodd" d="M215.5 282A120.5 120.5 0 1 0 456.5 282A120.5 120.5 0 1 0 215.5 282ZM253 284A84 98 0 0 1 421 284A84 84 0 0 1 253 284Z"/><path fill-rule="evenodd" d="M256 184A80 36 0 0 1 416 184A80 28 0 0 1 256 184ZM275 180A60 11 0 0 1 395 180A60 15 0 0 1 275 180Z"/></g>
+<circle cx="335.7" cy="132.4" r="44" fill="#D4AE52"/>
+<path d="M469.0 160.0C438.9 275.1 327.4 338.1 209.0 308.0C320.3 307.5 403.1 267.9 443.0 160.0Q445.0 155.0 455.0 155.5Q468.0 155.5 469.0 160.0Z" fill="#D4AE52"/></svg>
