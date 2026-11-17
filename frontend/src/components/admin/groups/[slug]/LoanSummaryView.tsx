@@ -1,6 +1,6 @@
 import { roundMoney } from '@/utils/money';
 import React, { useMemo } from 'react';
-import { AlertTriangle, ArrowRight, BadgeDollarSign, CalendarDays, CheckCircle2, CircleDollarSign, Landmark, RefreshCw, TrendingUp, Users } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BadgeDollarSign, CalendarDays, CheckCircle2, CircleDollarSign, Landmark, RefreshCw, Trash2, TrendingUp, Users } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
 import { formatMemberName } from '@/lib/memberName';
@@ -12,6 +12,7 @@ interface LoanSummaryViewProps {
     currentTime: Date;
     onSelectMember: (memberId: string) => void;
     onRestructure: (loan: any) => void;
+    onDelete?: (loan: { id: string; memberName: string; amount: number }) => void;
 }
 
 const money = (value: number) => `$${value.toFixed(2)}`;
@@ -19,6 +20,11 @@ const round2 = (value: number) => roundMoney(value);
 const loanIdOf = (fee: Fee): string | undefined => (fee as any).loan_id || fee.notes?.match(/Préstamo\s+([a-f0-9-]+)/)?.[1] || undefined;
 const loanChargeTypes = new Set(['loan_capital', 'loan_interest', 'loan_payment']);
 const capitalChargeTypes = new Set(['loan_capital', 'loan_payment']);
+
+/** Un préstamo con dinero cobrado no se borra (el backend lo rechaza: arrastraría los pagos); se usa Reestructurar. */
+export function loanHasPayments(loanId: string, fees: Fee[]): boolean {
+    return fees.some(fee => loanIdOf(fee) === loanId && (Number(fee.paid_amount || 0) > 0 || (fee.vouchers || []).length > 0));
+}
 
 function ecuadorParts(date: Date) {
     const format = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -60,7 +66,7 @@ function amountPaidInPeriod(fees: Fee[], period: string) {
 }
 
 /** Portada operativa: capital real, cobertura de la cuota vigente y seguimiento de cobros. */
-export default function LoanSummaryView({ loans, fees, members, currentTime, onSelectMember, onRestructure }: LoanSummaryViewProps) {
+export default function LoanSummaryView({ loans, fees, members, currentTime, onSelectMember, onRestructure, onDelete }: LoanSummaryViewProps) {
     const currentPeriod = periodOf(currentTime);
     const currentDay = dateKey(currentTime);
 
@@ -108,7 +114,7 @@ export default function LoanSummaryView({ loans, fees, members, currentTime, onS
             return {
                 loan, loanFees, member, memberName, isSuspended, capitalPending: round2(capitalPending),
                 paidCapital: round2(paidCapital), originalCapital, currentExpected: round2(currentExpected), currentCovered: round2(currentCovered),
-                installmentsPaid, installmentsTotal: installments.length, pastDue, nextDue,
+                installmentsPaid, installmentsTotal: installments.length, pastDue, nextDue, hasPayments: loanHasPayments(loan.id, loanFees),
             };
         });
 
@@ -165,7 +171,7 @@ export default function LoanSummaryView({ loans, fees, members, currentTime, onS
                 <div className="inline-flex items-center gap-2 self-start rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600"><CalendarDays className="h-4 w-4 text-emerald-600" />{currentTime.toLocaleDateString('es-EC', { month: 'long', year: 'numeric', timeZone: 'America/Guayaquil' })}</div>
             </div>
             {data.rows.length === 0 ? <div className="py-16 text-center"><BadgeDollarSign className="mx-auto h-10 w-10 text-slate-200" /><p className="mt-3 font-bold text-slate-400">No hay préstamos activos.</p></div>
-                : <div className="divide-y divide-slate-100">{data.rows.map(row => <LoanRow key={row.loan.id} row={row} currentPeriod={currentPeriod} onSelectMember={onSelectMember} onRestructure={onRestructure} />)}</div>}
+                : <div className="divide-y divide-slate-100">{data.rows.map(row => <LoanRow key={row.loan.id} row={row} currentPeriod={currentPeriod} onSelectMember={onSelectMember} onRestructure={onRestructure} onDelete={onDelete} />)}</div>}
         </div>
     </div>;
 }
@@ -175,7 +181,7 @@ function MetricCard({ label, value, hint, icon: Icon, tone }: { label: string; v
     return <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</p><p className="mt-2 text-xl font-black tabular-nums text-slate-800">{value}</p><p className="mt-1 text-[11px] font-bold text-slate-400">{hint}</p></div><div className={`rounded-xl border p-2.5 ${tones}`}><Icon className="h-4 w-4" /></div></div></div>;
 }
 
-function LoanRow({ row, currentPeriod, onSelectMember, onRestructure }: { row: any; currentPeriod: string; onSelectMember: (memberId: string) => void; onRestructure: (loan: any) => void }) {
+function LoanRow({ row, currentPeriod, onSelectMember, onRestructure, onDelete }: { row: any; currentPeriod: string; onSelectMember: (memberId: string) => void; onRestructure: (loan: any) => void; onDelete?: LoanSummaryViewProps['onDelete'] }) {
     const state = row.isSuspended ? 'regularization' : row.pastDue ? 'overdue' : row.dueAmount > 0.009 ? 'pending' : 'current';
     const stateStyles = { regularization: 'bg-violet-50 text-violet-700', overdue: 'bg-rose-50 text-rose-600', pending: 'bg-amber-50 text-amber-700', current: 'bg-emerald-50 text-emerald-700' }[state];
     const stateLabels = { regularization: 'Regularización', overdue: 'Cobro atrasado', pending: 'Pendiente', current: 'Al día' }[state];
@@ -195,7 +201,7 @@ function LoanRow({ row, currentPeriod, onSelectMember, onRestructure }: { row: a
                 <div><p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{coverageLabel}</p>{hasScheduledAmount ? <p className={`mt-0.5 font-black tabular-nums ${row.dueAmount > 0.009 ? 'text-amber-600' : 'text-emerald-600'}`}>{money(row.scheduled.covered)} <span className="text-[10px] text-slate-400">/ {money(row.scheduled.expected)}</span></p> : <p className="mt-0.5 text-xs font-bold text-slate-400">Sin cuota programada</p>}<p className="text-[10px] font-medium text-slate-400">Cubierto / programado</p></div>
                 <div><p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Progreso de capital</p><div className="mt-1.5 flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${row.progress}%` }} /></div><span className="text-xs font-black text-slate-600">{row.progress.toFixed(0)}%</span></div><p className="mt-1 text-[10px] font-bold text-slate-400">Cuotas: {row.installmentsPaid}/{row.installmentsTotal}</p></div>
             </div>
-            <div className="flex items-center gap-2 lg:flex-col lg:items-end"><span className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${stateStyles}`}>{state === 'overdue' ? <AlertTriangle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}{stateLabels}</span><span className="text-[10px] font-medium text-slate-400">{dueText}</span><div className="flex items-center gap-1"><button onClick={() => row.member && onSelectMember(row.member.id)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50">Cobrar <ArrowRight className="ml-0.5 inline h-3 w-3" /></button><button onClick={() => onRestructure(row.loan)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Reestructurar préstamo"><RefreshCw className="h-3.5 w-3.5" /></button></div></div>
+            <div className="flex items-center gap-2 lg:flex-col lg:items-end"><span className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${stateStyles}`}>{state === 'overdue' ? <AlertTriangle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}{stateLabels}</span><span className="text-[10px] font-medium text-slate-400">{dueText}</span><div className="flex items-center gap-1"><button onClick={() => row.member && onSelectMember(row.member.id)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50">Cobrar <ArrowRight className="ml-0.5 inline h-3 w-3" /></button><button onClick={() => onRestructure(row.loan)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Reestructurar préstamo"><RefreshCw className="h-3.5 w-3.5" /></button>{onDelete && !row.hasPayments && <button onClick={() => onDelete({ id: row.loan.id, memberName: row.memberName, amount: Number(row.loan.original_amount ?? row.loan.amount ?? 0) })} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Eliminar préstamo (sin pagos)" aria-label="Eliminar préstamo"><Trash2 className="h-3.5 w-3.5" /></button>}</div></div>
         </div>
     </div>;
 }
