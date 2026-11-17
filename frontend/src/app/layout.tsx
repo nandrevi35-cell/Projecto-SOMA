@@ -18,7 +18,11 @@ export const metadata: Metadata = {
   title: "SOMA",
   description: "Plataforma profesional para administrar grupos de ahorro",
   icons: {
-    icon: "/favicon.png",
+    icon: [
+      { url: "/brand/soma-favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon.png", sizes: "64x64", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
   },
 };
 

@@ -109,7 +109,7 @@ export default function SomaLanding() {
       >
         <div className="max-w-7xl mx-auto px-6 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <img src="/logo.png" alt="SOMA" className="h-10 w-auto" />
+            <img src="/brand/soma-logo.svg" alt="SOMA" className="h-9 w-auto" />
             <button className="md:hidden" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
               {mobileMenuOpen ? <X /> : <Menu />}
             </button>
@@ -382,7 +382,7 @@ export default function SomaLanding() {
       {/* --- FOOTER --- */}
       <footer className="bg-white border-t border-slate-100 py-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-6">
-          <img src="/logo.png" alt="SOMA" className="h-8 opacity-80" />
+          <img src="/brand/soma-logo.svg" alt="SOMA" className="h-7 w-auto opacity-80" />
           <p className="text-slate-400 text-sm">© 2025 SOMA Technologies. Todos los derechos reservados.</p>
           <div className="flex gap-6">
             <button onClick={() => openLegal('privacy')} className="text-slate-400 hover:text-emerald-600 transition-colors">Privacidad</button>
