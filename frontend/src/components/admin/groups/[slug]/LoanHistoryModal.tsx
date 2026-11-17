@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Banknote, XCircle, CheckCircle2, Clock, TrendingUp, RefreshCw, Trash2, Calendar, History as HistoryIcon } from 'lucide-react';
 import { computeLoanSplit } from '@/utils/financialUtils';
 import { formatMemberName } from '@/lib/memberName';
+import { loanHasPayments } from './LoanSummaryView';
 
 interface LoanHistoryModalProps {
     isOpen: boolean;
@@ -63,10 +64,7 @@ export default function LoanHistoryModal({ isOpen, onClose, loans, fees, members
             f.notes?.includes(loan.id)
         ).length;
         const progress = term > 0 ? Math.min((paidCount / term) * 100, 100) : 0;
-        // Con dinero cobrado el backend rechaza el borrado (arrastraría los pagos); se usa Reestructurar.
-        const hasPayments = fees.some(f =>
-            (f.loan_id === loan.id || f.notes?.includes(loan.id)) && Number(f.paid_amount || 0) > 0
-        );
+        const hasPayments = loanHasPayments(loan.id, fees);
 
         return (
             <div

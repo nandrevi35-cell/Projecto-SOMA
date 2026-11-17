@@ -84,6 +84,7 @@ export default function PrestamosAnnualModal({
                         currentTime={currentTime}
                         onSelectMember={onSelectMember}
                         onRestructure={setRestructuringLoan}
+                        onDelete={(target) => setLoanToDelete(target)}
                     />
                 ) : (
                     <AnnualMatrix
