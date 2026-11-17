@@ -14,8 +14,8 @@
       "package": "site.bancasoma.app",
       "versionCode": 9,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/soma.png",
-        "backgroundColor": "#008663"
+        "foregroundImage": "./assets/soma-adaptive.png",
+        "backgroundColor": "#1E4D2B"
       },
       "permissions": [],
       "blockedPermissions": [
