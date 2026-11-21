@@ -211,7 +211,7 @@ export class AuthService {
         // `undefined` = la columna aún no existe (migración sin aplicar): se ignora.
         if ((user as { password_set_at?: unknown }).password_set_at === null) {
             throw new BadRequestException({
-                message: 'Tu cuenta necesita activarse. Te enviaremos un código por WhatsApp para que crees tu contraseña.',
+                message: 'Tu cuenta necesita activarse. Entra a bancasoma.online/activar con tu cédula: te enviaremos un código por WhatsApp para que crees tu contraseña.',
                 code: 'ACTIVATION_REQUIRED',
             });
         }
