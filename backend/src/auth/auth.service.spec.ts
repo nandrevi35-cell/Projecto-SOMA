@@ -149,3 +149,70 @@ describe('registro público', () => {
     expect(result).toEqual({ success: true, userId: 'nuevo' });
   });
 });
+
+describe('activación de cuenta por WhatsApp', () => {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'secreto-de-prueba';
+  const stored = (code: string, userId = 'member') =>
+    createHmac('sha256', process.env.JWT_SECRET!).update(`recovery:${userId}:${code}`).digest('hex');
+  const make = (row: Record<string, unknown>) => {
+    const db = { query: jest.fn().mockResolvedValue({ rows: [row] }) };
+    const humanization = { getResponse: jest.fn(() => ({ text: 'x' })) };
+    const sessions = { issue: jest.fn().mockResolvedValue('token') };
+    const service = new AuthService(
+      db as never,
+      {} as never,
+      { now: () => new Date() } as never,
+      humanization as never,
+      { enqueue: jest.fn() } as never,
+      sessions as never,
+    );
+    return { db, service, humanization, sessions };
+  };
+  const pending = {
+    id: 'member', telefono: '0991234535', first_name: 'Ana', second_name: 'Pérez',
+    password: '!activacion-pendiente', password_set_at: null, is_active: true, whatsapp_verified: true,
+  };
+
+  it('una cuenta pendiente no entra con ninguna contraseña y avisa que debe activarse', async () => {
+    const { service, sessions } = make(pending);
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+    await expect(service.login({ identifier: '1234567890', password: '1234567890' }))
+      .rejects.toMatchObject({ response: { code: 'ACTIVATION_REQUIRED' } });
+    expect(sessions.issue).not.toHaveBeenCalled();
+  });
+
+  it('sin la columna (migración sin aplicar) el login sigue igual que antes', async () => {
+    const { service } = make({ ...pending, password_set_at: undefined, password: 'hash' });
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+    await expect(service.login({ identifier: '1234567890', password: 'buena' })).resolves.toMatchObject({ success: true });
+  });
+
+  it('a una cuenta pendiente le envía el mensaje de activación y el final de su número', async () => {
+    const { service, humanization } = make(pending);
+    const result = await service.recoverRequest('1234567890');
+    const [type, data] = (humanization.getResponse.mock.calls as unknown as [string, { otp?: string }][])[0];
+    expect(type).toBe('activation');
+    expect(data.otp).toMatch(/^\d{6}$/);
+    expect(result).toMatchObject({ success: true, phoneHint: '35', activation: true });
+  });
+
+  it('a una cuenta ya activa le envía el mensaje de recuperación', async () => {
+    const { service, humanization } = make({ ...pending, password_set_at: '2026-01-10T00:00:00Z' });
+    const result = await service.recoverRequest('1234567890');
+    expect(humanization.getResponse).toHaveBeenCalledWith('recovery', expect.anything());
+    expect(result).toMatchObject({ activation: false });
+  });
+
+  it('crear la contraseña con el código activa la cuenta y cierra las sesiones anteriores', async () => {
+    const { db, service } = make({
+      ...pending,
+      recovery_token: stored('123456'),
+      recovery_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
+    await expect(service.recoverVerify({ cedula: '1234567890', otp: '123456', newPassword: 'clave-segura' }))
+      .resolves.toMatchObject({ success: true });
+    const sql = db.query.mock.calls.map(([q]) => String(q));
+    expect(sql.some((q) => q.includes('password_set_at = NOW()'))).toBe(true);
+    expect(sql.some((q) => q.includes('DELETE FROM auth_active_sessions'))).toBe(true);
+  });
+});

@@ -6,7 +6,7 @@ type ResponseType = AccessMessageType | ReceiptMessageType;
 /** Compatibility facade for the n8n verification endpoint and existing services. */
 @Injectable()
 export class HumanizationService {
-    public getResponse(type: ResponseType, userData: ReceiptMessageInput & { lastName?: string; otp?: string }) {
+    public getResponse(type: ResponseType, userData: ReceiptMessageInput & { lastName?: string; otp?: string; phoneHint?: string }) {
         const text = type.startsWith('receipt_')
             ? buildReceiptMessage(type as ReceiptMessageType, userData)
             : buildAccessMessage(type as AccessMessageType, userData);

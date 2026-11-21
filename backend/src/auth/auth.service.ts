@@ -18,6 +18,19 @@ const DISABLE_WHATSAPP_MESSAGES = false;
 // peor que pasa es que el contador vuelve a cero para un código que igual caduca en 15 min.
 const MAX_RECOVERY_ATTEMPTS = 5;
 
+/**
+ * Lleva un número de WhatsApp a la forma internacional de un celular ecuatoriano
+ * (5939XXXXXXXX). Devuelve null si no lo es — incluido el identificador interno "@lid" que
+ * WhatsApp usa cuando oculta el teléfono: con eso no se puede comprobar el número.
+ */
+export function normalizeEcuadorMobile(value: string | null | undefined): string | null {
+    const raw = String(value || '').trim();
+    if (!raw || /@lid$/i.test(raw)) return null;
+    let digits = raw.replace(/@.*/, '').replace(/\D/g, '');
+    if (/^09\d{8}$/.test(digits)) digits = '593' + digits.slice(1);
+    return /^5939\d{8}$/.test(digits) ? digits : null;
+}
+
 interface RecoveryUser {
     id: string;
     telefono: string | null;
@@ -25,6 +38,7 @@ interface RecoveryUser {
     second_name: string | null;
     recovery_token: string | null;
     recovery_expires_at: string | Date | null;
+    password_set_at?: string | Date | null;
 }
 
 @Injectable()
@@ -39,6 +53,41 @@ export class AuthService {
     ) { }
 
     private readonly recoveryFailures = new Map<string, number>();
+
+    /**
+     * Verificación del número en el registro: el socio escribe "Mi cédula es: XXXXXXXXXX" al
+     * WhatsApp de SOMA y n8n reenvía aquí la cédula y el número que la envió.
+     *
+     * Antes n8n marcaba verificada CUALQUIER cédula que llegara, sin mirar quién la mandaba:
+     * alguien podía registrar el teléfono de otra persona (o uno inventado) y "verificarlo"
+     * desde su propio WhatsApp — y a ese número sin verificar luego iban los códigos de
+     * recuperación y los avisos. Ahora solo se verifica si el mensaje llega DESDE el número
+     * registrado en la cuenta. Devuelve el texto que n8n envía de vuelta al remitente.
+     */
+    async verifyWhatsappNumber(input: { cedula: string; phone?: string | null }) {
+        const result = await this.db.query(
+            'SELECT id, first_name, second_name, telefono, whatsapp_verified FROM users WHERE cedula = $1',
+            [input.cedula],
+        );
+        const user = result.rows[0] as
+            { id: string; first_name: string; second_name: string; telefono: string | null; whatsapp_verified: boolean } | undefined;
+        const sender = normalizeEcuadorMobile(input.phone);
+        const reply = (type: 'success' | 'verified' | 'notfound' | 'phone_mismatch', phoneHint?: string) => ({
+            ...this.humanization.getResponse(type, { firstName: user?.first_name || 'socio', lastName: user?.second_name, phoneHint }),
+            status: type,
+        });
+
+        if (!user) return reply('notfound');
+        if (user.whatsapp_verified) return reply('verified');
+
+        const registered = normalizeEcuadorMobile(user.telefono);
+        if (!sender || !registered || sender !== registered) {
+            return reply('phone_mismatch', sender && registered ? registered.slice(-2) : undefined);
+        }
+
+        await this.db.query('UPDATE users SET whatsapp_verified = true, updated_at = NOW() WHERE id = $1', [user.id]);
+        return reply('success');
+    }
 
     // El código se guarda como HMAC (clave = JWT_SECRET), nunca en texto plano: con una copia
     // de la base no se puede recuperar ni probar offline (6 dígitos serían triviales con un
@@ -92,7 +141,14 @@ export class AuthService {
                 [data.first_name, data.middle_name, data.last_name, data.second_last_name, cedula, data.fechaNacimiento, data.telefono, email, hashedPassword, now]
             );
 
-            return { success: true, userId: (result.rows[0] as { id: string }).id };
+            const userId = (result.rows[0] as { id: string }).id;
+            // Quien se registra crea su contraseña en el formulario: la cuenta nace activada.
+            // Si la migración de password_set_at aún no se aplicó (minutos tras un deploy), se
+            // omite sin romper el registro.
+            await this.db.query('UPDATE users SET password_set_at = NOW() WHERE id = $1', [userId])
+                .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
+
+            return { success: true, userId };
         } catch (error) {
             if (error instanceof BadRequestException) {
                 throw error;
@@ -148,6 +204,16 @@ export class AuthService {
 
         if (!user) {
             throw new BadRequestException('Usuario no encontrado');
+        }
+
+        // Cuenta pendiente de activar (password_set_at NULL): ninguna contraseña sirve; el
+        // frontend usa `code` para llevar al socio a "Activar mi cuenta" (código por WhatsApp).
+        // `undefined` = la columna aún no existe (migración sin aplicar): se ignora.
+        if ((user as { password_set_at?: unknown }).password_set_at === null) {
+            throw new BadRequestException({
+                message: 'Tu cuenta necesita activarse. Te enviaremos un código por WhatsApp para que crees tu contraseña.',
+                code: 'ACTIVATION_REQUIRED',
+            });
         }
 
         // Verify Password
@@ -301,7 +367,9 @@ export class AuthService {
 
         // Send Humanized WhatsApp message
         if (!DISABLE_WHATSAPP_MESSAGES) {
-            const humanResponse = this.humanization.getResponse('recovery', {
+            // Mismo código y mismas reglas; solo cambia el texto: activar la cuenta por primera
+            // vez o recuperar una contraseña olvidada.
+            const humanResponse = this.humanization.getResponse(user.password_set_at === null ? 'activation' : 'recovery', {
                 firstName: user.first_name || '',
                 lastName: user.second_name || undefined,
                 otp: otp
@@ -313,7 +381,14 @@ export class AuthService {
             console.log(`[DISABLED] Would send OTP ${otp} to ${user.telefono}`);
         }
 
-        return { success: true, message: 'Código enviado' };
+        // Solo los 2 últimos dígitos: suficiente para que el socio reconozca su número sin
+        // exponerlo a quien escriba una cédula ajena.
+        return {
+            success: true,
+            message: 'Código enviado',
+            phoneHint: String(user.telefono).replace(/\D/g, '').slice(-2),
+            activation: user.password_set_at === null,
+        };
     }
 
     async recoverVerify(body: any) {
@@ -355,6 +430,11 @@ export class AuthService {
             'UPDATE users SET password = $1, recovery_token = NULL, recovery_expires_at = NULL WHERE id = $2',
             [hashedPassword, user.id]
         );
+        // El socio fijó su propia contraseña: la cuenta queda activada (tolera la migración
+        // aún sin aplicar) y se cierran las sesiones abiertas con la contraseña anterior.
+        await this.db.query('UPDATE users SET password_set_at = NOW() WHERE id = $1', [user.id])
+            .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
+        await this.db.query('DELETE FROM auth_active_sessions WHERE subject = $1', [user.id]);
 
         return { success: true, message: 'Contraseña actualizada correctamente.' };
     }

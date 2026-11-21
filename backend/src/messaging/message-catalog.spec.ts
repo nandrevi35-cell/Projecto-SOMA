@@ -77,6 +77,14 @@ describe('catálogo de WhatsApp', () => {
     ).toThrow();
   });
 
+  it('el mensaje de activación lleva el código y explica qué hacer con él', () => {
+    const text = buildAccessMessage('activation', { firstName: 'Ana', otp: '482913' });
+    expect(text).toContain('*482913*');
+    expect(text).toContain('crea tu nueva contraseña');
+    expect(text).toContain('15 minutos');
+    expect(() => buildAccessMessage('activation', { firstName: 'Ana', otp: '12' })).toThrow();
+  });
+
   it('limpia saltos y formato introducido en un motivo de reverso', () => {
     const text = buildVoucherReversalMessage({
       firstName: 'Ana',

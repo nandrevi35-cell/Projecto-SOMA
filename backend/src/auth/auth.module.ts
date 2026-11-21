@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { SessionService } from './session.service';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
+import { WhatsappVerificationController } from './whatsapp-verification.controller';
 import { WhatsAppService } from '../whatsapp.service';
 
 import { TimeModule } from '../time/time.module';
@@ -9,7 +10,7 @@ import { HumanizationModule } from '../humanization/humanization.module';
 
 @Module({
     imports: [TimeModule, HumanizationModule],
-    controllers: [AuthController],
+    controllers: [AuthController, WhatsappVerificationController],
     providers: [AuthService, WhatsAppService, SessionService],
     exports: [SessionService],
 })

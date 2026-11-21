@@ -55,7 +55,7 @@ export const useRegistrationLogic = () => {
                 if (!validarEmail(value)) error = 'Correo electrónico inválido.';
                 break;
             case 'password':
-                if (value.length < 6) error = 'Mínimo 6 caracteres.';
+                if (value.length < 8) error = 'Mínimo 8 caracteres.';
                 break;
             case 'fechaNacimiento':
                 if (!value) error = 'Fecha requerida.';
