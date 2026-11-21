@@ -2,9 +2,10 @@ import { Smartphone } from 'lucide-react';
 
 interface RegistrationSuccessProps {
     cedula: string;
+    telefono: string;
 }
 
-export default function RegistrationSuccess({ cedula }: RegistrationSuccessProps) {
+export default function RegistrationSuccess({ cedula, telefono }: RegistrationSuccessProps) {
     const handleWhatsAppClick = () => {
         const phoneNumber = "593979400335"; // Admin Number
         const message = `Hola SOMA, solicito validación. Mi cédula es: ${cedula}`;
@@ -27,7 +28,9 @@ export default function RegistrationSuccess({ cedula }: RegistrationSuccessProps
 
             <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 mb-8">
                 <p className="text-sm text-yellow-800 font-medium">
-                    Haz clic abajo para enviarnos un mensaje predeterminado.
+                    Haz clic abajo para enviarnos un mensaje predeterminado
+                    {' '}<span className="font-bold">desde el WhatsApp del número que registraste ({telefono})</span>.
+                    Si lo envías desde otro número no podremos verificarte.
                     <br />
                     <span className="font-bold">¡No cierres esta página!</span> Detectaremos tu verificación automáticamente.
                 </p>

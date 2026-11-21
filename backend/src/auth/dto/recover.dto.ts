@@ -16,6 +16,6 @@ export class RecoverVerifyDto {
     otp: string;
 
     @IsString()
-    @MinLength(6)
+    @MinLength(8)
     newPassword: string;
 }
