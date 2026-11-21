@@ -4,7 +4,6 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import { User, Lock, ArrowRight, AlertCircle, Loader2, Shield, ChevronLeft, Eye, EyeOff } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { RecoverPasswordModal } from '@/components/auth/RecoverPasswordModal';
 
 const SESSION_END_MESSAGES: Record<string, string> = {
     timeout: 'Tu sesión se cerró por inactividad. Vuelve a ingresar.',
@@ -26,7 +25,8 @@ function LoginPageInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [formData, setFormData] = useState({
-        identifier: '',
+        // Al volver de /activar la cédula llega prellenada.
+        identifier: (searchParams.get('cedula') || '').replace(/\D/g, '').slice(0, 10),
         password: ''
     });
     const [error, setError] = useState('');
@@ -39,7 +39,6 @@ function LoginPageInner() {
     }, [searchParams]);
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
-    const [recoverModalOpen, setRecoverModalOpen] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -64,6 +63,9 @@ function LoginPageInner() {
                 } else {
                     router.push('/dashboard');
                 }
+            } else if (data.code === 'ACTIVATION_REQUIRED') {
+                // Cuenta pendiente de activar: se crea la contraseña con un código por WhatsApp.
+                router.push(`/activar?cedula=${encodeURIComponent(formData.identifier)}`);
             } else {
                 setError(data.message || 'Error al iniciar sesión');
             }
@@ -76,11 +78,6 @@ function LoginPageInner() {
 
     return (
         <div className="min-h-screen flex font-sans bg-white">
-            <RecoverPasswordModal
-                isOpen={recoverModalOpen}
-                onClose={() => setRecoverModalOpen(false)}
-            />
-
             {/* LEFT SIDE: Login Form (Matches Registration Form Side) */}
             <div className="w-full lg:w-1/2 flex items-center justify-center p-8 lg:p-16 bg-white animate-fade-in relative z-10">
                 <div className="w-full max-w-md">
@@ -110,17 +107,13 @@ function LoginPageInner() {
                                     required
                                     value={formData.identifier}
                                     onChange={(e) => {
-                                        const val = e.target.value;
-                                        // RESTRICTION: Allow only numbers (Cedula) OR specific Admin string
-                                        const isNumeric = /^\d*$/.test(val);
-                                        const isAdmin = "AdministracionSOMA".startsWith(val);
-
-                                        if (isNumeric || isAdmin) {
-                                            setFormData({ ...formData, identifier: val });
-                                        }
+                                        // Cédula (dígitos) o usuario de administración: solo letras y
+                                        // números. Antes solo aceptaba dígitos o un prefijo del usuario
+                                        // del admin, que quedaba escrito en el código del navegador.
+                                        setFormData({ ...formData, identifier: e.target.value.replace(/[^A-Za-z0-9]/g, '') });
                                     }}
                                     className="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all text-slate-900 placeholder-slate-400 font-medium"
-                                    placeholder="Ingresa tu usuario"
+                                    placeholder="Tu número de cédula"
                                 />
                             </div>
                         </div>
@@ -130,13 +123,12 @@ function LoginPageInner() {
                                 <label className="text-xs font-bold text-slate-700 tracking-wider uppercase">
                                     Contraseña
                                 </label>
-                                <button
-                                    type="button"
-                                    onClick={() => setRecoverModalOpen(true)}
+                                <a
+                                    href={`/activar?modo=recuperar${/^\d{10}$/.test(formData.identifier) ? `&cedula=${formData.identifier}` : ''}`}
                                     className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 hover:underline"
                                 >
                                     ¿Olvidaste tu contraseña?
-                                </button>
+                                </a>
                             </div>
                             <div className="relative group">
                                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-emerald-600 transition-colors h-5 w-5" />
@@ -184,6 +176,9 @@ function LoginPageInner() {
                     </form>
 
                     <div className="mt-8 text-center">
+                        <p className="text-slate-600 text-sm mb-2">
+                            ¿Primera vez en SOMA? <a href="/activar" className="text-emerald-600 font-bold hover:underline">Activa tu cuenta</a>
+                        </p>
                         <p className="text-slate-500 text-sm">
                             ¿No tienes cuenta? <a href="/registro" className="text-emerald-600 font-bold hover:underline">Regístrate aquí</a>
                         </p>

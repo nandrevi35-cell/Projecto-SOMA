@@ -4,7 +4,7 @@ import { apiErrorMessage, registrationPayload, userUpdatePayload } from './apiPa
 describe('cuerpos para DTOs estrictos', () => {
     it('el registro envía solo los campos de RegisterDto (sin "celular")', () => {
         const form = { first_name: 'Ana', middle_name: '', last_name: 'Vera', second_last_name: '', cedula: '0912345678',
-            fechaNacimiento: '1990-01-01', telefono: '0999999999', email: 'a@b.ec', password: 'abcdef' };
+            fechaNacimiento: '1990-01-01', telefono: '0999999999', email: 'a@b.ec', password: 'abcdefgh' };
         expect(Object.keys(registrationPayload({ ...form, celular: 'x' } as typeof form)).sort()).toEqual(Object.keys(form).sort());
     });
 

@@ -38,11 +38,11 @@ const hello = (firstName: string): string =>
   `Hola, ${safeInline(firstName, 'socio')}.`;
 
 export type AccessMessageType =
-  'success' | 'verified' | 'notfound' | 'approval' | 'recovery';
+  'success' | 'verified' | 'notfound' | 'approval' | 'recovery' | 'activation' | 'phone_mismatch';
 
 export function buildAccessMessage(
   type: AccessMessageType,
-  input: { firstName: string; otp?: string },
+  input: { firstName: string; otp?: string; phoneHint?: string },
 ): string {
   const greeting = hello(input.firstName);
   switch (type) {
@@ -81,6 +81,26 @@ export function buildAccessMessage(
         greeting,
         `Tu código de recuperación es *${input.otp}*.`,
         'Vence en *15 minutos*. No lo compartas con nadie. Si no solicitaste este código, ignora este mensaje y avisa a la administración.',
+      ].join('\n\n');
+    case 'activation':
+      if (!input.otp || !/^\d{6}$/.test(input.otp))
+        throw new Error('El código de activación debe tener 6 dígitos');
+      return [
+        title('Activa tu cuenta'),
+        greeting,
+        `Tu código para activar tu cuenta es *${input.otp}*.`,
+        'Escríbelo en la página de SOMA y crea tu nueva contraseña. Vence en *15 minutos*.',
+        'No lo compartas con nadie: nadie de SOMA te lo pedirá. Si no lo solicitaste, ignora este mensaje y avisa a la administración.',
+      ].join('\n\n');
+    case 'phone_mismatch':
+      // La cédula existe, pero el mensaje no llegó desde el número registrado: no se verifica.
+      return [
+        title('Número distinto al registrado'),
+        greeting,
+        input.phoneHint && /^\d{2}$/.test(input.phoneHint)
+          ? `Recibimos tu cédula, pero este WhatsApp no es el número que registraste en SOMA (termina en *${input.phoneHint}*).`
+          : 'Recibimos tu cédula, pero no pudimos confirmar que este WhatsApp sea el número que registraste en SOMA.',
+        'Envía el mensaje desde el número que pusiste en tu registro. Si cambiaste de número, avisa a la administración para actualizarlo.',
       ].join('\n\n');
   }
 }

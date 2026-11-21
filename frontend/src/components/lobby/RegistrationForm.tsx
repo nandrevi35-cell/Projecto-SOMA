@@ -22,7 +22,7 @@ export const RegistrationForm = () => {
     } = useRegistrationLogic();
 
     if (isVerified) return <VerifiedStatus />;
-    if (isSuccess) return <RegistrationSuccess cedula={formData.cedula} />;
+    if (isSuccess) return <RegistrationSuccess cedula={formData.cedula} telefono={formData.telefono} />;
 
     return (
         <div className="w-full">

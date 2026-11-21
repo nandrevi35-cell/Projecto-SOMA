@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { validarCedula, validarNombre, validarTelefono, validarEmail } from '@/utils/validation';
 import { toast } from 'sonner';
 import { apiErrorMessage, registrationPayload } from '@/lib/apiPayloads';
+import { PASSWORD_MIN_LENGTH, passwordChecks } from '@/lib/accountActivation';
 
 export const useRegistrationLogic = () => {
     // Form State
@@ -14,7 +15,8 @@ export const useRegistrationLogic = () => {
         fechaNacimiento: '',
         telefono: '',
         email: '',
-        password: ''
+        password: '',
+        passwordConfirm: ''
     });
 
     // Validation Errors State
@@ -27,7 +29,8 @@ export const useRegistrationLogic = () => {
         fechaNacimiento: '',
         telefono: '',
         email: '',
-        password: ''
+        password: '',
+        passwordConfirm: ''
     });
 
     const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -55,7 +58,12 @@ export const useRegistrationLogic = () => {
                 if (!validarEmail(value)) error = 'Correo electrónico inválido.';
                 break;
             case 'password':
-                if (value.length < 6) error = 'Mínimo 6 caracteres.';
+                // Mismas reglas que /activar: 8+ caracteres y que no contenga la cédula.
+                if (value.length < PASSWORD_MIN_LENGTH) error = `Mínimo ${PASSWORD_MIN_LENGTH} caracteres.`;
+                else if (!passwordChecks(value, value, formData.cedula).find((c) => c.id === 'notCedula')?.ok) error = 'No uses tu número de cédula como contraseña.';
+                break;
+            case 'passwordConfirm':
+                if (value !== formData.password) error = 'Las contraseñas no coinciden.';
                 break;
             case 'fechaNacimiento':
                 if (!value) error = 'Fecha requerida.';
@@ -114,6 +122,7 @@ export const useRegistrationLogic = () => {
             telefono: validateField('telefono', formData.telefono),
             email: validateField('email', formData.email),
             password: validateField('password', formData.password),
+            passwordConfirm: validateField('passwordConfirm', formData.passwordConfirm),
         };
         setErrors(newErrors);
 
