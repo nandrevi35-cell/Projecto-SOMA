@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: linear-gradient(180deg, #F6F2E7 0%, #EAF4EC 60%, #DCEEE1 100%); position: relative; color: #14271A; }
+  .abs { position: absolute; }
+  .blob { position: absolute; border-radius: 50%; opacity: .6; will-change: transform; }
+  #logo { left: 60px; top: 70px; height: 74px; }
+  #chapter { right: 60px; top: 84px; padding: 12px 28px; border-radius: 999px; background: #1E4D2B; color: #F6F2E7; font-size: 32px; font-weight: 700; white-space: nowrap; }
+  #step { left: 0; right: 0; top: 182px; text-align: center; font-size: 50px; font-weight: 800; letter-spacing: -.5px; color: #14271A; }
+  #step .num { color: #B08A33; }
+  #phone { left: 244px; top: 284px; width: 592px; height: 1244px; border-radius: 64px; background: #0F1A13; padding: 16px;
+    box-shadow: 0 40px 80px rgba(20,39,26,.28), 0 0 0 3px #2A3A2F inset; }
+  #screen { position: relative; width: 560px; height: 1212px; border-radius: 48px; overflow: hidden; background: #fff; }
+  #screen .layer { position: absolute; inset: 0; overflow: hidden; }
+  #screen .layer img { position: absolute; left: 0; top: 0; width: 560px; }
+  .hl { position: absolute; border: 7px solid #C9A24A; border-radius: 22px; pointer-events: none; }
+  .tap { position: absolute; width: 70px; height: 70px; border-radius: 50%; background: rgba(201,162,74,.55); border: 4px solid #fff; }
+  #somi { position: absolute; left: 0; top: 0; width: 400px; height: 480px; transform-origin: 200px 460px; }
+  #soma { position: absolute; left: 0; top: 0; width: 480px; height: 480px; transform-origin: 232px 450px; }
+  #soma svg { width: 100%; height: 100%; overflow: visible; }
+  #bubble { position: absolute; left: 330px; top: 1580px; width: 710px; min-height: 250px; background: #fff; border-radius: 40px; padding: 34px 40px;
+    box-shadow: 0 20px 50px rgba(20,39,26,.16); display: flex; align-items: center; }
+  #bubble::before { content: ''; position: absolute; left: -26px; top: 70px; border: 22px solid transparent; border-right: 30px solid #fff; border-left: 0; }
+  #caption { font-size: 44px; line-height: 1.28; font-weight: 700; color: #14271A; }
+  #caption .q { color: #0E8A4F; }
+  #bigcap { left: 70px; right: 70px; top: 1560px; text-align: center; font-size: 50px; line-height: 1.3; font-weight: 700; }
+  #bigcap .q { color: #0E8A4F; }
+  .card { position: absolute; background: #fff; border-radius: 40px; box-shadow: 0 20px 50px rgba(20,39,26,.14); padding: 40px 44px; }
+  .card h3 { font-size: 48px; font-weight: 800; margin-bottom: 10px; }
+  .card p { font-size: 38px; color: #3B5444; font-weight: 600; line-height: 1.3; }
+  .tag { display: inline-block; font-size: 30px; font-weight: 800; padding: 8px 20px; border-radius: 999px; margin-bottom: 18px; }
+  .badge { position: absolute; background: #1E4D2B; color: #fff; border-radius: 34px; padding: 30px 40px; font-size: 40px; font-weight: 800; box-shadow: 0 24px 50px rgba(20,39,26,.3); text-align: center; line-height: 1.25; }
+  .badge small { display: block; font-size: 32px; font-weight: 600; color: #CFE7D5; margin-top: 8px; }
+  #title { left: 60px; right: 60px; top: 300px; text-align: center; }
+  #title h1 { font-size: 92px; font-weight: 900; letter-spacing: -2px; line-height: 1.02; color: #14271A; }
+  #title h1 span { color: #0E8A4F; }
+  #title p { font-size: 44px; font-weight: 600; color: #3B5444; margin-top: 24px; }
+  #url { left: 0; right: 0; top: 1380px; text-align: center; font-size: 58px; font-weight: 800; color: #1E4D2B; }
+  #progress { left: 60px; right: 60px; bottom: 34px; height: 10px; border-radius: 10px; background: rgba(30,77,43,.12); overflow: hidden; }
+  #progress div { height: 100%; background: #C9A24A; width: 0; }
+</style></head>
+<body>
+<div class="blob" id="b1" style="width:520px;height:520px;background:radial-gradient(circle, #C9A24A 0%, #C9A24A99 30%, transparent 70%);left:-160px;top:-120px"></div>
+<div class="blob" id="b2" style="width:620px;height:620px;background:radial-gradient(circle, #7CC79A 0%, #7CC79A99 30%, transparent 70%);right:-220px;top:900px"></div>
+<div class="blob" id="b3" style="width:420px;height:420px;background:radial-gradient(circle, #F1D98C 0%, #F1D98C99 30%, transparent 70%);left:-140px;top:1500px"></div>
+
+<img id="logo" class="abs" src="soma-logo.svg" alt="">
+<div id="chapter" class="abs"></div>
+<div id="step" class="abs"></div>
+
+<div id="title" class="abs"><h1>Cómo entrar<br>a <span>SOMA</span></h1><p>paso a paso</p></div>
+
+<div id="phone" class="abs"><div id="screen">
+  <div class="layer" id="L0"><img></div><div class="layer" id="L1"><img></div>
+  <div class="hl" id="hl"></div><div class="tap" id="tap"></div>
+</div></div>
+
+<div class="card" id="cardA" style="left:70px;top:420px;width:940px"><span class="tag" style="background:#E3F4E8;color:#0E7A45">¿YA ERES SOCIO?</span><h3>Activa tu cuenta</h3><p>Con un código que llega a tu WhatsApp, creas tu nueva contraseña.</p></div>
+<div class="card" id="cardB" style="left:70px;top:820px;width:940px"><span class="tag" style="background:#FBF1D9;color:#8A6A1F">¿ERES NUEVO?</span><h3>Regístrate</h3><p>Llenas tus datos y verificas tu número por WhatsApp.</p></div>
+
+<div class="card" id="tip1" style="left:70px;top:330px;width:940px"><h3>📱 Tu WhatsApp registrado</h3><p>Todo llega y se envía desde ese número.</p></div>
+<div class="card" id="tip2" style="left:70px;top:640px;width:940px"><h3>🔒 Tu código es secreto</h3><p>Nadie de SOMA te lo va a pedir.</p></div>
+<div class="card" id="tip3" style="left:70px;top:950px;width:940px"><h3>🔁 ¿Cambiaste de número?</h3><p>Avisa a la administración para actualizarlo.</p></div>
+
+<div class="badge" id="safe" style="left:150px;top:1080px;width:780px">🔒 No compartas tu código<small>Nadie de SOMA te lo va a pedir</small></div>
+<div class="badge" id="same" style="left:120px;top:980px;width:840px">Registraste: 0991234547<br>Envías desde: 0991234547 ✅<small>Tiene que ser el mismo número</small></div>
+
+<div id="url" class="abs">bancasoma.online</div>
+
+<svg id="somi" viewBox="0 0 400 480" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="gb" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#3A8A55"/><stop offset=".55" stop-color="#25603A"/><stop offset="1" stop-color="#163A20"/></radialGradient>
+    <radialGradient id="gc" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#F3DA8E"/><stop offset=".6" stop-color="#D4AE52"/><stop offset="1" stop-color="#A9822F"/></radialGradient>
+  </defs>
+  <ellipse cx="200" cy="462" rx="120" ry="14" fill="rgba(20,39,26,.18)"/>
+  <g id="armL"><path d="M86 300 Q 48 330 40 372" stroke="#1E4D2B" stroke-width="26" fill="none" stroke-linecap="round"/><circle cx="40" cy="374" r="20" fill="#25603A"/></g>
+  <g id="body">
+    <ellipse cx="152" cy="440" rx="40" ry="20" fill="#163A20"/><ellipse cx="248" cy="440" rx="40" ry="20" fill="#163A20"/>
+    <path d="M70 250 C 70 168, 330 168, 330 250 C 330 380, 292 438, 200 438 C 108 438, 70 380, 70 250 Z" fill="url(#gb)"/>
+    <path d="M98 372 C 160 418, 262 404, 318 318" stroke="#C9A24A" stroke-width="20" fill="none" stroke-linecap="round"/>
+    <ellipse cx="200" cy="200" rx="122" ry="32" fill="#2E7445"/>
+    <ellipse cx="200" cy="200" rx="122" ry="32" fill="none" stroke="#163A20" stroke-width="5"/>
+    <rect x="158" y="193" width="84" height="12" rx="6" fill="#0D2414"/>
+    <g id="eyes">
+      <ellipse cx="158" cy="272" rx="27" ry="31" fill="#fff"/><ellipse cx="242" cy="272" rx="27" ry="31" fill="#fff"/>
+      <g id="pupils"><circle cx="162" cy="276" r="14" fill="#0D2414"/><circle cx="246" cy="276" r="14" fill="#0D2414"/>
+        <circle cx="167" cy="270" r="5" fill="#fff"/><circle cx="251" cy="270" r="5" fill="#fff"/></g>
+    </g>
+    <ellipse cx="124" cy="318" rx="17" ry="10" fill="#F28C95" opacity=".55"/><ellipse cx="276" cy="318" rx="17" ry="10" fill="#F28C95" opacity=".55"/>
+    <path id="mouth" d="" fill="#5B1A1A"/>
+  </g>
+  <g id="coin"><circle cx="200" cy="112" r="44" fill="url(#gc)"/><circle cx="200" cy="112" r="33" fill="none" stroke="#FBE9B3" stroke-width="4" opacity=".8"/>
+    <text x="200" y="128" text-anchor="middle" font-size="44" font-weight="900" fill="#8A6A1F" font-family="Segoe UI">$</text></g>
+  <g id="armR"><path d="M314 300 Q 352 330 360 372" stroke="#1E4D2B" stroke-width="26" fill="none" stroke-linecap="round"/><circle cx="360" cy="374" r="20" fill="#25603A"/></g>
+</svg>
+
+<div id="bubble"><div id="caption"></div></div>
+<div id="bigcap" class="abs"></div>
+<div id="soma"></div>
+<div id="progress" class="abs"><div></div></div>
+
+<script src="timeline.js"></script>
+<script src="soma.js"></script>
+<script>document.getElementById('soma').innerHTML = somaSVG('somaSvg');</script>
+<script>
+const TL = window.TIMELINE;
+const K = 560 / 390;
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const back = (x) => { x = clamp(x); const c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const lerp = (a, b, x) => a + (b - a) * x;
+
+// Coordenadas en píxeles CSS de la pantalla capturada (390 de ancho).
+const RX = {
+  activa: [217, 636, 113, 18], olvido: [207, 437, 151, 16], registrate: [206, 664, 105, 18], loginFields: [32, 336, 326, 183],
+  cedIn: [24, 516, 342, 62], cedBtn: [24, 602, 342, 60], codeIn: [24, 551, 342, 66], codeBtn: [24, 641, 342, 60], resend: [208, 725, 158, 20],
+  pwIn: [24, 399, 342, 184], checks: [24, 600, 342, 78], pwBtn: [24, 695, 342, 60], doneBtn: [24, 577, 342, 60],
+  names: [32, 270, 326, 180], date: [32, 462, 326, 72], ced: [32, 550, 326, 82], pw: [32, 648, 326, 256], phone: [32, 915, 326, 80], create: [32, 1016, 326, 56],
+  verify: [32, 735, 326, 60], verified: [32, 380, 326, 300], next: [40, 540, 310, 180],
+  code: [23, 260, 58, 20], bubbleA: [12, 148, 315, 303], sent: [63, 148, 315, 76], reply: [12, 234, 315, 220],
+};
+const H = { 'reg0': 1148, 'reg1': 1148 };
+
+// Qué se ve en cada escena: f = fracción de la escena.
+const S = {
+  intro: { mode: 'big' }, intro2: { mode: 'big' }, paths: { mode: 'paths' }, tips: { mode: 'tips' }, outro: { mode: 'big', outro: true },
+  a_login: { ch: 'Ya soy socio', step: ['Paso 1', 'Abre la página'], sc: [[0, 'login']], hl: [[.52, 1, 'activa']] },
+  a_cedula: { ch: 'Ya soy socio', step: ['Paso 2', 'Escribe tu cédula'], sc: [[0, 'act1'], [.22, 'act1b']], hl: [[.05, .5, 'cedIn'], [.55, 1, 'cedBtn']] },
+  a_chat: { ch: 'Ya soy socio', step: ['Paso 3', 'Revisa tu WhatsApp'], sc: [[0, 'act2'], [.18, 'chatA']], hl: [[.5, 1, 'code']] },
+  a_code: { ch: 'Ya soy socio', step: ['Paso 4', 'Escribe el código'], sc: [[0, 'act2'], [.12, 'act2b']], hl: [[.04, .3, 'codeIn'], [.3, .5, 'codeBtn'], [.66, 1, 'resend']] },
+  a_safe: { ch: 'Ya soy socio', step: ['Importante', 'Tu código es secreto'], sc: [[0, 'chatA']], hl: [[.05, 1, 'code']], badge: 'safe' },
+  a_pass: { ch: 'Ya soy socio', step: ['Paso 5', 'Crea tu contraseña'], sc: [[0, 'act3'], [.28, 'act3a'], [.46, 'act3b']], hl: [[.05, .42, 'pwIn'], [.5, .8, 'checks'], [.82, 1, 'pwBtn']] },
+  a_done: { ch: 'Ya soy socio', step: ['Paso 6', '¡Entra a SOMA!'], sc: [[0, 'act4'], [.55, 'login2']], hl: [[.18, .52, 'doneBtn'], [.62, 1, 'loginFields']] },
+  a_forgot: { ch: 'Ya soy socio', step: ['Tip', '¿Olvidaste tu contraseña?'], sc: [[0, 'login']], hl: [[.3, 1, 'olvido']] },
+  b_start: { ch: 'Soy nuevo', step: ['Paso 1', 'Abre el registro'], sc: [[0, 'login']], hl: [[.5, 1, 'registrate']] },
+  b_form: { ch: 'Soy nuevo', step: ['Paso 2', 'Tus datos'], sc: [[0, 'reg0'], [.14, 'reg1']], hl: [[.08, .48, 'names'], [.5, .72, 'date'], [.72, 1, 'ced']] },
+  b_pass: { ch: 'Soy nuevo', step: ['Paso 3', 'Contraseña y celular'], sc: [[0, 'reg1']], scroll: [0, .14, 0, 304], hl: [[.14, .45, 'pw'], [.45, .78, 'phone'], [.8, 1, 'create']] },
+  b_verify: { ch: 'Soy nuevo', step: ['Paso 4', 'Verifica tu WhatsApp'], sc: [[0, 'reg2'], [.52, 'chatB1']], hl: [[.12, .48, 'verify'], [.62, 1, 'sent']] },
+  b_same: { ch: 'Soy nuevo', step: ['Importante', 'Desde tu número'], sc: [[0, 'chatB1']], hl: [[.05, 1, 'sent']], badge: 'same' },
+  b_done: { ch: 'Soy nuevo', step: ['Paso 5', '¡Verificado!'], sc: [[0, 'chatB2'], [.32, 'reg3']], hl: [[.06, .3, 'reply'], [.4, .68, 'verified'], [.7, 1, 'next']] },
+};
+// Pantalla vigente y la anterior (para fundir) en el instante t.
+const screenEvents = []; const hlEvents = [];
+for (const sc of TL.scenes) {
+  const d = S[sc.id]; if (!d.sc) continue;
+  for (const [f, key] of d.sc) screenEvents.push({ t: sc.start + f * sc.dur, key, scene: sc.id });
+  for (const [a, b, key] of d.hl || []) hlEvents.push({ a: sc.start + a * sc.dur, b: sc.start + b * sc.dur, key, scene: sc.id });
+}
+const sceneAt = (t) => { let i = 0; while (i < TL.scenes.length - 1 && TL.scenes[i + 1].start <= t) i++; return i; };
+const quote = (s) => s.replace(/«([^»]+)»/g, '<span class="q">«$1»</span>');
+
+function scrollFor(sceneId, f) { const d = S[sceneId]; if (!d || !d.scroll) return 0; const [a, b, s0, s1] = d.scroll; return lerp(s0, s1, ease((f - a) / (b - a))); }
+
+function setLayer(el, key, scroll, op) {
+  const img = el.firstChild;
+  if (img.dataset.key !== key) { img.src = 'shots/' + key + '.png'; img.dataset.key = key; }
+  img.style.transform = `translateY(${-scroll * K}px)`; el.style.opacity = op;
+}
+
+window.render = function (t) {
+  const i = sceneAt(t), sc = TL.scenes[i], d = S[sc.id], lt = t - sc.start, f = lt / sc.dur;
+  const prev = TL.scenes[i - 1], pd = prev ? S[prev.id] : null;
+  const phoneMode = !!d.sc, prevPhone = !!(pd && pd.sc);
+  const enter = ease(lt / .6);
+  // Fondo vivo
+  $('b1').style.transform = `translate(${Math.sin(t / 3) * 40}px, ${Math.cos(t / 4) * 30}px)`;
+  $('b2').style.transform = `translate(${Math.cos(t / 3.5) * 50}px, ${Math.sin(t / 2.8) * 40}px)`;
+  $('b3').style.transform = `translate(${Math.sin(t / 2.5) * 30}px, ${Math.cos(t / 3.3) * 40}px)`;
+  $('progress').firstChild.style.width = (t / TL.total * 100) + '%';
+
+  // Teléfono
+  const phoneVis = phoneMode ? (prevPhone ? 1 : enter) : (prevPhone ? 1 - ease(lt / .4) : 0);
+  $('phone').style.opacity = phoneVis;
+  $('phone').style.transform = `translateY(${(1 - phoneVis) * 120}px) scale(${.94 + .06 * phoneVis})`;
+  if (phoneMode || prevPhone) {
+    let k = -1; for (let j = 0; j < screenEvents.length; j++) if (screenEvents[j].t <= t) k = j;
+    const cur = screenEvents[Math.max(k, 0)], old = screenEvents[Math.max(k - 1, 0)];
+    const fade = k > 0 ? ease((t - cur.t) / .45) : 1;
+    const scDur = (s) => TL.scenes.find((x) => x.id === s);
+    const curScene = scDur(cur.scene), oldScene = scDur(old.scene);
+    setLayer($('L0'), old.key, scrollFor(old.scene, (t - oldScene.start) / oldScene.dur) || (H[old.key] && old.key === cur.key ? 0 : 0), 1);
+    setLayer($('L1'), cur.key, scrollFor(cur.scene, (t - curScene.start) / curScene.dur), fade);
+    // Resaltado
+    const h = hlEvents.find((e) => t >= e.a && t < e.b);
+    if (h && phoneMode) {
+      const [x, y, w, hh] = RX[h.key]; const s = scrollFor(h.scene, (t - curScene.start) / curScene.dur); const pad = 10;
+      const a = ease((t - h.a) / .35) * (1 - ease((t - (h.b - .25)) / .25));
+      const pulse = 1 + Math.sin((t - h.a) * 6) * .015;
+      Object.assign($('hl').style, { left: (x * K - pad) + 'px', top: ((y - s) * K - pad) + 'px', width: (w * K + 2 * pad) + 'px', height: (hh * K + 2 * pad) + 'px', opacity: a, transform: `scale(${pulse})` });
+      const tp = clamp((t - h.a - .3) / .7);
+      Object.assign($('tap').style, { left: ((x + w / 2) * K - 35) + 'px', top: ((y - s + hh / 2) * K - 35) + 'px', opacity: tp > 0 && tp < 1 ? (1 - tp) * .9 : 0, transform: `scale(${.6 + tp * 1.6})` });
+    } else { $('hl').style.opacity = 0; $('tap').style.opacity = 0; }
+  }
+
+  // Encabezado de paso
+  const head = phoneMode ? enter : 0;
+  $('chapter').textContent = d.ch || ''; $('chapter').style.opacity = d.ch ? 1 : 0;
+  $('step').innerHTML = d.step ? `<span class="num">${d.step[0]} ·</span> ${d.step[1]}` : '';
+  $('step').style.opacity = phoneMode ? ease(lt / .5) : 0;
+  $('step').style.transform = `translateY(${(1 - ease(lt / .5)) * 20}px)`;
+
+  // Pantallas completas
+  const titleOn = sc.id === 'intro' || sc.id === 'intro2';
+  $('title').style.opacity = titleOn ? (sc.id === 'intro' ? ease((lt - .3) / .8) : 1) : 0;
+  $('title').style.transform = `translateY(${titleOn ? 0 : -30}px)`;
+  $('url').style.opacity = d.outro ? ease((lt - .5) / .6) : 0;
+  $('logo').style.opacity = 1;
+  const show = (id, on, delay = 0) => { const a = on ? back((lt - delay) / .6) : 0; $(id).style.opacity = clamp(a); $(id).style.transform = `translateY(${(1 - a) * 60}px)`; };
+  show('cardA', d.mode === 'paths', 2.0); show('cardB', d.mode === 'paths', 5.2);
+  show('tip1', d.mode === 'tips', 1.8); show('tip2', d.mode === 'tips', 4.0); show('tip3', d.mode === 'tips', 6.0);
+  show('safe', d.badge === 'safe', .8); show('same', d.badge === 'same', .6);
+
+  // SOMI: grande al centro o pequeña abajo a la izquierda
+  const big = !phoneMode && d.mode !== 'paths' && d.mode !== 'tips';
+  const pose = (b) => b ? { x: 340, y: 760, s: 1.05 } : (d.mode === 'paths' || d.mode === 'tips') ? { x: 680, y: 1250, s: .78 } : { x: -30, y: 1395, s: .74 };
+  const prevBig = pd ? (!pd.sc && pd.mode !== 'paths' && pd.mode !== 'tips') : true;
+  const prevPose = pd ? ((!pd.sc && (pd.mode === 'paths' || pd.mode === 'tips')) ? { x: 680, y: 1250, s: .78 } : pose(prevBig)) : pose(big);
+  const now = pose(big), m = ease(lt / .7);
+  let px = lerp(prevPose.x, now.x, m), py = lerp(prevPose.y, now.y, m), ps = lerp(prevPose.s, now.s, m);
+  if (i === 0) { const inA = back(lt / .9); py = lerp(1300, now.y, inA); ps = now.s * clamp(.3 + inA * .7, 0, 1.2); }
+  const amp = TL.mouth[Math.min(TL.mouth.length - 1, Math.round(t * TL.fps))] || 0;
+  const hop = Math.abs(Math.sin(t * 2.2)) * 10;
+  $('somi').style.transform = `translate(${px}px, ${py - hop}px) scale(${ps}) scaleY(${1 + amp * .025})`;
+  $('coin').setAttribute('transform', `translate(0 ${Math.sin(t * 3) * 8 - amp * 6}) rotate(${Math.sin(t * 1.7) * 8} 200 112)`);
+  const blink = (t % 3.7) < .14 ? .1 : 1;
+  $('eyes').setAttribute('transform', `translate(0 ${272 * (1 - blink)}) scale(1 ${blink})`);
+  const look = phoneMode ? 6 : 0;
+  $('pupils').setAttribute('transform', `translate(${look} ${phoneMode ? -6 : 0})`);
+  const o = amp > .06 ? amp : 0;
+  $('mouth').setAttribute('d', `M172 312 Q 200 ${322 - o * 4} 228 312 Q 200 ${326 + o * 30} 172 312 Z`);
+  // Brazo derecho: saluda en la intro y el cierre, señala cuando hay un resaltado
+  const pointing = phoneMode && hlEvents.some((e) => t >= e.a && t < e.b);
+  let arm = Math.sin(t * 1.5) * 4;
+  if (big && (sc.id === 'intro' || d.outro)) arm = -110 + Math.sin(t * 9) * 22;
+  else if (pointing) arm = -75 + Math.sin(t * 2) * 4;
+  else if (d.mode === 'paths' || d.mode === 'tips') arm = -40 + Math.sin(t * 3) * 6;
+  $('armR').setAttribute('transform', `rotate(${arm} 314 300)`);
+  $('armL').setAttribute('transform', `rotate(${Math.sin(t * 1.3 + 1) * 5} 86 300)`);
+  // SOMA (mascota oficial 2D): reemplaza al dibujo anterior. Poses suaves y sin estado, calculadas solo con t.
+  $('somi').style.display = 'none';
+  const win = (a, b, r = .35) => clamp((t - a) / r) * clamp((b - t) / r);
+  const S0 = TL.scenes[0], SO = TL.scenes.find((x) => x.id === 'outro'), ST = TL.scenes.find((x) => x.id === 'tips'), SP = TL.scenes.find((x) => x.id === 'paths');
+  const waveW = Math.max(win(S0.start + .3, S0.start + S0.dur), win(SO.start + .2, SO.start + SO.dur + 2));
+  const pointW = Math.max(0, ...hlEvents.filter((e) => S[e.scene].sc).map((e) => win(e.a, e.b, .3)));
+  const thumbW = Math.max(win(ST.start + .4, ST.start + ST.dur), win(SP.start + 1.6, SP.start + SP.dur - .2));
+  const P = SOMA_POSES, mixArm = (a, b, w) => ({ x: lerp(a.x, b.x, w), y: lerp(a.y, b.y, w), rot: lerp(a.rot, b.rot, w), bend: lerp(a.bend, b.bend, w), glove: w > .5 ? b.glove : a.glove, flip: b.flip });
+  const idleB = { ...P.idle.armB, y: P.idle.armB.y + Math.sin(t * 1.5) * 4 }, idleF = { ...P.idle.armF, y: P.idle.armF.y + Math.sin(t * 1.5 + 1) * 4 };
+  let armB = pointW > waveW ? mixArm(idleB, { ...P.point.armB, rot: P.point.armB.rot + Math.sin(t * 2.4) * 4 }, ease(pointW))
+    : mixArm(idleB, { ...P.wave.armB, rot: P.wave.armB.rot + Math.sin(t * 9) * 18, x: P.wave.armB.x + Math.sin(t * 9) * 6 }, ease(waveW));
+  const armF = mixArm(idleF, { ...P.thumb.armF, y: P.thumb.armF.y + Math.sin(t * 3) * 3 }, ease(thumbW));
+  poseSoma($('somaSvg'), { mouth: .2 + amp * .85, blink, lookX: phoneMode ? 7 : 0, lookY: phoneMode ? -4 : 0, brow: amp * 6,
+    coinY: Math.sin(t * 3) * 4, coinRot: Math.sin(t * 1.7) * 6, armF, armB });
+  const kS = lerp(prevBig ? 1.5 : 1.12, big ? 1.5 : 1.12, i === 0 ? 1 : m);
+  $('soma').style.transform = `translate(${px - 32}px, ${py + 10 - hop}px) scale(${ps * kS}) scaleY(${1 + amp * .02})`;
+
+  // Subtítulos
+  // La frase anterior sigue visible hasta que empieza la siguiente (nunca queda la burbuja vacía).
+  const started = sc.subs.filter((s) => lt >= s.start - .05);
+  const sub = started.length ? started[started.length - 1] : (prev ? prev.subs[prev.subs.length - 1] : null);
+  const text = sub ? quote(sub.text) : '';
+  const inBubble = phoneMode || d.mode === 'paths' || d.mode === 'tips';
+  $('bubble').style.opacity = inBubble ? (prevPhone || pd && (pd.mode === 'paths' || pd.mode === 'tips') ? 1 : enter) : 0;
+  $('bubble').style.left = (phoneMode ? 330 : 70) + 'px';
+  $('bubble').style.width = (phoneMode ? 710 : 600) + 'px';
+  $('bubble').style.top = (phoneMode ? 1580 : 1300) + 'px';
+  if ($('caption').dataset.t !== text) { $('caption').innerHTML = text; $('caption').dataset.t = text; }
+  $('bigcap').style.opacity = inBubble ? 0 : 1;
+  if ($('bigcap').dataset.t !== text) { $('bigcap').innerHTML = text; $('bigcap').dataset.t = text; }
+  $('bigcap').style.top = d.outro ? '1500px' : '1560px';
+};
+window.preload = async function () {
+  const keys = ['login', 'login2', 'act1', 'act1b', 'act2', 'act2b', 'act3', 'act3a', 'act3b', 'act4', 'reg0', 'reg1', 'reg2', 'reg3', 'chatA', 'chatB1', 'chatB2'];
+  await Promise.all(keys.map((k) => { const im = new Image(); im.src = 'shots/' + k + '.png'; return im.decode(); }));
+  await document.fonts.ready; return keys.length;
+};
+</script>
+</body></html>
