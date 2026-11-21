@@ -9,7 +9,9 @@
 //   - quita los nodos que leían y escribían la base directamente;
 //   - añade "Verificar en Backend", clonado del nodo ya autenticado que envía textos al backend
 //     (conserva su cabecera x-webhook-secret sin copiar el secreto aquí);
-//   - conecta: Extraer Cedula → Verificar en Backend → Espera Humana → Enviar WhatsApp Final.
+//   - conecta: Extraer Cedula → Verificar en Backend → Espera Humana → Enviar WhatsApp Final;
+//   - arma el cuerpo de "Enviar WhatsApp Final" con JSON.stringify, porque los textos del backend
+//     llevan saltos de línea y comillas que, pegados tal cual dentro del JSON, lo romperían.
 //
 // Uso (ver docs/activacion-de-cuentas.md):
 //   node scripts/n8n-whatsapp-verification.cjs <backup.json> <parcheado.json>
@@ -44,7 +46,9 @@ function patchWorkflow(workflow) {
   const extract = result.nodes.find((node) => node.name === 'Extraer Cedula');
   const base = result.nodes.find((node) => node.name === 'Enviar Texto a Backend');
   const wait = result.nodes.find((node) => node.name === 'Espera Humana');
-  if (!extract || !base || !wait) throw new Error('Faltan nodos esperados (Extraer Cedula, Enviar Texto a Backend o Espera Humana)');
+  const send = result.nodes.find((node) => node.name === 'Enviar WhatsApp Final');
+  if (!extract || !base || !wait || !send)
+    throw new Error('Faltan nodos esperados (Extraer Cedula, Enviar Texto a Backend, Espera Humana o Enviar WhatsApp Final)');
 
   extract.parameters.jsCode = EXTRACT_CODE;
 
@@ -64,6 +68,9 @@ function patchWorkflow(workflow) {
   verify.waitBetweenTries = 2000;
   verify.parameters.options = { ...verify.parameters.options, timeout: 25000 };
   result.nodes.push(verify);
+
+  send.parameters.specifyBody = 'json';
+  send.parameters.jsonBody = "={{ JSON.stringify({ number: $('Extraer Cedula').item.json.sender, text: $json.text }) }}";
 
   for (const name of REMOVED) delete result.connections[name];
   result.connections['Extraer Cedula'] = { main: [[{ node: 'Verificar en Backend', type: 'main', index: 0 }]] };
