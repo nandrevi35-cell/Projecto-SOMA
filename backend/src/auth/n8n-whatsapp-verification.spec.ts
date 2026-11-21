@@ -51,6 +51,12 @@ describe('parche de n8n para la verificación del número', () => {
         expect(patched.connections['Verificar en Backend'].main[0][0].node).toBe('Espera Humana');
     });
 
+    it('responde con un cuerpo JSON escapado aunque el texto tenga saltos de línea', () => {
+        expect(node('Enviar WhatsApp Final')!.parameters.jsonBody).toBe(
+            "={{ JSON.stringify({ number: $('Extraer Cedula').item.json.sender, text: $json.text }) }}",
+        );
+    });
+
     it('aplicarlo dos veces da el mismo resultado', () => {
         expect(patchWorkflow(patched).nodes.filter((n) => n.name === 'Verificar en Backend')).toHaveLength(1);
     });
