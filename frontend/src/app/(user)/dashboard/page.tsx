@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck, ExternalLink, Calendar, Users } from 'lucide-react';
 import { useTime } from '@/context/TimeContext';
+import { InstallBanner } from '@/components/pwa/InstallApp';
 
 const ICON_MAP: any = {
     PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck
@@ -69,6 +70,9 @@ export default function UserDashboard() {
                     <span>{new Date().toLocaleDateString('es-ES', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
                 </div>
             </header>
+
+            {/* Si el navegador ofrece instalar SOMA como app (PWA), un aviso corto que se puede cerrar. */}
+            <InstallBanner />
 
             {/* El acceso al estado de los grupos también debe ser visible en móvil. */}
             {hasPersonal && (

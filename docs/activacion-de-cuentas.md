@@ -20,23 +20,17 @@ creó su contraseña. Si es NULL la cuenta está **pendiente de activar**: el lo
 la rellena y cierra las sesiones abiertas. La administración no es una fila de `users` y no se
 ve afectada.
 
-## Exigir la activación a todos los socios (una sola vez)
+## Paso al nuevo sistema: ya se hizo, no se repite
 
-Deja inutilizables las contraseñas de los socios y los obliga a crear una nueva con un código
-por WhatsApp. Requiere la migración aplicada y el código desplegado.
+Al pasar al nuevo sistema de acceso se anularon, una sola vez, las contraseñas de los socios que
+ya existían, para que cada uno creara la suya con un código por WhatsApp. **Eso ya se hizo y no
+se vuelve a hacer**: no hay que anular contraseñas en masa nunca más. Si se repitiera, también
+anularía la contraseña de quienes se registraron después con el formulario, y les obligaría a
+crearla dos veces.
 
-```sql
--- Respaldo antes: pg_dump de SOMAdb (ver respaldo-y-restauracion.md)
-BEGIN;
-UPDATE users SET password = '!activacion-pendiente', password_set_at = NULL,
-                 recovery_token = NULL, recovery_expires_at = NULL;
-DELETE FROM auth_active_sessions WHERE subject <> 'admin';
-COMMIT;
-```
-
-`'!activacion-pendiente'` no es un hash bcrypt válido, así que ninguna contraseña coincide.
-Un socio sin teléfono registrado no podría recibir el código: revisar antes con
-`SELECT count(*) FROM users WHERE telefono IS NULL OR telefono = ''`.
+Quien se registra crea su contraseña en el formulario y su cuenta queda activada desde ese
+momento (`password_set_at` se rellena al registrarse): no pasa por `/activar`. `/activar`
+queda para el socio que olvidó su contraseña.
 
 ## Cambiar el workflow de n8n a la verificación en el backend
 
