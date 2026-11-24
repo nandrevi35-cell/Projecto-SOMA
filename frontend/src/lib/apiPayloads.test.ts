@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiErrorMessage, registrationPayload, userUpdatePayload } from './apiPayloads';
+import { apiErrorMessage, loanRequestApprovalPayload, loanRequestPayload, loanRequestRejectionPayload, registrationPayload, userUpdatePayload } from './apiPayloads';
 
 describe('cuerpos para DTOs estrictos', () => {
     it('el registro envía solo los campos de RegisterDto (sin "celular")', () => {
@@ -20,5 +20,24 @@ describe('cuerpos para DTOs estrictos', () => {
         expect(apiErrorMessage({ message: ['a', 'b'] }, 'x')).toBe('a. b');
         expect(apiErrorMessage({ message: 'Cédula duplicada' }, 'x')).toBe('Cédula duplicada');
         expect(apiErrorMessage(null, 'Error')).toBe('Error');
+    });
+});
+
+describe('solicitudes de préstamo', () => {
+    it('la solicitud del socio solo lleva los campos del DTO (nunca userId)', () => {
+        const body = loanRequestPayload({ groupId: 'g1', amount: '150.50', termMonths: '3', reason: '  ', ...({ userId: 'u1' } as object) });
+        expect(body).toEqual({ groupId: 'g1', amount: 150.5, termMonths: 3 });
+        expect(loanRequestPayload({ groupId: 'g1', amount: 10, termMonths: 1, reason: ' Techo ' })).toEqual({ groupId: 'g1', amount: 10, termMonths: 1, reason: 'Techo' });
+    });
+
+    it('aprobar sin cambios manda un cuerpo vacío; con cambios, solo lo que cambió', () => {
+        const request = { amount: 300, term_months: 3 };
+        expect(loanRequestApprovalPayload(request, { amount: '300', termMonths: '3', note: '' })).toEqual({});
+        expect(loanRequestApprovalPayload(request, { amount: 200, termMonths: 3, note: ' Disponible ' })).toEqual({ amount: 200, note: 'Disponible' });
+        expect(loanRequestApprovalPayload(request, { amount: 300, termMonths: 2 })).toEqual({ termMonths: 2 });
+    });
+
+    it('rechazar manda el motivo sin espacios sobrantes', () => {
+        expect(loanRequestRejectionPayload({ reason: '  Sin fondos ' })).toEqual({ reason: 'Sin fondos' });
     });
 });

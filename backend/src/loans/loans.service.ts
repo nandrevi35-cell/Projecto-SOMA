@@ -9,6 +9,27 @@ import { NotificationQueueService } from '../notifications/notification-queue.se
 import { groupDueDate } from '../groups/group-config';
 import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builder';
 
+export interface CreateLoanInput {
+    groupId: string;
+    userId: string;
+    amount: number;
+    interestRate: number;
+    termMonths: number;
+    notes?: string;
+    simulatedDate?: string;
+}
+
+// Períodos 'YYYY-MM' de las cuotas: empiezan el mes siguiente a la fecha del préstamo
+// (calendario de Ecuador). Única fuente para crear el préstamo y para calcular de antemano
+// qué meses ocuparía una solicitud.
+export function loanPeriods(baseDate: Date, termMonths: number): string[] {
+    const base = ecuadorYMD(baseDate);
+    return Array.from({ length: termMonths }, (_, k) => {
+        const targetMonth = base.m + k + 1;
+        return `${base.y + Math.floor(targetMonth / 12)}-${String((targetMonth % 12) + 1).padStart(2, '0')}`;
+    });
+}
+
 @Injectable()
 export class LoansService {
     private readonly logger = new Logger(LoansService.name);
@@ -62,102 +83,11 @@ export class LoansService {
         );
     }
 
-    async createLoan(dto: { groupId: string, userId: string, amount: number, interestRate: number, termMonths: number, notes?: string, simulatedDate?: string }) {
+    async createLoan(dto: CreateLoanInput) {
         const client = await this.db.getPool().connect();
         try {
             await client.query('BEGIN');
-
-            const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
-            if (!groupRes.rows.length) throw new NotFoundException('Grupo no encontrado');
-            const config = groupRes.rows[0].modules_config?.loans;
-            if (!config?.enabled) throw new BadRequestException('Los préstamos no están habilitados en este grupo');
-            const membership = await client.query('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2 FOR SHARE', [dto.groupId, dto.userId]);
-            if (!membership.rows.length || ['suspended', 'settled'].includes(membership.rows[0].status)) {
-                throw new BadRequestException('El préstamo requiere un socio activo del grupo');
-            }
-            if (Number(config.maxAmount) > 0 && dto.amount > Number(config.maxAmount)) {
-                throw new BadRequestException(`El máximo por préstamo es $${Number(config.maxAmount).toFixed(2)}`);
-            }
-            const configuredRate = Number(config.interestRate || 0);
-            if (!Number.isFinite(configuredRate) || configuredRate < 0 || dto.interestRate !== configuredRate) {
-                throw new BadRequestException('La tasa debe coincidir con la configuración actual del grupo');
-            }
-            const paymentDay = Number(config.paymentDayOfMonth || 15);
-            if (!Number.isInteger(paymentDay) || paymentDay < 1 || paymentDay > 31) {
-                throw new BadRequestException('Día de pago inválido');
-            }
-
-            // Use simulated date if provided, otherwise fall back to NOW()
-            const baseDate = dto.simulatedDate ? new Date(dto.simulatedDate) : new Date();
-
-            // 1. Create Loan (Active by default) — use simulated date for created_at
-            const loanQuery = `
-                INSERT INTO loans (group_id, user_id, amount, original_amount, interest_rate, term_months, status, notes, created_at)
-                VALUES ($1, $2, $3, $3, $4, $5, 'active', $6, $7)
-                RETURNING id, created_at
-            `;
-            const loanRes = await client.query(loanQuery, [dto.groupId, dto.userId, dto.amount, dto.interestRate, dto.termMonths || 1, dto.notes || '', baseDate]);
-            const loanId = loanRes.rows[0].id;
-
-            // 2. Generate Installment Charges (Cuotas)
-            // Logic: Payments start next month from the simulated date
-            // Capital e interés como cargos independientes (type='loan_capital'/
-            // 'loan_interest') -- ver plan "Valores Independientes". Antes era un solo
-            // cargo 'loan_payment' con capital+interés combinados; los préstamos ya
-            // existentes conservan ese formato (los reportes siguen soportando ambos).
-            // Fórmula única: ver loan-math.ts computeLoanSplit
-            const { interestPerMonth } = computeLoanSplit({
-                amount: dto.amount, interest_rate: dto.interestRate, term_months: dto.termMonths,
-            });
-            // En centavos: el capital se reparte para que las cuotas SUMEN EXACTO el monto prestado
-            // (100 / 3 -> 33.33 + 33.33 + 33.34). Antes cada cuota era capitalPerMonth.toFixed(2)
-            // y 7 préstamos quedaron con capital de 99.99, 200.01, etc. (auditoría 2026-10-24).
-            const capitalCents = splitCents(toCents(dto.amount), dto.termMonths);
-            const interestCents = toCents(interestPerMonth);
-
-            const periodFor = (i: number) => {
-                const base = ecuadorYMD(baseDate);
-                const targetMonth = base.m + i;
-                return `${base.y + Math.floor(targetMonth / 12)}-${String((targetMonth % 12) + 1).padStart(2, '0')}`;
-            };
-            const periods = Array.from({ length: dto.termMonths }, (_, k) => periodFor(k + 1));
-            await this.assertLoanWithinCycle(client, dto.groupId, periods);
-            await this.assertNoOverlappingLoanInstallments(client, dto.groupId, dto.userId, periods, String(loanId));
-
-            for (let i = 1; i <= dto.termMonths; i++) {
-                const base = ecuadorYMD(baseDate);
-                const targetMonth = base.m + i;
-                const year = base.y + Math.floor(targetMonth / 12);
-                const month0 = targetMonth % 12;
-                const month = String(month0 + 1).padStart(2, '0');
-                const period = `${year}-${month}`;
-
-                // Vencimiento al final del día en Ecuador, ajustado al calendario del mes.
-                const dueDate = groupDueDate(year, month0, paymentDay);
-
-                // Mismo formato de notes que antes ("Préstamo <id>") -- varias queries y
-                // el frontend identifican a qué préstamo pertenece un cargo parseando este
-                // texto (c.notes LIKE '%'||loan.id||'%').
-                const chargeQuery = `
-                    INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id)
-                    VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8)
-                    ON CONFLICT (group_id, user_id, period, type)
-                    DO UPDATE SET amount = charges.amount + EXCLUDED.amount,
-                                  notes = charges.notes || ' | ' || EXCLUDED.notes,
-                                  loan_id = EXCLUDED.loan_id,
-                                  updated_at = NOW()
-                `;
-
-                await client.query(chargeQuery, [
-                    dto.groupId, dto.userId, 'loan_capital', fromCents(capitalCents[i - 1]).toFixed(2), dueDate, period,
-                    `Capital ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
-                ]);
-                await client.query(chargeQuery, [
-                    dto.groupId, dto.userId, 'loan_interest', fromCents(interestCents).toFixed(2), dueDate, period,
-                    `Interés ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
-                ]);
-            }
-
+            const loanId = await this.createLoanWithClient(client, dto);
             await client.query('COMMIT');
 
             // Aviso automático del plan de pago al prestatario (monto, interés, cuota,
@@ -176,6 +106,100 @@ export class LoansService {
         } finally {
             client.release();
         }
+    }
+
+    // Crea el préstamo y todas sus cuotas dentro de la transacción del llamador (que hace
+    // BEGIN/COMMIT y, después del COMMIT, notifyLoanPlan). Lo usan createLoan y la
+    // aprobación de una solicitud (LoanRequestsService.approve), para que ambos caminos
+    // validen exactamente lo mismo.
+    async createLoanWithClient(client: PoolClient, dto: CreateLoanInput): Promise<string> {
+        const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
+        if (!groupRes.rows.length) throw new NotFoundException('Grupo no encontrado');
+        const config = groupRes.rows[0].modules_config?.loans;
+        if (!config?.enabled) throw new BadRequestException('Los préstamos no están habilitados en este grupo');
+        const membership = await client.query('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2 FOR SHARE', [dto.groupId, dto.userId]);
+        if (!membership.rows.length || ['suspended', 'settled'].includes(membership.rows[0].status)) {
+            throw new BadRequestException('El préstamo requiere un socio activo del grupo');
+        }
+        if (Number(config.maxAmount) > 0 && dto.amount > Number(config.maxAmount)) {
+            throw new BadRequestException(`El máximo por préstamo es $${Number(config.maxAmount).toFixed(2)}`);
+        }
+        const configuredRate = Number(config.interestRate || 0);
+        if (!Number.isFinite(configuredRate) || configuredRate < 0 || dto.interestRate !== configuredRate) {
+            throw new BadRequestException('La tasa debe coincidir con la configuración actual del grupo');
+        }
+        const paymentDay = Number(config.paymentDayOfMonth || 15);
+        if (!Number.isInteger(paymentDay) || paymentDay < 1 || paymentDay > 31) {
+            throw new BadRequestException('Día de pago inválido');
+        }
+
+        // Use simulated date if provided, otherwise fall back to NOW()
+        const baseDate = dto.simulatedDate ? new Date(dto.simulatedDate) : new Date();
+
+        // 1. Create Loan (Active by default) — use simulated date for created_at
+        const loanQuery = `
+            INSERT INTO loans (group_id, user_id, amount, original_amount, interest_rate, term_months, status, notes, created_at)
+            VALUES ($1, $2, $3, $3, $4, $5, 'active', $6, $7)
+            RETURNING id, created_at
+        `;
+        const loanRes = await client.query(loanQuery, [dto.groupId, dto.userId, dto.amount, dto.interestRate, dto.termMonths || 1, dto.notes || '', baseDate]);
+        const loanId = loanRes.rows[0].id;
+
+        // 2. Generate Installment Charges (Cuotas)
+        // Logic: Payments start next month from the simulated date
+        // Capital e interés como cargos independientes (type='loan_capital'/
+        // 'loan_interest') -- ver plan "Valores Independientes". Antes era un solo
+        // cargo 'loan_payment' con capital+interés combinados; los préstamos ya
+        // existentes conservan ese formato (los reportes siguen soportando ambos).
+        // Fórmula única: ver loan-math.ts computeLoanSplit
+        const { interestPerMonth } = computeLoanSplit({
+            amount: dto.amount, interest_rate: dto.interestRate, term_months: dto.termMonths,
+        });
+        // En centavos: el capital se reparte para que las cuotas SUMEN EXACTO el monto prestado
+        // (100 / 3 -> 33.33 + 33.33 + 33.34). Antes cada cuota era capitalPerMonth.toFixed(2)
+        // y 7 préstamos quedaron con capital de 99.99, 200.01, etc. (auditoría 2026-10-24).
+        const capitalCents = splitCents(toCents(dto.amount), dto.termMonths);
+        const interestCents = toCents(interestPerMonth);
+
+        const periods = loanPeriods(baseDate, dto.termMonths);
+        await this.assertLoanWithinCycle(client, dto.groupId, periods);
+        await this.assertNoOverlappingLoanInstallments(client, dto.groupId, dto.userId, periods, String(loanId));
+
+        for (let i = 1; i <= dto.termMonths; i++) {
+            const base = ecuadorYMD(baseDate);
+            const targetMonth = base.m + i;
+            const year = base.y + Math.floor(targetMonth / 12);
+            const month0 = targetMonth % 12;
+            const month = String(month0 + 1).padStart(2, '0');
+            const period = `${year}-${month}`;
+
+            // Vencimiento al final del día en Ecuador, ajustado al calendario del mes.
+            const dueDate = groupDueDate(year, month0, paymentDay);
+
+            // Mismo formato de notes que antes ("Préstamo <id>") -- varias queries y
+            // el frontend identifican a qué préstamo pertenece un cargo parseando este
+            // texto (c.notes LIKE '%'||loan.id||'%').
+            const chargeQuery = `
+                INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, loan_id)
+                VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8)
+                ON CONFLICT (group_id, user_id, period, type)
+                DO UPDATE SET amount = charges.amount + EXCLUDED.amount,
+                              notes = charges.notes || ' | ' || EXCLUDED.notes,
+                              loan_id = EXCLUDED.loan_id,
+                              updated_at = NOW()
+            `;
+
+            await client.query(chargeQuery, [
+                dto.groupId, dto.userId, 'loan_capital', fromCents(capitalCents[i - 1]).toFixed(2), dueDate, period,
+                `Capital ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
+            ]);
+            await client.query(chargeQuery, [
+                dto.groupId, dto.userId, 'loan_interest', fromCents(interestCents).toFixed(2), dueDate, period,
+                `Interés ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
+            ]);
+        }
+
+        return String(loanId);
     }
 
     // Envía por WhatsApp el plan de pago de un préstamo al teléfono propio del

@@ -70,6 +70,7 @@ export default function GroupDetailPage() {
         // Loans
         loans, liquidity, loanToDelete, setLoanToDelete,
         handleLoanRequest, handleDeleteLoan,
+        loanRequests, handleApproveLoanRequest, handleRejectLoanRequest,
         handleRestructureSuccess,
 
         navigateMonth,
@@ -234,6 +235,9 @@ export default function GroupDetailPage() {
                             loanToDelete={loanToDelete}
                             setLoanToDelete={setLoanToDelete}
                             handleDeleteLoan={handleDeleteLoan}
+                            loanRequests={loanRequests}
+                            handleApproveLoanRequest={handleApproveLoanRequest}
+                            handleRejectLoanRequest={handleRejectLoanRequest}
                         />
                     ) : activeTab === 'distribucion' ? (
                         <InterestDistributionTab

@@ -65,3 +65,34 @@ export function apiErrorMessage(data: unknown, fallback: string): string {
     if (Array.isArray(message) && message.length) return message.map(String).join('. ');
     return fallback;
 }
+
+/** Campos de CreateLoanRequestDto (backend/src/loans/dto/loans.dto.ts). El socio sale del JWT. */
+export function loanRequestPayload(form: { groupId: string; amount: number | string; termMonths: number | string; reason?: string }) {
+    const reason = (form.reason ?? '').trim();
+    return {
+        groupId: form.groupId,
+        amount: Number(form.amount),
+        termMonths: Number(form.termMonths),
+        ...(reason ? { reason } : {}),
+    };
+}
+
+/** Campos de ApproveLoanRequestDto: monto y plazo solo si la administración los cambió. */
+export function loanRequestApprovalPayload(
+    request: { amount: number; term_months: number },
+    form: { amount: number | string; termMonths: number | string; note?: string },
+) {
+    const amount = Number(form.amount);
+    const termMonths = Number(form.termMonths);
+    const note = (form.note ?? '').trim();
+    return {
+        ...(amount !== Number(request.amount) ? { amount } : {}),
+        ...(termMonths !== Number(request.term_months) ? { termMonths } : {}),
+        ...(note ? { note } : {}),
+    };
+}
+
+/** Campos de RejectLoanRequestDto. */
+export function loanRequestRejectionPayload(form: { reason: string }) {
+    return { reason: form.reason.trim() };
+}

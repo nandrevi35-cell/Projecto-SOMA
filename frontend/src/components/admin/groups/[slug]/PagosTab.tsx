@@ -15,6 +15,7 @@ import PrestamosAnnualModal from './PrestamosAnnualModal';
 import ActividadAnnualModal from './ActividadAnnualModal';
 import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper } from 'lucide-react';
 import { toast } from 'sonner';
+import type { AdminLoanRequest } from '@/lib/loanRequests';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -60,6 +61,9 @@ interface PagosTabProps {
     loanToDelete?: any;
     setLoanToDelete?: (loan: any) => void;
     handleDeleteLoan?: () => Promise<void>;
+    loanRequests?: AdminLoanRequest[];
+    handleApproveLoanRequest?: (request: AdminLoanRequest, form: { amount: number; termMonths: number; note: string }) => Promise<boolean>;
+    handleRejectLoanRequest?: (request: AdminLoanRequest, reason: string) => Promise<boolean>;
 }
 
 export default function PagosTab({
@@ -96,6 +100,9 @@ export default function PagosTab({
     loanToDelete,
     setLoanToDelete,
     handleDeleteLoan,
+    loanRequests = [],
+    handleApproveLoanRequest,
+    handleRejectLoanRequest,
 }: PagosTabProps) {
     const [searchQuery, setSearchQuery] = useState('');
     // Selector de concepto de la "Caja": filtra la tabla de pendientes por área
@@ -105,6 +112,8 @@ export default function PagosTab({
     const [showAportesModal, setShowAportesModal] = useState(false);
     const [showGestionModal, setShowGestionModal] = useState(false);
     const [showPrestamosModal, setShowPrestamosModal] = useState(false);
+    const [prestamosView, setPrestamosView] = useState<'summary' | 'requests'>('summary');
+    const pendingLoanRequests = loanRequests.filter((r) => r.status === 'pending').length;
     const [showActividadModal, setShowActividadModal] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [showEventsModal, setShowEventsModal] = useState(false);
@@ -474,13 +483,28 @@ export default function PagosTab({
 
                     {/* Vistas anuales por concepto -- protagonistas: abren el modal con la
                         matriz miembro × mes + las acciones de gestión de cada área. */}
+                    {pendingLoanRequests > 0 && (
+                        <button
+                            onClick={() => { setPrestamosView('requests'); setShowPrestamosModal(true); }}
+                            className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left transition hover:bg-amber-100"
+                        >
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white"><Landmark className="h-4 w-4" /></span>
+                            <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-black text-amber-900">
+                                    {pendingLoanRequests === 1 ? '1 solicitud de préstamo por revisar' : `${pendingLoanRequests} solicitudes de préstamo por revisar`}
+                                </span>
+                                <span className="block text-xs font-bold text-amber-700">Apruébalas o recházalas en Préstamos → Solicitudes</span>
+                            </span>
+                        </button>
+                    )}
+
                     <MobileDisclosure title="Gestión anual"><div className="flex flex-col gap-1.5 w-full">
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Vista anual por concepto</span>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 w-full">
                             {([
                                 { on: groupConfig?.fees?.enabled, label: 'Aportes', icon: Wallet, onClick: () => setShowAportesModal(true) },
                                 { on: groupConfig?.adminFee?.enabled, label: 'Gestión', icon: Briefcase, onClick: () => setShowGestionModal(true) },
-                                { on: groupConfig?.loans?.enabled, label: 'Préstamos', icon: Landmark, onClick: () => setShowPrestamosModal(true) },
+                                { on: groupConfig?.loans?.enabled, label: 'Préstamos', icon: Landmark, badge: pendingLoanRequests, onClick: () => { setPrestamosView(pendingLoanRequests > 0 ? 'requests' : 'summary'); setShowPrestamosModal(true); } },
                                 { on: groupConfig?.extraActivity?.enabled, label: 'Actividad Extra', icon: PartyPopper, onClick: () => setShowActividadModal(true) },
                             ]).filter(b => b.on).map(b => {
                                 const Icon = b.icon;
@@ -494,6 +518,9 @@ export default function PagosTab({
                                             <Icon className="w-4 h-4" />
                                         </span>
                                         {b.label}
+                                        {'badge' in b && b.badge ? (
+                                            <span className="ml-auto rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white" title="Solicitudes de préstamo por revisar">{b.badge}</span>
+                                        ) : null}
                                     </button>
                                 );
                             })}
@@ -934,7 +961,7 @@ export default function PagosTab({
                 />
             )}
 
-            {liquidity && handleLoanRequest && handleRestructureSuccess && handleDeleteLoan && setLoanToDelete && (
+            {liquidity && handleLoanRequest && handleRestructureSuccess && handleDeleteLoan && setLoanToDelete && handleApproveLoanRequest && handleRejectLoanRequest && (
                 <PrestamosAnnualModal
                     cycleYear={cycleYear}
                     isOpen={showPrestamosModal}
@@ -952,6 +979,10 @@ export default function PagosTab({
                     loanToDelete={loanToDelete}
                     setLoanToDelete={setLoanToDelete}
                     handleDeleteLoan={handleDeleteLoan}
+                    loanRequests={loanRequests}
+                    handleApproveLoanRequest={handleApproveLoanRequest}
+                    handleRejectLoanRequest={handleRejectLoanRequest}
+                    initialView={prestamosView}
                 />
             )}
 

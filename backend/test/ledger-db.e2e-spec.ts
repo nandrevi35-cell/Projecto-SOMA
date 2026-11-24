@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { DatabaseService } from '../src/database.service';
 import { ChargesService } from '../src/charges/charges.service';
 import { LoansService } from '../src/loans/loans.service';
+import { LoanRequestsService } from '../src/loans/loan-requests.service';
 import { NotificationQueueService } from '../src/notifications/notification-queue.service';
 import { OperationalMonitorService } from '../src/notifications/operational-monitor.service';
 import { ReceiptsWebhookService } from '../src/receipts/receipts-webhook.service';
@@ -280,6 +281,59 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         await expect(loans.restructureLoan(early.loanId, 5)).rejects.toThrow(/pagadas o condonadas en 2026-02/);
         expect(await integrity()).toEqual([]);
         expect((await db.query(`SELECT count(*)::int AS n FROM charges WHERE user_id = $1 AND period > '2026-12'`, [userId])).rows[0]).toEqual({ n: 0 });
+    });
+
+    it('una solicitud de préstamo aprobada crea un solo préstamo (ni con dos clics a la vez) y el libro cuadra', async () => {
+        await db.query(
+            `UPDATE savings_groups SET modules_config = modules_config || $2::jsonb WHERE id = $1`,
+            [groupId, JSON.stringify({ loans: { enabled: true, interestRate: 5, paymentDayOfMonth: 15, maxAmount: 500 } })],
+        );
+        const loans = new LoansService(db, queue);
+        const time = { now: () => new Date('2026-03-10T15:00:00Z') } as never;
+        const requests = new LoanRequestsService(db, loans, time, queue);
+
+        const { id } = await requests.create(userId, { groupId, amount: 150, termMonths: 3, reason: 'Arreglo' });
+        await expect(requests.create(userId, { groupId, amount: 50, termMonths: 1 })).rejects.toThrow(/solicitud pendiente/);
+        expect((await requests.getMine(userId, groupId)).eligibility).toMatchObject({ canRequest: false, maxTerm: 9 });
+
+        const results = await Promise.allSettled([requests.approve(id, 'admin', {}), requests.approve(id, 'admin', {})]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const failed = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(failed.reason).toBeInstanceOf(ConflictException);
+        await expect(requests.reject(id, 'admin', 'Tarde')).rejects.toBeInstanceOf(ConflictException);
+
+        const saved = (await db.query(
+            `SELECT r.status, r.approved_amount::float AS amount, r.approved_term_months AS term, l.amount::float AS loan_amount,
+                    (SELECT array_agg(c.period ORDER BY c.period) FROM charges c WHERE c.loan_id = l.id AND c.type = 'loan_capital') AS periods
+               FROM loan_requests r JOIN loans l ON l.id = r.loan_id WHERE r.id = $1`, [id],
+        )).rows[0] as Record<string, unknown>;
+        expect(saved).toEqual({ status: 'approved', amount: 150, term: 3, loan_amount: 150, periods: ['2026-04', '2026-05', '2026-06'] });
+        expect((await db.query('SELECT count(*)::int AS n FROM loans WHERE user_id = $1', [userId])).rows[0]).toEqual({ n: 1 });
+
+        // Con el préstamo vigente, una solicitud nueva solo puede ir después de su última cuota.
+        expect((await requests.getMine(userId, groupId)).eligibility).toMatchObject({ canRequest: false, maxTerm: 0 });
+
+        const first = (await db.query(
+            `SELECT id, amount::float AS amount FROM charges WHERE user_id = $1 AND period = '2026-04' AND type IN ('loan_capital', 'loan_interest')`, [userId],
+        )).rows as Array<{ id: string; amount: number }>;
+        await pay(first, '2026-04-01T15:00:00Z');
+        expect(await integrity()).toEqual([]);
+
+        // Ajustada al aprobar: queda registrado lo pedido y lo aprobado. Un socio suspendido no puede pedir.
+        const other = ((await db.query(
+            `INSERT INTO users (first_name, second_name, cedula, email, password, is_active)
+             VALUES ('Otra', 'Socia', $1, $2, 'x', true) RETURNING id`,
+            [String(Math.floor(1e9 + Math.random() * 9e9)), `solicitud-${randomUUID().slice(0, 8)}@test.local`],
+        )).rows[0] as { id: string }).id;
+        await db.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [groupId, other]);
+        const adjusted = await requests.create(other, { groupId, amount: 300, termMonths: 6 });
+        await expect(requests.approve(adjusted.id, 'admin', { amount: 200, termMonths: 2 })).resolves.toMatchObject({ adjusted: true });
+        expect((await db.query(
+            `SELECT amount::float AS asked, approved_amount::float AS given FROM loan_requests WHERE id = $1`, [adjusted.id],
+        )).rows[0]).toEqual({ asked: 300, given: 200 });
+        await db.query(`UPDATE group_members SET status = 'suspended' WHERE group_id = $1 AND user_id = $2`, [groupId, other]);
+        await expect(requests.create(other, { groupId, amount: 50, termMonths: 1 })).rejects.toThrow(/suspendida/);
+        expect(await integrity()).toEqual([]);
     });
 
     it('la confirmación de un pago por WhatsApp informa lo pagado y el saldo con la multa vigente', async () => {

@@ -1,4 +1,4 @@
-import { fromCents, splitCents, toCents } from '@/utils/money';
+import { buildLoanSchedule, maxLoanTermForCycle } from '@/lib/loanSchedule';
 import React, { useState, useMemo } from 'react';
 import { Banknote, Search, ChevronRight, XCircle, TrendingUp, Info, ArrowLeft, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -94,14 +94,11 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
     const rate = Number(groupConfig.loans?.interestRate || 0);
     const amountN = Number(requestData.amount);
     const termN = Number(requestData.termMonths);
-    // Mismo reparto que el backend al crear el préstamo (backend/src/common/money.ts): el
-    // capital en centavos y la última cuota absorbe el redondeo (100 / 3 -> 33.33, 33.33, 33.34).
-    const capitalCents = amountN > 0 && termN > 0 ? splitCents(toCents(amountN), termN) : [];
-    const interestCents = toCents(amountN * (rate / 100));
-    const money = (cents: number) => fromCents(cents).toFixed(2);
-    // El grupo cierra en diciembre de su año y las cuotas empiezan el mes siguiente: el backend
-    // rechaza cualquier cuota fuera del ciclo (LoansService.assertLoanWithinCycle).
-    const maxTerm = cycleYear ? (cycleYear - currentTime.getFullYear()) * 12 + 11 - currentTime.getMonth() : Infinity;
+    // Mismo plan que generará el backend (capital en centavos, la última cuota absorbe el
+    // redondeo) y mismo tope de plazo (el grupo cierra en diciembre): lib/loanSchedule.ts.
+    const schedule = buildLoanSchedule({ amount: amountN, ratePercent: rate, termMonths: termN, from: currentTime });
+    const money = (value: number) => value.toFixed(2);
+    const maxTerm = maxLoanTermForCycle(cycleYear, currentTime);
     const termTooLong = termN > maxTerm;
 
     return (
@@ -282,7 +279,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                 <div className="text-right">
                                                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cuota Mensual</p>
                                                     <p className="text-lg font-black text-emerald-600">
-                                                        ${money((capitalCents[0] ?? 0) + interestCents)}
+                                                        ${money(schedule.monthly)}
                                                     </p>
                                                 </div>
                                             )}
@@ -300,19 +297,19 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                         </tr>
                                                     </thead>
                                                     <tbody className="divide-y divide-slate-50 text-xs">
-                                                        {Array.from({ length: termN }).map((_, i) => (
-                                                            <tr key={i} className="hover:bg-slate-50 transition-colors">
-                                                                <td className="px-6 py-3 font-bold text-slate-500">{i + 1}</td>
-                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${money(capitalCents[i] ?? 0)}</td>
-                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${money(interestCents)}</td>
-                                                                <td className="px-6 py-3 font-black text-slate-900 text-right">${money((capitalCents[i] ?? 0) + interestCents)}</td>
+                                                        {schedule.rows.map((row) => (
+                                                            <tr key={row.n} className="hover:bg-slate-50 transition-colors">
+                                                                <td className="px-6 py-3 font-bold text-slate-500">{row.n}</td>
+                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${money(row.capital)}</td>
+                                                                <td className="px-6 py-3 font-medium text-slate-500 text-right">${money(row.interest)}</td>
+                                                                <td className="px-6 py-3 font-black text-slate-900 text-right">${money(row.total)}</td>
                                                             </tr>
                                                         ))}
                                                         <tr className="bg-slate-50 font-black text-slate-800 border-t-2 border-slate-100">
                                                             <td className="px-6 py-4">TOTAL</td>
                                                             <td className="px-6 py-4 text-right">${amountN.toFixed(2)}</td>
-                                                            <td className="px-6 py-4 text-right text-emerald-600">+${money(interestCents * capitalCents.length)}</td>
-                                                            <td className="px-6 py-4 text-right text-lg">${money(toCents(amountN) + interestCents * capitalCents.length)}</td>
+                                                            <td className="px-6 py-4 text-right text-emerald-600">+${money(schedule.totalInterest)}</td>
+                                                            <td className="px-6 py-4 text-right text-lg">${money(schedule.total)}</td>
                                                         </tr>
                                                     </tbody>
                                                 </table>
