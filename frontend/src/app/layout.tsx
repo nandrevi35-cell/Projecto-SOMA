@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import { VersionWatcher } from "@/components/VersionWatcher";
+import { PwaRegister } from "@/components/pwa/PwaRegister";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -24,7 +25,11 @@ export const metadata: Metadata = {
     ],
     apple: "/apple-touch-icon.png",
   },
+  // Instalable como app (manifest.ts + public/sw.js). En iPhone: nombre y barra al agregarla al inicio.
+  appleWebApp: { capable: true, title: "SOMA", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: "#1E4D2B" };
 
 export default function RootLayout({
   children,
@@ -32,12 +37,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="es">
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <Toaster position="top-right" richColors closeButton />
         <VersionWatcher />
+        <PwaRegister />
         {children}
       </body>
     </html>

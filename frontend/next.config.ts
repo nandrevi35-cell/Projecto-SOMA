@@ -18,7 +18,11 @@ const nextConfig: NextConfig = {
   // Raíz del frontend para el build (evita múltiples lockfiles y que no se trace el CSS)
   outputFileTracingRoot: path.join(process.cwd()),
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // El service worker de la PWA se revisa en cada visita: así un cambio en sw.js llega enseguida.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
+    ];
   },
 };
 
