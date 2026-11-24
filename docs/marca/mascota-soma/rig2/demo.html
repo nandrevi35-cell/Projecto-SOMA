@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>SOMA v2 animada</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, sans-serif; background: #F3F7F2; color: #14271A; }
+  h1 { font-size: 22px; padding: 16px 20px 0; }
+  p.n { padding: 4px 20px; color: #4A6352; font-size: 14px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 16px; }
+  .card { background: #fff; border-radius: 16px; padding: 10px; text-align: center; font-size: 13px; font-weight: 600; color: #3B5444; }
+  .pair { display: flex; gap: 6px; align-items: flex-end; }
+  .pair > div { position: relative; overflow: hidden; }
+  .pair small { display: block; font-weight: 500; color: #6B8473; }
+  .cell { width: 230px; height: 260px; position: relative; }
+  #reel { width: 1080px; height: 1080px; position: relative; overflow: hidden; display: none;
+    background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EEF6EF 55%, #DCEEE1 100%); }
+  #reel .m { position: absolute; left: 140px; top: 70px; width: 800px; height: 810px; }
+  #reel .floor { position: absolute; left: 0; right: 0; top: 880px; height: 200px; background: linear-gradient(#E3F0E6, #D3E8D9); }
+  #cap { position: absolute; left: 60px; right: 60px; top: 930px; text-align: center; font-size: 40px; font-weight: 800; color: #1E4D2B; }
+</style></head>
+<body>
+<div id="gal"></div>
+<div id="reel"><div class="floor"></div><div class="m" id="stage"></div><div id="cap"></div></div>
+<script src="soma2-datos.js"></script>
+<script src="../rig/soma-rig.js"></script>
+<script src="soma2.js"></script>
+<script>
+const D = window.SOMA2_DATOS, Q = new URLSearchParams(location.search), modo = Q.get('modo') || 'comparar';
+const gal = document.getElementById('gal');
+const add = (tag, html, parent = gal, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; parent.appendChild(e); return e; };
+const lamina = new Image(); lamina.src = '../referencia-lamina-v2.webp';
+// Monta el rig en `box` de modo que la figura `pose` ocupe exactamente box (alto = alto en px de la caja).
+function fit(box, pose, alto) {
+  const P = D[pose], z = alto / (P.h * P.u), wrap = document.createElement('div');
+  Object.assign(wrap.style, { position: 'absolute', width: 2300 * z + 'px', height: 2330 * z + 'px',
+    left: -(1150 - P.centro * P.u) * z + 'px', top: -(2150 - P.piso * P.u) * z + 'px' });
+  box.appendChild(wrap);
+  return SomaRig2.mount(wrap);
+}
+const quieto = (pose, face = {}) => ({ a: pose, b: null, mix: 1, x: 0, y: 0, sx: 1, sy: 1, rot: 0, sinSombra: true,
+  face: { expr: 'propia', mouth: 1, blink: 0, browUp: 0, look: [0, 0], ...face } });
+
+if (modo === 'comparar') {
+  // Lámina (izquierda) y SOMA v2 en reposo (derecha), a la misma escala: deben verse iguales.
+  add('h1', 'Lámina ← → SOMA animada en reposo');
+  add('p', 'A la izquierda el recorte de la lámina; a la derecha el rig (cuerpo + cara en capas), sin movimiento.', gal, 'n');
+  const g = add('div', '', gal, 'grid');
+  lamina.onload = () => {
+    for (const pose of SomaRig2.POSES) {
+      const P = D[pose], alto = pose === 'heroe' ? 520 : 330, w = Math.round(P.w * alto / P.h);
+      const card = add('div', '', g, 'card'), pair = add('div', '', card, 'pair');
+      add('div', pose, card);
+      const a = add('div', '', pair), b = add('div', '', pair);
+      for (const d of [a, b]) Object.assign(d.style, { width: w + 'px', height: alto + 'px' });
+      const c = document.createElement('canvas'); c.width = w; c.height = alto; a.appendChild(c);
+      const cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high';
+      cx.drawImage(lamina, P.origen[0], P.origen[1], P.w, P.h, 0, 0, w, alto);
+      fit(b, pose, alto).render(quieto(pose));
+    }
+  };
+} else if (modo === 'caras') {
+  // Cada pose con cada cara de la lámina.
+  add('h1', 'Caras de la lámina en cada pose');
+  const exprs = ['propia', ...Object.keys(SomaRig2.CARAS)];
+  const alto = Number(Q.get('alto') || 230);
+  for (const pose of (Q.get('pose') || 'senalar,idea,heroe,pensar,amor,celebrar').split(',')) {
+    add('h1', pose);
+    const g = add('div', '', gal, 'grid');
+    for (const e of (Q.get('expr') ? Q.get('expr').split(',') : exprs)) {
+      const card = add('div', '', g, 'card'), box = add('div', '', card, 'cell'); add('div', e, card);
+      Object.assign(box.style, { width: Math.round(alto * D[pose].w / D[pose].h) + 'px', height: alto + 'px' });
+      fit(box, pose, alto).render(quieto(pose, { expr: e }));
+    }
+  }
+} else if (modo === 'bocas') {
+  // Carta de bocas: la boca que se usa para cada sonido al hablar.
+  add('h1', 'Bocas para hablar (de la lámina)');
+  const alto = Number(Q.get('alto') || 300);
+  const sonidos = [['reposo', {}], ['m b p', { vis: 'M' }], ['r l n t', { vis: 'C' }], ['i', { vis: 'I' }], ['e', { vis: 'E' }],
+    ['a', { vis: 'A' }], ['a fuerte', { vis: 'A', stress: true }], ['o', { vis: 'O' }], ['u', { vis: 'U' }]];
+  for (const pose of (Q.get('pose') || 'senalar,heroe,idea,pensar').split(',')) {
+    const g = add('div', '', gal, 'grid');
+    for (const [l, f] of sonidos) {
+      const card = add('div', '', g, 'card'), box = add('div', '', card, 'cell'); add('div', pose + ' · ' + l, card);
+      Object.assign(box.style, { width: Math.round(alto * D[pose].w / D[pose].h) + 'px', height: alto + 'px' });
+      fit(box, pose, alto).render(quieto(pose, { talk: f.vis ? 1 : 0, ...f, expr: Q.get('expr') || 'propia' }));
+    }
+  }
+} else if (modo === 'gestos') {
+  add('h1', 'Parpadeo, habla y cejas');
+  const g = add('div', '', gal, 'grid');
+  const casos = [['reposo', {}], ['parpadeo 35 %', { blink: .35 }], ['parpadeo 70 %', { blink: .7 }], ['ojos cerrados', { blink: 1 }], ['boca cerrada', { mouth: .12 }],
+    ['boca media', { mouth: .5 }], ['"o"', { mouth: .78, mouthW: .7 }], ['"i"', { mouth: .36, mouthW: 1.2 }], ['cejas arriba', { browUp: 1 }]];
+  const alto = Number(Q.get('alto') || 230), poses = (Q.get('pose') || 'senalar,heroe,amor,pensar').split(',');
+  for (const pose of poses) for (const [l, f] of casos) {
+    const card = add('div', '', g, 'card'), box = add('div', '', card, 'cell'); add('div', pose + ' · ' + l, card);
+    Object.assign(box.style, { width: Math.round(alto * D[pose].w / D[pose].h) + 'px', height: alto + 'px' });
+    fit(box, pose, alto).render(quieto(pose, f));
+  }
+} else {
+  gal.style.display = 'none';
+  document.getElementById('reel').style.display = 'block';
+  const rig = SomaRig2.mount(document.getElementById('stage'));
+  const cues = [
+    { t: 0, pose: 'senalar', expr: 'sorpresa', y: 900, cap: '' },
+    { t: .4, pose: 'senalar', expr: 'sorpresa', y: 0, move: .6, cap: '¡Hola!' },
+    { t: 1.6, pose: 'heroe', cap: '¡Hola! Soy SOMA', s: .88 },
+    { t: 4.2, pose: 'senalar', cap: 'Te llega un código por WhatsApp' },
+    { t: 7.0, pose: 'pensar', cap: '¿No te llegó? Revisa tu número' },
+    { t: 9.0, pose: 'idea', cap: '¡Ya sé! Pide uno nuevo' },
+    { t: 11.6, pose: 'cool', cap: '¡Y listo!' },
+    { t: 13.6, pose: 'amor', cap: 'Ahorra con tu grupo' },
+    { t: 15.6, pose: 'celebrar', cap: '¡Te esperamos en SOMA!' },
+  ];
+  const speech = [[1.75, 3.7], [4.35, 6.6], [7.15, 8.7], [9.2, 11.2], [11.75, 12.9], [13.75, 15.2], [15.8, 17.6]];
+  const talk = (t) => { for (const [a, b] of speech) if (t >= a && t <= b) { const s = Math.abs(Math.sin((t - a) * Math.PI * 5.2)) * (.55 + .45 * Math.abs(Math.sin(t * 1.7))); return Math.min(1, s * Math.min(1, (t - a) * 6, (b - t) * 6)); } return 0; };
+  window.TOTAL = 18.6;
+  window.ready = rig.ready;
+  window.render = (t) => {
+    rig.render(SomaMotion.state(t, { cues, talk }));
+    let c = cues[0]; for (const x of cues) if (x.t <= t) c = x;
+    document.getElementById('cap').textContent = c.cap || '';
+  };
+  window.render(Number(Q.get('t') || 2));
+}
+</script>
+</body></html>

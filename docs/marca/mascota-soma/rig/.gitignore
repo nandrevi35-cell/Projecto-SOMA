@@ -1,0 +1,3 @@
+# Intermedios que regenera construir.sh, el video de prueba y el binding de Node
+work/
+node_modules
