@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { useTime } from '@/context/TimeContext';
 import { Member, GroupDetails, Fee } from './types';
 import type { GroupConfig, LoanRecord } from './types';
-import { apiErrorMessage } from '@/lib/apiPayloads';
+import { apiErrorMessage, loanRequestApprovalPayload, loanRequestRejectionPayload } from '@/lib/apiPayloads';
+import type { AdminLoanRequest } from '@/lib/loanRequests';
 import { computeFeesByMonth, computePeriodData, computeMemberGlobalPending, computeSortedMembers } from './groupPageDerived';
 
 export const useGroupPageLogic = () => {
@@ -53,6 +54,8 @@ export const useGroupPageLogic = () => {
     const [loans, setLoans] = useState<LoanRecord[]>([]);
     const [liquidity, setLiquidity] = useState({ totalPaid: 0, totalApproved: 0, availableLiquidity: 0 });
     const [loadingLoans, setLoadingLoans] = useState(false);
+    // Solicitudes de préstamo de los socios (bandeja en Caja → Préstamos → Solicitudes)
+    const [loanRequests, setLoanRequests] = useState<AdminLoanRequest[]>([]);
 
 
     // Sync selectedMonthDate once when simulated time arrives from API
@@ -99,12 +102,14 @@ export const useGroupPageLogic = () => {
 
             // Now fetch specific tab data if needed
             if ((activeTab === 'prestamos' || activeTab === 'pagos' || activeTab === 'notificaciones' || activeTab === 'suspension' || (focusedMemberId && (activeTab === 'overview' || activeTab === 'reportes'))) && groupData.id) {
-                const loanRequests = [
+                const loanFetches = [
                     fetch(`/api/admin/loans/group/${groupData.id}?t=${Date.now()}`).then(r => r.json()),
-                    fetch(`/api/admin/loans/liquidity/${groupData.id}?t=${Date.now()}`).then(r => r.json())
+                    fetch(`/api/admin/loans/liquidity/${groupData.id}?t=${Date.now()}`).then(r => r.json()),
+                    fetch(`/api/admin/loan-requests/group/${groupData.id}?t=${Date.now()}`).then(r => r.json()).catch(() => [])
                 ];
-                const [loansData, liqData] = await Promise.all(loanRequests);
+                const [loansData, liqData, requestsData] = await Promise.all(loanFetches);
                 setLoans(Array.isArray(loansData) ? loansData : []);
+                setLoanRequests(Array.isArray(requestsData) ? requestsData : []);
                 setLiquidity({
                     totalPaid: Number(liqData?.totalPaid) || 0,
                     totalApproved: Number(liqData?.totalApproved) || 0,
@@ -632,6 +637,57 @@ export const useGroupPageLogic = () => {
         }
     };
 
+    const fetchLoanRequests = async () => {
+        if (!group?.id) return;
+        try {
+            const res = await fetch(`/api/admin/loan-requests/group/${group.id}?t=${Date.now()}`);
+            const data = await res.json();
+            setLoanRequests(Array.isArray(data) ? data : []);
+        } catch (error) {
+            console.error('Error fetching loan requests:', error);
+        }
+    };
+
+    // Aprobar crea el préstamo en el backend (mismas validaciones que "Generar préstamo") y
+    // envía al socio el plan de pago; si cambió monto o plazo, antes le explica el cambio.
+    const handleApproveLoanRequest = async (request: AdminLoanRequest, form: { amount: number; termMonths: number; note: string }) => {
+        try {
+            const res = await fetch(`/api/admin/loan-requests/${request.id}/approve`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(loanRequestApprovalPayload(request, form)),
+            });
+            const body = await res.json().catch(() => null);
+            if (!res.ok) throw new Error(apiErrorMessage(body, 'No se pudo aprobar la solicitud'));
+            toast.success(body?.adjusted ? 'Préstamo aprobado con cambios' : 'Préstamo aprobado');
+            await Promise.all([fetchLoanRequests(), fetchLoans(), fetchFees(), fetchLiquidity()]);
+            return true;
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'No se pudo aprobar la solicitud');
+            fetchLoanRequests();
+            return false;
+        }
+    };
+
+    const handleRejectLoanRequest = async (request: AdminLoanRequest, reason: string) => {
+        try {
+            const res = await fetch(`/api/admin/loan-requests/${request.id}/reject`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(loanRequestRejectionPayload({ reason })),
+            });
+            const body = await res.json().catch(() => null);
+            if (!res.ok) throw new Error(apiErrorMessage(body, 'No se pudo rechazar la solicitud'));
+            toast.success('Solicitud rechazada');
+            await fetchLoanRequests();
+            return true;
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'No se pudo rechazar la solicitud');
+            fetchLoanRequests();
+            return false;
+        }
+    };
+
     const handleRestructureSuccess = async () => {
         await Promise.all([
             fetchLoans(),
@@ -753,6 +809,9 @@ export const useGroupPageLogic = () => {
         handleLoanRequest,
         handleDeleteLoan,
         handleRestructureSuccess,
+        loanRequests,
+        handleApproveLoanRequest,
+        handleRejectLoanRequest,
 
         navigateMonth,
         router,

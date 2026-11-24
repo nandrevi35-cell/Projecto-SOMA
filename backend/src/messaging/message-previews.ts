@@ -3,6 +3,11 @@ import type { CloseoutMember } from '../charges/annual-closeout-calculator';
 import { buildClosureReportMessage } from '../charges/closure-report';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
 import {
+  buildLoanRequestAdjustedMessage,
+  buildLoanRequestAdminAlertMessage,
+  buildLoanRequestRejectedMessage,
+} from '../loans/loan-request-message-builder';
+import {
   buildConsolidatedMessage,
   buildFamilyMessage,
   buildSuspendedDebtReminderMessage,
@@ -178,6 +183,28 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'loan_request_rejected',
+      category: 'Préstamos',
+      label: 'Solicitud rechazada',
+      message: buildLoanRequestRejectedMessage({ firstName, groupName, amount: 300, termMonths: 3, reason: 'El fondo no alcanza este mes; vuelve a pedirlo en diciembre' }),
+    },
+    {
+      id: 'loan_request_adjusted',
+      category: 'Préstamos',
+      label: 'Solicitud aprobada con cambios',
+      message: buildLoanRequestAdjustedMessage({
+        firstName,
+        groupName,
+        requestedAmount: 300,
+        requestedTermMonths: 3,
+        requestedRate: 5,
+        approvedAmount: 200,
+        approvedTermMonths: 2,
+        approvedRate: 5,
+        note: 'Es lo que hay disponible ahora',
+      }),
+    },
+    {
       id: 'closure',
       category: 'Cierre',
       label: 'Cierre de cuenta',
@@ -221,6 +248,12 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         amount: 25,
         reason: 'No hay una combinación exacta de cargos para el monto.',
       }),
+    },
+    {
+      id: 'admin_loan_request',
+      category: 'Administración',
+      label: 'Nueva solicitud de préstamo',
+      message: buildLoanRequestAdminAlertMessage({ memberName: 'Ana Pérez', groupName, amount: 300, termMonths: 3, reason: 'Arreglo del techo' }),
     },
     {
       id: 'admin_operational',

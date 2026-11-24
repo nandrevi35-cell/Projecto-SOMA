@@ -7,6 +7,7 @@ import {
     Coins, Percent, CheckCircle2, Calendar,
 } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
+import { useLoanRequests } from './useLoanRequests';
 import { fmtMoney2, CONCEPTS, LOAN_CONCEPT_KEYS } from '@/lib/memberFinance';
 import KpiTile from '@/components/user/resumen/KpiTile';
 import SavingsChart from '@/components/user/resumen/SavingsChart';
@@ -14,14 +15,16 @@ import CompositionBar from '@/components/user/resumen/CompositionBar';
 import AnnualMatrix from '@/components/user/resumen/AnnualMatrix';
 import UpcomingTable from '@/components/user/resumen/UpcomingTable';
 import LoanCard from '@/components/user/resumen/LoanCard';
+import LoanRequestsCard from '@/components/user/resumen/LoanRequestsCard';
 
 const ICON_MAP: any = { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck };
 
 export default function UserGroupResumenPage() {
     const {
-        loading, error, group, kpis, savingsStacked, composition,
+        slug, loading, error, group, groupConfig, currentTime, kpis, savingsStacked, composition,
         years, year, matrix, loanViews, charges,
     } = useMemberFinance();
+    const loanRequests = useLoanRequests(groupConfig?.loans?.enabled ? slug : undefined);
 
     if (loading) return (
         <div className="min-h-screen flex items-center justify-center p-8">
@@ -101,6 +104,16 @@ export default function UserGroupResumenPage() {
                 <SavingsChart points={savingsStacked} />
                 <CompositionBar slices={composition} />
             </div>
+
+            {/* Solicitar préstamo: el socio pide y la administración responde */}
+            {groupConfig?.loans?.enabled && loanRequests.data && (
+                <LoanRequestsCard
+                    data={loanRequests.data}
+                    currentTime={currentTime}
+                    onCreate={loanRequests.create}
+                    onCancel={loanRequests.cancel}
+                />
+            )}
 
             {/* Préstamos con amortización completa */}
             {loanViews.length > 0 && (

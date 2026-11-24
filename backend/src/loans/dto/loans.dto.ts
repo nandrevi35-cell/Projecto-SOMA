@@ -1,4 +1,4 @@
-import { IsArray, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { IsArray, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class CreateLoanDto {
     @IsUUID()
@@ -65,4 +65,54 @@ export class NotifyLoanPlansThisMonthDto {
     @IsOptional()
     @IsUUID()
     groupId?: string;
+}
+
+// ── Solicitudes de préstamo (loan-requests.controller.ts) ──────────────────────────────
+// Campos exactos que mandan los proxies del frontend (frontend/src/lib/apiPayloads.ts):
+// el ValidationPipe rechaza la petición entera si llega uno no declarado.
+
+export class CreateLoanRequestDto {
+    @IsUUID()
+    groupId: string;
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(1)
+    amount: number;
+
+    // Las cuotas empiezan el mes siguiente y no pasan de diciembre: nunca más de 11.
+    @IsInt()
+    @Min(1)
+    @Max(12)
+    termMonths: number;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(500)
+    reason?: string;
+}
+
+export class ApproveLoanRequestDto {
+    // Omitidos, el préstamo se crea con lo que pidió el socio.
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(1)
+    amount?: number;
+
+    @IsOptional()
+    @IsInt()
+    @Min(1)
+    @Max(12)
+    termMonths?: number;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(500)
+    note?: string;
+}
+
+export class RejectLoanRequestDto {
+    @IsString()
+    @MinLength(3)
+    @MaxLength(500)
+    reason: string;
 }
