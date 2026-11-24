@@ -1,9 +1,9 @@
 # Todo esto lo regeneran los scripts (y pesa): capturas, audio, cuadros y videos
 shots/
 audio/
-narration.wav
-timeline.json
-timeline.js
+narration*.wav
+timeline*.json
+timeline*.js
 edge-profile/
 edge-render-*/
 progress-*.txt
@@ -13,3 +13,4 @@ segs.txt
 *.mp4
 *.jpg
 subs.txt
+render-todo.log

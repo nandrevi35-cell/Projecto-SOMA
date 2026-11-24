@@ -3,11 +3,13 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const OUT = join(import.meta.dirname, 'shots');
 mkdirSync(OUT, { recursive: true });
 const BASE = 'http://localhost:3100';
-const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+// Navegador sin ventana: CHROME=ruta lo fija; si no, Edge en Windows y Chrome en Linux/macOS.
+const EDGE = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : '/usr/bin/google-chrome-stable');
 const RECTS = {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -57,7 +59,7 @@ async function shot(name, full = false) {
 }
 
 try {
-  const url = 'file:///' + import.meta.dirname.split(String.fromCharCode(92)).join('/') + '/chat.html?v=';
+  const url = pathToFileURL(join(import.meta.dirname, 'chat.html')).href + '?v=';
   const rects = {};
   for (const v of ['A', 'B1', 'B2']) {
     await cdp('Page.navigate', { url: url + v }); await sleep(1200);

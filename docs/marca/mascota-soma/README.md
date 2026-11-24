@@ -1,6 +1,6 @@
 # SOMA, la mascota oficial
 
-La mascota se llama **SOMA** (no "SOMI"). Es una vasija verde bosque, extensión del isotipo de la marca. El diseño oficial es la lámina `referencia-lamina.webp`, en estilo cartoon 2D. Esa lámina incluye poses, expresiones y la paleta.
+La mascota se llama **SOMA** (no "SOMI"). Es una vasija verde bosque, extensión del isotipo de la marca. El diseño oficial es la lámina **`referencia-lamina-v2.webp`** (poses, emociones y giro), en estilo cartoon 2D; la animada sale de ella (`rig2/`). La lámina anterior, `referencia-lamina.webp`, queda como historia. Esa lámina incluye poses, expresiones y la paleta.
 
 Reglas de la lámina:
 
@@ -14,7 +14,9 @@ Reglas de la lámina:
 
 | Archivo | Qué es |
 | --- | --- |
-| `referencia-lamina.webp` | Lámina de diseño original. Es la fuente de verdad. |
+| `referencia-lamina-v2.webp` | Lámina de diseño vigente. Es la fuente de verdad. |
+| `rig2/` | SOMA animada a partir de la lámina v2 (ver su README). |
+| `referencia-lamina.webp` | Lámina anterior (de ella salen `soma-oficial.svg` y `rig/`). |
 | `soma-oficial.svg` | SOMA en vector, calcado de la pose "pulgar arriba con tableta". |
 | `preparar_referencia.py` | Paso 1: recorta esa pose de la lámina y quita el fondo, los destellos y la sombra. |
 | `build_soma.py` | Paso 2: genera `soma-oficial.svg` a partir del recorte. |
@@ -49,4 +51,4 @@ La lámina mide unos 440 px por personaje, así que hay detalles finos que no sa
 
 Con una lámina original en mayor resolución, el mismo proceso da un resultado más limpio.
 
-Las demás poses de la lámina (señalar el teléfono, OK, moneda, laptop, expresiones) se pueden calcar igual, cambiando el recorte en `preparar_referencia.py`. Eso es lo que hace falta para animarla en el video tutorial (`docs/tutorial-video/`).
+Las demás poses de la lámina (teléfono, OK, moneda, laptop, asomarse) y la animación (parpadeo, mirada, habla, expresiones y cambios de pose) están en [`rig/`](rig/README.md).

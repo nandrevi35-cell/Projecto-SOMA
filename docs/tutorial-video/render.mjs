@@ -1,16 +1,19 @@
 // Renderiza stage.html cuadro a cuadro con Edge sin ventana y lo codifica con ffmpeg junto a la narración.
-// Prueba: TEST="3,25,40" node --experimental-websocket render.mjs   → test-<t>.png
-// Completo: node --experimental-websocket render.mjs                 → somi-tutorial.mp4
+// Prueba: VIDEO=registro TEST="3,25,40" node --experimental-websocket render.mjs   → test-<video>-<t>.jpg
+// Completo: VIDEO=activar node --experimental-websocket render.mjs    → video-only.mp4 (o SEG)
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const DIR = import.meta.dirname;
-const tl = JSON.parse(readFileSync(join(DIR, 'timeline.json'), 'utf8'));
-writeFileSync(join(DIR, 'timeline.js'), 'window.TIMELINE = ' + JSON.stringify(tl) + ';');
+const VIDEO = process.env.VIDEO || 'activar';   // activar | registro
+const tl = JSON.parse(readFileSync(join(DIR, `timeline-${VIDEO}.json`), 'utf8'));
+writeFileSync(join(DIR, `timeline-${VIDEO}.js`), 'window.TIMELINE = ' + JSON.stringify(tl) + ';');
 const PORT = Number(process.env.PORT || 9334);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const EDGE = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+// CHROME=ruta lo fija; si no, Chrome en su ruta habitual de Windows o de Linux.
+const EDGE = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome-stable');
 const edge = spawn(EDGE, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(DIR, 'edge-render-' + PORT)}`, '--no-first-run',
   '--disable-extensions', '--hide-scrollbars', '--allow-file-access-from-files', '--force-color-profile=srgb', 'about:blank'], { stdio: 'ignore' });
 let list;
@@ -24,7 +27,7 @@ const js = async (expr) => { const r = await cdp('Runtime.evaluate', { expressio
 
 await cdp('Page.enable');
 await cdp('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
-await cdp('Page.navigate', { url: 'file:///' + DIR.split(String.fromCharCode(92)).join('/') + '/stage.html' });
+await cdp('Page.navigate', { url: pathToFileURL(join(DIR, 'stage.html')).href + '?v=' + VIDEO });
 await sleep(1500);
 console.log('precargadas', await js('preload()'));
 
@@ -33,7 +36,7 @@ try {
     for (const t of process.env.TEST.split(',').map(Number)) {
       await js(`render(${t})`); await sleep(120);
       const { data } = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 85 });
-      writeFileSync(join(DIR, `test-${t}.jpg`), Buffer.from(data, 'base64'));
+      writeFileSync(join(DIR, `test-${VIDEO}-${t}.jpg`), Buffer.from(data, 'base64'));
     }
   } else {
     const fps = tl.fps, frames = Math.ceil(tl.total * fps);

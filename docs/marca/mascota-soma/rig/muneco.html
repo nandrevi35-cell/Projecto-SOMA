@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>SOMA por piezas</title>
+<style>
+  * { box-sizing: border-box; margin: 0; } body { font-family: system-ui, sans-serif; background: #F3F7F2; color: #14271A; }
+  h1 { font-size: 22px; padding: 16px 20px 0; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 12px 16px; }
+  .cell { background: #fff; border-radius: 16px; padding: 8px; text-align: center; font-size: 14px; font-weight: 600; color: #3B5444; }
+  .cell .m { height: 330px; }
+  #reel { width: 1080px; height: 1080px; position: relative; overflow: hidden; display: none; background: radial-gradient(circle at 50% 35%, #fff 0%, #EEF6EF 55%, #DCEEE1 100%); }
+  #reel .m { position: absolute; left: 290px; top: 110px; width: 500px; height: 506px; }
+  #cap { position: absolute; left: 60px; right: 60px; top: 930px; text-align: center; font-size: 40px; font-weight: 800; color: #1E4D2B; }
+</style></head><body>
+<div id="gal"><h1>SOMA: un solo diseño, distintos gestos</h1><div class="grid" id="g"></div></div>
+<div id="reel"><div class="m" id="stage"></div><div id="cap"></div></div>
+<script src="soma-piezas.js"></script>
+<script src="soma-rig.js"></script>
+<script src="soma-muneco.js"></script>
+<script>
+const Q = new URLSearchParams(location.search);
+if (Q.get('modo') === 'uno') {
+  document.getElementById('gal').innerHTML = '<div id="uno" style="width:1000px;height:1000px"></div>';
+  const m = SomaMuneco.mount(document.getElementById('uno'));
+  m.render(SomaMotion.state(Number(Q.get('t') || 1.1), { cues: [{ t: 0, pose: Q.get('gesto') || 'tableta', expr: Q.get('expr') || 'feliz' }] }));
+} else if (Q.get('modo') !== 'reel') {
+  const G = [['reposo', 'normal'], ['pulgar', 'feliz'], ['saludo', 'feliz'], ['telefono', 'atento'], ['ok', 'guino'], ['moneda', 'feliz'], ['tableta', 'normal'], ['celebrar', 'estrellas']];
+  for (const [g, e] of G) {
+    const c = document.createElement('div'); c.className = 'cell'; c.innerHTML = '<div class="m"></div>' + g; document.getElementById('g').appendChild(c);
+    const m = SomaMuneco.mount(c.querySelector('.m'));
+    m.render(SomaMotion.state(Number(Q.get('t') || 1.1), { cues: [{ t: 0, pose: g, expr: e }] }));
+  }
+} else {
+  document.getElementById('gal').style.display = 'none'; document.getElementById('reel').style.display = 'block';
+  const m = SomaMuneco.mount(document.getElementById('stage'));
+  const cues = [
+    { t: 0, pose: 'reposo', expr: 'normal', cap: '' },
+    { t: .6, pose: 'saludo', expr: 'feliz', hop: .3, cap: '¡Hola! Soy SOMA' },
+    { t: 3.0, pose: 'telefono', expr: 'atento', hop: .25, cap: 'Te llega un código por WhatsApp' },
+    { t: 6.0, pose: 'escuchar', expr: 'pensando', hop: .15, cap: '¿No te llegó? Revisa tu número' },
+    { t: 8.2, pose: 'tableta', expr: 'atento', hop: .25, cap: 'Escribes tu nueva contraseña' },
+    { t: 10.8, pose: 'ok', expr: 'guino', hop: .3, cap: '¡Y listo!' },
+    { t: 12.6, pose: 'moneda', expr: 'feliz', hop: .3, cap: 'Ahorra con tu grupo' },
+    { t: 14.8, pose: 'celebrar', expr: 'estrellas', hop: 1, cap: '¡Te esperamos en SOMA!' },
+    { t: 17.2, pose: 'pulgar', expr: 'feliz', hop: .3, cap: '¡Te esperamos en SOMA!' },
+  ];
+  const speech = [[.8, 2.6], [3.2, 5.6], [6.2, 7.8], [8.4, 10.4], [11.0, 12.2], [12.8, 14.4], [15.0, 16.8]];
+  const talk = (t) => { for (const [a, b] of speech) if (t >= a && t <= b) { const s = Math.abs(Math.sin((t - a) * Math.PI * 5.2)) * (.55 + .45 * Math.abs(Math.sin(t * 1.7))); return Math.min(1, s * Math.min(1, (t - a) * 6, (b - t) * 6)); } return 0; };
+  window.TOTAL = 19;
+  window.render = (t) => { m.render(SomaMotion.state(t, { cues, talk })); let c = cues[0]; for (const x of cues) if (x.t <= t) c = x; document.getElementById('cap').textContent = c.cap; };
+  window.render(Number(Q.get('t') || 1.5));
+}
+</script></body></html>

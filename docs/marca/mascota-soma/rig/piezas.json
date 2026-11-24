@@ -1,0 +1,434 @@
+{
+ "_nota": "Piezas del muñeco recortadas de la lámina. Coordenadas en el recorte de la pose (poses.json). poligono = contorno de la pieza; muneca = donde se une el brazo; hacia_codo = dirección del antebrazo desde la muñeca; modo 'guante' conserva solo blanco y tinta cercana (sin el cuerpo verde de atrás).",
+ "pulgar_arriba": {
+  "pose": "pulgar",
+  "modo": "guante",
+  "poligono": [
+   [
+    16,
+    128
+   ],
+   [
+    88,
+    126
+   ],
+   [
+    104,
+    175
+   ],
+   [
+    112,
+    232
+   ],
+   [
+    104,
+    292
+   ],
+   [
+    22,
+    296
+   ],
+   [
+    12,
+    240
+   ]
+  ],
+  "muneca": [
+   86,
+   280
+  ],
+  "hacia_codo": [
+   1,
+   0.55
+  ]
+ },
+ "senalar": {
+  "pose": "telefono",
+  "modo": "guante",
+  "poligono": [
+   [
+    174,
+    226
+   ],
+   [
+    230,
+    218
+   ],
+   [
+    244,
+    212
+   ],
+   [
+    266,
+    238
+   ],
+   [
+    286,
+    262
+   ],
+   [
+    282,
+    304
+   ],
+   [
+    238,
+    308
+   ],
+   [
+    198,
+    292
+   ],
+   [
+    172,
+    252
+   ]
+  ],
+  "muneca": [
+   271,
+   283
+  ],
+  "hacia_codo": [
+   1,
+   0.35
+  ]
+ },
+ "ok": {
+  "pose": "ok",
+  "modo": "guante",
+  "poligono": [
+   [
+    258,
+    98
+   ],
+   [
+    302,
+    102
+   ],
+   [
+    342,
+    122
+   ],
+   [
+    342,
+    204
+   ],
+   [
+    302,
+    214
+   ],
+   [
+    262,
+    214
+   ],
+   [
+    252,
+    166
+   ]
+  ],
+  "muneca": [
+   272,
+   204
+  ],
+  "hacia_codo": [
+   -0.6,
+   0.8
+  ]
+ },
+ "puno_izq": {
+  "pose": "ok",
+  "modo": "guante",
+  "poligono": [
+   [
+    46,
+    228
+   ],
+   [
+    112,
+    226
+   ],
+   [
+    120,
+    270
+   ],
+   [
+    108,
+    308
+   ],
+   [
+    58,
+    308
+   ],
+   [
+    42,
+    270
+   ]
+  ],
+  "muneca": [
+   100,
+   236
+  ],
+  "hacia_codo": [
+   0.25,
+   -1
+  ]
+ },
+ "puno_der": {
+  "pose": "moneda",
+  "modo": "guante",
+  "poligono": [
+   [
+    222,
+    242
+   ],
+   [
+    262,
+    240
+   ],
+   [
+    282,
+    262
+   ],
+   [
+    280,
+    296
+   ],
+   [
+    236,
+    298
+   ],
+   [
+    220,
+    272
+   ]
+  ],
+  "muneca": [
+   262,
+   248
+  ],
+  "hacia_codo": [
+   0.35,
+   -1
+  ]
+ },
+ "palma": {
+  "pose": "moneda",
+  "modo": "guante",
+  "sin_oro": true,
+  "poligono": [
+   [
+    30,
+    86
+   ],
+   [
+    64,
+    86
+   ],
+   [
+    104,
+    100
+   ],
+   [
+    112,
+    130
+   ],
+   [
+    104,
+    162
+   ],
+   [
+    54,
+    166
+   ],
+   [
+    32,
+    150
+   ]
+  ],
+  "muneca": [
+   72,
+   160
+  ],
+  "hacia_codo": [
+   0.15,
+   1
+  ]
+ },
+ "telefono": {
+  "pose": "telefono",
+  "modo": "objeto",
+  "poligono": [
+   [
+    0,
+    164
+   ],
+   [
+    16,
+    158
+   ],
+   [
+    22,
+    126
+   ],
+   [
+    136,
+    126
+   ],
+   [
+    139,
+    188
+   ],
+   [
+    150,
+    194
+   ],
+   [
+    150,
+    232
+   ],
+   [
+    141,
+    240
+   ],
+   [
+    139,
+    318
+   ],
+   [
+    22,
+    320
+   ],
+   [
+    16,
+    272
+   ],
+   [
+    0,
+    262
+   ]
+  ],
+  "muneca": [
+   146,
+   214
+  ],
+  "hacia_codo": [
+   1,
+   0.15
+  ],
+  "sin_cuerpo": true
+ },
+ "tableta": {
+  "pose": "pulgar",
+  "modo": "objeto",
+  "poligono": [
+   [
+    262,
+    252
+   ],
+   [
+    421,
+    241
+   ],
+   [
+    431,
+    254
+   ],
+   [
+    422,
+    300
+   ],
+   [
+    420,
+    378
+   ],
+   [
+    362,
+    390
+   ],
+   [
+    250,
+    384
+   ],
+   [
+    254,
+    300
+   ]
+  ],
+  "muneca": [
+   372,
+   372
+  ],
+  "hacia_codo": [
+   -1,
+   -0.25
+  ],
+  "sin_cuerpo": true
+ },
+ "zapato_izq": {
+  "pose": "telefono",
+  "modo": "objeto",
+  "poligono": [
+   [
+    48,
+    336
+   ],
+   [
+    120,
+    334
+   ],
+   [
+    168,
+    362
+   ],
+   [
+    170,
+    410
+   ],
+   [
+    48,
+    412
+   ],
+   [
+    44,
+    380
+   ]
+  ],
+  "tobillo": [
+   108,
+   345
+  ]
+ },
+ "zapato_der": {
+  "pose": "telefono",
+  "modo": "objeto",
+  "poligono": [
+   [
+    204,
+    338
+   ],
+   [
+    268,
+    336
+   ],
+   [
+    326,
+    366
+   ],
+   [
+    326,
+    410
+   ],
+   [
+    204,
+    412
+   ],
+   [
+    200,
+    370
+   ]
+  ],
+  "tobillo": [
+   240,
+   346
+  ]
+ }
+}

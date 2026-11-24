@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>SOMA animada</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, sans-serif; background: #F3F7F2; color: #14271A; }
+  h1 { font-size: 22px; padding: 16px 20px 0; }
+  .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 12px 16px; }
+  .cell { background: #fff; border-radius: 16px; padding: 8px 8px 4px; text-align: center; font-size: 13px; font-weight: 600; color: #3B5444; }
+  .cell .m { height: 230px; }
+  #reel { width: 1080px; height: 1080px; position: relative; overflow: hidden; display: none;
+    background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EEF6EF 55%, #DCEEE1 100%); }
+  #reel .m { position: absolute; left: 290px; top: 90px; width: 500px; height: 506px; }
+  #reel .floor { position: absolute; left: 0; right: 0; top: 880px; height: 200px; background: linear-gradient(#E3F0E6, #D3E8D9); }
+  #cap { position: absolute; left: 60px; right: 60px; top: 930px; text-align: center; font-size: 40px; font-weight: 800; color: #1E4D2B; }
+</style></head>
+<body>
+<div id="gal">
+  <h1>Poses (expresión de la lámina)</h1><div class="grid" id="poses"></div>
+  <h1>Expresiones (pose teléfono)</h1><div class="grid" id="exprs"></div>
+  <h1>Habla y parpadeo (pose pulgar)</h1><div class="grid" id="talk"></div>
+</div>
+<div id="reel"><div class="floor"></div><div class="m" id="stage"></div><div id="cap"></div></div>
+<script src="soma-poses.js"></script>
+<script src="soma-rig.js"></script>
+<script>
+const D = window.SOMA_POSES_DATA, Q = new URLSearchParams(location.search);
+const cell = (parent, label) => { const c = document.createElement('div'); c.className = 'cell'; c.innerHTML = '<div class="m"></div>' + label; parent.appendChild(c); return c.querySelector('.m'); };
+const still = (box, pose, expr, extra = {}, t = 1.0) => {
+  const r = SomaRig.mount(box);
+  r.render(SomaMotion.state(t, { cues: [{ t: 0, pose, expr, ...extra }] }));
+  return r;
+};
+if (Q.get('modo') === 'uno') {
+  // Figura sola y grande para revisar detalles: ?modo=uno&pose=pulgar&expr=normal&talk=0&t=1
+  document.getElementById('gal').innerHTML = '<div id="uno" style="width:1000px;height:1000px;margin:0 auto"></div>';
+  const r = SomaRig.mount(document.getElementById('uno'));
+  const tv = Number(Q.get('talk') || 0), st = SomaMotion.state(Number(Q.get('t') || 1), { cues: [{ t: 0, pose: Q.get('pose') || 'pulgar', expr: Q.get('expr') || undefined }], talk: () => tv });
+  if (Q.get('blink')) st.face.blink = Number(Q.get('blink'));
+  r.render(st);
+} else if (Q.get('modo') !== 'reel') {
+  for (const p of Object.keys(D)) still(cell(document.getElementById('poses'), p), p);
+  for (const e of ['normal', 'feliz', 'guino', 'sorpresa', 'pensando', 'estrellas']) still(cell(document.getElementById('exprs'), e), 'telefono', e);
+  const talkAt = (v) => () => v;
+  [['callada', 0], ['habla suave', .35], ['habla fuerte', .9]].forEach(([l, v]) => {
+    const r = SomaRig.mount(cell(document.getElementById('talk'), l));
+    r.render(SomaMotion.state(1.0, { cues: [{ t: 0, pose: 'pulgar' }], talk: talkAt(v) }));
+  });
+  const r = SomaRig.mount(cell(document.getElementById('talk'), 'parpadeo'));
+  const s = SomaMotion.state(1.0, { cues: [{ t: 0, pose: 'pulgar' }] }); s.face.blink = .6; r.render(s);
+  const r2 = SomaRig.mount(cell(document.getElementById('talk'), 'mirada a un lado'));
+  r2.render(SomaMotion.state(1.0, { cues: [{ t: 0, pose: 'pulgar', look: [-.9, .2] }] }));
+  const r3 = SomaRig.mount(cell(document.getElementById('talk'), 'orgullo'));
+  r3.render(SomaMotion.state(1.0, { cues: [{ t: 0, pose: 'pulgar', expr: 'orgullo' }] }));
+} else {
+  document.getElementById('gal').style.display = 'none';
+  document.getElementById('reel').style.display = 'block';
+  const rig = SomaRig.mount(document.getElementById('stage'));
+  // Guion de muestra: entra asomándose, saluda, habla, cambia de pose con cada idea.
+  const cues = [
+    { t: 0, pose: 'asoma', expr: 'sorpresa', y: 700, cap: '' },
+    { t: .5, pose: 'asoma', expr: 'sorpresa', y: 0, move: .6, cap: '¡Hola!' },
+    { t: 1.6, pose: 'pulgar', expr: 'feliz', cap: '¡Hola! Soy SOMA' },
+    { t: 4.2, pose: 'telefono', expr: 'normal', cap: 'Te llega un código por WhatsApp' },
+    { t: 7.0, pose: 'telefono', expr: 'pensando', cap: '¿No te llegó? Revisa tu número' },
+    { t: 9.0, pose: 'laptop', expr: 'atento', cap: 'Escribes tu nueva contraseña' },
+    { t: 11.6, pose: 'ok', expr: 'guino', cap: '¡Y listo!' },
+    { t: 13.6, pose: 'moneda', expr: 'feliz', cap: 'Ahorra con tu grupo' },
+    { t: 15.6, pose: 'pulgar', expr: 'estrellas', cap: '¡Te esperamos en SOMA!' },
+  ];
+  // Voz simulada: sílabas a ~5 por segundo en las frases, pausas entre ideas.
+  const speech = [[1.75, 3.7], [4.35, 6.6], [7.15, 8.7], [9.2, 11.2], [11.75, 12.9], [13.75, 15.2], [15.8, 17.6]];
+  const talk = (t) => { for (const [a, b] of speech) if (t >= a && t <= b) { const s = Math.abs(Math.sin((t - a) * Math.PI * 5.2)) * (.55 + .45 * Math.abs(Math.sin(t * 1.7))); return Math.min(1, s * Math.min(1, (t - a) * 6, (b - t) * 6)); } return 0; };
+  window.TOTAL = 18.6;
+  window.render = (t) => {
+    rig.render(SomaMotion.state(t, { cues, talk }));
+    let c = cues[0]; for (const x of cues) if (x.t <= t) c = x;
+    document.getElementById('cap').textContent = c.cap || '';
+  };
+  window.render(Number(Q.get('t') || 2));
+}
+</script>
+</body></html>

@@ -7,7 +7,8 @@ import { join } from 'node:path';
 const OUT = join(import.meta.dirname, 'shots');
 mkdirSync(OUT, { recursive: true });
 const BASE = 'http://localhost:3100';
-const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+// Navegador sin ventana: CHROME=ruta lo fija; si no, Edge en Windows y Chrome en Linux/macOS.
+const EDGE = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : '/usr/bin/google-chrome-stable');
 const RECTS = {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

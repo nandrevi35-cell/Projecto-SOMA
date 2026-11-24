@@ -17,14 +17,14 @@
   #screen .layer img { position: absolute; left: 0; top: 0; width: 560px; }
   .hl { position: absolute; border: 7px solid #C9A24A; border-radius: 22px; pointer-events: none; }
   .tap { position: absolute; width: 70px; height: 70px; border-radius: 50%; background: rgba(201,162,74,.55); border: 4px solid #fff; }
-  #somi { position: absolute; left: 0; top: 0; width: 400px; height: 480px; transform-origin: 200px 460px; }
-  #soma { position: absolute; left: 0; top: 0; width: 480px; height: 480px; transform-origin: 232px 450px; }
-  #soma svg { width: 100%; height: 100%; overflow: visible; }
-  #bubble { position: absolute; left: 330px; top: 1580px; width: 710px; min-height: 250px; background: #fff; border-radius: 40px; padding: 34px 40px;
-    box-shadow: 0 20px 50px rgba(20,39,26,.16); display: flex; align-items: center; }
-  #bubble::before { content: ''; position: absolute; left: -26px; top: 70px; border: 22px solid transparent; border-right: 30px solid #fff; border-left: 0; }
-  #caption { font-size: 44px; line-height: 1.28; font-weight: 700; color: #14271A; }
-  #caption .q { color: #0E8A4F; }
+  /* SOMA (rig de docs/marca/mascota-soma/rig): 1 px = 1 unidad del rig; el punto (1150, 2150) son sus pies. */
+  #soma { position: absolute; left: 0; top: 0; width: 2300px; height: 2330px; transform-origin: 1150px 2150px; pointer-events: none; }
+  /* Viñeta de SOMA: verde de la mascota con borde dorado y cola hacia ella; se coloca al costado de SOMA (nunca encima). */
+  #bubbleBg { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; pointer-events: none; overflow: visible;
+    filter: drop-shadow(0 18px 30px rgba(14,40,24,.28)); }
+  #bubble { position: absolute; left: 0; top: 0; padding: 30px 36px 32px; }
+  #caption { font-size: 44px; line-height: 1.24; font-weight: 800; color: #FFFFFF; letter-spacing: -.2px; text-wrap: balance; }
+  #caption .q { color: #FFD45C; }
   #bigcap { left: 70px; right: 70px; top: 1560px; text-align: center; font-size: 50px; line-height: 1.3; font-weight: 700; }
   #bigcap .q { color: #0E8A4F; }
   .card { position: absolute; background: #fff; border-radius: 40px; box-shadow: 0 20px 50px rgba(20,39,26,.14); padding: 40px 44px; }
@@ -50,7 +50,7 @@
 <div id="chapter" class="abs"></div>
 <div id="step" class="abs"></div>
 
-<div id="title" class="abs"><h1>Cómo entrar<br>a <span>SOMA</span></h1><p>paso a paso</p></div>
+<div id="title" class="abs"><h1 id="titleH"></h1><p>paso a paso</p></div>
 
 <div id="phone" class="abs"><div id="screen">
   <div class="layer" id="L0"><img></div><div class="layer" id="L1"><img></div>
@@ -69,43 +69,23 @@
 
 <div id="url" class="abs">bancasoma.online</div>
 
-<svg id="somi" viewBox="0 0 400 480" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <radialGradient id="gb" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#3A8A55"/><stop offset=".55" stop-color="#25603A"/><stop offset="1" stop-color="#163A20"/></radialGradient>
-    <radialGradient id="gc" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#F3DA8E"/><stop offset=".6" stop-color="#D4AE52"/><stop offset="1" stop-color="#A9822F"/></radialGradient>
-  </defs>
-  <ellipse cx="200" cy="462" rx="120" ry="14" fill="rgba(20,39,26,.18)"/>
-  <g id="armL"><path d="M86 300 Q 48 330 40 372" stroke="#1E4D2B" stroke-width="26" fill="none" stroke-linecap="round"/><circle cx="40" cy="374" r="20" fill="#25603A"/></g>
-  <g id="body">
-    <ellipse cx="152" cy="440" rx="40" ry="20" fill="#163A20"/><ellipse cx="248" cy="440" rx="40" ry="20" fill="#163A20"/>
-    <path d="M70 250 C 70 168, 330 168, 330 250 C 330 380, 292 438, 200 438 C 108 438, 70 380, 70 250 Z" fill="url(#gb)"/>
-    <path d="M98 372 C 160 418, 262 404, 318 318" stroke="#C9A24A" stroke-width="20" fill="none" stroke-linecap="round"/>
-    <ellipse cx="200" cy="200" rx="122" ry="32" fill="#2E7445"/>
-    <ellipse cx="200" cy="200" rx="122" ry="32" fill="none" stroke="#163A20" stroke-width="5"/>
-    <rect x="158" y="193" width="84" height="12" rx="6" fill="#0D2414"/>
-    <g id="eyes">
-      <ellipse cx="158" cy="272" rx="27" ry="31" fill="#fff"/><ellipse cx="242" cy="272" rx="27" ry="31" fill="#fff"/>
-      <g id="pupils"><circle cx="162" cy="276" r="14" fill="#0D2414"/><circle cx="246" cy="276" r="14" fill="#0D2414"/>
-        <circle cx="167" cy="270" r="5" fill="#fff"/><circle cx="251" cy="270" r="5" fill="#fff"/></g>
-    </g>
-    <ellipse cx="124" cy="318" rx="17" ry="10" fill="#F28C95" opacity=".55"/><ellipse cx="276" cy="318" rx="17" ry="10" fill="#F28C95" opacity=".55"/>
-    <path id="mouth" d="" fill="#5B1A1A"/>
-  </g>
-  <g id="coin"><circle cx="200" cy="112" r="44" fill="url(#gc)"/><circle cx="200" cy="112" r="33" fill="none" stroke="#FBE9B3" stroke-width="4" opacity=".8"/>
-    <text x="200" y="128" text-anchor="middle" font-size="44" font-weight="900" fill="#8A6A1F" font-family="Segoe UI">$</text></g>
-  <g id="armR"><path d="M314 300 Q 352 330 360 372" stroke="#1E4D2B" stroke-width="26" fill="none" stroke-linecap="round"/><circle cx="360" cy="374" r="20" fill="#25603A"/></g>
-</svg>
-
+<div id="soma"></div>
+<svg id="bubbleBg" viewBox="0 0 1080 1920"><path id="bubblePath" fill="#0E4A2C" stroke="#E2B23C" stroke-width="5" stroke-linejoin="round"/></svg>
 <div id="bubble"><div id="caption"></div></div>
 <div id="bigcap" class="abs"></div>
-<div id="soma"></div>
 <div id="progress" class="abs"><div></div></div>
 
-<script src="timeline.js"></script>
-<script src="soma.js"></script>
-<script>document.getElementById('soma').innerHTML = somaSVG('somaSvg');</script>
+<script>
+  // Qué video: stage.html?v=activar | ?v=registro (timeline-<video>.js lo escribe render.mjs).
+  window.VIDEO = new URLSearchParams(location.search).get('v') || 'activar';
+  document.write(`<script src="timeline-${window.VIDEO}.js"><\/script>`);
+</script>
+<script src="../marca/mascota-soma/rig2/soma2-datos.js"></script>
+<script src="../marca/mascota-soma/rig/soma-rig.js"></script>
+<script src="../marca/mascota-soma/rig2/soma2.js"></script>
 <script>
 const TL = window.TIMELINE;
+document.getElementById('titleH').innerHTML = TL.video === 'registro' ? 'Regístrate<br>en <span>SOMA</span>' : 'Activa tu cuenta<br>en <span>SOMA</span>';
 const K = 560 / 390;
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -126,21 +106,28 @@ const H = { 'reg0': 1148, 'reg1': 1148 };
 
 // Qué se ve en cada escena: f = fracción de la escena.
 const S = {
-  intro: { mode: 'big' }, intro2: { mode: 'big' }, paths: { mode: 'paths' }, tips: { mode: 'tips' }, outro: { mode: 'big', outro: true },
-  a_login: { ch: 'Ya soy socio', step: ['Paso 1', 'Abre la página'], sc: [[0, 'login']], hl: [[.52, 1, 'activa']] },
-  a_cedula: { ch: 'Ya soy socio', step: ['Paso 2', 'Escribe tu cédula'], sc: [[0, 'act1'], [.22, 'act1b']], hl: [[.05, .5, 'cedIn'], [.55, 1, 'cedBtn']] },
-  a_chat: { ch: 'Ya soy socio', step: ['Paso 3', 'Revisa tu WhatsApp'], sc: [[0, 'act2'], [.18, 'chatA']], hl: [[.5, 1, 'code']] },
-  a_code: { ch: 'Ya soy socio', step: ['Paso 4', 'Escribe el código'], sc: [[0, 'act2'], [.12, 'act2b']], hl: [[.04, .3, 'codeIn'], [.3, .5, 'codeBtn'], [.66, 1, 'resend']] },
-  a_safe: { ch: 'Ya soy socio', step: ['Importante', 'Tu código es secreto'], sc: [[0, 'chatA']], hl: [[.05, 1, 'code']], badge: 'safe' },
-  a_pass: { ch: 'Ya soy socio', step: ['Paso 5', 'Crea tu contraseña'], sc: [[0, 'act3'], [.28, 'act3a'], [.46, 'act3b']], hl: [[.05, .42, 'pwIn'], [.5, .8, 'checks'], [.82, 1, 'pwBtn']] },
-  a_done: { ch: 'Ya soy socio', step: ['Paso 6', '¡Entra a SOMA!'], sc: [[0, 'act4'], [.55, 'login2']], hl: [[.18, .52, 'doneBtn'], [.62, 1, 'loginFields']] },
-  a_forgot: { ch: 'Ya soy socio', step: ['Tip', '¿Olvidaste tu contraseña?'], sc: [[0, 'login']], hl: [[.3, 1, 'olvido']] },
-  b_start: { ch: 'Soy nuevo', step: ['Paso 1', 'Abre el registro'], sc: [[0, 'login']], hl: [[.5, 1, 'registrate']] },
-  b_form: { ch: 'Soy nuevo', step: ['Paso 2', 'Tus datos'], sc: [[0, 'reg0'], [.14, 'reg1']], hl: [[.08, .48, 'names'], [.5, .72, 'date'], [.72, 1, 'ced']] },
-  b_pass: { ch: 'Soy nuevo', step: ['Paso 3', 'Contraseña y celular'], sc: [[0, 'reg1']], scroll: [0, .14, 0, 304], hl: [[.14, .45, 'pw'], [.45, .78, 'phone'], [.8, 1, 'create']] },
-  b_verify: { ch: 'Soy nuevo', step: ['Paso 4', 'Verifica tu WhatsApp'], sc: [[0, 'reg2'], [.52, 'chatB1']], hl: [[.12, .48, 'verify'], [.62, 1, 'sent']] },
-  b_same: { ch: 'Soy nuevo', step: ['Importante', 'Desde tu número'], sc: [[0, 'chatB1']], hl: [[.05, 1, 'sent']], badge: 'same' },
-  b_done: { ch: 'Soy nuevo', step: ['Paso 5', '¡Verificado!'], sc: [[0, 'chatB2'], [.32, 'reg3']], hl: [[.06, .3, 'reply'], [.4, .68, 'verified'], [.7, 1, 'next']] },
+  intro: { mode: 'big' }, intro2: { mode: 'big' }, intro_act: { mode: 'big' }, intro_reg: { mode: 'big' }, paths: { mode: 'paths' },
+  outro: { mode: 'big', outro: true },
+  // Consejos: tarjeta y la palabra de la oración en que aparece.
+  tips: { mode: 'tips', tips: [['tip1', 4], ['tip2', 9], ['tip3', 13]] },
+  tips_act: { mode: 'tips', tips: [['tip2', 4], ['tip3', 8]] },
+  tips_reg: { mode: 'tips', tips: [['tip1', 4], ['tip3', 10]] },
+  a_login: { ch: 'Activa tu cuenta', step: ['Paso 1', 'Abre la página'], sc: [[0, 'login']], hl: [[.52, 1, 'activa']] },
+  a_cedula: { ch: 'Activa tu cuenta', step: ['Paso 2', 'Escribe tu cédula'], sc: [[0, 'act1'], [.22, 'act1b']], hl: [[.05, .5, 'cedIn'], [.55, 1, 'cedBtn']] },
+  a_chat: { ch: 'Activa tu cuenta', step: ['Paso 3', 'Revisa tu WhatsApp'], sc: [[0, 'act2'], [.18, 'chatA']], hl: [[.5, 1, 'code']] },
+  a_code: { ch: 'Activa tu cuenta', step: ['Paso 4', 'Escribe el código'], sc: [[0, 'act2'], [.12, 'act2b']], hl: [[.04, .3, 'codeIn'], [.3, .5, 'codeBtn'], [.66, 1, 'resend']] },
+  a_safe: { ch: 'Activa tu cuenta', step: ['Importante', 'Tu código es secreto'], sc: [[0, 'chatA']], hl: [[.05, 1, 'code']], badge: 'safe' },
+  a_pass: { ch: 'Activa tu cuenta', step: ['Paso 5', 'Crea tu contraseña'], sc: [[0, 'act3'], [.28, 'act3a'], [.46, 'act3b']], hl: [[.05, .42, 'pwIn'], [.5, .8, 'checks'], [.82, 1, 'pwBtn']] },
+  a_done: { ch: 'Activa tu cuenta', step: ['Paso 6', '¡Entra a SOMA!'], sc: [[0, 'act4'], [.55, 'login2']], hl: [[.18, .52, 'doneBtn'], [.62, 1, 'loginFields']] },
+  a_forgot: { ch: 'Activa tu cuenta', step: ['Tip', '¿Olvidaste tu contraseña?'], sc: [[0, 'login']], hl: [[.3, 1, 'olvido']] },
+  b_start: { ch: 'Regístrate', step: ['Paso 1', 'Abre el registro'], sc: [[0, 'login']], hl: [[.5, 1, 'registrate']] },
+  b_form: { ch: 'Regístrate', step: ['Paso 2', 'Tus datos'], sc: [[0, 'reg0'], [.14, 'reg1']], hl: [[.08, .48, 'names'], [.5, .72, 'date'], [.72, 1, 'ced']] },
+  b_open: { ch: 'Regístrate', step: ['Paso 1', 'Abre el registro'], sc: [[0, 'login']], hl: [[.55, 1, 'registrate']] },
+  b_pass_reg: { ch: 'Regístrate', step: ['Paso 3', 'Contraseña y celular'], sc: [[0, 'reg1']], scroll: [0, .14, 0, 304], hl: [[.14, .45, 'pw'], [.45, .78, 'phone'], [.8, 1, 'create']] },
+  b_pass: { ch: 'Regístrate', step: ['Paso 3', 'Contraseña y celular'], sc: [[0, 'reg1']], scroll: [0, .14, 0, 304], hl: [[.14, .45, 'pw'], [.45, .78, 'phone'], [.8, 1, 'create']] },
+  b_verify: { ch: 'Regístrate', step: ['Paso 4', 'Verifica tu WhatsApp'], sc: [[0, 'reg2'], [.52, 'chatB1']], hl: [[.12, .48, 'verify'], [.62, 1, 'sent']] },
+  b_same: { ch: 'Regístrate', step: ['Importante', 'Desde tu número'], sc: [[0, 'chatB1']], hl: [[.05, 1, 'sent']], badge: 'same' },
+  b_done: { ch: 'Regístrate', step: ['Paso 5', '¡Verificado!'], sc: [[0, 'chatB2'], [.32, 'reg3']], hl: [[.06, .3, 'reply'], [.4, .68, 'verified'], [.7, 1, 'next']] },
 };
 // Pantalla vigente y la anterior (para fundir) en el instante t.
 const screenEvents = []; const hlEvents = [];
@@ -159,6 +146,64 @@ function setLayer(el, key, scroll, op) {
   if (img.dataset.key !== key) { img.src = 'shots/' + key + '.png'; img.dataset.key = key; }
   img.style.transform = `translateY(${-scroll * K}px)`; el.style.opacity = op;
 }
+
+// ── SOMA ──────────────────────────────────────────────────────────────────────────────────
+// Lugar (pies en x, y) y altura en px según lo que haya en pantalla.
+const PLACE = { big: { x: 540, y: 1460, h: 820 }, outro: { x: 540, y: 1320, h: 720 }, cards: { x: 830, y: 1860, h: 500 }, phone: { x: 255, y: 1885, h: 450 } };
+const SOMA_ALTO = 1850;   // altura de SOMA de pie en unidades del rig
+// Pose y expresión por escena: [fracción de la escena, pose, expresión, extra]. Cada cambio de pose es un saltito.
+// SOMA v2 (rig2, las poses de la lámina v2). La pose y la cara cambian con cada frase (o en una palabra dada),
+// según lo que dice: señala a quien mira al dar una instrucción, levanta el dedo con el foco en lo importante,
+// piensa en lo dudoso, cruza los brazos con lentes en "no lo compartas", celebra en "¡Listo!".
+// SOMA_PLAN[escena] = [[frase, palabra, pose, cara, extra]]: frase y palabra se cuentan dentro de la escena
+// (0 = la primera); el cambio empieza un poco antes de la palabra, para que el saltito caiga justo al decirla.
+// Junto al teléfono van las poses angostas; héroe (tableta) y celebrar caben, pero no la de los corazones.
+const LOOK_PHONE = [.6, -.5], LOOK_CARDS = [-.7, -.5];
+const SOMA_PLAN = {
+  intro: [[0, 0, 'senalar', 'feliz'], [1, 0, 'heroe']],
+  intro2: [[0, 0, 'idea'], [0, 7, 'senalar']],                                     // "cómo entrar a tu cuenta"
+  paths: [[0, 0, 'idea'], [1, 0, 'senalar'], [2, 0, 'senalar', 'feliz'], [3, 0, 'senalar', 'feliz']],
+  a_login: [[0, 0, 'senalar'], [1, 0, 'idea']],
+  a_cedula: [[0, 0, 'senalar']],
+  a_chat: [[0, 0, 'senalar', 'sorpresa'], [0, 7, 'senalar']],
+  a_code: [[0, 0, 'senalar'], [1, 0, 'idea'], [2, 0, 'pensar']],
+  a_safe: [[0, 0, 'idea', 'sorpresa'], [1, 0, 'cool']],
+  a_pass: [[0, 0, 'senalar'], [1, 0, 'idea'], [2, 0, 'senalar']],
+  a_done: [[0, 0, 'celebrar'], [1, 0, 'heroe'], [2, 0, 'senalar']],
+  a_forgot: [[0, 0, 'pensar'], [1, 0, 'idea']],
+  b_start: [[0, 0, 'senalar', 'feliz'], [1, 0, 'senalar']],
+  b_form: [[0, 0, 'senalar']],
+  b_pass: [[0, 0, 'senalar'], [1, 0, 'idea'], [2, 0, 'heroe']],
+  b_verify: [[0, 0, 'idea'], [1, 0, 'senalar'], [2, 0, 'cool']],
+  b_same: [[0, 0, 'idea'], [1, 0, 'pensar']],
+  b_done: [[0, 0, 'idea'], [1, 0, 'senalar'], [1, 10, 'celebrar'], [2, 0, 'heroe']], // "verás: Identidad verificada"
+  tips: [[0, 0, 'idea'], [0, 4, 'senalar'], [0, 9, 'cool'], [0, 13, 'idea']],       // usa… · nunca… · y si…
+  outro: [[0, 0, 'celebrar'], [1, 0, 'heroe'], [2, 0, 'senalar', 'feliz']],
+  intro_act: [[0, 0, 'senalar'], [0, 7, 'idea']],                                  // "hoy te enseño…"
+  intro_reg: [[0, 0, 'senalar', 'feliz'], [0, 5, 'idea']],
+  b_open: [[0, 0, 'senalar', 'feliz'], [1, 0, 'senalar']],
+  b_pass_reg: [[0, 0, 'senalar'], [1, 0, 'idea'], [2, 0, 'heroe']],
+  tips_act: [[0, 0, 'idea'], [0, 4, 'cool'], [0, 8, 'idea']],                      // nunca… · y si…
+  tips_reg: [[0, 0, 'idea'], [0, 4, 'senalar'], [0, 10, 'idea']],                  // usa… · y si…
+};
+const SOMA_CUES = [];
+for (const sc of TL.scenes) {
+  const look = S[sc.id].sc ? LOOK_PHONE : (S[sc.id].mode === 'paths' || S[sc.id].mode === 'tips') ? LOOK_CARDS : [0, 0];
+  const sents = (TL.sentences || []).filter((x) => x.s >= sc.start && x.s < sc.start + sc.dur);
+  for (const [si, wi, pose, expr, extra] of SOMA_PLAN[sc.id] || []) {
+    const st = sents[si], w = st ? TL.words[st.w[0] + wi] : null;
+    let t = w ? Math.max(sc.start, w.s - .3) : sc.start;
+    if (sc.id === 'intro' && si === 0) t = 0;
+    SOMA_CUES.push({ t, pose, expr: expr || undefined, look, ...extra });
+  }
+}
+// Entrada: aparece pequeña y crece a su tamaño.
+SOMA_CUES.splice(1, 0, { ...SOMA_CUES[0], t: .04, s: 1, move: .5 }); SOMA_CUES[0].s = .35;
+SOMA_CUES.sort((a, b) => a.t - b.t);
+const somaTalk = (t) => TL.mouth[Math.min(TL.mouth.length - 1, Math.max(0, Math.round(t * TL.fps)))] || 0;
+// Palabras con su tiempo (scenes.py): la boca forma cada sonido y SOMA gesticula al hablar.
+const SOMA_SPEECH = TL.words && TL.sentences ? { words: TL.words, sentences: TL.sentences } : null;
+const somaRig = SomaRig2.mount($('soma'));
 
 window.render = function (t) {
   const i = sceneAt(t), sc = TL.scenes[i], d = S[sc.id], lt = t - sc.start, f = lt / sc.dur;
@@ -203,58 +248,30 @@ window.render = function (t) {
   $('step').style.transform = `translateY(${(1 - ease(lt / .5)) * 20}px)`;
 
   // Pantallas completas
-  const titleOn = sc.id === 'intro' || sc.id === 'intro2';
+  const titleOn = sc.id === 'intro' || sc.id === 'intro2' || sc.id === 'intro_act' || sc.id === 'intro_reg';
   $('title').style.opacity = titleOn ? (sc.id === 'intro' ? ease((lt - .3) / .8) : 1) : 0;
   $('title').style.transform = `translateY(${titleOn ? 0 : -30}px)`;
   $('url').style.opacity = d.outro ? ease((lt - .5) / .6) : 0;
   $('logo').style.opacity = 1;
   const show = (id, on, delay = 0) => { const a = on ? back((lt - delay) / .6) : 0; $(id).style.opacity = clamp(a); $(id).style.transform = `translateY(${(1 - a) * 60}px)`; };
   show('cardA', d.mode === 'paths', 2.0); show('cardB', d.mode === 'paths', 5.2);
-  show('tip1', d.mode === 'tips', 1.8); show('tip2', d.mode === 'tips', 4.0); show('tip3', d.mode === 'tips', 6.0);
+  // Consejos: solo las tarjetas de este video, apiladas desde arriba, cada una al decir su frase.
+  const tipList = d.tips || [];
+  for (const id of ['tip1', 'tip2', 'tip3']) {
+    const k = tipList.findIndex((x) => x[0] === id);
+    if (k < 0) { $(id).style.opacity = 0; continue; }
+    const st = (TL.sentences || []).find((x) => x.s >= sc.start && x.s < sc.start + sc.dur), w = st && TL.words[st.w[0] + tipList[k][1]];
+    $(id).style.top = (330 + k * 310) + 'px';
+    show(id, true, w ? w.s - sc.start - .15 : 1.8 + 2.2 * k);
+  }
   show('safe', d.badge === 'safe', .8); show('same', d.badge === 'same', .6);
 
-  // SOMI: grande al centro o pequeña abajo a la izquierda
-  const big = !phoneMode && d.mode !== 'paths' && d.mode !== 'tips';
-  const pose = (b) => b ? { x: 340, y: 760, s: 1.05 } : (d.mode === 'paths' || d.mode === 'tips') ? { x: 680, y: 1250, s: .78 } : { x: -30, y: 1395, s: .74 };
-  const prevBig = pd ? (!pd.sc && pd.mode !== 'paths' && pd.mode !== 'tips') : true;
-  const prevPose = pd ? ((!pd.sc && (pd.mode === 'paths' || pd.mode === 'tips')) ? { x: 680, y: 1250, s: .78 } : pose(prevBig)) : pose(big);
-  const now = pose(big), m = ease(lt / .7);
-  let px = lerp(prevPose.x, now.x, m), py = lerp(prevPose.y, now.y, m), ps = lerp(prevPose.s, now.s, m);
-  if (i === 0) { const inA = back(lt / .9); py = lerp(1300, now.y, inA); ps = now.s * clamp(.3 + inA * .7, 0, 1.2); }
-  const amp = TL.mouth[Math.min(TL.mouth.length - 1, Math.round(t * TL.fps))] || 0;
-  const hop = Math.abs(Math.sin(t * 2.2)) * 10;
-  $('somi').style.transform = `translate(${px}px, ${py - hop}px) scale(${ps}) scaleY(${1 + amp * .025})`;
-  $('coin').setAttribute('transform', `translate(0 ${Math.sin(t * 3) * 8 - amp * 6}) rotate(${Math.sin(t * 1.7) * 8} 200 112)`);
-  const blink = (t % 3.7) < .14 ? .1 : 1;
-  $('eyes').setAttribute('transform', `translate(0 ${272 * (1 - blink)}) scale(1 ${blink})`);
-  const look = phoneMode ? 6 : 0;
-  $('pupils').setAttribute('transform', `translate(${look} ${phoneMode ? -6 : 0})`);
-  const o = amp > .06 ? amp : 0;
-  $('mouth').setAttribute('d', `M172 312 Q 200 ${322 - o * 4} 228 312 Q 200 ${326 + o * 30} 172 312 Z`);
-  // Brazo derecho: saluda en la intro y el cierre, señala cuando hay un resaltado
-  const pointing = phoneMode && hlEvents.some((e) => t >= e.a && t < e.b);
-  let arm = Math.sin(t * 1.5) * 4;
-  if (big && (sc.id === 'intro' || d.outro)) arm = -110 + Math.sin(t * 9) * 22;
-  else if (pointing) arm = -75 + Math.sin(t * 2) * 4;
-  else if (d.mode === 'paths' || d.mode === 'tips') arm = -40 + Math.sin(t * 3) * 6;
-  $('armR').setAttribute('transform', `rotate(${arm} 314 300)`);
-  $('armL').setAttribute('transform', `rotate(${Math.sin(t * 1.3 + 1) * 5} 86 300)`);
-  // SOMA (mascota oficial 2D): reemplaza al dibujo anterior. Poses suaves y sin estado, calculadas solo con t.
-  $('somi').style.display = 'none';
-  const win = (a, b, r = .35) => clamp((t - a) / r) * clamp((b - t) / r);
-  const S0 = TL.scenes[0], SO = TL.scenes.find((x) => x.id === 'outro'), ST = TL.scenes.find((x) => x.id === 'tips'), SP = TL.scenes.find((x) => x.id === 'paths');
-  const waveW = Math.max(win(S0.start + .3, S0.start + S0.dur), win(SO.start + .2, SO.start + SO.dur + 2));
-  const pointW = Math.max(0, ...hlEvents.filter((e) => S[e.scene].sc).map((e) => win(e.a, e.b, .3)));
-  const thumbW = Math.max(win(ST.start + .4, ST.start + ST.dur), win(SP.start + 1.6, SP.start + SP.dur - .2));
-  const P = SOMA_POSES, mixArm = (a, b, w) => ({ x: lerp(a.x, b.x, w), y: lerp(a.y, b.y, w), rot: lerp(a.rot, b.rot, w), bend: lerp(a.bend, b.bend, w), glove: w > .5 ? b.glove : a.glove, flip: b.flip });
-  const idleB = { ...P.idle.armB, y: P.idle.armB.y + Math.sin(t * 1.5) * 4 }, idleF = { ...P.idle.armF, y: P.idle.armF.y + Math.sin(t * 1.5 + 1) * 4 };
-  let armB = pointW > waveW ? mixArm(idleB, { ...P.point.armB, rot: P.point.armB.rot + Math.sin(t * 2.4) * 4 }, ease(pointW))
-    : mixArm(idleB, { ...P.wave.armB, rot: P.wave.armB.rot + Math.sin(t * 9) * 18, x: P.wave.armB.x + Math.sin(t * 9) * 6 }, ease(waveW));
-  const armF = mixArm(idleF, { ...P.thumb.armF, y: P.thumb.armF.y + Math.sin(t * 3) * 3 }, ease(thumbW));
-  poseSoma($('somaSvg'), { mouth: .2 + amp * .85, blink, lookX: phoneMode ? 7 : 0, lookY: phoneMode ? -4 : 0, brow: amp * 6,
-    coinY: Math.sin(t * 3) * 4, coinRot: Math.sin(t * 1.7) * 6, armF, armB });
-  const kS = lerp(prevBig ? 1.5 : 1.12, big ? 1.5 : 1.12, i === 0 ? 1 : m);
-  $('soma').style.transform = `translate(${px - 32}px, ${py + 10 - hop}px) scale(${ps * kS}) scaleY(${1 + amp * .02})`;
+  // SOMA: grande al centro, a la derecha junto a las tarjetas o pequeña abajo a la izquierda junto al teléfono.
+  const place = (dd) => !dd ? PLACE.big : dd.sc ? PLACE.phone : (dd.mode === 'paths' || dd.mode === 'tips') ? PLACE.cards : dd.outro ? PLACE.outro : PLACE.big;
+  const from = place(pd), to = place(d), m = i === 0 ? 1 : ease(lt / .7);
+  const fx = lerp(from.x, to.x, m), fy = lerp(from.y, to.y, m), fh = lerp(from.h, to.h, m);
+  $('soma').style.transform = `translate(${fx - 1150}px, ${fy - 2150}px) scale(${(fh / SOMA_ALTO).toFixed(4)})`;
+  somaRig.render(SomaMotion.state(t, { cues: SOMA_CUES, talk: somaTalk, speech: SOMA_SPEECH }));
 
   // Subtítulos
   // La frase anterior sigue visible hasta que empieza la siguiente (nunca queda la burbuja vacía).
@@ -262,19 +279,67 @@ window.render = function (t) {
   const sub = started.length ? started[started.length - 1] : (prev ? prev.subs[prev.subs.length - 1] : null);
   const text = sub ? quote(sub.text) : '';
   const inBubble = phoneMode || d.mode === 'paths' || d.mode === 'tips';
-  $('bubble').style.opacity = inBubble ? (prevPhone || pd && (pd.mode === 'paths' || pd.mode === 'tips') ? 1 : enter) : 0;
-  $('bubble').style.left = (phoneMode ? 330 : 70) + 'px';
-  $('bubble').style.width = (phoneMode ? 710 : 600) + 'px';
-  $('bubble').style.top = (phoneMode ? 1580 : 1300) + 'px';
+  const bubOp = inBubble ? (prevPhone || pd && (pd.mode === 'paths' || pd.mode === 'tips') ? 1 : enter) : 0;
+  $('bubble').style.opacity = bubOp; $('bubbleBg').style.opacity = bubOp;
   if ($('caption').dataset.t !== text) { $('caption').innerHTML = text; $('caption').dataset.t = text; }
+  if (bubOp > 0) placeBubble(i, phoneMode, m, to, from);
   $('bigcap').style.opacity = inBubble ? 0 : 1;
   if ($('bigcap').dataset.t !== text) { $('bigcap').innerHTML = text; $('bigcap').dataset.t = text; }
   $('bigcap').style.top = d.outro ? '1500px' : '1560px';
 };
+// ── Viñeta al costado de SOMA ───────────────────────────────────────────────────────────────
+// Junto al teléfono SOMA está abajo a la izquierda y la viñeta a su derecha; junto a las tarjetas, al revés.
+// El borde de SOMA sale del ancho de las poses que usa en la escena (con sus efectos), así la viñeta queda
+// quieta durante la escena y nunca la tapa, aunque cambie de pose o salte.
+function poseExtent(name) {
+  const P = SOMA2_DATOS[name]; let x0 = 0, x1 = P.w;
+  for (const e of Object.values(P.efectos)) { x0 = Math.min(x0, e.x); x1 = Math.max(x1, e.x + e.w); }
+  return [(x0 - P.centro) * P.u, (x1 - P.centro) * P.u];   // unidades del rig, desde los pies
+}
+const SCENE_EXT = TL.scenes.map((sc, k) => {
+  const poses = SOMA_CUES.filter((c) => c.t >= sc.start - .5 && c.t < sc.start + sc.dur).map((c) => c.pose);
+  const before = SOMA_CUES.filter((c) => c.t < sc.start).pop(); if (before) poses.push(before.pose);
+  const ex = poses.map(poseExtent);
+  return [Math.min(...ex.map((e) => e[0])) * 1.04, Math.max(...ex.map((e) => e[1])) * 1.04];   // + respiración y gestos
+});
+function bubbleSide(k, phone, soma) {
+  const sc = soma.h / SOMA_ALTO, [e0, e1] = SCENE_EXT[k];
+  return phone ? { edge: soma.x + e1 * sc, side: 'left' } : { edge: soma.x + e0 * sc, side: 'right' };
+}
+function placeBubble(k, phone, m, to, from) {
+  // Se calcula con el lugar al que va SOMA en esta escena (no con su posición a mitad de camino); si la escena
+  // anterior también tenía viñeta del mismo lado, se desliza entre los dos lugares.
+  const soma = to, prevPhone = k > 0 && !!S[TL.scenes[k - 1].id].sc;
+  const a = bubbleSide(k, phone, to), b = k > 0 ? bubbleSide(k - 1, prevPhone, from) : a;
+  const prevBub = k > 0 && (prevPhone || ['paths', 'tips'].includes(S[TL.scenes[k - 1].id].mode));
+  const edge = prevBub && b.side === a.side ? lerp(b.edge, a.edge, m) : a.edge, gap = 46;
+  let x0, x1;
+  if (a.side === 'left') { x0 = Math.max(edge + gap, 300); x1 = 1050; } else { x0 = 40; x1 = Math.min(edge - gap, 780); }
+  const w = x1 - x0;
+  const cap = $('caption'); cap.style.fontSize = (w < 560 ? 38 : w < 640 ? 41 : 44) + 'px';
+  const bub = $('bubble'); bub.style.width = w + 'px';
+  const h = bub.offsetHeight;
+  const headY = soma.y - soma.h * .72;                          // la cola apunta a la cara
+  const lo = phone ? 1548 : 1210, hi = phone ? 1890 : 1880;
+  const y0 = clamp(headY - h * .45, lo, hi - h), y1 = y0 + h;
+  bub.style.left = x0 + 'px'; bub.style.top = y0 + 'px';
+  // Rectángulo redondeado con la cola en el lado de SOMA.
+  const r = 38, ty = clamp(headY, y0 + r + 30, y1 - r - 30), half = 26;
+  const tipX = a.side === 'left' ? x0 - gap + 10 : x1 + gap - 10, tipY = clamp(headY + 10, y0 + 10, y1 + 30);
+  let d;
+  if (a.side === 'left') {
+    d = `M${x0 + r} ${y0} H${x1 - r} Q${x1} ${y0} ${x1} ${y0 + r} V${y1 - r} Q${x1} ${y1} ${x1 - r} ${y1} H${x0 + r} Q${x0} ${y1} ${x0} ${y1 - r}`
+      + ` V${ty + half} Q${x0 - 12} ${ty + half * .4} ${tipX} ${tipY} Q${x0 - 4} ${ty - half * .2} ${x0} ${ty - half} V${y0 + r} Q${x0} ${y0} ${x0 + r} ${y0}Z`;
+  } else {
+    d = `M${x0 + r} ${y0} H${x1 - r} Q${x1} ${y0} ${x1} ${y0 + r} V${ty - half} Q${x1 + 4} ${ty - half * .2} ${tipX} ${tipY} Q${x1 + 12} ${ty + half * .4} ${x1} ${ty + half}`
+      + ` V${y1 - r} Q${x1} ${y1} ${x1 - r} ${y1} H${x0 + r} Q${x0} ${y1} ${x0} ${y1 - r} V${y0 + r} Q${x0} ${y0} ${x0 + r} ${y0}Z`;
+  }
+  $('bubblePath').setAttribute('d', d);
+}
 window.preload = async function () {
   const keys = ['login', 'login2', 'act1', 'act1b', 'act2', 'act2b', 'act3', 'act3a', 'act3b', 'act4', 'reg0', 'reg1', 'reg2', 'reg3', 'chatA', 'chatB1', 'chatB2'];
   await Promise.all(keys.map((k) => { const im = new Image(); im.src = 'shots/' + k + '.png'; return im.decode(); }));
-  await document.fonts.ready; return keys.length;
+  await somaRig.ready; await document.fonts.ready; return keys.length;
 };
 </script>
 </body></html>
