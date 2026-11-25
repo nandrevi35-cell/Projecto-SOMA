@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
+import { logout } from '@/lib/logout';
 import { LogOut, LayoutDashboard, Users, LayoutGrid } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
     const pathname = usePathname();
-    const router = useRouter();
     const [isMobile, setIsMobile] = useState(false);
 
     // Check if we are inside a group
@@ -30,15 +30,7 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
         return () => window.removeEventListener('resize', checkMobile);
     }, [setCollapsed]);
 
-    const handleLogout = async () => {
-        try {
-            await fetch('/api/auth/logout', { method: 'POST' });
-            localStorage.removeItem('soma_user');
-            router.push('/login');
-        } catch (error) {
-            console.error('Logout failed', error);
-        }
-    };
+    const handleLogout = logout;
 
     // Dynamic Navigation Items
     let navItems = [];

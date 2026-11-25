@@ -1,29 +1,21 @@
 "use client";
 
 import React, { useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
+import { logout } from '@/lib/logout';
 import { LogOut, LayoutDashboard, Menu, X, ChevronLeft, LayoutGrid, Users } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function MobileHeader() {
     const pathname = usePathname();
-    const router = useRouter();
     const [menuOpen, setMenuOpen] = useState(false);
 
     // Check if we are inside a group
     const isGroupContext = pathname.startsWith('/groups/');
     const groupSlug = isGroupContext ? pathname.split('/')[2] : null;
 
-    const handleLogout = async () => {
-        try {
-            await fetch('/api/auth/logout', { method: 'POST' });
-            localStorage.removeItem('soma_user');
-            router.push('/login');
-        } catch (error) {
-            console.error('Logout failed', error);
-        }
-    };
+    const handleLogout = logout;
 
     return (
         <header className="sticky top-0 z-50 bg-emerald-950 text-white lg:hidden">
