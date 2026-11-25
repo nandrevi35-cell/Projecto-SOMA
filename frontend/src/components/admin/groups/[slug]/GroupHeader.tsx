@@ -14,7 +14,10 @@ export default function GroupHeader({ savingConfig, cycleYear }: GroupHeaderProp
     if (mobile) return savingConfig ? <p role="status" className="mb-3 text-sm font-semibold text-emerald-700">Guardando cambios…</p> : null;
 
     return (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <>
+        {/* En el celular el nombre del grupo, el ciclo y "volver" ya están en la barra superior. */}
+        {savingConfig && <p role="status" className="mb-3 text-sm font-semibold text-emerald-700 lg:hidden">Guardando cambios…</p>}
+        <div className="mb-6 hidden flex-wrap items-center justify-between gap-3 lg:flex">
             <button
                 onClick={() => router.back()}
                 className="flex items-center gap-2 text-slate-500 hover:text-slate-900 transition-colors font-medium"
@@ -31,5 +34,6 @@ export default function GroupHeader({ savingConfig, cycleYear }: GroupHeaderProp
                 </span>
             )}
         </div>
+        </>
     );
 }

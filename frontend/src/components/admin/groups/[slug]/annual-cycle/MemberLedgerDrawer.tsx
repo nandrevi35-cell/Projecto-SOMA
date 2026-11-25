@@ -53,7 +53,7 @@ export function MemberLedgerDrawer({ member, payouts, frozen, onClose, onPrepare
                         <div>
                             <Line color={PART_COLORS.interest} label="Interés ganado" value={member.interestRefund}
                                 extra={member.story && (
-                                    <button type="button" aria-expanded={storyOpen} onClick={() => setStoryOpen(o => !o)} className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-emerald-800 hover:underline">
+                                    <button type="button" aria-expanded={storyOpen} onClick={() => setStoryOpen(o => !o)} className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-emerald-800 hover:underline sm:min-h-0 sm:text-xs">
                                         {storyOpen ? 'Ocultar cómo se calculó' : '¿Cómo se calculó?'}<ChevronDown size={13} className={storyOpen ? 'rotate-180' : ''} aria-hidden="true" />
                                     </button>
                                 )} />

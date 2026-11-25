@@ -48,10 +48,10 @@ export function InterestFlowPanel({ report, loading, mode, setMode, onAdjust, on
                     <div className="flex flex-col items-stretch gap-2 sm:items-end">
                         <div className="flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Escenario">
                             {([['current', 'Lo cobrado'], ['future', '¿Y si se cobra todo?']] as const).map(([value, label]) => (
-                                <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={`rounded-lg px-3 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-emerald-700 ${mode === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{label}</button>
+                                <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={`min-h-11 flex-1 rounded-lg px-3 py-2 text-sm sm:min-h-0 sm:flex-none sm:text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-emerald-700 ${mode === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{label}</button>
                             ))}
                         </div>
-                        <button type="button" onClick={onAdjust} className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold text-amber-800 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-600"><Settings2 size={14} aria-hidden="true" />Ajustar simulación</button>
+                        <button type="button" onClick={onAdjust} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-sm sm:min-h-0 sm:text-xs font-bold text-amber-800 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-600"><Settings2 size={14} aria-hidden="true" />Ajustar simulación</button>
                     </div>
                 </div>
                 {mode === 'future' && <p className="mt-4 flex gap-2 rounded-xl bg-sky-50 p-3 text-xs leading-relaxed text-sky-900"><Info size={15} className="mt-0.5 shrink-0" aria-hidden="true" />Solo es una proyección. Lo que se devuelve a cada socio en el cierre usa «Lo cobrado».</p>}

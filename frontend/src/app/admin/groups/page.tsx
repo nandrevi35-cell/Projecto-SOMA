@@ -73,7 +73,7 @@ export default function GroupsPage() {
         <div className="min-h-screen bg-[#f8fafc] flex font-sans">
             <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
 
-            <div data-management-content className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+            <div data-management-content className={`min-w-0 flex-1 pt-14 pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 lg:pt-0 lg:pb-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
                 <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
                     {/* Header */}
                     <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -157,15 +157,17 @@ export default function GroupsPage() {
                                                     <UsersIcon className="w-4 h-4 text-slate-400" />
                                                     {group.member_count} Miembros
                                                 </div>
-                                                <div className="flex items-center gap-3">
+                                                <div className="flex items-center gap-6 sm:gap-3">
+                                                    {/* Separada de "Ver detalles" para no borrar un grupo con el pulgar por error. */}
                                                     <button
                                                         onClick={() => setGroupToDelete(group)}
-                                                        className="text-slate-400 hover:text-red-500 transition-colors p-1 hover:bg-red-50 rounded-lg"
+                                                        className="flex h-11 w-11 items-center justify-center text-slate-400 hover:text-red-500 transition-colors hover:bg-red-50 rounded-lg sm:h-auto sm:w-auto sm:p-1"
                                                         title="Eliminar Grupo"
+                                                        aria-label={`Eliminar grupo ${group.name}`}
                                                     >
                                                         <Trash2 className="w-4 h-4" />
                                                     </button>
-                                                    <a href={`/admin/groups/${group.slug || group.id}`} className="text-sm font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+                                                    <a href={`/admin/groups/${group.slug || group.id}`} className="flex min-h-11 items-center gap-1 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-700 hover:text-emerald-800 sm:min-h-0 sm:bg-transparent sm:px-0 sm:text-emerald-600">
                                                         Ver Detalles <ChevronRight className="w-4 h-4" />
                                                     </a>
                                                 </div>

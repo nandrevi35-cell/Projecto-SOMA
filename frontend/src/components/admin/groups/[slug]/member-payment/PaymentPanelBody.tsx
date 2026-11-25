@@ -188,12 +188,12 @@ export function PaymentPanelBody({
                         <div key={period} className="border border-slate-200 rounded-xl overflow-hidden">
                             <button
                                 onClick={() => togglePeriod(period)}
-                                className={`w-full px-5 py-3.5 flex items-center justify-between transition-colors ${isExpanded ? 'bg-slate-50' : 'bg-white hover:bg-slate-50'}`}
+                                className={`w-full min-h-12 px-3 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 transition-colors ${isExpanded ? 'bg-slate-50' : 'bg-white hover:bg-slate-50'}`}
                             >
-                                <div className="flex items-center gap-2.5">
-                                    <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isExpanded ? '' : '-rotate-90'}`} />
-                                    <Calendar className="w-4 h-4 text-slate-400" />
-                                    <span className="text-base font-bold text-slate-700">{formatPeriodLabel(period)}</span>
+                                <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-left">
+                                    <ChevronDown className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-200 ${isExpanded ? '' : '-rotate-90'}`} />
+                                    <Calendar className="hidden w-4 h-4 text-slate-400 sm:block" />
+                                    <span className="whitespace-nowrap text-base font-bold text-slate-700">{formatPeriodLabel(period)}</span>
                                     {isCurrent && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-black">ACTUAL</span>}
                                     {isPast && <span className="text-[10px] bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-black">VENCIDO</span>}
                                     {regularizationMinimum > 0 && (
@@ -222,24 +222,29 @@ export function PaymentPanelBody({
                                         return (
                                             <div
                                                 key={charge.fee.id}
-                                                className={`px-5 py-3 flex items-center gap-3 transition-all ${isSelected ? 'bg-emerald-50/60 cursor-pointer' : !canSelect ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-50/80 cursor-pointer'}`}
+                                                className={`px-3 sm:px-5 py-2 sm:py-3 flex items-center gap-2 sm:gap-3 transition-all ${isSelected ? 'bg-emerald-50/60 cursor-pointer' : !canSelect ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-50/80 cursor-pointer'}`}
                                             >
                                                 <button
                                                     onClick={() => { if (!canSelect) return; toggleAllocation(charge.fee.id, charge.totalWithFine); }}
                                                     disabled={!canSelect}
-                                                    className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center flex-shrink-0 transition-all ${isSelected
-                                                        ? 'bg-emerald-500 border-emerald-500'
-                                                        : !canSelect ? 'border-slate-200 bg-slate-100 cursor-not-allowed' : 'border-slate-200 hover:border-emerald-300'
-                                                        }`}
+                                                    role="checkbox"
+                                                    aria-checked={isSelected}
+                                                    aria-label={`Seleccionar ${isSuspendedRegularization ? 'Regularización de capital' : getTypeLabel(charge.fee.type)}`}
+                                                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:cursor-not-allowed"
                                                 >
-                                                    {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
+                                                    <span className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${isSelected
+                                                        ? 'bg-emerald-500 border-emerald-500'
+                                                        : !canSelect ? 'border-slate-200 bg-slate-100' : 'border-slate-300 hover:border-emerald-300'
+                                                        }`}>
+                                                        {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
+                                                    </span>
                                                 </button>
 
                                                 <div className="flex-1 min-w-0" onClick={() => { if (!canSelect) return; toggleAllocation(charge.fee.id, charge.totalWithFine); }}>
-                                                    <div className="flex items-center gap-2.5">
+                                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                                                         <span className="text-sm font-bold text-slate-700">{isSuspendedRegularization ? 'Regularización de capital' : getTypeLabel(charge.fee.type)}</span>
                                                         {selectedData.familyMembers.length > 1 && (
-                                                            <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded font-bold truncate">
+                                                            <span className="max-w-full text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-bold truncate">
                                                                 {getMemberShortName(charge.member)}
                                                             </span>
                                                         )}
@@ -267,7 +272,8 @@ export function PaymentPanelBody({
                                                             </div>
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); startEdit(charge.fee.id); }}
-                                                                className="p-1.5 hover:bg-emerald-100 rounded-lg transition-colors"
+                                                                aria-label="Editar monto"
+                                                                className="flex h-11 w-11 items-center justify-center hover:bg-emerald-100 rounded-lg transition-colors"
                                                                 title="Editar monto"
                                                             >
                                                                 <Pencil className="w-3.5 h-3.5 text-emerald-600" />
@@ -281,7 +287,8 @@ export function PaymentPanelBody({
                                                                 value={editAmount}
                                                                 onChange={e => setEditAmount(e.target.value)}
                                                                 onKeyDown={e => { if (e.key === 'Enter') confirmEdit(charge.fee.id); if (e.key === 'Escape') setEditingFeeId(null); }}
-                                                                className="w-20 px-2 py-1 text-sm font-bold text-right border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                                                inputMode="decimal"
+                                                                className="w-24 px-2 py-2 text-base sm:text-sm font-bold text-right border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                                                                 autoFocus
                                                                 min="0"
                                                                 max={charge.totalWithFine}
@@ -289,7 +296,8 @@ export function PaymentPanelBody({
                                                             />
                                                             <button
                                                                 onClick={() => confirmEdit(charge.fee.id)}
-                                                                className="p-1.5 bg-emerald-500 hover:bg-emerald-600 rounded-lg transition-colors"
+                                                                aria-label="Confirmar monto"
+                                                                className="flex h-11 w-11 items-center justify-center bg-emerald-500 hover:bg-emerald-600 rounded-lg transition-colors"
                                                             >
                                                                 <Check className="w-3.5 h-3.5 text-white" />
                                                             </button>

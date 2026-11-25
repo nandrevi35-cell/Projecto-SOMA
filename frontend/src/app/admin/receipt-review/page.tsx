@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import SomaSelect from "@/components/ui/SomaSelect";
+import AdminSidebar from "@/components/admin/Sidebar";
+import MobileDisclosure from "@/components/ui/MobileDisclosure";
 
 interface ProposedAllocation {
   chargeId: string;
@@ -385,7 +387,7 @@ function DiagnosisDetail({
         )}
       </div>
       {confirmRetry && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4" role="dialog" aria-modal="true" aria-labelledby="retry-ocr-title" onKeyDown={(event) => { if (event.key === 'Escape') setConfirmRetry(false); }}>
+        <div className="soma-sheet fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4" role="dialog" aria-modal="true" aria-labelledby="retry-ocr-title" onKeyDown={(event) => { if (event.key === 'Escape') setConfirmRetry(false); }}>
           <div className="w-full max-w-md rounded-2xl border border-amber-100 bg-white p-6 shadow-2xl">
             <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><RefreshCw size={20} aria-hidden="true" /></div>
             <h3 id="retry-ocr-title" className="text-lg font-black text-slate-900">Reintentar lectura del comprobante</h3>
@@ -446,6 +448,8 @@ const METRIC_TILES: {
 ];
 
 export default function ReceiptReviewPage() {
+  // Antes esta pantalla no tenía menú: en el celular no había forma de salir de ella.
+  const [collapsed, setCollapsed] = useState(false);
   const [rows, setRows] = useState<ReceiptReviewRow[]>([]);
   const [health, setHealth] = useState<HealthMetrics | null>(null);
   const [calibration, setCalibration] = useState<Calibration | null>(null);
@@ -515,21 +519,26 @@ export default function ReceiptReviewPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-      <div className="mb-6 flex flex-col gap-4 border-l-4 border-emerald-700 pl-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+    <div className="flex min-h-screen bg-[#f8fafc] font-sans">
+    <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} mobileTitle="Revisar comprobantes" mobileSubtitle="Pagos recibidos por WhatsApp" />
+    <main data-management-content className={`min-w-0 flex-1 pt-14 pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 lg:pt-0 lg:pb-0 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[280px]"}`}>
+    <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-6">
+      <div className="mb-4 flex flex-col gap-4 sm:mb-6 sm:border-l-4 sm:border-emerald-700 sm:pl-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="hidden sm:block">
           <h1 className="text-2xl font-bold text-slate-800">
             Centro de evidencias · comprobantes
           </h1>
         </div>
         <button
           onClick={load}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition shrink-0"
+          className="flex min-h-11 items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white sm:border-0 sm:bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition shrink-0"
         >
           <RefreshCw className="w-4 h-4" /> Actualizar
         </button>
       </div>
 
+      {/* Celular: los indicadores se pliegan para que la lista de casos quede arriba. */}
+      {(health || (calibration && calibration.resolved > 0)) && <div className="mb-4 sm:mb-0"><MobileDisclosure title="Indicadores de los últimos 7 días">
       {health && (
         <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
           {METRIC_TILES.map((tile) => (
@@ -593,6 +602,7 @@ export default function ReceiptReviewPage() {
             )}
         </div>
       )}
+      </MobileDisclosure></div>}
 
       {error && (
         <div className="mb-4 p-4 rounded-xl bg-red-50 text-red-700 text-sm">
@@ -617,7 +627,7 @@ export default function ReceiptReviewPage() {
             <button
               onClick={() => setCauseFilter("all")}
               aria-pressed={causeFilter === "all"}
-              className={`shrink-0 rounded-full border px-3 py-2 text-xs font-semibold ${causeFilter === "all" ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 text-slate-600"}`}
+              className={`min-h-11 shrink-0 rounded-full border px-3 py-2 text-xs font-semibold sm:min-h-0 ${causeFilter === "all" ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 text-slate-600"}`}
             >
               Todos · {rows.length}
             </button>
@@ -626,7 +636,7 @@ export default function ReceiptReviewPage() {
                 key={key}
                 onClick={() => setCauseFilter(key)}
                 aria-pressed={causeFilter === key}
-                className={`shrink-0 rounded-full border px-3 py-2 text-xs font-semibold ${causeFilter === key ? "border-slate-800 bg-slate-800 text-white" : causeOf({ diagnosis: { category: key } } as ReceiptReviewRow).tone}`}
+                className={`min-h-11 shrink-0 rounded-full border px-3 py-2 text-xs font-semibold sm:min-h-0 ${causeFilter === key ? "border-slate-800 bg-slate-800 text-white" : causeOf({ diagnosis: { category: key } } as ReceiptReviewRow).tone}`}
               >
                 {CAUSE_LABELS[key]?.label || key} · {count}
               </button>
@@ -864,6 +874,8 @@ export default function ReceiptReviewPage() {
           </div>
         </div>
       )}
+    </div>
+    </main>
     </div>
   );
 }

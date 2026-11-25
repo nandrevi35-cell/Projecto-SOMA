@@ -68,7 +68,7 @@ export default function EventsTab({ groupId, selectedMonthDate, navigateMonth, r
                         onClick={() => navigateMonth('prev')}
                         disabled={selectedMonthDate.getMonth() === 0}
                         aria-label="Mes anterior"
-                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-11 w-11 items-center justify-center hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                     >
                         <ArrowLeft className="w-5 h-5" />
                     </button>
@@ -80,7 +80,7 @@ export default function EventsTab({ groupId, selectedMonthDate, navigateMonth, r
                         onClick={() => navigateMonth('next')}
                         disabled={selectedMonthDate.getMonth() === 11}
                         aria-label="Mes siguiente"
-                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-11 w-11 items-center justify-center hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                     >
                         <ArrowLeft className="w-5 h-5 rotate-180" />
                     </button>

@@ -88,7 +88,7 @@ export default function ActivityHistoryModal({ isOpen, onClose, activities, onEd
     };
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4" onClick={onClose}>
+        <div className="soma-sheet fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4" onClick={onClose}>
             <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
                 <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-white">
                     <div>

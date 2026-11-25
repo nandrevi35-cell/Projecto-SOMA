@@ -53,10 +53,10 @@ export default function UserGroupResumenPage() {
     return (
         <div className="p-4 md:p-8 max-w-[1200px] mx-auto space-y-6 md:space-y-8">
             {/* Banner */}
-            <div className="bg-gradient-to-br from-[#047857] to-[#059669] rounded-3xl p-6 md:p-8 shadow-xl relative overflow-hidden">
+            <div className="bg-gradient-to-br from-[#047857] to-[#059669] rounded-3xl p-4 sm:p-6 md:p-8 shadow-xl relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-3xl pointer-events-none translate-x-1/3 -translate-y-1/3" />
                 <div className="flex items-center gap-4 md:gap-6 relative z-10">
-                    <div className="w-14 h-14 md:w-20 md:h-20 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-white flex items-center justify-center shadow-lg shrink-0">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 md:w-20 md:h-20 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-white flex items-center justify-center shadow-lg shrink-0">
                         <Icon className="w-7 h-7 md:w-10 md:h-10" />
                     </div>
                     <div className="min-w-0">
@@ -67,7 +67,7 @@ export default function UserGroupResumenPage() {
             </div>
 
             {/* KPIs — número principal + pista breve (el detalle vive abajo, sin repetir) */}
-            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4 md:gap-6">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 md:gap-6">
                 <KpiTile label="Mi ahorro" value={fmtMoney2(kpis.ahorroTotal)} icon={PiggyBank} tone="emerald"
                     hint="Cuotas y agasajo pagados" hintTone="good" />
                 <KpiTile label="Aportes por pagar" value={fmtMoney2(aportesTotal)} icon={Coins} tone="amber"

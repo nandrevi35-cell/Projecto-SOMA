@@ -1,106 +1,73 @@
 "use client";
 
-import React, { useState } from 'react';
+import React from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { logout } from '@/lib/logout';
-import { LogOut, LayoutDashboard, Menu, X, ChevronLeft, LayoutGrid, Users } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { LogOut, LayoutDashboard, ChevronLeft, LayoutGrid, Users } from 'lucide-react';
 
+/** Rutas del socio con barra inferior: dentro de un grupo hay más de un destino. */
+export function memberGroupSlug(pathname: string): string | null {
+    return pathname.startsWith('/groups/') ? pathname.split('/')[2] || null : null;
+}
+
+/**
+ * Celular: barra superior corta (volver + salir) y barra inferior con las secciones
+ * del grupo, en la zona del pulgar. Antes todo vivía en un menú desplegable.
+ */
 export default function MobileHeader() {
     const pathname = usePathname();
-    const [menuOpen, setMenuOpen] = useState(false);
+    const groupSlug = memberGroupSlug(pathname);
 
-    // Check if we are inside a group
-    const isGroupContext = pathname.startsWith('/groups/');
-    const groupSlug = isGroupContext ? pathname.split('/')[2] : null;
-
-    const handleLogout = logout;
+    const tabs = groupSlug ? [
+        { name: 'Resumen', path: `/groups/${groupSlug}`, icon: LayoutGrid, active: pathname === `/groups/${groupSlug}` },
+        { name: 'Miembros', path: `/groups/${groupSlug}/miembros`, icon: Users, active: pathname.startsWith(`/groups/${groupSlug}/miembros`) },
+        { name: 'Mis grupos', path: '/dashboard', icon: LayoutDashboard, active: false },
+    ] : [];
 
     return (
-        <header className="sticky top-0 z-50 bg-emerald-950 text-white lg:hidden">
-            <div className="flex items-center justify-between px-4 h-14">
-                {/* Left: Back button or Logo */}
-                {isGroupContext ? (
-                    <Link
-                        href="/dashboard"
-                        className="flex items-center gap-2 text-emerald-300 hover:text-white transition-colors"
+        <>
+            <header className="sticky top-0 z-50 bg-emerald-950 text-white lg:hidden">
+                <div className="flex h-14 items-center justify-between gap-2 px-2">
+                    {groupSlug ? (
+                        <Link
+                            href="/dashboard"
+                            className="flex min-h-11 items-center gap-1 rounded-xl px-2 text-emerald-200 transition-colors hover:text-white active:bg-white/10"
+                        >
+                            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                            <span className="text-sm font-medium">Mis grupos</span>
+                        </Link>
+                    ) : (
+                        <span className="px-2 text-lg font-bold tracking-tight">SOMA</span>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => { void logout(); }}
+                        className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-emerald-200 transition-colors hover:text-white active:bg-white/10"
                     >
-                        <ChevronLeft className="w-5 h-5" />
-                        <span className="text-sm font-medium">Mis Grupos</span>
-                    </Link>
-                ) : (
-                    <div className="flex items-center gap-2">
-                        <span className="font-bold text-lg tracking-tight">SOMA</span>
-                        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-500/20 text-emerald-400">
-                            USER
-                        </span>
-                    </div>
-                )}
+                        <LogOut className="h-4 w-4" aria-hidden="true" />
+                        Salir
+                    </button>
+                </div>
+            </header>
 
-                {/* Right: Menu Button */}
-                <button
-                    onClick={() => setMenuOpen(!menuOpen)}
-                    className="p-2 rounded-lg hover:bg-white/10 transition-colors"
-                >
-                    {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-                </button>
-            </div>
-
-            {/* Dropdown Menu */}
-            <AnimatePresence>
-                {menuOpen && (
-                    <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="bg-emerald-900 border-t border-emerald-800 overflow-hidden"
-                    >
-                        <nav className="p-3 space-y-1">
-                            {isGroupContext && groupSlug && (
-                                <>
-                                    {[
-                                        { name: 'Resumen', path: `/groups/${groupSlug}`, icon: LayoutGrid, exact: true },
-                                        { name: 'Miembros', path: `/groups/${groupSlug}/miembros`, icon: Users, exact: false },
-                                    ].map((item) => {
-                                        const active = item.exact ? pathname === item.path : pathname.startsWith(item.path);
-                                        return (
-                                            <Link key={item.name} href={item.path} onClick={() => setMenuOpen(false)}
-                                                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${active ? 'bg-white/20 text-white' : 'text-emerald-200 hover:bg-white/10'}`}>
-                                                <item.icon className="w-5 h-5" />
-                                                <span className="font-medium">{item.name}</span>
-                                            </Link>
-                                        );
-                                    })}
-                                    <div className="h-px bg-emerald-800 my-2" />
-                                </>
-                            )}
+            {tabs.length > 0 && (
+                <nav aria-label="Secciones del grupo" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
+                    <div className="mx-auto flex max-w-lg">
+                        {tabs.map(({ name, path, icon: Icon, active }) => (
                             <Link
-                                href="/dashboard"
-                                onClick={() => setMenuOpen(false)}
-                                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${pathname === '/dashboard'
-                                        ? 'bg-white/20 text-white'
-                                        : 'text-emerald-200 hover:bg-white/10'
-                                    }`}
+                                key={name}
+                                href={path}
+                                aria-current={active ? 'page' : undefined}
+                                className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-bold transition-colors ${active ? 'text-emerald-700' : 'text-slate-500 active:bg-slate-100'}`}
                             >
-                                <LayoutDashboard className="w-5 h-5" />
-                                <span className="font-medium">Mis Grupos</span>
+                                <span className={`flex h-7 w-12 items-center justify-center rounded-full ${active ? 'bg-emerald-100' : ''}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                                {name}
                             </Link>
-
-                            <button
-                                onClick={() => {
-                                    setMenuOpen(false);
-                                    handleLogout();
-                                }}
-                                className="flex items-center gap-3 w-full px-4 py-3 rounded-xl text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors"
-                            >
-                                <LogOut className="w-5 h-5" />
-                                <span className="font-medium">Cerrar Sesión</span>
-                            </button>
-                        </nav>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-        </header>
+                        ))}
+                    </div>
+                </nav>
+            )}
+        </>
     );
 }

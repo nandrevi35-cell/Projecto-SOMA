@@ -28,15 +28,15 @@ export default function KpiTile({ label, value, icon: Icon, tone, hint, hintTone
     const t = TONES[tone];
     const hintColor = hintTone === 'danger' ? 'text-rose-600' : hintTone === 'good' ? 'text-emerald-600' : 'text-slate-400';
     return (
-        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm relative overflow-hidden flex flex-col">
+        <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm relative overflow-hidden flex flex-col">
             <div className={`absolute right-0 top-0 w-24 h-24 ${t.bg} rounded-full -mr-8 -mt-8 opacity-60`} />
             <div className="relative z-10 flex items-start gap-3">
-                <div className={`w-11 h-11 rounded-2xl ${t.bg} ${t.fg} flex items-center justify-center shrink-0`}>
+                <div className={`hidden w-11 h-11 rounded-2xl ${t.bg} ${t.fg} sm:flex items-center justify-center shrink-0`}>
                     <Icon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                    <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">{label}</p>
-                    <p className="mt-0.5 break-words text-xl font-black tabular-nums text-slate-900 sm:text-2xl md:text-3xl">{value}</p>
+                    <p className="text-xs font-black uppercase tracking-wide text-slate-500 sm:text-[11px] sm:tracking-widest sm:text-slate-400">{label}</p>
+                    <p className="mt-0.5 break-words text-lg font-black tabular-nums text-slate-900 sm:text-2xl md:text-3xl">{value}</p>
                 </div>
             </div>
 

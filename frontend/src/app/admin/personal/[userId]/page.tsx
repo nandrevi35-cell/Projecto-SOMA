@@ -137,10 +137,10 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
 
   return (
     <div className="min-h-screen bg-[#f8fafc] font-sans">
-      <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-      <main data-management-content className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[280px]"}`}>
+      <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} mobileTitle={data ? formatMemberName(data.profile) : "Gestión personal"} mobileSubtitle="Economía personal" />
+      <main data-management-content className={`min-w-0 flex-1 pt-14 pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 lg:pt-0 lg:pb-0 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[280px]"}`}>
         <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
-          <Link href="/admin/personal" className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800">
+          <Link href="/admin/personal" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800">
             <ArrowLeft className="h-4 w-4" />
             Gestión personal
           </Link>
@@ -167,7 +167,7 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
                 <div className="flex items-center gap-2">
                   {showMonth && <MonthNav month={month} onChange={setMonth} />}
                   <details className="relative">
-                    <summary aria-label="Opciones de gestión" className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-xl bg-white text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06] hover:bg-slate-50">
+                    <summary aria-label="Opciones de gestión" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl bg-white text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06] hover:bg-slate-50">
                       <MoreHorizontal className="h-5 w-5" />
                     </summary>
                     <div className="absolute right-0 z-20 mt-2 w-60 rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-slate-900/10">
@@ -178,14 +178,14 @@ export default function PersonalDetailPage({ params }: { params: Promise<{ userI
                 </div>
               </header>
 
-              <nav aria-label="Secciones de gestión personal" className="-mx-1 flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <nav aria-label="Secciones de gestión personal" className="sticky top-14 z-30 -mx-1 flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1.5 shadow-sm lg:static lg:shadow-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {TABS.map(({ id, label }) => (
                   <button
                     key={id}
                     type="button"
                     onClick={() => setTab(id)}
                     aria-current={tab === id ? "page" : undefined}
-                    className={`min-h-10 flex-1 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition ${tab === id ? "bg-white text-emerald-700 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+                    className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition ${tab === id ? "bg-white text-emerald-700 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
                   >
                     {label}
                     {id === "interest" && data.interest?.settings.enabled && <span aria-hidden className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-teal-500 align-middle" />}

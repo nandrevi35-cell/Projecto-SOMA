@@ -358,12 +358,13 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
     ...(showInterest ? [{
       view: "interest" as const,
       title: "Cómo se reparte el interés",
+      short: "Interés",
       caption: report ? `Se ganaron $${report.current.totalInterest.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Las reglas, con tus números",
       done: true,
     }] : []),
-    { view: "members", title: "Recibo de cada socio", caption: `${data.members.length} socios`, done: data.status === "frozen" },
-    { view: "approval", title: "Agasajo y aprobación", caption: data.status === "frozen" ? "Aprobado" : freezeAllowed ? "Listo para aprobar" : "Desde diciembre", done: data.status === "frozen" },
-    { view: "deliveries", title: "Entregas", caption: data.status === "frozen" ? `${deliveredCount} de ${owedCount} entregados` : "Tras aprobar", done: data.status === "frozen" && data.totals.remaining <= 0.009 },
+    { view: "members", title: "Recibo de cada socio", short: "Recibos", caption: `${data.members.length} socios`, done: data.status === "frozen" },
+    { view: "approval", title: "Agasajo y aprobación", short: "Aprobar", caption: data.status === "frozen" ? "Aprobado" : freezeAllowed ? "Listo para aprobar" : "Desde diciembre", done: data.status === "frozen" },
+    { view: "deliveries", title: "Entregas", short: "Entregas", caption: data.status === "frozen" ? `${deliveredCount} de ${owedCount} entregados` : "Tras aprobar", done: data.status === "frozen" && data.totals.remaining <= 0.009 },
   ] : [];
 
   const runNextAction = () => {
@@ -381,11 +382,11 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
 
   return (
     <section
-      className="mx-auto max-w-6xl space-y-5 pb-10 text-slate-800"
+      className="mx-auto flex max-w-6xl flex-col gap-4 pb-10 text-slate-800 sm:gap-5"
       aria-labelledby="closeout-title"
     >
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="sr-only sm:not-sr-only">
           <h2 id="closeout-title" className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
             Cierre del ciclo {year}
           </h2>
@@ -424,7 +425,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
         data && next && (
           <>
             <CycleJourney steps={steps} view={activeView} onView={setView} next={next} onAction={runNextAction} busy={saving} />
-            <CycleTotalsHero data={data} year={year} />
+            <div className="order-last sm:order-none"><CycleTotalsHero data={data} year={year} /></div>
 
             {activeView === "interest" && showInterest && (
               <InterestFlowPanel

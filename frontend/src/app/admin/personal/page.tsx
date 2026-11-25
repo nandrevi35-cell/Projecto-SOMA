@@ -47,7 +47,7 @@ export default function PersonalManagementPage() {
 
     return <div className="min-h-screen bg-[#f8fafc] flex font-sans">
         <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-        <main data-management-content className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+        <main data-management-content className={`min-w-0 flex-1 pt-14 pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 lg:pt-0 lg:pb-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
             <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
                 <div className="mb-8 flex flex-wrap gap-4 items-end justify-between">
                     <div><h1 className="text-3xl font-bold text-slate-800">Gestión personal</h1><p className="mt-1 text-slate-500">Registra y consulta la economía individual de cada usuario.</p></div>
@@ -61,7 +61,7 @@ export default function PersonalManagementPage() {
                 </Link>)}</div> : <div className="bg-white border border-slate-200 rounded-2xl py-20 text-center"><Wallet className="w-10 h-10 text-slate-300 mx-auto mb-3" /><h2 className="font-bold text-slate-800">No hay gestiones personales activas</h2><p className="text-slate-500 text-sm mt-1">Habilita la primera desde los usuarios existentes de SOMA.</p></div>}
             </div>
         </main>
-        {open && <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"><form onSubmit={enable} className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md"><h2 className="font-bold text-xl text-slate-800">Habilitar gestión personal</h2><p className="text-sm text-slate-500 mt-1">Se creará un perfil ligado al usuario existente.</p>
+        {open && <div className="soma-sheet fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"><form onSubmit={enable} className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md"><h2 className="font-bold text-xl text-slate-800">Habilitar gestión personal</h2><p className="text-sm text-slate-500 mt-1">Se creará un perfil ligado al usuario existente.</p>
             <div className="mt-5"><SomaSelect label="Persona" value={selected} onChange={setSelected} options={[{ value: '', label: 'Seleccionar usuario' }, ...available.map(u => ({ value: u.id, label: formatMemberName(u) }))]} /></div>
             <div className="grid grid-cols-2 gap-3 mt-4"><label className="text-sm font-medium text-slate-700">Saldo inicial<input type="number" step="0.01" value={openingBalance} onChange={e => setOpeningBalance(e.target.value)} className="mt-1 w-full border rounded-xl p-2.5" /></label><label className="text-sm font-medium text-slate-700">Fecha inicial<input required type="date" value={openingDate} onChange={e => setOpeningDate(e.target.value)} className="mt-1 w-full border rounded-xl p-2.5" /></label></div>
             {error && <p className="text-sm text-red-600 mt-3">{error}</p>}<div className="flex justify-end gap-3 mt-6"><button type="button" onClick={() => setOpen(false)} className="px-4 py-2 font-medium text-slate-600">Cancelar</button><button disabled={saving} className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold">{saving ? 'Guardando...' : 'Habilitar'}</button></div>

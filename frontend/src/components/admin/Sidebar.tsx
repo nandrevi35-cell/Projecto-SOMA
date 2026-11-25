@@ -17,9 +17,12 @@ import {
     GripVertical,
     CreditCard,
     NotebookTabs,
-    Menu,
-    X
+    X,
+    ArrowLeft,
+    ScanLine,
+    MoreHorizontal
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
 import { motion } from 'framer-motion';
@@ -49,9 +52,12 @@ interface AdminSidebarProps {
     collapsed: boolean;
     setCollapsed: (v: boolean) => void;
     enabledModules?: string[];
+    /** Título de la barra superior en el celular (p. ej. el nombre del grupo). */
+    mobileTitle?: string;
+    mobileSubtitle?: string;
 }
 
-export default function AdminSidebar({ collapsed, setCollapsed, enabledModules = [] }: AdminSidebarProps) {
+export default function AdminSidebar({ collapsed, setCollapsed, enabledModules = [], mobileTitle, mobileSubtitle }: AdminSidebarProps) {
     const nativeShell = useMobileAdminShell();
     const router = useRouter();
     const pathname = usePathname();
@@ -153,12 +159,38 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
         <>
             <TimeConfigModal isOpen={showTimeModal} onClose={() => setShowTimeModal(false)} />
 
-            <div className="fixed inset-x-0 top-0 z-40 flex h-16 items-center gap-3 border-b border-emerald-800 bg-[#047857] px-4 text-white shadow-sm lg:hidden">
-                <button type="button" onClick={() => setMobileOpen(true)} aria-label="Abrir menú" aria-expanded={mobileOpen} aria-controls="admin-navigation" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 focus-visible:outline-2 focus-visible:outline-white">
-                    <Menu className="h-5 w-5" />
-                </button>
-                <div className="min-w-0"><p className="truncate text-sm font-bold">SOMA · {isGroupView ? 'Grupo' : 'Administración'}</p><p className="truncate text-xs text-emerald-100">{isGroupView ? 'Gestiona el grupo' : 'Panel de control'}</p></div>
+            {/* Celular: barra superior compacta + barra inferior con las secciones (el cajón queda para "Más"). */}
+            <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-2 border-b border-emerald-800 bg-[#047857] px-2 text-white shadow-sm lg:hidden">
+                {isGroupView ? (
+                    <button type="button" onClick={() => router.push('/admin/groups')} aria-label="Volver a Grupos" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl focus-visible:outline-2 focus-visible:outline-white active:bg-white/10">
+                        <ArrowLeft className="h-5 w-5" />
+                    </button>
+                ) : (
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center"><Shield className="h-5 w-5" aria-hidden="true" /></span>
+                )}
+                <div className="min-w-0 flex-1">
+                    <p className="truncate text-[15px] font-bold leading-tight">{mobileTitle || (isGroupView ? 'Grupo' : 'SOMA · Administración')}</p>
+                    {(mobileSubtitle || isSimulated) && (
+                        <p className="truncate text-xs leading-tight text-emerald-100">
+                            {mobileSubtitle}{mobileSubtitle && isSimulated ? ' · ' : ''}{isSimulated && <span className="font-bold text-amber-200">Reloj simulado</span>}
+                        </p>
+                    )}
+                </div>
             </div>
+            <MobileBottomNav
+                items={isGroupView
+                    ? groupNavItems(enabledModules)
+                        .filter(item => item.condition !== false)
+                        .map(item => ({ key: item.tab, icon: item.icon, label: item.short, active: isGroupTabActive(item.tab, currentTab), onClick: () => navigateTo(`/admin/groups/${currentSlug}?tab=${item.tab}`) }))
+                    : [
+                        { key: 'users', icon: Users, label: 'Usuarios', active: pathname === '/admin', onClick: () => navigateTo('/admin') },
+                        { key: 'groups', icon: PiggyBank, label: 'Grupos', active: pathname === '/admin/groups', onClick: () => navigateTo('/admin/groups') },
+                        { key: 'receipts', icon: ScanLine, label: 'Recibos', active: pathname.startsWith('/admin/receipt-review'), onClick: () => navigateTo('/admin/receipt-review') },
+                        { key: 'personal', icon: NotebookTabs, label: 'Personal', active: pathname.startsWith('/admin/personal'), onClick: () => navigateTo('/admin/personal') },
+                    ]}
+                moreOpen={mobileOpen}
+                onMore={() => setMobileOpen(true)}
+            />
             {mobileOpen && <button type="button" aria-label="Cerrar menú" onClick={() => setMobileOpen(false)} className="fixed inset-0 z-40 bg-slate-950/55 lg:hidden" />}
 
             <motion.div
@@ -196,7 +228,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                     >
                         {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
                     </button>
-                    <button type="button" aria-label="Cerrar menú" onClick={() => setMobileOpen(false)} className="absolute right-4 top-4 rounded-lg p-2 text-white hover:bg-white/10 lg:hidden"><X className="h-5 w-5" /></button>
+                    <button type="button" aria-label="Cerrar menú" onClick={() => setMobileOpen(false)} className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-white hover:bg-white/10 lg:hidden"><X className="h-5 w-5" /></button>
                 </div>
 
                 {/* Navigation */}
@@ -225,13 +257,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                     strategy={verticalListSortingStrategy}
                                 >
                                     {navOrder.map((itemId) => {
-                                        // Define navigation items
-                                        const navItems: Record<string, { icon: any; label: string; tab: string; condition?: boolean }> = {
-                                            'miembros': { icon: Users, label: 'Miembros', tab: 'overview' },
-                                            'configuracion': { icon: Settings, label: 'Configuración', tab: 'config' },
-                                            'reportes': { icon: LayoutDashboard, label: 'Reportes', tab: 'reportes', condition: enabledModules.length > 0 },
-                                            'pagos': { icon: CreditCard, label: 'Caja', tab: 'pagos', condition: enabledModules.some(m => ['fees', 'adminFee', 'loans', 'extraActivity'].includes(m)) },
-                                        };
+                                        const navItems = Object.fromEntries(groupNavItems(enabledModules).map(item => [item.id, item]));
 
                                         const item = navItems[itemId];
 
@@ -246,7 +272,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                                 id={itemId}
                                                 icon={item.icon}
                                                 label={item.label}
-                                                active={currentTab === item.tab || (item.tab === 'pagos' && currentTab === 'notificaciones') || (item.tab === 'overview' && currentTab === 'suspension')}
+                                                active={isGroupTabActive(item.tab, currentTab)}
                                                 collapsed={compact}
                                                 onClick={() => navigateTo(`/admin/groups/${currentSlug}?tab=${item.tab}`)}
                                             />
@@ -255,6 +281,9 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                 </SortableContext>
                             </DndContext>
 
+                            <div className={`my-4 border-t border-emerald-600/30 ${compact ? 'mx-2' : ''}`} />
+                            <NavItem icon={ScanLine} label="Revisar comprobantes" active={false} collapsed={compact} onClick={() => navigateTo('/admin/receipt-review')} />
+                            <NavItem icon={NotebookTabs} label="Gestión personal" active={false} collapsed={compact} onClick={() => navigateTo('/admin/personal')} />
                         </>
                     ) : (
                         <>
@@ -272,6 +301,13 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                 active={pathname === '/admin/groups'}
                                 collapsed={compact}
                                 onClick={() => navigateTo('/admin/groups')}
+                            />
+                            <NavItem
+                                icon={ScanLine}
+                                label="Revisar comprobantes"
+                                active={pathname.startsWith('/admin/receipt-review')}
+                                collapsed={compact}
+                                onClick={() => navigateTo('/admin/receipt-review')}
                             />
                             <NavItem
                                 icon={NotebookTabs}
@@ -341,6 +377,45 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                 </div>
             </motion.div>
         </>
+    );
+}
+
+type GroupNavItem = { id: string; icon: LucideIcon; label: string; short: string; tab: string; condition?: boolean };
+
+/** Secciones del grupo: una sola definición para el cajón de escritorio y la barra inferior. */
+function groupNavItems(enabledModules: string[]): GroupNavItem[] {
+    return [
+        { id: 'miembros', icon: Users, label: 'Miembros', short: 'Miembros', tab: 'overview' },
+        { id: 'pagos', icon: CreditCard, label: 'Caja', short: 'Caja', tab: 'pagos', condition: enabledModules.some(m => ['fees', 'adminFee', 'loans', 'extraActivity'].includes(m)) },
+        { id: 'reportes', icon: LayoutDashboard, label: 'Reportes', short: 'Reportes', tab: 'reportes', condition: enabledModules.length > 0 },
+        { id: 'configuracion', icon: Settings, label: 'Configuración', short: 'Ajustes', tab: 'config' },
+    ];
+}
+
+function isGroupTabActive(tab: string, currentTab: string) {
+    return currentTab === tab || (tab === 'pagos' && currentTab === 'notificaciones') || (tab === 'overview' && currentTab === 'suspension') || (tab === 'reportes' && (currentTab === 'summary' || currentTab === 'distribucion'));
+}
+
+type BottomNavItem = { key: string; icon: LucideIcon; label: string; active: boolean; onClick: () => void };
+
+/** Barra inferior del celular: destinos principales a un toque, en la zona del pulgar. */
+function MobileBottomNav({ items, moreOpen, onMore }: { items: BottomNavItem[]; moreOpen: boolean; onMore: () => void }) {
+    const cell = 'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-emerald-600';
+    return (
+        <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
+            <div className="mx-auto flex max-w-lg">
+                {items.map(({ key, icon: Icon, label, active, onClick }) => (
+                    <button key={key} type="button" onClick={onClick} aria-current={active ? 'page' : undefined} className={`${cell} ${active ? 'text-emerald-700' : 'text-slate-500 active:bg-slate-100'}`}>
+                        <span className={`flex h-7 w-12 items-center justify-center rounded-full ${active ? 'bg-emerald-100' : ''}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                        <span className="max-w-full truncate">{label}</span>
+                    </button>
+                ))}
+                <button type="button" onClick={onMore} aria-expanded={moreOpen} aria-controls="admin-navigation" className={`${cell} text-slate-500 active:bg-slate-100`}>
+                    <span className="flex h-7 w-12 items-center justify-center rounded-full"><MoreHorizontal className="h-5 w-5" aria-hidden="true" /></span>
+                    <span>Más</span>
+                </button>
+            </div>
+        </nav>
     );
 }
 

@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import UserSidebar from '@/components/user/UserSidebar';
-import MobileHeader from '@/components/user/MobileHeader';
+import MobileHeader, { memberGroupSlug } from '@/components/user/MobileHeader';
 import { TimeProvider } from '@/context/TimeContext';
 import { AutoLogoutProvider } from '@/components/auth/AutoLogoutProvider';
 
@@ -11,6 +11,7 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
     const [collapsed, setCollapsed] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const router = useRouter();
+    const pathname = usePathname();
 
     useEffect(() => {
         // Client-side auth check
@@ -57,7 +58,7 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
                     </div>
 
                     {/* Main content: no margin on mobile, margin on desktop */}
-                    <div className={`ml-0 min-w-0 flex-1 transition-all duration-300 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+                    <div data-member-content className={`ml-0 min-w-0 flex-1 transition-all duration-300 lg:pb-0 ${memberGroupSlug(pathname) ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]' : ''} ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
                         {children}
                     </div>
                 </TimeProvider>

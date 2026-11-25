@@ -1,11 +1,10 @@
 import { roundMoney } from '@/utils/money';
-import React, { useState, useMemo } from 'react';
-import { Search, Users } from 'lucide-react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { ChevronRight, Search, Users } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, computeLoanSplit } from '@/utils/financialUtils';
 import { loanBorderColor } from './loanColor';
 import CellDetailPopover from './CellDetailPopover';
-import SomaSelect from '@/components/ui/SomaSelect';
 import { formatMemberName } from '@/lib/memberName';
 
 // Estado agregado de una celda (miembro × mes) para un conjunto de tipos de cargo.
@@ -68,6 +67,13 @@ export default function AnnualMatrix({
     const year = cycleYear ?? currentTime.getFullYear();
     const [search, setSearch] = useState('');
     const [mobileMonth, setMobileMonth] = useState(currentTime.getMonth());
+    const monthStripRef = useRef<HTMLDivElement>(null);
+    // Centra el mes elegido en la fila de chips (solo desplazamiento horizontal de la fila).
+    useEffect(() => {
+        const strip = monthStripRef.current;
+        const chip = strip?.children[mobileMonth] as HTMLElement | undefined;
+        if (strip && chip) strip.scrollLeft = chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
+    }, [mobileMonth]);
     // Celda seleccionada -> popover de detalle (Fase 2).
     const [detail, setDetail] = useState<{ memberId: string; memberName: string; monthIndex: number; year: number } | null>(null);
 
@@ -213,12 +219,12 @@ export default function AnnualMatrix({
     return (
         <div className="flex flex-col gap-4">
             {/* Controls: año + búsqueda */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                <div className="hidden items-center gap-1.5 bg-slate-100 p-1 rounded-2xl sm:flex">
                     <span className="px-3 text-sm font-black text-slate-800 tabular-nums">{year}</span>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
                     <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-100">
                         <span className="uppercase tracking-wider text-[10px] text-slate-400">Recaudado {year}</span>
                         <span className="text-sm font-black">${grandPaid.toFixed(2)}</span>
@@ -231,7 +237,8 @@ export default function AnnualMatrix({
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Buscar miembro..."
-                            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-56"
+                            aria-label="Buscar miembro"
+                            className="w-full min-h-11 rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-4 text-base sm:min-h-0 sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-56"
                         />
                     </div>
                 </div>
@@ -239,18 +246,45 @@ export default function AnnualMatrix({
 
             {/* En móvil se consulta un mes a la vez; la matriz anual queda para escritorio. */}
             <div className="space-y-3 md:hidden">
-                <SomaSelect label="Mes a consultar" value={String(mobileMonth)} onChange={value => setMobileMonth(Number(value))} options={MONTHS.map((month, index) => ({ value: String(index), label: `${month} ${year}` }))} />
-                <p className="text-xs text-slate-500">Recaudado en {MONTHS[mobileMonth]}: <strong className="text-emerald-700">${fmt(monthTotals[mobileMonth].paid)}</strong></p>
+                {/* Meses como chips: un toque para cambiar, sin abrir un selector. */}
+                <div ref={monthStripRef} className="relative -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Mes a consultar">
+                    {MONTHS.map((month, index) => (
+                        <button
+                            key={month}
+                            type="button"
+                            role="tab"
+                            aria-selected={mobileMonth === index}
+                            onClick={() => setMobileMonth(index)}
+                            className={`min-h-11 min-w-12 shrink-0 rounded-xl px-3 text-sm font-bold ${mobileMonth === index ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`}
+                        >
+                            {month}
+                        </button>
+                    ))}
+                </div>
+                <p className="text-sm text-slate-600">Recaudado en {MONTHS[mobileMonth]} {year}: <strong className="text-emerald-700">${fmt(monthTotals[mobileMonth].paid)}</strong></p>
                 {rows.length === 0 && <p className="rounded-xl border border-slate-200 p-5 text-center text-sm text-slate-500">Sin miembros</p>}
+                {rows.length > 0 && <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 {rows.map(row => {
                     const cell = row.cells[mobileMonth];
                     const fine = cell.finePaid + cell.fineLive;
-                    const label = isFineOnly(cell) ? 'Multa' : STATUS_STYLES[cell.status].label;
-                    return <article key={row.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                        <div className="flex items-start justify-between gap-3"><button onClick={() => onSelectMember?.(row.id)} className="min-w-0 break-words text-left text-sm font-bold text-slate-900">{row.name}</button><span className="shrink-0 text-xs font-semibold text-slate-500">{label}</span></div>
-                        <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3"><div><p className="font-mono text-lg font-bold text-slate-900">{cell.status === 'none' ? '—' : `$${fmt(cellValue(cell))}`}</p>{fine > 0 && <p className="text-xs font-semibold text-rose-600">Multa ${fmt(fine)}</p>}</div>{cell.status !== 'none' && <button type="button" onClick={() => setDetail({ memberId: row.id, memberName: row.name, monthIndex: mobileMonth, year })} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Ver detalle</button>}</div>
-                    </article>;
+                    const fineOnly = isFineOnly(cell);
+                    const label = fineOnly ? 'Multa' : STATUS_STYLES[cell.status].label;
+                    const tone = fineOnly || cell.status === 'overdue' ? 'text-rose-700' : cell.status === 'paid' ? 'text-emerald-700' : cell.status === 'partial' ? 'text-amber-700' : 'text-slate-500';
+                    return <li key={row.id} className="flex items-center gap-2 py-1 pl-3 pr-1">
+                        <button type="button" onClick={() => onSelectMember?.(row.id)} className="min-h-11 min-w-0 flex-1 text-left">
+                            <span className="block break-words text-sm font-bold capitalize leading-snug text-slate-900">{row.name.toLowerCase()}</span>
+                            <span className={`flex items-center gap-1.5 text-xs font-semibold ${tone}`}><span className={`h-2 w-2 rounded-full ${fineOnly ? 'bg-rose-500' : STATUS_STYLES[cell.status].dot}`} aria-hidden="true" />{label}</span>
+                        </button>
+                        <div className="shrink-0 text-right">
+                            <p className="font-mono text-base font-bold text-slate-900">{cell.status === 'none' ? '—' : `$${fmt(cellValue(cell))}`}</p>
+                            {fine > 0 && !fineOnly && <p className="text-xs font-semibold text-rose-600">Multa ${fmt(fine)}</p>}
+                        </div>
+                        {cell.status !== 'none'
+                            ? <button type="button" onClick={() => setDetail({ memberId: row.id, memberName: row.name, monthIndex: mobileMonth, year })} aria-label={`Ver detalle de ${row.name} en ${MONTHS[mobileMonth]}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-emerald-700 active:bg-emerald-50"><ChevronRight className="h-5 w-5" aria-hidden="true" /></button>
+                            : <span className="h-11 w-11 shrink-0" aria-hidden="true" />}
+                    </li>;
                 })}
+                </ul>}
             </div>
             {/* Matriz */}
             <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 md:block">

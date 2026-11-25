@@ -44,7 +44,7 @@ export function MemberLedgerList({ members, filter, setFilter, search, setSearch
                         if (f.value !== 'all' && count === 0) return null;
                         const active = filter === f.value;
                         return (
-                            <button key={f.value} type="button" aria-pressed={active} onClick={() => setFilter(f.value)} className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-emerald-700 ${active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}>
+                            <button key={f.value} type="button" aria-pressed={active} onClick={() => setFilter(f.value)} className={`inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-emerald-700 ${active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}>
                                 {f.label}<span className={`rounded-full px-1.5 font-mono text-[10px] ${active ? 'bg-white/20' : 'bg-slate-100 text-slate-500'}`}>{count}</span>
                             </button>
                         );

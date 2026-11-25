@@ -366,7 +366,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
             {/* SECTION 2: Monthly Performance */}
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-                    <button onClick={() => navigateMonth('prev')} disabled={selectedMonthIndex === 0} className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200 disabled:opacity-30">
+                    <button onClick={() => navigateMonth('prev')} disabled={selectedMonthIndex === 0} className="flex h-11 w-11 items-center justify-center hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200 disabled:opacity-30">
                         <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="flex items-center gap-3">
@@ -375,7 +375,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">|</span>
                         <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:inline">Proyectado vs Real</span>
                     </div>
-                    <button onClick={() => navigateMonth('next')} disabled={selectedMonthIndex === 11} className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200 disabled:opacity-30">
+                    <button onClick={() => navigateMonth('next')} disabled={selectedMonthIndex === 11} className="flex h-11 w-11 items-center justify-center hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 border border-transparent hover:border-slate-200 disabled:opacity-30">
                         <ArrowRight className="w-4 h-4" />
                     </button>
                 </div>

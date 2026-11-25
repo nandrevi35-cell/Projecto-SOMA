@@ -65,7 +65,7 @@ export default function MemberFineDetailModal({ selection, memberName, loans, al
   const voucherImage = payment ? imageFor(payment) : null;
 
   return createPortal(<>
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="soma-sheet fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="member-fine-detail-title" className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
         <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50 p-5 sm:p-6">
           <div className="flex items-start gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700"><Scale className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-wider text-rose-700">Multa por atraso</p><h2 id="member-fine-detail-title" className="text-xl font-black text-slate-900">{multipleOrigins ? 'Varias obligaciones' : sourceType ? chargeName(sourceType) : 'Detalle de multa'}</h2><p className="mt-0.5 text-sm text-slate-500">{memberName}{sourcePeriod ? ` · ${periodName(sourcePeriod) || sourcePeriod}` : ''}</p></div></div>

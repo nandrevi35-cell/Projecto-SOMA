@@ -17,12 +17,10 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* SOMA es solo clara (no hay estilos `dark:`). Antes el modo oscuro del teléfono
+   pintaba de negro el fondo de las pantallas sin fondo propio (p. ej. Revisar Pagos)
+   y dejaba sus títulos oscuros ilegibles. */
+:root { color-scheme: light; }
 
 body {
   background: var(--background);
@@ -50,3 +48,40 @@ body {
 .soma-percentage-input { appearance: textfield; -moz-appearance: textfield; }
 .soma-percentage-input::-webkit-inner-spin-button,
 .soma-percentage-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Celular: los diálogos centrados se vuelven hojas inferiores (al alcance del pulgar).
+   Se aplica a los overlays marcados con `soma-sheet`; el hijo `absolute` es el fondo. */
+@media (max-width: 639px) {
+  .soma-sheet {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+  .soma-sheet > :not(.absolute):not(.fixed) {
+    width: 100%;
+    max-width: 100% !important;
+    max-height: 92dvh !important;
+    margin: 0 !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 1.5rem 1.5rem 0 0 !important;
+    border-bottom: env(safe-area-inset-bottom) solid #fff;
+  }
+  /* Etiquetas de 8–10 px ilegibles en el teléfono: mínimo 12 px dentro de los paneles. */
+  [data-management-content] .text-\[8px\],
+  [data-management-content] .text-\[9px\],
+  [data-management-content] .text-\[10px\],
+  [data-member-content] .text-\[8px\],
+  [data-member-content] .text-\[9px\],
+  [data-member-content] .text-\[10px\],
+  #annual-report-dialog .text-\[8px\],
+  #annual-report-dialog .text-\[9px\],
+  #annual-report-dialog .text-\[10px\] {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .soma-sheet button[aria-label="Cerrar"],
+  .soma-sheet button[aria-label="Cancelar"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

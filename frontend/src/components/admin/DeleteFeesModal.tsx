@@ -65,7 +65,7 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
     return (
         <>
             <AnimatePresence>
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4" key="delete-fees-modal-container">
+                <div className="soma-sheet fixed inset-0 z-50 flex items-center justify-center p-4" key="delete-fees-modal-container">
                     {/* Backdrop */}
                     <motion.div
                         key="backdrop"
