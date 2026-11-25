@@ -4,7 +4,8 @@ import React from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { logout } from '@/lib/logout';
-import { LogOut, LayoutDashboard, ChevronLeft, LayoutGrid, Users } from 'lucide-react';
+import { LogOut, ChevronLeft } from 'lucide-react';
+import { memberSections, isSectionActive } from './memberNav';
 
 /** Rutas del socio con barra inferior: dentro de un grupo hay más de un destino. */
 export function memberGroupSlug(pathname: string): string | null {
@@ -19,11 +20,8 @@ export default function MobileHeader() {
     const pathname = usePathname();
     const groupSlug = memberGroupSlug(pathname);
 
-    const tabs = groupSlug ? [
-        { name: 'Resumen', path: `/groups/${groupSlug}`, icon: LayoutGrid, active: pathname === `/groups/${groupSlug}` },
-        { name: 'Miembros', path: `/groups/${groupSlug}/miembros`, icon: Users, active: pathname.startsWith(`/groups/${groupSlug}/miembros`) },
-        { name: 'Mis grupos', path: '/dashboard', icon: LayoutDashboard, active: false },
-    ] : [];
+    // "Mis grupos" queda en la barra superior; la inferior es solo para las 4 secciones.
+    const tabs = groupSlug ? memberSections(groupSlug).map((section) => ({ ...section, active: isSectionActive(section, pathname) })) : [];
 
     return (
         <>

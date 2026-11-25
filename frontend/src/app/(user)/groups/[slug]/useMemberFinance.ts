@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTime } from '@/context/TimeContext';
-import {
-    RawCharge, enrichAll, computeKpis, savingsSeries, savingsSeriesStacked,
-    pendingComposition, conceptBreakdown, buildMatrix, buildLoanViews,
-} from '@/lib/memberFinance';
+import { RawCharge, enrichAll, computeKpis, savingsSeriesStacked, buildLoanViews } from '@/lib/memberFinance';
+import { buildDueSummary, buildPaidHistory, buildYearMonths, ecuadorDay } from '@/lib/memberPanel';
 
-// Hook único del panel de usuario dentro de un grupo. Reúne cargos + préstamos +
-// config en una sola llamada (/api/user/groups/details/[slug]/summary) y expone
-// todo lo derivado (KPIs, series, matriz, préstamos) ya calculado.
+// Hook único del panel del socio dentro de un grupo (Inicio, Pagos, Préstamo). Reúne cargos +
+// préstamos + config en una sola llamada (/api/user/groups/details/[slug]/summary) y expone
+// todo lo derivado ya calculado: ahorro, lo que debe, lo pagado, su año y sus préstamos.
 export function useMemberFinance() {
     const params = useParams();
     const router = useRouter();
@@ -21,7 +19,6 @@ export function useMemberFinance() {
     const [group, setGroup] = useState<any>(null);
     const [groupConfig, setGroupConfig] = useState<any>({});
     const [userId, setUserId] = useState<string | null>(null);
-    const [year, setYear] = useState<number>(currentTime.getFullYear());
 
     useEffect(() => {
         const stored = localStorage.getItem('soma_user');
@@ -50,24 +47,19 @@ export function useMemberFinance() {
 
     const charges = useMemo(() => enrichAll(raw, groupConfig, currentTime, loans), [raw, groupConfig, currentTime, loans]);
     const kpis = useMemo(() => computeKpis(charges, currentTime), [charges, currentTime]);
-    const savings = useMemo(() => savingsSeries(charges), [charges]);
     const savingsStacked = useMemo(() => savingsSeriesStacked(charges), [charges]);
-    const composition = useMemo(() => pendingComposition(charges), [charges]);
-    const breakdown = useMemo(() => conceptBreakdown(charges), [charges]);
-    const years = useMemo(() => group?.cycle_year ? [Number(group.cycle_year)] : [], [group]);
-    const matrix = useMemo(() => buildMatrix(charges, year), [charges, year]);
+    const due = useMemo(() => buildDueSummary(charges), [charges]);
+    const paidHistory = useMemo(() => buildPaidHistory(charges), [charges]);
+    const year = Number(group?.cycle_year) || currentTime.getFullYear();
+    const months = useMemo(() => buildYearMonths(charges, year), [charges, year]);
     const loanViews = useMemo(() => buildLoanViews(loans, charges), [loans, charges]);
-
-    useEffect(() => {
-        if (years.length) setYear(years[0]);
-    }, [years]);
+    const today = ecuadorDay(currentTime);
 
     return {
         slug: params.slug as string,
         loading, error,
-        group, groupConfig, currentTime,
-        charges, kpis, savings, savingsStacked, composition, breakdown,
-        years, year, matrix,
-        loanViews,
+        group, groupConfig, currentTime, today,
+        charges, kpis, savingsStacked, due, paidHistory, year, months,
+        loans, loanViews,
     };
 }

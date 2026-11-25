@@ -1,7 +1,7 @@
 {
   "@next/next/no-html-link-for-pages": 2,
   "@next/next/no-img-element": 5,
-  "@typescript-eslint/no-explicit-any": 242,
+  "@typescript-eslint/no-explicit-any": 241,
   "@typescript-eslint/no-require-imports": 2,
   "@typescript-eslint/no-unused-vars": 62,
   "prefer-const": 4,
