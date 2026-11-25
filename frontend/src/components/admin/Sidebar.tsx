@@ -26,6 +26,7 @@ import { motion } from 'framer-motion';
 import { useTime } from '@/context/TimeContext';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import TimeConfigModal from './TimeConfigModal';
+import { logout } from '@/lib/logout';
 import {
     DndContext,
     closestCenter,
@@ -331,7 +332,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                 {/* Footer / Logout */}
                 <div className="p-4 border-t border-emerald-600/30 bg-emerald-800/20">
                     <button
-                        onClick={() => navigateTo('/login')}
+                        onClick={() => { setMobileOpen(false); void logout(); }}
                         className={`flex items-center gap-3 w-full text-emerald-100 hover:text-white hover:bg-emerald-700/50 p-2 rounded-lg transition-colors ${compact ? 'justify-center' : ''}`}
                     >
                         <LogOut className="w-5 h-5" />

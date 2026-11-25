@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
   Shield, Clock, BarChart3, Zap, Lock,
-  Smartphone, ArrowRight, Menu, X, Plus, Users, MessageCircle
+  Smartphone, ArrowRight, Menu, X, Plus, Users, MessageCircle, LogIn
 } from 'lucide-react';
 import { FeatureCard } from '@/components/lobby/FeatureCard';
 import { ContextualDashboard } from '@/components/lobby/ContextualDashboard';
@@ -110,9 +111,6 @@ export default function SomaLanding() {
         <div className="max-w-7xl mx-auto px-6 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <img src="/brand/soma-logo.svg" alt="SOMA" className="h-9 w-auto" />
-            <button className="md:hidden" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
-              {mobileMenuOpen ? <X /> : <Menu />}
-            </button>
           </div>
 
           {/* Desktop Nav */}
@@ -122,15 +120,20 @@ export default function SomaLanding() {
             <a href="#faq" className="px-5 py-2 text-sm font-medium text-slate-600 hover:text-emerald-700 hover:bg-white rounded-full transition-all">FAQ</a>
           </nav>
 
-          {/* Auth Buttons */}
-          <div className="hidden md:flex items-center gap-4">
-            <a href="/login" className="text-sm font-bold text-slate-600 hover:text-emerald-600">Ingresar</a>
-            <a
+          <div className="flex items-center gap-2 md:gap-3">
+            <Link
               href="/registro"
-              className="bg-slate-900 text-white px-6 py-2.5 rounded-full text-sm font-bold hover:bg-slate-800 transition-all shadow-lg hover:shadow-slate-900/20 flex items-center gap-2"
+              className="hidden md:inline-flex bg-slate-900 text-white px-6 py-2.5 rounded-full text-sm font-bold hover:bg-slate-800 transition-all shadow-lg hover:shadow-slate-900/20 items-center gap-2"
             >
               Crear Cuenta <ArrowRight className="w-4 h-4" />
-            </a>
+            </Link>
+            <button
+              className="md:hidden p-2 text-slate-700"
+              aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            >
+              {mobileMenuOpen ? <X /> : <Menu />}
+            </button>
           </div>
         </div>
       </motion.header>
@@ -149,11 +152,11 @@ export default function SomaLanding() {
             <a href="#faq" onClick={() => setMobileMenuOpen(false)} className="text-slate-700 font-medium hover:text-emerald-600 transition-colors py-2">FAQ</a>
           </nav>
           <div className="flex flex-col gap-3 pt-4 border-t border-slate-100">
-            <a href="/login" className="w-full py-3 text-center font-bold text-slate-700 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors">
-              Iniciar Sesión
+            <a href="/login" className="w-full py-3 text-center font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2">
+              <LogIn className="w-4 h-4" /> Ingresar a mi cuenta
             </a>
-            <a href="/registro" className="w-full py-3 text-center font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2">
-              Crear Cuenta <ArrowRight className="w-4 h-4" />
+            <a href="/registro" className="w-full py-3 text-center font-bold text-slate-700 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors flex items-center justify-center gap-2">
+              Crear cuenta <ArrowRight className="w-4 h-4" />
             </a>
           </div>
         </motion.div>
@@ -186,23 +189,31 @@ export default function SomaLanding() {
             </p>
 
             <div className="flex flex-col sm:flex-row gap-4">
+              {/* La entrada principal: la mayoría de visitas son socios que vienen a ingresar */}
+              <Link
+                href="/login"
+                className="bg-emerald-600 text-white px-8 py-4 rounded-xl text-lg font-bold hover:bg-emerald-700 transition-all shadow-xl hover:shadow-emerald-600/20 hover:-translate-y-1 flex items-center justify-center gap-3"
+              >
+                <LogIn className="w-5 h-5" />
+                Ingresar a mi cuenta
+              </Link>
               <a
                 href="https://wa.me/593979400335?text=Hola,%20me%20interesa%20m%C3%A1s%20informaci%C3%B3n%20sobre%20SOMA"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="bg-emerald-600 text-white px-8 py-4 rounded-xl text-lg font-bold hover:bg-emerald-700 transition-all shadow-xl hover:shadow-emerald-600/20 hover:-translate-y-1 flex items-center justify-center gap-3"
+                className="bg-white text-slate-700 border border-slate-200 px-8 py-4 rounded-xl text-lg font-bold hover:border-emerald-500 hover:text-emerald-600 transition-all flex items-center justify-center gap-3"
               >
                 <MessageCircle className="w-5 h-5" />
                 Contactar por WhatsApp
               </a>
-              <a
-                href="#como-funciona"
-                className="bg-white text-slate-700 border border-slate-200 px-8 py-4 rounded-xl text-lg font-bold hover:border-emerald-500 hover:text-emerald-600 transition-all flex items-center justify-center gap-3"
-              >
-                <Zap className="w-5 h-5" />
-                Ver Cómo Funciona
-              </a>
             </div>
+
+            <p className="mt-5 text-sm text-slate-500">
+              ¿Primera vez que entras?{' '}
+              <Link href="/activar" className="font-bold text-emerald-700 hover:underline">Activa tu cuenta</Link>
+              {' · '}
+              <Link href="/descargar" className="font-bold text-emerald-700 hover:underline">Instala SOMA en tu celular</Link>
+            </p>
 
             <div className="mt-10 flex items-center gap-4 text-sm text-slate-500 font-medium">
               <div className="flex -space-x-2">
@@ -345,7 +356,7 @@ export default function SomaLanding() {
           <div className="space-y-4">
             {[
               { q: "¿SOMA guarda el dinero?", a: "No. SOMA registra movimientos y saldos; el grupo administra sus fondos." },
-              { q: "¿Necesito instalar una app?", a: "No. Puedes acceder desde el navegador." },
+              { q: "¿Necesito instalar una app?", a: "No. Puedes entrar desde el navegador. Si quieres tenerla a mano, puedes instalar SOMA en la pantalla de inicio de tu celular desde \"Instala SOMA en tu celular\"." },
               { q: "¿Se pueden registrar pagos manualmente?", a: "Sí. La administración puede registrar pagos y sus comprobantes." }
             ].map((faq, i) => (
               <div key={i} className="border border-slate-200 rounded-xl p-6 hover:border-emerald-500 transition-colors">
