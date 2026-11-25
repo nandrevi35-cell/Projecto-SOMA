@@ -383,46 +383,46 @@ function AdminPageContent() {
             />
 
             {/* Main Content */}
-            <div data-management-content className={`min-w-0 flex-1 pt-16 transition-all duration-300 lg:pt-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
+            <div data-management-content className={`min-w-0 flex-1 pt-14 pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 lg:pt-0 lg:pb-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
                 <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 2xl:px-12">
                     {/* Header Area */}
-                    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                        <div>
+                    <div className="mb-4 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="hidden sm:block">
                             <h2 className="text-3xl font-bold text-slate-800 tracking-tight">Gestión de Usuarios</h2>
                             <p className="text-slate-500 mt-1">Administra accesos y verifica cuentas nuevas.</p>
                         </div>
-                        <button onClick={fetchUsers} className="flex items-center gap-2 text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-4 py-2 rounded-lg font-medium transition-colors">
+                        <button onClick={fetchUsers} className="flex min-h-11 items-center justify-center gap-2 text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-4 py-2 rounded-lg font-medium transition-colors">
                             <RefreshCw className="w-4 h-4" />
                             <span>Sincronizar</span>
                         </button>
                     </div>
 
                     {/* Stats Cards */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                    <div className="grid grid-cols-2 gap-3 mb-4 md:gap-6 md:mb-8">
                         <div
                             onClick={() => setStatusFilter(statusFilter === 'pending' ? null : 'pending')}
-                            className={`p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-between group hover:shadow-md transition-all cursor-pointer ${statusFilter === 'pending' ? 'bg-amber-50 ring-2 ring-amber-500 shadow-amber-100' : 'bg-white'}`}
+                            className={`p-4 md:p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-between group hover:shadow-md transition-all cursor-pointer ${statusFilter === 'pending' ? 'bg-amber-50 ring-2 ring-amber-500 shadow-amber-100' : 'bg-white'}`}
                         >
                             <div>
                                 <p className="text-sm font-medium text-slate-500 mb-1">Pendientes</p>
-                                <h3 className="text-4xl font-bold text-slate-900 tracking-tight">{pendingCount}</h3>
+                                <h3 className="text-3xl md:text-4xl font-bold text-slate-900 tracking-tight">{pendingCount}</h3>
                                 <p className="text-xs text-amber-600 font-medium mt-1 bg-amber-50 px-2 py-0.5 rounded-full w-fit">Revisión requerida</p>
                             </div>
-                            <div className="w-12 h-12 bg-amber-50 rounded-xl flex items-center justify-center text-amber-600 group-hover:scale-110 transition-transform">
+                            <div className="hidden w-12 h-12 bg-amber-50 rounded-xl md:flex items-center justify-center text-amber-600 group-hover:scale-110 transition-transform">
                                 <Clock className="w-6 h-6" />
                             </div>
                         </div>
 
                         <div
                             onClick={() => setStatusFilter(statusFilter === 'active' ? null : 'active')}
-                            className={`p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-between group hover:shadow-md transition-all cursor-pointer ${statusFilter === 'active' ? 'bg-emerald-50 ring-2 ring-emerald-500 shadow-emerald-100' : 'bg-white'}`}
+                            className={`p-4 md:p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-between group hover:shadow-md transition-all cursor-pointer ${statusFilter === 'active' ? 'bg-emerald-50 ring-2 ring-emerald-500 shadow-emerald-100' : 'bg-white'}`}
                         >
                             <div>
                                 <p className="text-sm font-medium text-slate-500 mb-1">Activos</p>
-                                <h3 className="text-4xl font-bold text-slate-900 tracking-tight">{activeCount}</h3>
+                                <h3 className="text-3xl md:text-4xl font-bold text-slate-900 tracking-tight">{activeCount}</h3>
                                 <p className="text-xs text-emerald-600 font-medium mt-1 bg-emerald-50 px-2 py-0.5 rounded-full w-fit">Verificados</p>
                             </div>
-                            <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
+                            <div className="hidden w-12 h-12 bg-emerald-50 rounded-xl md:flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
                                 <CheckCircle className="w-6 h-6" />
                             </div>
                         </div>
@@ -463,7 +463,7 @@ function AdminPageContent() {
             {/* Edit Modal (Manual implementation) */}
             <AnimatePresence>
                 {editingUser && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                    <div className="soma-sheet fixed inset-0 z-50 flex items-center justify-center p-4">
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setEditingUser(null)} className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm" />
                         <motion.div
                             initial={{ scale: 0.95, opacity: 0, y: 20 }}

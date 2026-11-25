@@ -41,7 +41,7 @@ export default function ConfigurationHistory({ groupSlug, revision }: { groupSlu
     return () => controller.abort();
   }, [groupSlug, revision, open]);
   return <section className="rounded-2xl border border-slate-200 bg-white p-6">
-    <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="font-bold text-slate-900">Historial de configuración {open ? '−' : '+'}</button>
+    <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="min-h-11 font-bold text-slate-900">Historial de configuración {open ? '−' : '+'}</button>
     {open && <div className="mt-4 space-y-3">
       {error ? <p role="alert" className="text-sm text-rose-700">No se pudo cargar el historial.</p> : entries.length === 0 ? <p className="text-sm text-slate-500">Sin cambios registrados.</p> : entries.map(entry => <details key={entry.id} className="rounded-xl border border-slate-200 p-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-800">{labels[entry.section]} · {new Intl.DateTimeFormat('es-EC', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Guayaquil' }).format(new Date(entry.changed_at))} · {entry.actor_name?.trim() && entry.actor_name.trim() !== '-' ? entry.actor_name : 'Sistema'}</summary>

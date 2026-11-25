@@ -13,7 +13,8 @@ import AportesAnnualModal from './AportesAnnualModal';
 import GestionAnnualModal from './GestionAnnualModal';
 import PrestamosAnnualModal from './PrestamosAnnualModal';
 import ActividadAnnualModal from './ActividadAnnualModal';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper } from 'lucide-react';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper, ChevronRight } from 'lucide-react';
+import { roundMoney } from '@/utils/money';
 import { toast } from 'sonner';
 import type { AdminLoanRequest } from '@/lib/loanRequests';
 
@@ -441,11 +442,11 @@ export default function PagosTab({
     const totalCollected = monthlySummary.cuotas + monthlySummary.gestion + monthlySummary.agasajo + monthlySummary.capital + monthlySummary.interes + monthlySummary.actividad + monthlySummary.multas;
 
     return (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-4 sm:gap-6">
             {/* Header Actions */}
-            <div className="flex flex-col gap-5 mb-8 w-full">
-                <div className="flex flex-col gap-4 w-full">
-                    <div>
+            <div className="flex flex-col gap-3 sm:gap-5 sm:mb-2 w-full">
+                <div className="flex flex-col gap-3 sm:gap-4 w-full">
+                    <div className="hidden sm:block">
                         <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
                             <CreditCard className="w-8 h-8 text-emerald-600" />
                             Caja del Grupo
@@ -457,13 +458,14 @@ export default function PagosTab({
                             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-emerald-500 transition-colors" />
                             <input
                                 type="text"
-                                placeholder="Buscar por nombre o teléfono..."
+                                placeholder="Buscar socio..."
+                                aria-label="Buscar socio"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="w-full pl-12 pr-6 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all shadow-sm"
                             />
                         </div>
-                        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
+                        <div className="hidden w-full flex-wrap items-center gap-2 sm:flex sm:w-auto sm:gap-3">
                             <button
                                 onClick={() => setShowHistoryModal(true)}
                                 className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 font-bold text-slate-700 shadow-sm transition-all hover:border-slate-300 hover:text-slate-900 active:scale-95 sm:flex-none sm:px-6"
@@ -479,6 +481,28 @@ export default function PagosTab({
                                 Eventos
                             </button>
                         </div>
+                    </div>
+
+                    {/* Celular: todas las herramientas de Caja en una fila deslizable de un toque,
+                        en vez de un desplegable + dos botones grandes encima de la lista. */}
+                    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:hidden" role="toolbar" aria-label="Herramientas de Caja">
+                        {([
+                            { on: groupConfig?.fees?.enabled, label: 'Aportes', icon: Wallet, onClick: () => setShowAportesModal(true) },
+                            { on: groupConfig?.loans?.enabled, label: 'Préstamos', icon: Landmark, badge: pendingLoanRequests, onClick: () => { setPrestamosView(pendingLoanRequests > 0 ? 'requests' : 'summary'); setShowPrestamosModal(true); } },
+                            { on: groupConfig?.adminFee?.enabled, label: 'Gestión', icon: Briefcase, onClick: () => setShowGestionModal(true) },
+                            { on: groupConfig?.extraActivity?.enabled, label: 'Actividad', icon: PartyPopper, onClick: () => setShowActividadModal(true) },
+                            { on: true, label: 'Historial', icon: FileText, onClick: () => setShowHistoryModal(true) },
+                            { on: true, label: 'Eventos', icon: Activity, onClick: () => setShowEventsModal(true) },
+                        ]).filter(b => b.on).map(b => {
+                            const Icon = b.icon;
+                            return (
+                                <button key={b.label} type="button" onClick={b.onClick} className="flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 shadow-sm active:bg-emerald-50">
+                                    <Icon className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                                    {b.label}
+                                    {'badge' in b && b.badge ? <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-black text-white">{b.badge}</span> : null}
+                                </button>
+                            );
+                        })}
                     </div>
 
                     {/* Vistas anuales por concepto -- protagonistas: abren el modal con la
@@ -498,7 +522,7 @@ export default function PagosTab({
                         </button>
                     )}
 
-                    <MobileDisclosure title="Gestión anual"><div className="flex flex-col gap-1.5 w-full">
+                    <div className="hidden sm:contents"><MobileDisclosure title="Gestión anual"><div className="flex flex-col gap-1.5 w-full">
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Vista anual por concepto</span>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 w-full">
                             {([
@@ -527,11 +551,11 @@ export default function PagosTab({
                         </div>
                     </div>
 
-                    </MobileDisclosure>
+                    </MobileDisclosure></div>
                     {/* Filtro de la tabla del mes (secundario) */}
                     <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Concepto</span>
-                        <div className="grid w-full grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:flex sm:w-auto sm:overflow-x-auto">
+                        <span className="hidden text-[10px] font-black text-slate-400 uppercase tracking-widest sm:inline">Concepto</span>
+                        <div className="grid w-full grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 sm:flex sm:w-auto sm:overflow-x-auto" role="group" aria-label="Filtrar por concepto">
                             {([
                                 { key: 'all', label: 'Todos' },
                                 { key: 'aportes', label: 'Aportes' },
@@ -541,11 +565,12 @@ export default function PagosTab({
                                 <button
                                     key={opt.key}
                                     onClick={() => setConceptFilter(opt.key)}
-                                    className={`shrink-0 px-3 py-2 rounded-lg text-xs font-bold transition-all ${conceptFilter === opt.key
+                                    aria-pressed={conceptFilter === opt.key}
+                                    className={`min-h-11 min-w-0 truncate px-1 sm:min-h-0 sm:shrink-0 sm:px-3 py-2 rounded-lg text-[13px] sm:text-xs font-bold transition-all ${conceptFilter === opt.key
                                         ? 'bg-white text-emerald-700 shadow-sm'
                                         : 'text-slate-500 hover:text-slate-800'}`}
                                 >
-                                    {opt.label}
+                                    {opt.key === 'actividad' ? <><span className="sm:hidden">Actividad</span><span className="hidden sm:inline">Actividad Extra</span></> : opt.label}
                                 </button>
                             ))}
                         </div>
@@ -553,7 +578,7 @@ export default function PagosTab({
                 </div>
             </div>
 
-            <MobileDisclosure title="Recaudación del mes" value={`$${totalCollected.toFixed(2)}`}>
+            <div className="order-last sm:order-none"><MobileDisclosure title="Recaudación del mes" value={`$${totalCollected.toFixed(2)}`}>
             {/* Monthly Collection Summary Cards */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
@@ -632,14 +657,14 @@ export default function PagosTab({
             </div>
 
             {/* Main Table */}
-            </MobileDisclosure>
+            </MobileDisclosure></div>
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                <div className="p-2 sm:p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
                     <button
                         onClick={() => navigateMonth('prev')}
                         disabled={selectedMonthDate.getMonth() === 0}
                         aria-label="Mes anterior"
-                        className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-11 w-11 items-center justify-center hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                     >
                         <ArrowLeft className="w-5 h-5" />
                     </button>
@@ -651,11 +676,12 @@ export default function PagosTab({
                         </h3>
                     </div>
 
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-1 sm:gap-4">
                         <button
                             onClick={() => fetchFees && fetchFees()}
-                            className="p-2 hover:bg-white hover:shadow-sm rounded-lg transition-all text-slate-400 hover:text-emerald-600 group"
+                            className="hidden h-11 w-11 items-center justify-center hover:bg-white hover:shadow-sm rounded-lg transition-all text-slate-400 hover:text-emerald-600 group sm:flex"
                             title="Refrescar datos"
+                            aria-label="Refrescar datos"
                         >
                             <TrendingUp className="w-5 h-5 group-active:rotate-180 transition-transform" />
                         </button>
@@ -663,7 +689,7 @@ export default function PagosTab({
                             onClick={() => navigateMonth('next')}
                             disabled={selectedMonthDate.getMonth() === 11}
                             aria-label="Mes siguiente"
-                            className="p-2 hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
+                            className="flex h-11 w-11 items-center justify-center hover:bg-white hover:shadow-sm rounded-xl transition-all text-slate-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
                         >
                             <ArrowLeft className="w-5 h-5 rotate-180" />
                         </button>
@@ -673,15 +699,27 @@ export default function PagosTab({
                 <div className="divide-y divide-slate-100 lg:hidden">
                     {groupedByMember.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Sin miembros en este grupo.</p>}
                     {groupedByMember.map(group => (
-                        <article key={group.memberId} className={`p-4 sm:p-5 ${suspendedIds.has(group.memberId) ? 'bg-rose-50/50' : ''}`}>
-                            <button onClick={() => setSelectedMemberId(group.memberId)} className="flex min-h-11 w-full items-center gap-3 text-left">
-                                <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(group.firstName, group.lastName)}`}>{group.firstName[0]}{group.lastName[0]}</span>
-                                <span className="min-w-0 flex-1 break-words font-bold text-slate-900">{group.memberName}</span>
-                                <span className="shrink-0 text-xs font-bold text-emerald-700">Cobrar →</span>
-                            </button>
-                            {suspendedIds.has(group.memberId) && <div className="mt-2 flex flex-wrap items-center gap-2"><MemberStatusBadge status="suspended" />{onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(group.memberId)} className="rounded-lg px-2 py-1 text-xs font-bold text-rose-800 underline underline-offset-2 hover:bg-rose-100">Ver detalle de suspensión</button>}</div>}
+                        <article key={group.memberId} className={`px-4 py-3 sm:p-5 ${suspendedIds.has(group.memberId) ? 'bg-rose-50/50' : ''}`}>
+                            {(() => {
+                                const memberPending = roundMoney(group.rows.reduce((sum, row) => sum + row.totalPending, 0));
+                                const memberOverdue = group.rows.some(row => row.daysOverdue > 0 || row.status === 'overdue');
+                                return (
+                                    <button onClick={() => setSelectedMemberId(group.memberId)} className="flex min-h-12 w-full items-center gap-3 text-left" aria-label={`Cobrar a ${group.memberName}`}>
+                                        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(group.firstName, group.lastName)}`}>{group.firstName[0]}{group.lastName[0]}</span>
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block break-words font-bold leading-snug text-slate-900">{group.memberName}</span>
+                                            {group.rows.length === 0
+                                                ? <span className="text-xs font-semibold text-emerald-700">Al día este mes</span>
+                                                : <span className={`text-xs font-semibold ${memberOverdue ? 'text-rose-700' : 'text-amber-700'}`}>{group.rows.length} {group.rows.length === 1 ? 'cargo' : 'cargos'} · {memberOverdue ? 'vencido' : 'pendiente'}</span>}
+                                        </span>
+                                        {group.rows.length > 0 && <span className={`shrink-0 font-mono text-base font-black ${memberOverdue ? 'text-rose-700' : 'text-slate-900'}`}>${memberPending.toFixed(2)}</span>}
+                                        <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+                                    </button>
+                                );
+                            })()}
+                            {suspendedIds.has(group.memberId) && <div className="mt-2 flex flex-wrap items-center gap-2"><MemberStatusBadge status="suspended" />{onOpenSuspensionDetails && <button type="button" onClick={() => onOpenSuspensionDetails(group.memberId)} className="min-h-11 rounded-lg px-2 text-sm font-bold text-rose-800 underline underline-offset-2 hover:bg-rose-100">Ver detalle de suspensión</button>}</div>}
                             {group.pendingReceipt && <p className="mt-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">Comprobante detectado{group.pendingReceipt.parsedAmount !== null ? ` · $${group.pendingReceipt.parsedAmount.toFixed(2)}` : ''}</p>}
-                            {group.rows.length === 0 ? <p className="mt-3 text-sm font-semibold text-emerald-700">Todo pagado este mes</p> : <div className="mt-3 space-y-2">{group.rows.map(row => <div key={row.chargeId} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3"><div className="min-w-0"><p className="text-sm font-bold text-slate-700">{row.typeLabel}{row.isCarry ? ' · Acumulado' : ''}</p><p className={`mt-0.5 text-xs font-semibold ${row.daysOverdue > 0 || row.status === 'overdue' ? 'text-rose-700' : 'text-amber-700'}`}>{row.daysOverdue > 0 || row.status === 'overdue' ? 'Vencido' : row.status === 'partial' ? 'Parcial' : 'Pendiente'}</p></div><div className="shrink-0 text-right"><p className="font-mono text-base font-bold text-slate-900">${row.totalPending.toFixed(2)}</p>{row.fine > 0 && <p className="text-xs font-semibold text-rose-600">Incluye ${row.fine.toFixed(2)} de multa</p>}</div></div>)}</div>}
+                            {group.rows.length > 0 && <ul className="mt-2 space-y-1 pl-14">{group.rows.map(row => <li key={row.chargeId} className="flex items-baseline justify-between gap-3 text-sm"><span className="min-w-0 text-slate-600">{row.typeLabel}{row.isCarry ? ' · Acumulado' : ''}{row.status === 'partial' ? ' · Parcial' : ''}</span><span className="shrink-0 text-right font-mono font-semibold text-slate-800">${row.totalPending.toFixed(2)}{row.fine > 0 && <span className="block text-xs font-semibold text-rose-600">incl. ${row.fine.toFixed(2)} multa</span>}</span></li>)}</ul>}
                         </article>
                     ))}
                 </div>

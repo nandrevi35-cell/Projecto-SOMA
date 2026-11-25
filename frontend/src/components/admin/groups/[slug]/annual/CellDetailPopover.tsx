@@ -141,7 +141,7 @@ export default function CellDetailPopover({
     // el posicionamiento `fixed` y lo empuje "hacia arriba" cuando el socio está abajo.
     return createPortal(
         <>
-            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[70] flex items-center justify-center p-4" onClick={onClose}>
+            <div className="soma-sheet fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[70] flex items-center justify-center p-4" onClick={onClose}>
                 <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
                     {/* Header */}
                     <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-3">

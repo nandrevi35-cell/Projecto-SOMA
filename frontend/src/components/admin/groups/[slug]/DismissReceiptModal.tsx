@@ -34,7 +34,7 @@ export default function DismissReceiptModal({ isOpen, onClose, onConfirm, submit
     };
 
     return (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200" onClick={handleClose}>
+        <div className="soma-sheet fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200" onClick={handleClose}>
             <div
                 className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-8 border border-white/20 animate-in zoom-in-95 duration-200"
                 onClick={(e) => e.stopPropagation()}

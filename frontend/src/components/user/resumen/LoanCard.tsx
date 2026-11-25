@@ -54,8 +54,31 @@ export default function LoanCard({ loan, compact = false }: { loan: LoanView; co
                     </div>
                 </div>
 
+                {/* Celular: una fila por cuota, sin desplazamiento lateral. */}
                 {!compact && loan.installments.length > 0 && (
-                    <div className="overflow-x-auto -mx-2">
+                    <ul className="divide-y divide-slate-100 sm:hidden" aria-label="Cuotas del préstamo">
+                        {loan.installments.map((inst) => {
+                            const chip = STATUS_TXT[inst.status];
+                            return (
+                                <li key={inst.period} className="flex items-center justify-between gap-3 py-2.5">
+                                    <div className="min-w-0">
+                                        <p className="font-bold text-slate-800">{inst.label}</p>
+                                        <p className="text-xs tabular-nums text-slate-500">
+                                            <span style={{ color: capColor }}>Capital</span> {fmtMoney2(inst.capitalAmt)}
+                                            {inst.interestAmt > 0 && <> · <span style={{ color: intColor }}>Interés</span> {fmtMoney2(inst.interestAmt)}</>}
+                                        </p>
+                                    </div>
+                                    <div className="shrink-0 text-right">
+                                        <p className="font-black tabular-nums text-slate-900">{fmtMoney2(inst.totalAmt)}</p>
+                                        <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-black border ${chip.cls}`}>{chip.label}</span>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+                {!compact && loan.installments.length > 0 && (
+                    <div className="hidden overflow-x-auto -mx-2 sm:block">
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100">

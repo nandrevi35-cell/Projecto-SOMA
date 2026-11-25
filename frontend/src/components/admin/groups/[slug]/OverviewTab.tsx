@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
-import { PiggyBank, Calendar, Users, UserPlus, Trash2, ShieldCheck, UserCog, Edit2, Phone, Activity, Settings, UserMinus, Bell, Search } from 'lucide-react';
+import { ChevronDown, PiggyBank, Calendar, Users, UserPlus, Trash2, ShieldCheck, UserCog, Edit2, Phone, Activity, Settings, UserMinus, Bell, Search } from 'lucide-react';
 import { GroupDetails, Member } from '@/app/admin/groups/[slug]/types';
 import { ICON_MAP } from '@/app/admin/groups/[slug]/constants';
 import AssignFamilyHeadModal from './AssignFamilyHeadModal';
 import MemberEditModal from './MemberEditModal';
 import { formatMemberName } from '@/lib/memberName';
-import MobileDisclosure from '@/components/ui/MobileDisclosure';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { RecipientsModal } from './NotificationsPanel';
 
@@ -44,14 +43,30 @@ export default function OverviewTab({
     const [notificationMember, setNotificationMember] = useState<Member | null>(null);
     const [showSuspendedOnly, setShowSuspendedOnly] = useState(false);
     const [search, setSearch] = useState('');
+    const [openMemberId, setOpenMemberId] = useState<string | null>(null);
     const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const suspendedCount = group.members.filter(member => member.status === 'suspended').length;
     const visibleMembers = group.members.filter(member => (!showSuspendedOnly || member.status === 'suspended') && normalize(`${formatMemberName(member)} ${member.cedula} ${member.telefono || ''}`).includes(normalize(search.trim())));
 
     return (
         <>
+            {/* Celular: el nombre del grupo ya está en la barra superior; aquí solo conteo + acción. */}
+            <div className="mb-3 flex items-center gap-2 lg:hidden">
+                <p className="min-w-0 flex-1 text-sm font-semibold text-slate-600">
+                    <span className="font-black text-slate-900">{group.member_count}</span> miembros
+                </p>
+                {suspendedCount > 0 && (
+                    <button type="button" onClick={() => setShowSuspendedOnly(value => !value)} aria-pressed={showSuspendedOnly} className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${showSuspendedOnly ? 'border-rose-300 bg-rose-100 text-rose-800' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
+                        {showSuspendedOnly ? 'Ver todos' : `${suspendedCount} suspendido${suspendedCount === 1 ? '' : 's'}`}
+                    </button>
+                )}
+                <button type="button" onClick={() => setShowAddModal(true)} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-sm font-black text-white active:scale-95">
+                    <UserPlus className="h-4 w-4" aria-hidden="true" /> Agregar
+                </button>
+            </div>
+
             {/* Banner Card */}
-            <div className="relative mb-5 sm:mb-8 flex flex-col gap-5 overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8 lg:flex-row lg:items-center lg:justify-between">
+            <div className="relative mb-5 hidden sm:mb-8 flex-col gap-5 overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8 lg:flex lg:flex-row lg:items-center lg:justify-between">
                 {/* Decoration Bg */}
                 <div className="absolute -right-10 -top-10 w-64 h-64 bg-emerald-50 rounded-full blur-3xl opacity-50 pointer-events-none" />
 
@@ -91,7 +106,7 @@ export default function OverviewTab({
                 </div>
             </div>
 
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 px-1">
+            <div className="mb-6 hidden flex-wrap items-center justify-between gap-3 px-1 lg:flex">
                 <h2 className="text-2xl font-black text-slate-800 tracking-tighter">Participantes</h2>
                 {suspendedCount > 0 && <button type="button" onClick={() => setShowSuspendedOnly(value => !value)} aria-pressed={showSuspendedOnly} className={`rounded-xl px-3 py-2 text-sm font-bold ${showSuspendedOnly ? 'bg-rose-100 text-rose-800' : 'bg-white text-slate-600 hover:bg-rose-50'}`}>{showSuspendedOnly ? 'Mostrar todos' : 'Ver suspendidos'}</button>}
             </div>
@@ -102,22 +117,24 @@ export default function OverviewTab({
                 <div className="divide-y divide-slate-100 lg:hidden">
                     {visibleMembers.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No hay miembros para mostrar.</p>}
                     {visibleMembers.map(member => (
-                        <article key={member.id} className={`border-l-4 p-4 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
-                            <div className="flex min-w-0 items-start gap-3">
+                        <article key={member.id} className={`border-l-4 px-4 py-3 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
+                            <div className="flex min-w-0 items-center gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
-                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="min-h-11 break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><p className="mt-1 text-xs text-slate-500">Cédula {member.cedula}</p><div className="mt-2"><MemberStatusBadge status={member.status} isActive={member.is_active} /></div></div>
+                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">Cédula {member.cedula}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && <p className="mt-1 truncate text-xs text-slate-500">Familia: {member.family_head_name}</p>}</div>
+                                <button type="button" onClick={() => setOpenMemberId(id => id === member.id ? null : member.id)} aria-expanded={openMemberId === member.id} aria-controls={`member-tools-${member.id}`} aria-label={`Gestionar a ${formatMemberName(member)}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${openMemberId === member.id ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500'}`}>
+                                    <ChevronDown className={`h-5 w-5 transition-transform ${openMemberId === member.id ? 'rotate-180' : ''}`} aria-hidden="true" />
+                                </button>
                             </div>
-                            {member.family_head_id && <p className="mt-3 text-sm text-slate-600">Familia: {member.family_head_name}</p>}
-                            <div className="mt-4"><MobileDisclosure title="Gestionar miembro">
-                            <div className="grid gap-2 text-sm text-slate-600"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p></div>
-                            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                                <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Editar</button>
-                                <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700">Familia</button>
-                                <button onClick={() => onManageMemberStatus(member.id)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Estado y suspensión</button>
-                                {notificationsEnabled && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-4 text-sm font-bold text-violet-700">Avisos</button>}
-                                <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Quitar</button>
+                            {openMemberId === member.id && <div id={`member-tools-${member.id}`} className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+                            <div className="grid gap-1 text-sm text-slate-600"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p></div>
+                            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200 pt-3">
+                                <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>
+                                <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>
+                                <button onClick={() => onManageMemberStatus(member.id)} className="col-span-2 min-h-11 rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-700">Estado y suspensión</button>
+                                {notificationsEnabled && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
+                                <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200">Quitar</button>
                             </div>
-                            </MobileDisclosure></div>
+                            </div>}
                         </article>
                     ))}
                 </div>

@@ -114,7 +114,7 @@ export default function ModuleConfigModal({ isOpen, onClose, title, moduleKey, s
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md font-sans antialiased">
+        <div className="soma-sheet fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md font-sans antialiased">
             <div className={`bg-white rounded-[2rem] shadow-2xl w-full overflow-hidden animate-in fade-in zoom-in duration-300 flex flex-col md:flex-row
                 ${simulation ? 'max-w-6xl' : 'max-w-lg'} transition-all ease-in-out border border-white/20`}>
 

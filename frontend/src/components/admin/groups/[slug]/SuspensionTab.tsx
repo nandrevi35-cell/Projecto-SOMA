@@ -266,7 +266,7 @@ export default function SuspensionTab({
 
             <div className={focusedMemberId ? 'grid grid-cols-1 gap-5' : 'grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5'}>
                 {/* Member picker */}
-                {!focusedMemberId && <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col max-h-[70vh]">
+                {!focusedMemberId && <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:max-h-[70vh]">
                     <div className="p-3 border-b border-slate-100 bg-slate-50">
                         <div className="relative">
                             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -279,7 +279,7 @@ export default function SuspensionTab({
                             />
                         </div>
                     </div>
-                    <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                    <div className="flex-1 p-2 space-y-1 lg:overflow-y-auto">
                         {filteredMembers.map(m => {
                             return (
                                 <button
@@ -366,7 +366,7 @@ export default function SuspensionTab({
                             )}
                         </div>
 
-                        <div className={`rounded-2xl border p-4 flex items-center justify-between gap-4 ${activeLinkMode ? 'bg-indigo-50/60 border-indigo-200' : 'bg-white border-slate-200'}`}>
+                        <div className={`rounded-2xl border p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${activeLinkMode ? 'bg-indigo-50/60 border-indigo-200' : 'bg-white border-slate-200'}`}>
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className="flex -space-x-2 shrink-0">
                                     {linkedMembers.slice(0, 5).map(m => (
@@ -383,22 +383,22 @@ export default function SuspensionTab({
                                     <p className="text-sm font-black text-slate-700">
                                         {canLink ? `Vinculado con ${linkedMembers.length - 1} más` : 'Sin vínculos'}
                                     </p>
-                                    <p className="text-[11px] font-semibold text-slate-400 truncate">
+                                    <p className="text-xs font-semibold text-slate-500 sm:truncate">
                                         {canLink ? linkedMembers.map(displayName).join(' · ') : 'Agrega cualquier socio del grupo para cruzar ahorro y deuda'}
                                     </p>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:shrink-0">
                                 <button
                                     onClick={() => setLinkPickerOpen(true)}
-                                    className="px-3.5 py-2 rounded-xl text-xs font-black bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all"
+                                    className="min-h-11 px-3.5 py-2 rounded-xl text-sm sm:min-h-0 sm:text-xs font-black bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all"
                                 >
                                     + Vincular miembro
                                 </button>
                                 {canLink && (
                                     <button
                                         onClick={() => setLinkMode(v => !v)}
-                                        className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${activeLinkMode ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
+                                        className={`min-h-11 px-3.5 py-2 rounded-xl text-sm sm:min-h-0 sm:text-xs font-black transition-all ${activeLinkMode ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
                                     >
                                         {activeLinkMode ? 'Viendo análisis conjunto' : 'Ver análisis conjunto'}
                                     </button>
@@ -549,7 +549,7 @@ export default function SuspensionTab({
                                 <button
                                     onClick={handleSendReportClick}
                                     disabled={sendingReport}
-                                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-all disabled:opacity-50"
+                                    className="shrink-0 flex min-h-11 sm:min-h-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-all disabled:opacity-50"
                                     title="Envía por WhatsApp el resumen de lo condonado, lo pagado con ahorro y lo pendiente"
                                 >
                                     <MessageCircle className="w-3.5 h-3.5" />
@@ -579,7 +579,7 @@ export default function SuspensionTab({
                                                 <button
                                                     onClick={() => setConfirmUndoActionId(a.id)}
                                                     disabled={undoingActionId === a.id}
-                                                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-slate-600 hover:bg-slate-100 border border-slate-200 transition-all disabled:opacity-50"
+                                                    className="shrink-0 flex min-h-11 sm:min-h-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-slate-600 hover:bg-slate-100 border border-slate-200 transition-all disabled:opacity-50"
                                                 >
                                                     <Undo2 className="w-3.5 h-3.5" />
                                                     Deshacer

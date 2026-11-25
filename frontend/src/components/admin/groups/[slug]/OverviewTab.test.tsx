@@ -26,7 +26,8 @@ describe('group participant status', () => {
       onManageMemberStatus={vi.fn()} onOpenMemberReport={vi.fn()} onSetNotificationMode={vi.fn()} onSetGroupAdmin={vi.fn()}
       notificationsEnabled />);
 
-    expect(screen.getByText('1 suspendido')).toBeInTheDocument();
+    // Chip de la vista de celular + insignia del encabezado de escritorio (jsdom no aplica CSS).
+    expect(screen.getAllByText('1 suspendido')).toHaveLength(2);
     expect(screen.getAllByText('Suspendido')).toHaveLength(2);
     expect(screen.queryByText('Activo')).not.toBeInTheDocument();
   });

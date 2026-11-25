@@ -66,7 +66,7 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
   }
   return <>
     <ModuleCard title="Reparto y cierre anual" description="Cumplimiento, bonificaciones y retención de intereses." icon={ChartPie} enabled onClick={show} statusLabel={settings ? `${settings.locked ? 'Cierre aprobado' : 'Configurable'} · ${settings.year}` : 'Cargando'} actionLabel={settings?.locked ? 'Consultar reglas' : 'Configurar'} />
-    {open && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-md sm:p-6" onClick={close}>
+    {open && <div className="soma-sheet fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-md sm:p-6" onClick={close}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="annual-policy-title" tabIndex={-1} onClick={event => event.stopPropagation()} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]">
         <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500 px-6 py-7 text-white sm:px-8">
           <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-14 h-56 w-56 rounded-full border-[28px] border-white/10" />

@@ -53,13 +53,14 @@ export function PaymentPanelHeader({
   setShowReceiptModal: Dispatch<SetStateAction<boolean>>;
 }) {
   return (
-    <div className="border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white p-4 sm:p-6">
-        <div className="flex items-center justify-between mb-4">
+    <div className="border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white px-3 pb-3 pt-2 sm:p-6">
+        <div className="flex items-center justify-between mb-2 sm:mb-4">
             <div className="flex min-w-0 items-center gap-3">
                 {selectedMemberId && (
                     <button
                         onClick={() => { setSelectedMemberId(null); setEditingFeeId(null); clearActiveReceipt(); setPendingReceipts([]); }}
-                        className="p-2 hover:bg-white rounded-lg transition-colors"
+                        aria-label="Volver"
+                        className="flex h-11 w-11 items-center justify-center hover:bg-white rounded-lg transition-colors"
                     >
                         <ArrowLeft className="w-5 h-5 text-slate-500" />
                     </button>
@@ -68,7 +69,7 @@ export function PaymentPanelHeader({
                     {selectedMemberId ? 'Deudas Pendientes' : 'Seleccionar Miembro'}
                 </h2>
             </div>
-            <button onClick={handleClose} className="p-2 hover:bg-white rounded-xl transition-colors">
+            <button onClick={handleClose} aria-label="Cerrar" className="flex h-11 w-11 items-center justify-center hover:bg-white rounded-xl transition-colors">
                 <X className="w-5 h-5 text-slate-400" />
             </button>
         </div>
@@ -193,14 +194,14 @@ export function PaymentPanelHeader({
                                     step="0.01"
                                     inputMode="decimal"
                                     placeholder="0.00"
-                                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-7 pr-3 text-sm font-black text-slate-800 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15"
+                                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-7 pr-3 text-base sm:text-sm font-black text-slate-800 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15"
                                 />
                             </div>
                             <span className="block text-[11px] text-slate-400 font-medium mt-1">Ingresa el valor antes de seleccionar los cargos.</span>
                         </label>
                         <button
                             onClick={() => setShowReceiptModal(true)}
-                            className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-white text-xs font-bold rounded-xl hover:bg-slate-900 transition-colors shrink-0"
+                            className="flex min-h-11 items-center gap-2 px-4 py-2 bg-slate-800 text-white text-sm sm:text-xs font-bold rounded-xl hover:bg-slate-900 transition-colors shrink-0"
                         >
                             <Upload className="w-3.5 h-3.5" /> Subir comprobante
                         </button>
