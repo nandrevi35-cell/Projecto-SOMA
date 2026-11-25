@@ -57,7 +57,7 @@ export default function LoanRequestsCard({ data, currentTime, onCreate, onCancel
                     type="button"
                     onClick={() => setFormOpen(true)}
                     disabled={!eligibility.canRequest}
-                    className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex min-h-11 items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
                 >
                     <Plus className="h-4 w-4" /> Nueva solicitud
                 </button>
@@ -90,7 +90,7 @@ export default function LoanRequestsCard({ data, currentTime, onCreate, onCancel
                                     <div className="order-first flex items-center gap-2 sm:order-none">
                                         <span className={`rounded-full border px-3 py-1 text-[11px] font-black uppercase tracking-wide ${STATUS_TONE_CLASSES[view.tone]}`}>{view.label}</span>
                                         {r.status === 'pending' && (
-                                            <button type="button" onClick={() => setCancelId(r.id)} className="rounded-lg px-2 py-1 text-xs font-black text-rose-600 hover:bg-rose-50">
+                                            <button type="button" onClick={() => setCancelId(r.id)} className="min-h-11 rounded-lg px-3 text-sm font-black text-rose-600 hover:bg-rose-50">
                                                 Cancelar
                                             </button>
                                         )}

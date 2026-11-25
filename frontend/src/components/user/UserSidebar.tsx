@@ -4,7 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { logout } from '@/lib/logout';
-import { LogOut, LayoutDashboard, Users, LayoutGrid } from 'lucide-react';
+import { LogOut, LayoutDashboard } from 'lucide-react';
+import { memberSections } from './memberNav';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
@@ -35,21 +36,10 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
     // Dynamic Navigation Items
     let navItems = [];
 
-    if (isGroupContext) {
-        // Resumen: todo el detalle financiero del miembro (ahorro, deuda, préstamos,
-        // vencimientos, matriz anual) vive aquí -- ya no hay páginas separadas.
-        navItems.push({
-            name: 'Resumen',
-            path: `/groups/${groupSlug}`,
-            icon: LayoutGrid
-        });
-
-        // Miembros: roster del grupo
-        navItems.push({
-            name: 'Miembros',
-            path: `/groups/${groupSlug}/miembros`,
-            icon: Users
-        });
+    if (isGroupContext && groupSlug) {
+        // Inicio · Pagos · Préstamo · Grupo: la misma lista que la barra inferior del celular.
+        // "Mis Grupos" ya está en el pie de la barra.
+        navItems.push(...memberSections(groupSlug).map(({ name, path, icon }) => ({ name, path, icon })));
     } else {
         // Outside group (Dashboard)
         navItems.push({
