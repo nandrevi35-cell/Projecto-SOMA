@@ -15,6 +15,7 @@ import { ChargesModule } from './charges/charges.module';
 import { HumanizationModule } from './humanization/humanization.module';
 import { LoansModule } from './loans/loans.module';
 import { ExtraActivitiesModule } from './extra-activities/extra-activities.module';
+import { ExtraSavingsModule } from './capital/extra-savings.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReceiptsModule } from './receipts/receipts.module';
 import { EventsModule } from './events/events.module';
@@ -39,7 +40,7 @@ import { MobileReleaseModule } from './mobile-release/mobile-release.module';
     }),
     DatabaseModule,
     MobileReleaseModule,
-    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, NotificationsModule, ReceiptsModule, EventsModule, PersonalManagementModule,
+    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, ExtraSavingsModule, NotificationsModule, ReceiptsModule, EventsModule, PersonalManagementModule,
   ],
   controllers: [AppController, HealthController],
   providers: [

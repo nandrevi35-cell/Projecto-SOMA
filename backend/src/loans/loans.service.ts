@@ -1,5 +1,5 @@
-import { fromCents, splitCents, toCents } from '../common/money';
-import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger } from '@nestjs/common';
+import { fromCents, roundMoney, splitCents, toCents } from '../common/money';
+import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import type { PoolClient } from 'pg';
 import { roundCents } from '../charges/charges.service';
@@ -8,6 +8,8 @@ import { ecuadorYMD } from '../notifications/fine-utils';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { groupDueDate } from '../groups/group-config';
 import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builder';
+import { CapitalBooksService } from '../capital/capital-books.service';
+import { loadGroupCash } from '../capital/group-cash';
 
 export interface CreateLoanInput {
     groupId: string;
@@ -34,10 +36,17 @@ export function loanPeriods(baseDate: Date, termMonths: number): string[] {
 export class LoansService {
     private readonly logger = new Logger(LoansService.name);
 
+    private readonly capital: CapitalBooksService;
+
     constructor(
         private db: DatabaseService,
         private notificationQueue: NotificationQueueService,
-    ) { }
+        // Sin estado (solo usa db): si un test construye el servicio a mano sin él, se crea
+        // uno igual. Nest siempre lo inyecta desde CapitalModule.
+        @Optional() capital?: CapitalBooksService,
+    ) {
+        this.capital = capital ?? new CapitalBooksService(db);
+    }
 
     // charges tiene UNIQUE (group_id, user_id, period, type) y las cuotas se insertan con
     // ON CONFLICT ... DO UPDATE SET amount = charges.amount + EXCLUDED.amount: si el socio ya
@@ -113,7 +122,7 @@ export class LoansService {
     // aprobación de una solicitud (LoanRequestsService.approve), para que ambos caminos
     // validen exactamente lo mismo.
     async createLoanWithClient(client: PoolClient, dto: CreateLoanInput): Promise<string> {
-        const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
+        const groupRes = await client.query('SELECT modules_config, cycle_year FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
         if (!groupRes.rows.length) throw new NotFoundException('Grupo no encontrado');
         const config = groupRes.rows[0].modules_config?.loans;
         if (!config?.enabled) throw new BadRequestException('Los préstamos no están habilitados en este grupo');
@@ -198,6 +207,17 @@ export class LoansService {
                 `Interés ${i}/${dto.termMonths} - Préstamo ${loanId}`, loanId
             ]);
         }
+
+        // Grupos 2027+: el préstamo sale del dinero libre de las bolsas de capital y queda
+        // congelado quién lo financió (docs/ahorro-extra.md §2.2). Misma transacción.
+        const groupRow = groupRes.rows[0] as { cycle_year: number; modules_config: unknown };
+        await this.capital.fundVentureWithClient(client, {
+            groupId: dto.groupId,
+            cycleYear: groupRow.cycle_year,
+            modulesConfig: groupRow.modules_config,
+            amount: dto.amount,
+            loanId: String(loanId),
+        });
 
         return String(loanId);
     }
@@ -478,79 +498,13 @@ export class LoansService {
     }
 
     async getLiquidity(groupId: string) {
-        // Must match the same logic as getMonthlyMetrics in charges.service.ts
-        // Available = Total collected (via voucher_allocations, excl adminFee) - Total loans ever disbursed
-        // + el neto de internal_transfers (Panel de Suspensión: liquidar ahorro contra
-        // deuda) con el mismo filtro adminFee: un traspaso HACIA adminFee no cuenta
-        // (misma lógica que un pago real de gestión, que ya está excluido arriba), un
-        // traspaso DESDE ahorro (fee/agasajo, nunca adminFee) sí resta -- así la
-        // liquidez baja cuando ahorro paga gestión, sin cambiar cuando ahorro paga otra
-        // deuda que sí cuenta en liquidez (el crédito al destino y el débito al origen
-        // se cancelan).
-        const chargesQuery = `
-            SELECT (
-                (SELECT COALESCE(SUM(va.amount), 0)
-                 FROM voucher_allocations va
-                 JOIN vouchers v ON va.voucher_id = v.id
-                 JOIN charges c ON va.charge_id = c.id
-                 WHERE c.group_id = $1 AND c.type != 'adminFee')
-                + (SELECT COALESCE(SUM(CASE WHEN to_type != 'adminFee' THEN amount ELSE 0 END), 0)
-                     - COALESCE(SUM(CASE WHEN from_type != 'adminFee' THEN amount ELSE 0 END), 0)
-                   FROM internal_transfers
-                   WHERE group_id = $1)
-            ) as total_collected
-        `;
-
-        const loansQuery = `
-            SELECT COALESCE(SUM(amount), 0) as total_lent
-            FROM loans
-            WHERE group_id = $1
-        `;
-
-        // Invertido en actividades extra (egreso) -- antes NO se restaba aquí, lo que
-        // sobreestimaba la liquidez para prestar. Ahora sí, para igualar physicalCash.
-        const investedQuery = `
-            SELECT COALESCE(SUM(investment_cost), 0) as total_invested
-            FROM extra_activities
-            WHERE group_id = $1
-        `;
-
-        // Neto de movimientos de liquidez no oficiales (modal de Movimientos en Reportes):
-        // in suma, out reserva, lo recuperado de un out (paid_amount) vuelve a caja.
-        const movementsQuery = `
-            SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0)
-                 - COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0)
-                 + COALESCE(SUM(CASE WHEN type = 'out' THEN paid_amount ELSE 0 END), 0)
-                 AS movements_net
-            FROM liquidity_movements
-            WHERE group_id = $1
-        `;
-
-        const closeoutPayoutsQuery = `
-            SELECT COALESCE(SUM(amount), 0) AS total
-            FROM annual_closeout_payouts
-            WHERE group_id = $1 AND reversed_at IS NULL
-        `;
-
-        const [chargesRes, loansRes, investedRes, movementsRes, payoutsRes] = await Promise.all([
-            this.db.query(chargesQuery, [groupId]),
-            this.db.query(loansQuery, [groupId]),
-            this.db.query(investedQuery, [groupId]),
-            this.db.query(movementsQuery, [groupId]),
-            this.db.query(closeoutPayoutsQuery, [groupId]),
-        ]);
-
-        const totalCollected = Number(chargesRes.rows[0].total_collected || 0);
-        const totalLent = Number(loansRes.rows[0].total_lent || 0);
-        const totalInvested = Number(investedRes.rows[0].total_invested || 0);
-        const movementsNet = Number(movementsRes.rows[0].movements_net || 0);
-        const totalPayouts = Number(payoutsRes.rows[0].total || 0);
-
-        // Efectivo disponible en caja (physicalCash), misma fórmula que getMonthlyMetrics.
+        // Misma fórmula que getMonthlyMetrics.physicalCash (charges-reports.service.ts), en
+        // capital/group-cash.ts para que el Fondo SOMA de las bolsas use exactamente la misma.
+        const cash = await loadGroupCash(this.db, groupId);
         return {
-            totalPaid: totalCollected,
-            totalApproved: totalLent,
-            availableLiquidity: Math.max(0, totalCollected - totalLent - totalInvested + movementsNet - totalPayouts)
+            totalPaid: cash.totalCollected,
+            totalApproved: cash.totalLent,
+            availableLiquidity: Math.max(0, roundMoney(cash.cash)),
         };
     }
 

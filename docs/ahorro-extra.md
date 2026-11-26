@@ -1,8 +1,8 @@
 # Ahorro extra y bolsas de capital
 
-> Estado: **diseño acordado con el usuario el 2026-11-25, pendiente de aprobación final**. Nada de esto
-> está programado todavía. Aplica a los grupos del ciclo **2027 en adelante**; los grupos 2026 y anteriores
-> cierran exactamente como hoy.
+> Estado: **diseño aprobado por el usuario el 2026-11-25. El motor (backend) de la fase 1 está programado y
+> probado** (§8); faltan las pantallas, que se diseñan nuevas para 2027, y las fases 2 y 3. Aplica a los
+> grupos del ciclo **2027 en adelante**; los grupos 2026 y anteriores cierran exactamente como hoy.
 
 ## 1. Qué problema resuelve
 
@@ -248,15 +248,19 @@ en la resta `efectivo − Σ libres`, sin regla especial).
 
 ## 4. Backend
 
-### 4.1 Módulo y servicios (en `charges/`, junto al libro)
+### 4.1 Módulo y servicios (`backend/src/capital/`)
 
 - `capital-funding.ts` (puro): `planCapitalFunding(amountCents, libres, metas, excluidosPorRetiro)` → filas de
   `capital_fundings`, el mismo para préstamos y actividades. Con spec que cubra: 75/25 exacto, sin extra,
   extra insuficiente, agasajo agotado, cuota agotada, Fondo SOMA, socio sin agasajo, proporción y centavos.
 - `capital-books.ts` (puro): saldos de bolsas a partir de filas crudas, incluida la regla "primero capital,
   después ganancia" de las actividades. Spec con los ejemplos numéricos de este documento (§6).
-- `CapitalBooksService`: consulta las filas y llama a las funciones puras; `getBooks(groupId)`,
-  `getMemberBooks(groupId, userId)`.
+- `group-cash.ts`: la fórmula única del efectivo de la caja (`loadGroupCash`), que usan
+  `LoansService.getLiquidity` y el Fondo SOMA; `capitalCashFlows` suma entregas de retiro y ventas externas
+  (y cuenta 0 si la migración aún no se aplicó, para no romper la liquidez entre el deploy y la migración).
+- `CapitalBooksService` (`CapitalModule`, sin dependencias, lo importan préstamos, actividades y cargos):
+  `loadBooks`, `fundVentureWithClient`, `previewFunding`, `getGroupBooks`, `getMemberBooks`,
+  `getVentureFundings`, `listNegativeBuckets`, `lockGroup`.
 - `ExtraSavingsService`: `registerDeposit` (reutiliza `applyVoucherWithClient`), retiros
   (`request`/`cancel`/`approve`/`reject`/`deliver`).
 - `LoansService.createLoanWithClient`: si el grupo tiene bolsas, llama a `planCapitalFunding` e inserta
@@ -271,12 +275,13 @@ en la resta `efectivo − Σ libres`, sin regla especial).
 |---|---|---|
 | GET | `/capital/group/:groupId` (bolsas de todos + Fondo SOMA) | admin |
 | GET | `/capital/group/:groupId/funding-preview?amount=` (cómo se financiaría un préstamo o actividad) | admin |
-| GET | `/loans/:id/fundings`, `/extra-activities/:id/fundings` (financiadores, capital devuelto, ganancia) | admin |
-| POST | `/extra-activities/:id/external-sales`, `.../:saleId/reverse` | admin |
-| POST | `/extra-savings/group/:groupId/deposits` | admin |
-| GET/POST | `/extra-savings/group/:groupId/withdrawals[/:id/approve|reject|deliver]` | admin |
-| GET | `/extra-savings/mine/group/:groupId` (sus bolsas, depósitos, préstamos financiados sin nombre del deudor, solicitudes) | user (JWT `sub`) |
-| POST | `/extra-savings/mine/group/:groupId/withdrawals`, `.../:id/cancel` | user |
+| GET | `/capital/loans/:loanId/fundings`, `/capital/activities/:activityId/fundings` (financiadores, capital devuelto, ganancia) | admin |
+| GET/POST | `/extra-activities/:id/external-sales`, `POST .../:saleId/reverse` | admin |
+| GET/POST | `/extra-savings/group/:groupId/deposits` | admin |
+| GET | `/extra-savings/group/:groupId/withdrawals` | admin |
+| POST | `/extra-savings/group/:groupId/withdrawals/:id/approve` · `reject` · `deliver` · `cancel` | admin |
+| GET | `/extra-savings/mine/group/:slugOrId` (sus bolsas, depósitos, préstamos/actividades que financió sin nombre del deudor, retiros) | user (JWT `sub`) |
+| POST | `/extra-savings/mine/group/:groupId/withdrawals`, `/extra-savings/mine/withdrawals/:id/cancel` | user |
 
 DTOs con `class-validator` en cada propiedad; el frontend arma los cuerpos en `lib/apiPayloads.ts`.
 
@@ -293,7 +298,8 @@ DTOs con `class-validator` en cada propiedad; el frontend arma los cuerpos en `l
     financiamiento).
   - `financiamiento_distinto_de_inversion`: Σ `capital_fundings` ≠ costo de la actividad (actividades con
     financiamiento y costo > 0).
-  - `retiro_entregado_mayor_que_solicitado`.
+  - `retiro_entregado_mayor_que_aprobado`.
+  - Para grupos 2027+ las dos de financiamiento también detectan un préstamo/actividad **sin** financiamiento.
   - `ahorro_extra_pendiente`: un cargo `extra_savings` que no está `paid`.
 - **Bolsa negativa** (p. ej. se borró un pago de cuota que ya había financiado un préstamo): la detecta
   `CapitalBooksService` y la suma al aviso nocturno de integridad.
@@ -377,4 +383,30 @@ su extra, cada agasajo 1,62–1,63, cada cuota 2,53. El admin podrá cubrir esos
    socio, mensajes, casos en `test/ledger-db.e2e-spec.ts`.
 2. **Depósito automático por WhatsApp** y "Pasar a ahorro extra" en Revisar Pagos.
 3. **Antes de diciembre de 2027**: cierre anual con bolsas (§2.6), préstamos impagos "por cobrar" y cobertura
-   con Fondo SOMA.
+   con Fondo SOMA. **Hasta entonces, el cierre anual de un grupo 2027 no sabe devolver el ahorro extra**: no
+   cerrar un grupo 2027 con el código actual.
+
+## 8. Estado de la implementación (fase 1, motor)
+
+Hecho y probado (2026-11-25):
+
+- Migraciones `1788890000000_charges-period-width` (arregla un error previo: en una base nueva no se podía
+  crear ninguna actividad porque `charges.period` era `VARCHAR(7)` y el período de una actividad mide 19;
+  solo ensancha, nunca achica la de producción) y `1788900000000_capital-books` (tablas de §3.2,
+  `charges.activity_id` rellenado desde las notas). Aplicar con `migrate:up:prod` **después** de desplegar.
+- Financiamiento al crear préstamos (también al aprobar solicitudes) y actividades; ventas externas;
+  depósitos del admin; retiros completos (pedir, cancelar, aprobar, rechazar, entregar por partes, con
+  idempotencia); borrar un comprobante de depósito ya prestado se rechaza; liquidez y efectivo del mes
+  descuentan entregas y suman ventas externas; `extra_savings` nunca genera multa (ambas copias de
+  `checkOverdue`/`getFineConfig`, vector en `shared/fine-vectors.json`); reglas nuevas de integridad y
+  bolsas negativas en la verificación nocturna; 5 mensajes de WhatsApp en la galería.
+- Pruebas: `src/capital/*.spec.ts` (ejemplos §6.1 y §6.2 al centavo) y `test/capital-books-db.e2e-spec.ts`
+  (flujo completo contra Postgres real, libro en cero tras cada paso).
+
+Pendiente:
+
+- **Pantallas** (§5): admin (bolsas, ahorro extra, vista previa del financiamiento, financiadores, ventas
+  externas, configuración `extraSavings`) y socio ("Mi capital trabajando", retiros). Se diseñan nuevas para
+  2027; mientras tanto todo está disponible por la API.
+- Los reportes de recaudado ya muestran `extra_savings` como un tipo más; falta su etiqueta en la interfaz.
+- Fases 2 y 3.

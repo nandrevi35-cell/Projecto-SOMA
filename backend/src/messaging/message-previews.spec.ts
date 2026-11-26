@@ -11,7 +11,8 @@ describe('galería de mensajes', () => {
       'verification', 'not_found', 'approval', 'recovery', 'activation', 'phone_mismatch',
       'receipt_full', 'receipt_partial', 'receipt_family', 'receipt_review', 'receipt_dismissed',
       'receipt_unreadable', 'receipt_escalated', 'receipt_technical', 'voucher_reversed',
-      'debt', 'debt_family', 'suspended', 'loan', 'loan_request_rejected', 'loan_request_adjusted', 'closure', 'annual_closeout', 'annual_correction',
+      'debt', 'debt_family', 'suspended', 'loan', 'loan_request_rejected', 'loan_request_adjusted',
+      'extra_savings_deposit', 'extra_savings_withdrawal_approved', 'extra_savings_withdrawal_rejected', 'extra_savings_delivery', 'closure', 'annual_closeout', 'annual_correction',
     ]) expect(ids).toContain(required);
     expect(new Set(previews.map((item) => item.id)).size).toBe(previews.length);
     for (const item of previews) {

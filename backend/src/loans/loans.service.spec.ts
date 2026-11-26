@@ -1,10 +1,17 @@
 import { LoansService } from './loans.service';
+import type { DatabaseService } from '../database.service';
+import type { NotificationQueueService } from '../notifications/notification-queue.service';
 
-const makeQueue = () => ({ enqueue: jest.fn() } as any);
+const makeQueue = () => ({ enqueue: jest.fn() } as unknown as NotificationQueueService);
 
 describe('LoansService.getLiquidity', () => {
-    function makeDb(vals: { collected: number; lent: number; invested: number; movements: number; payouts?: number }) {
+    function makeDb(vals: { collected: number; lent: number; invested: number; movements: number; payouts?: number; withdrawals?: number; sales?: number; missingCapitalTables?: boolean }) {
         const query = jest.fn((sql: string) => {
+            if (vals.missingCapitalTables && (sql.includes('withdrawals_delivered') || sql.includes('external_sales'))) {
+                return Promise.reject(Object.assign(new Error('relation does not exist'), { code: '42P01' }));
+            }
+            if (sql.includes('withdrawals_delivered')) return Promise.resolve({ rows: [{ withdrawals_delivered: vals.withdrawals || 0 }] });
+            if (sql.includes('external_sales')) return Promise.resolve({ rows: [{ external_sales: vals.sales || 0 }] });
             if (sql.includes('total_collected')) return Promise.resolve({ rows: [{ total_collected: vals.collected }] });
             if (sql.includes('total_lent')) return Promise.resolve({ rows: [{ total_lent: vals.lent }] });
             if (sql.includes('total_invested')) return Promise.resolve({ rows: [{ total_invested: vals.invested }] });
@@ -12,7 +19,7 @@ describe('LoansService.getLiquidity', () => {
             if (sql.includes('annual_closeout_payouts')) return Promise.resolve({ rows: [{ total: vals.payouts || 0 }] });
             throw new Error(`Unexpected query: ${sql}`);
         });
-        return { query } as any;
+        return { query } as unknown as DatabaseService;
     }
 
     it('liquidez = recaudado - prestado - invertido + movimientos', async () => {
@@ -27,6 +34,16 @@ describe('LoansService.getLiquidity', () => {
         const svc = new LoansService(makeDb({ collected: 100, lent: 600, invested: 0, movements: 0 }), makeQueue());
         const r = await svc.getLiquidity('g1');
         expect(r.availableLiquidity).toBe(0); // max(0, 100 - 600)
+    });
+
+    it('resta las entregas de retiro de ahorro extra y suma las ventas externas de actividades', async () => {
+        const svc = new LoansService(makeDb({ collected: 1000, lent: 600, invested: 100, movements: 0, withdrawals: 70, sales: 25 }), makeQueue());
+        expect((await svc.getLiquidity('g1')).availableLiquidity).toBe(255);
+    });
+
+    it('si la migración del ahorro extra aún no se aplicó, la liquidez sigue funcionando', async () => {
+        const db = makeDb({ collected: 1000, lent: 600, invested: 0, movements: 0, missingCapitalTables: true });
+        expect((await new LoansService(db, makeQueue()).getLiquidity('g1')).availableLiquidity).toBe(400);
     });
 
     it('descuenta las entregas de cierre del dinero disponible para prestar', async () => {
@@ -231,7 +248,7 @@ describe('LoansService — préstamos con cuotas en los mismos meses', () => {
 
     it('rechaza un préstamo nuevo cuyas cuotas caen en meses de otro préstamo, sin crear cuotas', async () => {
         const client = txClient(['2026-08']);
-        const svc = new LoansService(dbFor(client), makeQueue() as never);
+        const svc = new LoansService(dbFor(client), makeQueue());
         await expect(svc.createLoan({ groupId: 'g1', userId: 'u1', amount: 100, interestRate: 5, termMonths: 2, simulatedDate: '2026-07-15T15:00:00Z' }))
             .rejects.toThrow(/ya tiene cuotas de otro préstamo en 2026-08/);
         expect(client.inserts).toHaveLength(0);
@@ -240,14 +257,14 @@ describe('LoansService — préstamos con cuotas en los mismos meses', () => {
 
     it('no reestructura si hay una cuota con abono parcial (se duplicaría al regenerar)', async () => {
         const client = txClient([], ['2026-03']);
-        const svc = new LoansService(dbFor(client), makeQueue() as never);
+        const svc = new LoansService(dbFor(client), makeQueue());
         await expect(svc.restructureLoan('loan-1', 6)).rejects.toThrow(/abono parcial \(2026-03\)/);
         expect(client.inserts).toHaveLength(0);
     });
 
     it('no reestructura hacia meses donde el socio ya tiene cuotas de otro préstamo', async () => {
         const client = txClient(['2026-06']);
-        const svc = new LoansService(dbFor(client), makeQueue() as never);
+        const svc = new LoansService(dbFor(client), makeQueue());
         await expect(svc.restructureLoan('loan-1', 6)).rejects.toThrow(/2026-06/);
         expect(client.inserts).toHaveLength(0);
     });
