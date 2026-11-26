@@ -6,7 +6,7 @@ const money = (value: number) => new Intl.NumberFormat('es-EC', { style: 'curren
 export const chargeName = (type: string): string => ({
   fee: 'Cuota de ahorro', agasajo: 'Agasajo', adminFee: 'Administración', admin_fee: 'Administración',
   loan_capital: 'Capital de préstamo', loan_interest: 'Interés de préstamo', loan_payment: 'Cuota de préstamo',
-  fine: 'Multa', extra_activity: 'Actividad adicional',
+  fine: 'Multa', extra_activity: 'Actividad adicional', extra_savings: 'Ahorro extra',
 } as Record<string, string>)[type] || 'Otro cargo';
 
 export function periodName(period: string | null | undefined): string | null {

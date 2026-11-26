@@ -11,7 +11,7 @@ N. de comprobante
 40000001
 `;
 
-function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[]; followUpTextRows: any[]; equivalentIntakeRows: any[] }> = {}) {
+function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[]; followUpTextRows: any[]; equivalentIntakeRows: any[]; cycleYear: number }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
         if (sql.includes('SET processing_lease_until')) return Promise.resolve({ rows:intakeRows.map(row=>({...row,processing_attempts:1})) });
         if (sql.includes('FROM whatsapp_text_messages')) {
@@ -41,6 +41,9 @@ function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; u
         if (sql.includes('INSERT INTO notification_logs')) {
             return Promise.resolve({ rows: [{ id: 'log-1' }] });
         }
+        if (sql.includes('SELECT cycle_year FROM savings_groups')) {
+            return Promise.resolve({ rows: [{ cycle_year: overrides.cycleYear ?? 2026 }] });
+        }
         throw new Error(`Unexpected query: ${sql}`);
     });
     return { query } as any;
@@ -57,6 +60,7 @@ function makeHumanization() {
 function makeAutoApply(outcome: { applied: boolean; reason?: string; voucherId?: string } = { applied: false, reason: 'missing_transaction_id' }) {
     return {
         tryApply: jest.fn().mockResolvedValue(outcome),
+        tryApplyExtraSavings: jest.fn().mockResolvedValue(outcome),
         isVerifiedGroupDestination: jest.fn().mockResolvedValue(false),
         requestReview: jest.fn().mockImplementation((_, reason) => Promise.resolve({ applied: false, reason })),
     } as any;
@@ -93,6 +97,42 @@ function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult
 }
 
 describe('ShadowModeService.processIntake', () => {
+    // Fase 2 del ahorro extra (docs/ahorro-extra.md §4.4).
+    describe('ahorro extra por WhatsApp', () => {
+        const member = [{ userId: 'ana', groupId: 'group-2027', firstName: 'Ana', lastName: 'Pérez', dependents: [] }];
+        type Spy = jest.Mock;
+        const run = async (caption: string, cycleYear: number) => {
+            const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', caption, received_at: new Date('2027-03-20T15:00:00Z') }], { cycleYear }) as unknown as { query: Spy };
+            const collaborators = makeCollaborators({ matches: member });
+            const autoApply = makeAutoApply({ applied: true, voucherId: 'v-1' }) as unknown as { tryApply: Spy; tryApplyExtraSavings: Spy; requestReview: Spy };
+            const args = [db, collaborators.ocr, collaborators.phoneResolution, collaborators.allocation, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups()];
+            const service = new ShadowModeService(...(args as unknown as ConstructorParameters<typeof ShadowModeService>));
+            await service.processIntake('intake-1');
+            return { autoApply, allocation: collaborators.allocation as { buildAllocation: Spy }, db };
+        };
+
+        it('en un grupo 2027, "ahorro extra" registra el comprobante completo como depósito', async () => {
+            const { autoApply, allocation, db } = await run('mi ahorro extra', 2027);
+            expect(autoApply.tryApplyExtraSavings).toHaveBeenCalledWith(expect.objectContaining({ userId: 'ana', groupId: 'group-2027', amount: 20.5, transactionId: '40000001' }));
+            expect(autoApply.tryApply).not.toHaveBeenCalled();
+            expect(allocation.buildAllocation).not.toHaveBeenCalled();
+            expect(db.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO shadow_voucher_decisions'), expect.arrayContaining(['extra_savings']));
+        });
+
+        it('un mensaje mixto va a revisión sin registrar nada', async () => {
+            const { autoApply } = await run('la cuota y el resto ahorro extra', 2027);
+            expect(autoApply.requestReview).toHaveBeenCalledWith(expect.objectContaining({ userId: 'ana' }), 'extra_savings_mixed');
+            expect(autoApply.tryApplyExtraSavings).not.toHaveBeenCalled();
+            expect(autoApply.tryApply).not.toHaveBeenCalled();
+        });
+
+        it('en un grupo 2026 el texto no cambia nada: sigue el reparto normal', async () => {
+            const { autoApply, allocation } = await run('mi ahorro extra', 2026);
+            expect(autoApply.tryApplyExtraSavings).not.toHaveBeenCalled();
+            expect(allocation.buildAllocation).toHaveBeenCalled();
+        });
+    });
+
     it('accepts the receiver account holder paying their own contribution when the group destination is verified', async () => {
         const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', received_at: new Date('2026-10-10T19:17:23Z') }]);
         const { ocr, phoneResolution, allocation } = makeCollaborators({

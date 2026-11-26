@@ -27,7 +27,7 @@ export default function MemberCapitalCard({ data, onRequestWithdrawal, onCancelW
     const [form, setForm] = useState({ amount: '', reason: '' });
     const [busy, setBusy] = useState(false);
     const books = data.books && data.books.enabled ? data.books : null;
-    const story = useMemo(() => (books ? memberStory(books.ventures, data.deposits ?? []) : []), [books, data.deposits]);
+    const story = useMemo(() => (books ? memberStory(books.ventures, data.deposits ?? [], data.withdrawals ?? []) : []), [books, data.deposits, data.withdrawals]);
     if (!books) return null;
 
     const total = sumBuckets(books.buckets, 'free') + sumBuckets(books.buckets, 'lent');

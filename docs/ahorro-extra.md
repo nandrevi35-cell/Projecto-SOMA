@@ -346,6 +346,35 @@ tiene cargos vencidos** (si los tiene, va a Revisar Pagos con la sugerencia), y 
 `auto-apply` (id de transacción, fecha, duplicado, tope diario). Si falla alguna, queda en Revisar Pagos con un
 botón **"Pasar a ahorro extra"**. Mensajes mixtos ("pago la cuota y el resto es ahorro") van siempre a revisión.
 
+Cómo está hecho (2026-11-26):
+
+- `receipts/extra-savings-intent.ts` (`detectExtraSavingsIntent`): normaliza tildes y reconoce "ahorro extra",
+  "ahorro adicional", "extra de ahorro", "depósito (de ahorro) extra", "ahorrar extra". Si además nombra otro
+  concepto (cuota, aporte, préstamo, capital, interés, multa, mora, agasajo, gestión, actividad, deuda, "el
+  resto", "lo demás") es `mixed`. Lee el mismo texto de contexto que el resto del pipeline (pie de foto +
+  mensajes de texto cercanos, `getContextText`).
+- `shadow-mode.service.ts`: con un solo socio, monto y dirección normal, en un grupo 2027+ (`usesCapitalBooks`)
+  pregunta la intención **antes** de proponer un reparto. `extra_savings` → `AutoApplyService.tryApplyExtraSavings`;
+  `mixed` → `requestReview(..., 'extra_savings_mixed')`. La decisión queda en `shadow_voucher_decisions` con
+  estrategia `extra_savings` / `extra_savings_mixed`. Los grupos 2026 no cambian.
+- `tryApplyExtraSavings`: mismas compuertas que un pago (id de transacción, duplicado → se descarta solo, fecha,
+  `auto_payment_config` activo, cuenta de destino, tope diario, bloqueos por socio y por tope) más: **cargos
+  vencidos → revisión** (`extra_savings_has_overdue`). El depósito se escribe con
+  `ExtraSavingsService.registerDepositWithClient` (mismo camino que el del admin: mínimo, ciclo, último mes,
+  pausa, bloqueo de capital), con `autoApplied` → voucher `auto_applied`. Si el depósito no se acepta
+  (mínimo, pausa, fuera de fecha) va a revisión (`extra_savings_not_accepted`).
+- **"Pasar a ahorro extra"** (`member-payment/ToExtraSavingsButton.tsx`, en el panel de cobro cuando se abre un
+  comprobante pendiente y el grupo tiene el ahorro extra activo): guarda el comprobante completo como depósito
+  con `intakeId` (el comprobante queda resuelto; uno ya resuelto se rechaza). La fecha es la del comprobante;
+  si el banco no la trae, el admin la pone.
+- Confirmación al socio: la de siempre del outbox (`notifyReceiptStatus`), que dice "Ahorro extra registrado"
+  cuando todo el comprobante fue depósito, o "De ese monto, $X van a tu ahorro extra" si fue una parte
+  (vista previa `receipt_extra_savings`). El depósito con `intakeId` no manda el mensaje de depósito del admin
+  (sería doble).
+- Pruebas: `extra-savings-intent.spec.ts`, `shadow-mode.service.spec.ts` ("ahorro extra por WhatsApp") y
+  `test/extra-savings-whatsapp-db.e2e-spec.ts` (contra Postgres real: automático, duplicado, vencidos, bajo
+  el mínimo y el botón).
+
 ### 4.5 Mensajes de WhatsApp
 
 Builders puros en la galería de vistas previas (`message-previews.ts`), según `docs/whatsapp-messages.md`:
@@ -456,6 +485,8 @@ Pantallas (2026-11-26, según los bocetos aprobados "SOMA 2027 · Bocetos", pale
 
 Pendiente:
 
-- Los reportes de recaudado muestran `extra_savings` como un tipo más; falta su etiqueta en la interfaz.
 - Pantalla de premios (§2.9) y el resto del cierre 2027: fase 3.
-- Fase 2 (depósito automático por WhatsApp).
+
+Fase 2 (2026-11-26): hecha — §4.4. Además, `extra_savings` tiene su etiqueta "Ahorro extra" en Caja, el
+reporte del socio y el historial de multas, y "Así trabajó tu dinero" del socio muestra las entregas de su
+retiro.

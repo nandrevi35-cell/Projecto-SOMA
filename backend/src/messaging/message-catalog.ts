@@ -159,6 +159,8 @@ export interface ReceiptConfirmationInput {
   pendingAmount: number;
   /** Parte de pendingAmount que son multas por atraso. */
   pendingFineAmount?: number;
+  /** Parte del total que fue depósito de ahorro extra (grupos 2027+, docs/ahorro-extra.md). */
+  extraSavingsAmount?: number;
 }
 
 /**
@@ -173,13 +175,18 @@ export function buildReceiptConfirmationMessage(
   const several = input.people.length > 1;
   const names = input.people.map((p) => safeInline(p.name, 'socio'));
   const settled = !(input.pendingAmount > 0.004);
+  const extra = input.extraSavingsAmount && input.extraSavingsAmount > 0.004 ? input.extraSavingsAmount : 0;
+  const onlyExtra = extra > 0 && Math.abs(extra - input.amount) < 0.005;
+  const reference = input.reference ? ` Número de comprobante: ${safeInline(input.reference)}.` : '';
   const lines: (string | null)[] = [
-    title(settled ? 'Pago registrado' : 'Pago registrado · queda saldo'),
+    title(onlyExtra ? 'Ahorro extra registrado' : settled ? 'Pago registrado' : 'Pago registrado · queda saldo'),
     input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
     hello(input.firstName),
-    `Registramos un pago de *${money(input.amount)}*.` +
-      (input.reference ? ` Número de comprobante: ${safeInline(input.reference)}.` : ''),
+    onlyExtra
+      ? `Registramos tu depósito de ahorro extra de *${money(input.amount)}*.${reference} Desde el próximo préstamo o actividad del grupo empieza a ganar interés.`
+      : `Registramos un pago de *${money(input.amount)}*.${reference}`,
   ];
+  if (extra > 0 && !onlyExtra) lines.push(`De ese monto, ${money(extra)} van a tu ahorro extra.`);
   if (several)
     lines.push(
       ['Se repartió así:', ...input.people.map((p, i) => `• ${names[i]}: ${money(p.amount)}`)].join('\n'),

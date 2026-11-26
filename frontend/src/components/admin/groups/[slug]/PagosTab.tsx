@@ -219,6 +219,7 @@ export default function PagosTab({
             case 'loan_capital': return 'Capital Préstamo';
             case 'loan_interest': return 'Interés Préstamo';
             case 'extra_activity': return 'Actividad';
+            case 'extra_savings': return 'Ahorro extra';
             case 'fine': return 'Multa';
             default: return type;
         }

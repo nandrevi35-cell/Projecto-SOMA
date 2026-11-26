@@ -60,6 +60,24 @@ interface WithdrawalListRow {
     reason: string | null; decision_note: string | null; created_at: Date; decided_at: Date | null; closed_at: Date | null;
     delivered: number; name: string;
 }
+export interface ExtraSavingsDepositInput {
+    userId: string;
+    amount: number;
+    paidAt?: string;
+    transactionId?: string;
+    bankName?: string;
+    notes?: string;
+    originName?: string;
+    originAccount?: string;
+    destinationName?: string;
+    destinationAccount?: string;
+    receiptDate?: string;
+    /** Comprobante de WhatsApp que se resuelve con este depósito. */
+    intakeId?: string;
+    /** Solo el depósito automático por WhatsApp (vouchers.source = 'auto_applied'). */
+    autoApplied?: boolean;
+}
+
 interface GroupRow { id: string; name: string; cycle_year: number; modules_config: unknown }
 interface WithdrawalRow {
     id: string; group_id: string; user_id: string; requested_amount: string; approved_amount: string | null;
@@ -175,59 +193,13 @@ export class ExtraSavingsService {
 
     // ── Depósitos ────────────────────────────────────────────────────────────
 
-    async registerDeposit(groupId: string, dto: {
-        userId: string; amount: number; paidAt?: string; transactionId?: string; bankName?: string; notes?: string;
-    }) {
-        const amount = roundMoney(dto.amount);
-        const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
-        if (Number.isNaN(paidAt.getTime())) throw new BadRequestException('Fecha del depósito inválida');
+    async registerDeposit(groupId: string, dto: ExtraSavingsDepositInput) {
         const client = await this.db.getPool().connect();
-        let result: { voucherId: string; chargeId: string };
+        let result: { voucherId: string; chargeId: string; amount: number; paidAt: Date };
         try {
             await client.query('BEGIN');
-            const group = await this.group(client, groupId, true);
-            this.assertCapitalGroup(group);
-            const config = extraSavingsConfig(group.modules_config);
-            if (config.depositsPaused) throw new BadRequestException('Los depósitos de ahorro extra están pausados en este grupo');
-            if (!(amount >= config.minDeposit)) {
-                throw new BadRequestException(`El depósito mínimo de ahorro extra es $${config.minDeposit.toFixed(2)}`);
-            }
-            const date = ecuadorYMD(paidAt);
-            if (date.y !== Number(group.cycle_year) || date.m + 1 > config.lastDepositMonth) {
-                throw new BadRequestException('El depósito debe ser del ciclo del grupo y hasta el último mes que recibe depósitos');
-            }
-            const status = await this.memberStatus(client, groupId, dto.userId);
-            if (!status) throw new BadRequestException('El socio no pertenece a este grupo');
-            if (MEMBER_BLOCKED.includes(status)) throw new BadRequestException('Un socio suspendido o liquidado no puede depositar ahorro extra');
-
-            await this.capital.lockGroup(client, groupId);
-            const period = `${date.y}-${String(date.m + 1).padStart(2, '0')}`;
-            const dueDate = ecuadorEndOfDayUTC(date.y, date.m, date.day);
-            // Un segundo depósito del mismo mes suma al cargo del mes (UNIQUE group/user/period/
-            // type) y se paga con su propio comprobante. El cargo vuelve a 'partial' un instante
-            // dentro de la transacción y applyVoucherWithClient lo deja 'paid'.
-            const chargeRes = await client.query(
-                `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
-                 VALUES ($1, $2, 'extra_savings', $3, $4, $5, 'pending', 'Ahorro extra')
-                 ON CONFLICT (group_id, user_id, period, type)
-                 DO UPDATE SET amount = charges.amount + EXCLUDED.amount,
-                               due_date = GREATEST(charges.due_date, EXCLUDED.due_date),
-                               status = CASE WHEN COALESCE(charges.paid_amount, 0) > 0 THEN 'partial' ELSE 'pending' END,
-                               updated_at = NOW()
-                 RETURNING id`,
-                [groupId, dto.userId, amount.toFixed(2), dueDate, period],
-            );
-            const chargeId = rowsOf<{ id: string }>(chargeRes)[0].id;
-            const { voucherId } = await this.charges.applyVoucherWithClient(client, {
-                charges: [{ id: chargeId, amount }],
-                notes: dto.notes?.trim() || 'Depósito de ahorro extra',
-                paidAt: paidAt.toISOString(),
-                groupId,
-                transactionId: dto.transactionId?.trim() || undefined,
-                bankName: dto.bankName?.trim() || undefined,
-            });
+            result = await this.registerDepositWithClient(client, groupId, dto);
             await client.query('COMMIT');
-            result = { voucherId, chargeId };
         } catch (e) {
             await client.query('ROLLBACK');
             if ((e as { code?: string })?.code === '23505' && String((e as Error)?.message).includes('referencia bancaria')) {
@@ -238,9 +210,98 @@ export class ExtraSavingsService {
             client.release();
         }
 
-        void this.notifyDeposit(groupId, dto.userId, result.voucherId, amount, paidAt).catch((err) =>
-            this.logger.error(`No se pudo avisar el depósito ${result.voucherId}`, err));
-        return { success: true, ...result };
+        // Con comprobante de WhatsApp, applyVoucherWithClient ya encola la confirmación al
+        // socio (receipt_notification_outbox): no se manda un segundo aviso.
+        if (!dto.intakeId) {
+            void this.notifyDeposit(groupId, dto.userId, result.voucherId, result.amount, result.paidAt).catch((err) =>
+                this.logger.error(`No se pudo avisar el depósito ${result.voucherId}`, err));
+        }
+        return { success: true, voucherId: result.voucherId, chargeId: result.chargeId };
+    }
+
+    /**
+     * Registra un depósito dentro de la transacción del llamador: el admin a mano, el botón
+     * "Pasar a ahorro extra" de Revisar Pagos (con `intakeId`) o el depósito automático por
+     * WhatsApp (AutoApplyService, con `autoApplied`). Mismas reglas en los tres caminos.
+     */
+    async registerDepositWithClient(client: PoolClient, groupId: string, dto: ExtraSavingsDepositInput) {
+        const amount = roundMoney(dto.amount);
+        const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
+        if (Number.isNaN(paidAt.getTime())) throw new BadRequestException('Fecha del depósito inválida');
+        const group = await this.group(client, groupId, true);
+        this.assertCapitalGroup(group);
+        const config = extraSavingsConfig(group.modules_config);
+        if (config.depositsPaused) throw new BadRequestException('Los depósitos de ahorro extra están pausados en este grupo');
+        if (!(amount >= config.minDeposit)) {
+            throw new BadRequestException(`El depósito mínimo de ahorro extra es $${config.minDeposit.toFixed(2)}`);
+        }
+        const date = ecuadorYMD(paidAt);
+        if (date.y !== Number(group.cycle_year) || date.m + 1 > config.lastDepositMonth) {
+            throw new BadRequestException('El depósito debe ser del ciclo del grupo y hasta el último mes que recibe depósitos');
+        }
+        const status = await this.memberStatus(client, groupId, dto.userId);
+        if (!status) throw new BadRequestException('El socio no pertenece a este grupo');
+        if (MEMBER_BLOCKED.includes(status)) throw new BadRequestException('Un socio suspendido o liquidado no puede depositar ahorro extra');
+        if (dto.intakeId) {
+            const intake = await client.query(
+                `SELECT id FROM whatsapp_receipt_intakes WHERE id = $1 AND voucher_id IS NULL AND dismissed_at IS NULL FOR UPDATE`,
+                [dto.intakeId],
+            );
+            if (!intake.rows.length) throw new ConflictException('Este comprobante ya fue resuelto o descartado');
+        }
+
+        await this.capital.lockGroup(client, groupId);
+        const period = `${date.y}-${String(date.m + 1).padStart(2, '0')}`;
+        const dueDate = ecuadorEndOfDayUTC(date.y, date.m, date.day);
+        // Un segundo depósito del mismo mes suma al cargo del mes (UNIQUE group/user/period/
+        // type) y se paga con su propio comprobante. El cargo vuelve a 'partial' un instante
+        // dentro de la transacción y applyVoucherWithClient lo deja 'paid'.
+        const chargeRes = await client.query(
+            `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
+             VALUES ($1, $2, 'extra_savings', $3, $4, $5, 'pending', 'Ahorro extra')
+             ON CONFLICT (group_id, user_id, period, type)
+             DO UPDATE SET amount = charges.amount + EXCLUDED.amount,
+                           due_date = GREATEST(charges.due_date, EXCLUDED.due_date),
+                           status = CASE WHEN COALESCE(charges.paid_amount, 0) > 0 THEN 'partial' ELSE 'pending' END,
+                           updated_at = NOW()
+             RETURNING id`,
+            [groupId, dto.userId, amount.toFixed(2), dueDate, period],
+        );
+        const chargeId = rowsOf<{ id: string }>(chargeRes)[0].id;
+        const { voucherId } = await this.charges.applyVoucherWithClient(client, {
+            charges: [{ id: chargeId, amount }],
+            notes: dto.notes?.trim() || (dto.autoApplied
+                ? JSON.stringify({ method: 'auto_apply_extra_savings', recordedAt: new Date().toISOString() })
+                : 'Depósito de ahorro extra'),
+            paidAt: paidAt.toISOString(),
+            groupId,
+            transactionId: dto.transactionId?.trim() || undefined,
+            bankName: dto.bankName?.trim() || undefined,
+            originName: dto.originName,
+            originAccount: dto.originAccount,
+            destinationName: dto.destinationName,
+            destinationAccount: dto.destinationAccount,
+            receiptDate: dto.receiptDate,
+            intakeId: dto.intakeId,
+            autoApplied: dto.autoApplied,
+        });
+        return { voucherId, chargeId, amount, paidAt };
+    }
+
+    /**
+     * ¿El socio tiene cargos vencidos? El depósito automático por WhatsApp no se registra
+     * si debe algo (iría a revisión con la sugerencia de pagar primero). Reloj real.
+     */
+    async hasOverdueCharges(client: PoolClient, groupId: string, userId: string): Promise<boolean> {
+        const res = await client.query(
+            `SELECT 1 FROM charges
+             WHERE group_id = $1 AND user_id = $2 AND status IN ('pending', 'partial')
+               AND type NOT IN ('extra_savings') AND due_date < NOW()
+               AND COALESCE(interest_waived, false) = false
+             LIMIT 1`,
+            [groupId, userId],
+        );
+        return res.rows.length > 0;
     }
 
     /** Depósitos de ahorro extra del grupo (o de un socio): cada comprobante es un depósito. */
@@ -526,6 +587,7 @@ export class ExtraSavingsService {
                 id: w.id, requestedAmount: w.requested_amount, approvedAmount: w.approved_amount, status: w.status,
                 reason: w.reason, decisionNote: w.decision_note, createdAt: w.created_at, delivered: w.delivered,
                 remaining: w.remaining, nextCutDate: w.nextCutDate,
+                deliveries: w.deliveries.map((d) => ({ amount: d.amount, deliveredAt: d.delivered_at })),
             })),
         };
     }
