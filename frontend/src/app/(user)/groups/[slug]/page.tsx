@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { HandCoins, ChevronRight } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
 import { useLoanRequests } from './useLoanRequests';
+import { useMemberCapital } from './useMemberCapital';
+import MemberCapitalCard from '@/components/user/panel/MemberCapitalCard';
 import { DueCard, SavingsCard, LoanBrief } from '@/components/user/panel/HomeCards';
 import HowToPay from '@/components/user/panel/HowToPay';
 import { Card, PanelError, PanelLoading } from '@/components/user/panel/ui';
@@ -19,6 +21,8 @@ const WEEKDAY = new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil'
 export default function MemberHomePage() {
     const { slug, loading, error, group, groupConfig, currentTime, today, kpis, savingsStacked, due, loanViews } = useMemberFinance();
     const loanRequests = useLoanRequests(groupConfig?.loans?.enabled ? slug : undefined);
+    // Grupos 2027+: bolsas de capital y ahorro extra (docs/ahorro-extra.md).
+    const capital = useMemberCapital(Number(group?.cycle_year) >= 2027 ? slug : undefined);
     const [howToPay, setHowToPay] = useState(false);
 
     if (loading) return <PanelLoading label="Cargando tu resumen…" />;
@@ -39,6 +43,11 @@ export default function MemberHomePage() {
             <DueCard due={due} today={today} pagosHref={`${base}/pagos`} onHowToPay={() => setHowToPay(true)} />
 
             <SavingsCard total={kpis.ahorroTotal} cuotas={kpis.ahorroCuotas} agasajo={kpis.ahorroAgasajo} series={savingsStacked} />
+
+            {/* Mi capital trabajando: bolsas, historia del dinero y retiros (2027+) */}
+            {capital.data?.books?.enabled && (
+                <MemberCapitalCard data={capital.data} onRequestWithdrawal={capital.requestWithdrawal} onCancelWithdrawal={capital.cancelWithdrawal} />
+            )}
 
             {activeLoans.map((loan) => <LoanBrief key={loan.id} loan={loan} href={`${base}/prestamo`} />)}
 

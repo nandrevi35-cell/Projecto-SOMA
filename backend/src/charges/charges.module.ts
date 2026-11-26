@@ -10,9 +10,10 @@ import { OcrService } from './ocr.service';
 import { LedgerIntegrityService } from './ledger-integrity.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HumanizationModule } from '../humanization/humanization.module';
+import { CapitalModule } from '../capital/capital.module';
 
 @Module({
-    imports: [NotificationsModule, HumanizationModule],
+    imports: [NotificationsModule, HumanizationModule, CapitalModule],
     controllers: [ChargesController],
     providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AnnualCloseoutService, AllocationService, OcrService, LedgerIntegrityService],
     exports: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService],

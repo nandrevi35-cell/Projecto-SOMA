@@ -1,16 +1,23 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CalendarRange, ChartPie, LockKeyhole, Percent, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { Award, CalendarRange, ChartPie, LockKeyhole, Percent, ShieldCheck, Sparkles, X } from 'lucide-react';
 import ModuleCard from '@/components/admin/ModuleCard';
 
-type Policy = { thresholdPercent: number; bonusPercent: number; suspensionRetentionPercent: number };
-type Settings = { policy: Policy; locked: boolean; year: number };
-const fields = [
-  { key: 'thresholdPercent', label: 'Cumplimiento para reparto', basis: 'Sobre el interés atribuido al socio', icon: ChartPie },
-  { key: 'bonusPercent', label: 'Bonificación del reparto', basis: 'Sobre el promedio del fondo', icon: Sparkles },
-  { key: 'suspensionRetentionPercent', label: 'Retención a suspendidos', basis: 'Sobre el interés asignado al socio', icon: ShieldCheck },
-] as const;
+type Policy = { thresholdPercent: number; bonusPercent: number; suspensionRetentionPercent: number; rewardPercent?: number };
+type Settings = { policy: Policy; locked: boolean; year: number; supportsRewards?: boolean };
+type Field = { key: keyof Policy; label: string; basis: string; icon: typeof ChartPie; max: number };
+const fields: Field[] = [
+  { key: 'thresholdPercent', label: 'Cumplimiento para reparto', basis: 'Sobre el interés atribuido al socio', icon: ChartPie, max: 100 },
+  { key: 'bonusPercent', label: 'Bonificación del reparto', basis: 'Sobre el promedio del fondo', icon: Sparkles, max: 100 },
+  { key: 'suspensionRetentionPercent', label: 'Retención a suspendidos', basis: 'Sobre el interés asignado al socio', icon: ShieldCheck, max: 100 },
+];
+// Premios por buen desempeño (docs/ahorro-extra.md §2.9): solo grupos 2027+. Se fija a inicio de año y
+// se puede cambiar hasta aprobar el cierre; cada cambio queda en el historial de configuración.
+const rewardField: Field = {
+  key: 'rewardPercent', label: 'Premios por buen desempeño', icon: Award, max: 50,
+  basis: 'Del interés total del año; todos aportan el mismo % y en diciembre eliges a quién premiar (0 = sin premios)',
+};
 
 export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug: string; onSaved?: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -81,10 +88,10 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
             {!settings ? <p role="status" className="text-sm text-slate-600">{status || 'Cargando reglas…'}</p> : <>
               {settings.locked && <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><LockKeyhole size={19} className="shrink-0" /><div><p className="font-bold">Cierre aprobado</p><p className="mt-0.5 text-xs text-amber-800">Los importes aprobados conservan estas reglas.</p></div></div>}
               <fieldset disabled={settings.locked || saving} className="space-y-3">
-                {fields.map(({ key, label, basis, icon: Icon }) => <div key={key} className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5">
+                {(settings.supportsRewards ? [...fields, rewardField] : fields).map(({ key, label, basis, icon: Icon, max }) => <div key={key} className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={20} /></span>
                   <label htmlFor={`annual-${key}`} className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">{label}</span><span id={`annual-basis-${key}`} className="mt-1 block text-xs text-slate-500">{basis}</span></label>
-                  <span className="relative ml-auto w-28 shrink-0"><input id={`annual-${key}`} aria-label={label} aria-describedby={`annual-basis-${key}`} required type="number" min={0} max={100} step="0.01" value={draft?.[key] ?? settings.policy[key]} onChange={event => setDraft({ ...(draft || settings.policy), [key]: Number(event.target.value) })} className="soma-percentage-input min-h-12 w-full rounded-xl border border-emerald-200 bg-white px-3 pr-9 text-center text-xl font-bold tabular-nums text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:border-slate-200 disabled:text-slate-700" /><Percent size={15} className="pointer-events-none absolute right-3 top-4 text-slate-400" /></span>
+                  <span className="relative ml-auto w-28 shrink-0"><input id={`annual-${key}`} aria-label={label} aria-describedby={`annual-basis-${key}`} required type="number" min={0} max={max} step="0.01" value={draft?.[key] ?? settings.policy[key] ?? 0} onChange={event => setDraft({ ...(draft || settings.policy), [key]: Number(event.target.value) })} className="soma-percentage-input min-h-12 w-full rounded-xl border border-emerald-200 bg-white px-3 pr-9 text-center text-xl font-bold tabular-nums text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:border-slate-200 disabled:text-slate-700" /><Percent size={15} className="pointer-events-none absolute right-3 top-4 text-slate-400" /></span>
                 </div>)}
               </fieldset>
               {status && <p role="status" className={`rounded-xl px-4 py-3 text-sm font-semibold ${status === 'Reglas guardadas' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{status}</p>}

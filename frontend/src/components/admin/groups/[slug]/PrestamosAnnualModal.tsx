@@ -13,6 +13,7 @@ import type { AdminLoanRequest } from '@/lib/loanRequests';
 
 interface PrestamosAnnualModalProps {
     cycleYear?: number;
+    groupId?: string;
     isOpen: boolean;
     onClose: () => void;
     members: any[];
@@ -39,7 +40,7 @@ interface PrestamosAnnualModalProps {
 const LOAN_TYPES = ['loan_capital', 'loan_interest', 'loan_payment'];
 
 export default function PrestamosAnnualModal({
-    isOpen, onClose, members, fees, loans, liquidity, groupConfig, currentTime, cycleYear,
+    isOpen, onClose, members, fees, loans, liquidity, groupConfig, currentTime, cycleYear, groupId,
     getAvatarColor, onSelectMember, handleLoanRequest, handleRestructureSuccess,
     loanToDelete, setLoanToDelete, handleDeleteLoan,
     loanRequests, handleApproveLoanRequest, handleRejectLoanRequest, initialView,
@@ -144,6 +145,7 @@ export default function PrestamosAnnualModal({
                 liquidity={liquidity}
                 onSubmit={handleLoanRequest}
                 cycleYear={cycleYear}
+                groupId={groupId}
             />
 
             <LoanHistoryModal

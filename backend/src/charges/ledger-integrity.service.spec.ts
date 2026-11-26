@@ -1,6 +1,10 @@
 import { LEDGER_INTEGRITY_SQL, LedgerIntegrityService } from './ledger-integrity.service';
+import type { CapitalBooksService } from '../capital/capital-books.service';
+import type { DatabaseService } from '../database.service';
 
 const violation = (rule: string, id: string) => ({ rule, id, detail: 'x' });
+// Sin grupos 2027+: las bolsas de capital no agregan consultas (se prueban en src/capital).
+const noCapital = { listNegativeBuckets: jest.fn().mockResolvedValue([]) } as unknown as CapitalBooksService;
 
 describe('LedgerIntegrityService', () => {
     const originalPhone = process.env.ADMIN_WHATSAPP_PHONE;
@@ -15,12 +19,21 @@ describe('LedgerIntegrityService', () => {
             'pagado_distinto_de_asignado', 'multa_distinta_de_asignada', 'pagado_sin_cubrir_base',
             'pendiente_con_dinero', 'parcial_incoherente', 'base_sobrepagada',
             'traspaso_mayor_que_ahorro', 'comprobante_mal_repartido', 'asignacion_entre_grupos',
+            'ahorro_extra_pendiente', 'financiamiento_distinto_de_prestamo', 'financiamiento_distinto_de_inversion',
+            'retiro_entregado_mayor_que_aprobado',
         ]) expect(LEDGER_INTEGRITY_SQL).toContain(`'${rule}'`);
+    });
+
+    it('suma las bolsas de capital en negativo como inconsistencias', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as unknown as DatabaseService;
+        const capital = { listNegativeBuckets: jest.fn().mockResolvedValue([{ groupId: 'g', userId: 'u', bucket: 'fee', free: -250 }]) } as unknown as CapitalBooksService;
+        const result = await new LedgerIntegrityService(db, { enqueue: jest.fn() } as any, capital).check();
+        expect(result).toEqual({ ok: false, violations: [{ rule: 'bolsa_negativa', id: 'g:u:fee', detail: 'libre -2.50' }] });
     });
 
     it('check() devuelve ok cuando no hay inconsistencias', async () => {
         const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
-        const service = new LedgerIntegrityService(db, { enqueue: jest.fn() } as any);
+        const service = new LedgerIntegrityService(db, { enqueue: jest.fn() } as any, noCapital);
         await expect(service.check()).resolves.toEqual({ ok: true, violations: [] });
     });
 
@@ -28,7 +41,7 @@ describe('LedgerIntegrityService', () => {
         process.env.ADMIN_WHATSAPP_PHONE = '593999999999';
         const db = { query: jest.fn().mockResolvedValue({ rows: [] }) } as any;
         const queue = { enqueue: jest.fn() } as any;
-        await new LedgerIntegrityService(db, queue).runNightly();
+        await new LedgerIntegrityService(db, queue, noCapital).runNightly();
         expect(db.query).toHaveBeenCalledTimes(1);
         expect(queue.enqueue).not.toHaveBeenCalled();
     });
@@ -41,7 +54,7 @@ describe('LedgerIntegrityService', () => {
                 .mockResolvedValueOnce({ rows: [{ id: 'log-1' }] }),
         } as any;
         const queue = { enqueue: jest.fn() } as any;
-        await new LedgerIntegrityService(db, queue).runNightly();
+        await new LedgerIntegrityService(db, queue, noCapital).runNightly();
 
         const [insertSql, params] = db.query.mock.calls[1];
         expect(insertSql).toContain('INSERT INTO notification_logs');
@@ -63,7 +76,7 @@ describe('LedgerIntegrityService', () => {
                 .mockResolvedValueOnce({ rows: [] }),
         } as any;
         const queue = { enqueue: jest.fn() } as any;
-        await new LedgerIntegrityService(db, queue).runNightly();
+        await new LedgerIntegrityService(db, queue, noCapital).runNightly();
         expect(queue.enqueue).not.toHaveBeenCalled();
     });
 
@@ -71,13 +84,13 @@ describe('LedgerIntegrityService', () => {
         delete process.env.ADMIN_WHATSAPP_PHONE;
         const db = { query: jest.fn().mockResolvedValueOnce({ rows: [violation('base_sobrepagada', 'c1')] }) } as any;
         const queue = { enqueue: jest.fn() } as any;
-        await new LedgerIntegrityService(db, queue).runNightly();
+        await new LedgerIntegrityService(db, queue, noCapital).runNightly();
         expect(db.query).toHaveBeenCalledTimes(1);
         expect(queue.enqueue).not.toHaveBeenCalled();
     });
 
     it('un fallo de la base no tumba el proceso', async () => {
         const db = { query: jest.fn().mockRejectedValue(new Error('db caída')) } as any;
-        await expect(new LedgerIntegrityService(db, { enqueue: jest.fn() } as any).runNightly()).resolves.toBeUndefined();
+        await expect(new LedgerIntegrityService(db, { enqueue: jest.fn() } as any, noCapital).runNightly()).resolves.toBeUndefined();
     });
 });

@@ -1,11 +1,19 @@
 import { groupDueDate } from '../groups/group-config';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { ecuadorYMD } from '../notifications/fine-utils';
+import { CapitalBooksService } from '../capital/capital-books.service';
+import { usesCapitalBooks } from '../capital/capital-funding';
+import { roundMoney } from '../common/money';
+import { rowsOf } from '../capital/group-cash';
 
 @Injectable()
 export class ExtraActivitiesService {
-    constructor(private db: DatabaseService) { }
+    private readonly capital: CapitalBooksService;
+
+    constructor(private db: DatabaseService, @Optional() capital?: CapitalBooksService) {
+        this.capital = capital ?? new CapitalBooksService(db);
+    }
 
     async createActivity(dto: {
         groupId: string;
@@ -76,18 +84,30 @@ export class ExtraActivitiesService {
 
                 // Single charge for the full amount — visible in each month of the window
                 await client.query(
-                    `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes)
-                     VALUES ($1, $2, 'extra_activity', $3, $4, $5, 'pending', $6)`,
+                    `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, notes, activity_id)
+                     VALUES ($1, $2, 'extra_activity', $3, $4, $5, 'pending', $6, $7)`,
                     [
                         dto.groupId,
                         assignment.memberId,
                         totalDebt.toFixed(2),
                         dueDate,
                         period,
-                        `${dto.name} (${assignment.quantity} ${dto.unitLabel} × $${assignment.pricePerUnit.toFixed(2)}) - Actividad ${activityId}`
+                        `${dto.name} (${assignment.quantity} ${dto.unitLabel} × $${assignment.pricePerUnit.toFixed(2)}) - Actividad ${activityId}`,
+                        activityId,
                     ]
                 );
             }
+
+            // Grupos 2027+: la actividad es una inversión del grupo; su costo sale del dinero
+            // libre de las bolsas y queda congelado quién lo puso (docs/ahorro-extra.md §2.8).
+            const groupRow = group as { cycle_year: number; modules_config: unknown };
+            await this.capital.fundVentureWithClient(client, {
+                groupId: dto.groupId,
+                cycleYear: groupRow.cycle_year,
+                modulesConfig: groupRow.modules_config,
+                amount: Number(dto.investmentCost || 0),
+                activityId: String(activityId),
+            });
 
             await client.query('COMMIT');
             return { success: true, activityId };
@@ -146,6 +166,96 @@ export class ExtraActivitiesService {
 
             await client.query('COMMIT');
             return { success: true, activityId };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    // ── Ventas a personas de fuera del grupo (docs/ahorro-extra.md §2.8) ─────────────
+    // Entran a caja como venta de la actividad (group-cash.ts) y se reparten como lo cobrado a
+    // los socios: primero capital, después ganancia. Se revierten, nunca se borran.
+
+    async listExternalSales(activityId: string) {
+        const res = await this.db.query(
+            `SELECT id, amount::float AS amount, sold_at, buyer_note, reference, created_by, created_at,
+                    reversed_at, reversed_reason, reversed_by
+             FROM extra_activity_sales WHERE activity_id = $1 ORDER BY sold_at DESC, created_at DESC`,
+            [activityId],
+        );
+        return rowsOf<{
+            id: string; amount: number; sold_at: Date; buyer_note: string | null; reference: string | null; created_by: string | null;
+            created_at: Date; reversed_at: Date | null; reversed_reason: string | null; reversed_by: string | null;
+        }>(res);
+    }
+
+    async registerExternalSale(activityId: string, dto: {
+        amount: number; soldAt?: string; buyerNote?: string; reference?: string; idempotencyKey?: string;
+    }, actor: string) {
+        const amount = roundMoney(dto.amount);
+        if (!(amount > 0)) throw new BadRequestException('El monto de la venta debe ser mayor a 0');
+        const soldAt = dto.soldAt ? new Date(dto.soldAt) : new Date();
+        if (Number.isNaN(soldAt.getTime())) throw new BadRequestException('Fecha de venta inválida');
+        const client = await this.db.getPool().connect();
+        try {
+            await client.query('BEGIN');
+            const activityRes = await client.query(
+                `SELECT ea.id, ea.group_id, ea.status, g.cycle_year
+                 FROM extra_activities ea JOIN savings_groups g ON g.id = ea.group_id
+                 WHERE ea.id = $1 FOR UPDATE OF ea`,
+                [activityId],
+            );
+            const [activity] = rowsOf<{ id: string; group_id: string; status: string; cycle_year: number }>(activityRes);
+            if (!activity) throw new NotFoundException('Actividad no encontrada');
+            if (activity.status === 'archived') throw new BadRequestException('La actividad está archivada');
+            if (dto.idempotencyKey) {
+                const existing = await client.query('SELECT id, activity_id FROM extra_activity_sales WHERE idempotency_key = $1', [dto.idempotencyKey]);
+                const [prior] = rowsOf<{ id: string; activity_id: string }>(existing);
+                if (prior) {
+                    if (prior.activity_id !== activityId) throw new ConflictException('Clave de idempotencia ya usada');
+                    await client.query('COMMIT');
+                    return { success: true, saleId: prior.id, duplicate: true };
+                }
+            }
+            if (usesCapitalBooks(activity.cycle_year)) await this.capital.lockGroup(client, activity.group_id);
+            const res = await client.query(
+                `INSERT INTO extra_activity_sales (activity_id, group_id, amount, sold_at, buyer_note, reference, idempotency_key, created_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+                [activityId, activity.group_id, amount.toFixed(2), soldAt, dto.buyerNote?.trim() || null,
+                    dto.reference?.trim() || null, dto.idempotencyKey || null, actor],
+            );
+            await client.query('COMMIT');
+            return { success: true, saleId: rowsOf<{ id: string }>(res)[0].id };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    async reverseExternalSale(activityId: string, saleId: string, reason: string, actor: string) {
+        const cleanReason = (reason || '').trim();
+        if (!cleanReason) throw new BadRequestException('Indica el motivo de la reversión');
+        const client = await this.db.getPool().connect();
+        try {
+            await client.query('BEGIN');
+            const saleRes = await client.query(
+                'SELECT id, group_id, reversed_at FROM extra_activity_sales WHERE id = $1 AND activity_id = $2 FOR UPDATE',
+                [saleId, activityId],
+            );
+            const [sale] = rowsOf<{ id: string; group_id: string; reversed_at: Date | null }>(saleRes);
+            if (!sale) throw new NotFoundException('Venta no encontrada');
+            if (sale.reversed_at) throw new ConflictException('Esta venta ya fue revertida');
+            await this.capital.lockGroup(client, sale.group_id);
+            await client.query(
+                `UPDATE extra_activity_sales SET reversed_at = NOW(), reversed_reason = $1, reversed_by = $2 WHERE id = $3`,
+                [cleanReason.slice(0, 300), actor, saleId],
+            );
+            await client.query('COMMIT');
+            return { success: true };
         } catch (e) {
             await client.query('ROLLBACK');
             throw e;

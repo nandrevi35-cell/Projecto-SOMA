@@ -56,6 +56,8 @@ export const getFineConfig = (chargeType: string, groupConfig: any): FineConfig 
     // Una multa congelada (ver ChargesService.deletePendingFeesForMember) es ya el
     // monto final de la penalización -- no debe volver a generar multa sobre sí misma.
     if (type === 'fine') return { fineType: 'none' };
+    // Un depósito de ahorro extra nunca es deuda: nunca genera multa (docs/ahorro-extra.md).
+    if (type === 'extra_savings') return { fineType: 'none' };
     if (type === 'agasajo') return groupConfig?.agasajo || {};
     if (type === 'loan_payment' || type === 'loan_interest' || type === 'préstamo' || type === 'prestamo') return groupConfig?.loans || {};
     if (type === 'extra_activity') return groupConfig?.extraActivity || groupConfig?.agasajo || {};
@@ -95,7 +97,7 @@ export const ecuadorPeriodKey = (d: Date = new Date()): string => {
 export const checkOverdue = (charge: ChargeLike, currentTime: Date): boolean => {
     if (charge.interest_waived) return false;
     if (charge.status !== 'pending' && charge.status !== 'partial') return false;
-    if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine' || charge.type === 'loan_capital') return false;
+    if (charge.type === 'adminFee' || charge.type === 'Gestión' || charge.type === 'fine' || charge.type === 'loan_capital' || charge.type === 'extra_savings') return false;
 
     const due = ecuadorYMD(new Date(charge.due_date));
     const cur = ecuadorYMD(currentTime);

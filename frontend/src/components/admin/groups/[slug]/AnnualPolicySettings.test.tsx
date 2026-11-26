@@ -20,6 +20,29 @@ describe('annual policy settings', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({...policy,thresholdPercent:80});
     expect(refresh).toHaveBeenCalledOnce();
   });
+  it('a 2027 group sets the performance-reward percentage with the other rules', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ policy: { ...policy, rewardPercent: 0 }, locked: false, year: 2027, supportsRewards: true }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AnnualPolicySettings groupSlug="g2027" />);
+    await screen.findAllByText('Configurable · 2027');
+    fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
+    const reward = await screen.findByLabelText('Premios por buen desempeño');
+    expect(reward).toHaveValue(0);
+    expect(reward).toHaveAttribute('max', '50');
+    fireEvent.change(reward, { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar reglas' }));
+    await screen.findByText('Reglas guardadas');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ ...policy, rewardPercent: 10 });
+  });
+  it('groups before 2027 do not offer performance rewards', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ policy, locked: false, year: 2026, supportsRewards: false }) }));
+    render(<AnnualPolicySettings groupSlug="g2026" />);
+    await screen.findAllByText('Configurable · 2026');
+    fireEvent.click(screen.getByRole('button', { name: /Reparto y cierre anual/ }));
+    await screen.findByLabelText('Cumplimiento para reparto');
+    expect(screen.queryByLabelText('Premios por buen desempeño')).not.toBeInTheDocument();
+  });
   it('discards unsaved changes, closes with Escape and restores page scrolling', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({policy,locked:false,year:2027})}));
     render(<AnnualPolicySettings groupSlug="new-group" />);

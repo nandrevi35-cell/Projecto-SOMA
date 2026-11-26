@@ -18,6 +18,7 @@ import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
 import NotificationsPanel from '@/components/admin/groups/[slug]/NotificationsPanel';
 import SuspensionTab from '@/components/admin/groups/[slug]/SuspensionTab';
 import GroupHeader from '@/components/admin/groups/[slug]/GroupHeader';
+import CapitalTab from '@/components/admin/groups/[slug]/capital/CapitalTab';
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
@@ -140,7 +141,7 @@ export default function GroupDetailPage() {
 
     return (
         <div className="min-h-screen bg-[#f8fafc] flex font-sans">
-            <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} enabledModules={enabledModules} mobileTitle={group.name} mobileSubtitle={`Ciclo ${group.cycle_year} · enero a diciembre`} />
+            <AdminSidebar collapsed={collapsed} setCollapsed={setCollapsed} enabledModules={Number(group.cycle_year) >= 2027 ? [...enabledModules, 'capitalBooks'] : enabledModules} mobileTitle={group.name} mobileSubtitle={`Ciclo ${group.cycle_year} · enero a diciembre`} />
 
             <div data-management-content className={`min-w-0 flex-1 pt-14 pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 lg:pt-0 lg:pb-0 ${collapsed ? 'lg:ml-[80px]' : 'lg:ml-[280px]'}`}>
                 <div className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-4 sm:px-6 lg:py-6 lg:px-8 2xl:px-12">
@@ -186,6 +187,8 @@ export default function GroupDetailPage() {
                         {notificationsEnabled && renderNotificationSettings()}
                         </div>
 
+                    ) : activeTab === 'capital' ? (
+                        <CapitalTab groupId={group.id} />
                     ) : activeTab === 'reportes' ? (
                         <ReportsTab
                             groupId={group.id}
