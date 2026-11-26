@@ -1,4 +1,5 @@
 import { buildLoanSchedule, maxLoanTermForCycle } from '@/lib/loanSchedule';
+import FundingPreview from '@/components/capital/FundingPreview';
 import React, { useState, useMemo } from 'react';
 import { Banknote, Search, ChevronRight, XCircle, TrendingUp, Info, ArrowLeft, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,12 +15,14 @@ interface LoanRequestModalProps {
     liquidity: { totalPaid: number; totalApproved: number; availableLiquidity: number };
     onSubmit: (data: any) => Promise<boolean | void>;
     cycleYear?: number;
+    /** Grupos 2027+: con el grupo se muestra de qué bolsas sale el préstamo (FundingPreview). */
+    groupId?: string;
 }
 
 // Extraído de LoansTab (Request Modal). Formulario auto-contenido para solicitar un
 // préstamo: selección de socio → monto/plazo → simulación → confirmación (con aviso si
 // supera la liquidez disponible). onSubmit === handleLoanRequest del hook.
-export default function LoanRequestModal({ isOpen, onClose, members, groupConfig, currentTime, liquidity, onSubmit, cycleYear }: LoanRequestModalProps) {
+export default function LoanRequestModal({ isOpen, onClose, members, groupConfig, currentTime, liquidity, onSubmit, cycleYear, groupId }: LoanRequestModalProps) {
     const [requestData, setRequestData] = useState({ userId: '', amount: '', termMonths: '1' });
     const [memberSearch, setMemberSearch] = useState('');
     const [showLiquidityConfirm, setShowLiquidityConfirm] = useState(false);
@@ -258,6 +261,11 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                         ? `El grupo cierra en diciembre de ${cycleYear}: el plazo máximo hoy es ${maxTerm} ${maxTerm === 1 ? 'mes' : 'meses'}.`
                                                         : `El grupo cierra en diciembre de ${cycleYear}: ya no quedan meses para cobrar cuotas.`}
                                                 </p>
+                                            )}
+                                            {groupId && Number(cycleYear) >= 2027 && (
+                                                <div className="mt-4">
+                                                    <FundingPreview groupId={groupId} amount={amountN} interestTotal={schedule.totalInterest} />
+                                                </div>
                                             )}
                                         </div>
                                     </div>

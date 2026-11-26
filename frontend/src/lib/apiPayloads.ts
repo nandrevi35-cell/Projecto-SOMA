@@ -96,3 +96,78 @@ export function loanRequestApprovalPayload(
 export function loanRequestRejectionPayload(form: { reason: string }) {
     return { reason: form.reason.trim() };
 }
+
+// ── Ahorro extra y bolsas de capital (docs/ahorro-extra.md) ─────────────────────────────
+
+const trimmed = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+const optional = <K extends string>(key: K, value: unknown) => {
+    const text = trimmed(value);
+    return text ? ({ [key]: text } as Record<K, string>) : ({} as Record<K, string>);
+};
+
+/** Campos de ExtraSavingsSettingsDto. */
+export function extraSavingsSettingsPayload(form: {
+    enabled?: unknown; depositsPaused?: unknown; minDeposit?: unknown; lastDepositMonth?: unknown;
+    targetExtraPercent?: unknown; targetAgasajoPercent?: unknown;
+}) {
+    return {
+        enabled: form.enabled === true,
+        depositsPaused: form.depositsPaused === true,
+        minDeposit: Number(form.minDeposit),
+        lastDepositMonth: Math.trunc(Number(form.lastDepositMonth)),
+        targetExtraPercent: Number(form.targetExtraPercent),
+        targetAgasajoPercent: Number(form.targetAgasajoPercent),
+    };
+}
+
+/** Campos de RegisterExtraSavingsDepositDto. */
+export function extraSavingsDepositPayload(form: {
+    userId?: unknown; amount?: unknown; paidAt?: unknown; transactionId?: unknown; bankName?: unknown; notes?: unknown;
+}) {
+    return {
+        userId: trimmed(form.userId),
+        amount: Number(form.amount),
+        ...optional('paidAt', form.paidAt),
+        ...optional('transactionId', form.transactionId),
+        ...optional('bankName', form.bankName),
+        ...optional('notes', form.notes),
+    };
+}
+
+/** Campos de RequestExtraSavingsWithdrawalDto (el socio sale del JWT). */
+export function withdrawalRequestPayload(form: { amount?: unknown; reason?: unknown }) {
+    return { amount: Number(form.amount), ...optional('reason', form.reason) };
+}
+
+export type WithdrawalAction = 'approve' | 'reject' | 'deliver' | 'cancel';
+
+/** Cada acción sobre un retiro manda solo los campos de su DTO. */
+export function withdrawalActionPayload(action: WithdrawalAction, form: Record<string, unknown>) {
+    if (action === 'approve') {
+        const amount = Number(form.amount);
+        return { ...(Number.isFinite(amount) && amount > 0 ? { amount } : {}), ...optional('note', form.note) };
+    }
+    if (action === 'reject') return { reason: trimmed(form.reason) };
+    if (action === 'deliver') {
+        const method = ['cash', 'transfer', 'other'].includes(String(form.method)) ? String(form.method) : 'cash';
+        return {
+            amount: Number(form.amount),
+            method,
+            ...optional('reference', form.reference),
+            ...optional('idempotencyKey', form.idempotencyKey),
+            ...optional('deliveredAt', form.deliveredAt),
+        };
+    }
+    return {};
+}
+
+/** Campos de RegisterExternalSaleDto. */
+export function externalSalePayload(form: { amount?: unknown; soldAt?: unknown; buyerNote?: unknown; reference?: unknown; idempotencyKey?: unknown }) {
+    return {
+        amount: Number(form.amount),
+        ...optional('soldAt', form.soldAt),
+        ...optional('buyerNote', form.buyerNote),
+        ...optional('reference', form.reference),
+        ...optional('idempotencyKey', form.idempotencyKey),
+    };
+}

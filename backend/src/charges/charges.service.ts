@@ -1,5 +1,5 @@
-import { roundMoney } from '../common/money';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { fromCents, roundMoney, toCents } from '../common/money';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
@@ -7,6 +7,7 @@ import { NotificationQueueService } from '../notifications/notification-queue.se
 import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
+import { CapitalBooksService } from '../capital/capital-books.service';
 import { buildReceiptConfirmationMessage, buildVoucherReversalMessage } from '../messaging/message-catalog';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
@@ -43,11 +44,17 @@ export interface BatchPaymentInput {
 export class ChargesService implements OnApplicationBootstrap {
     private readonly logger = new Logger(ChargesService.name);
 
+    private readonly capital: CapitalBooksService;
+
     constructor(
         private db: DatabaseService,
         private notificationQueue: NotificationQueueService,
         private humanization: HumanizationService,
-    ) { }
+        // Sin estado (solo usa db); si un test construye el servicio sin él, se crea uno.
+        @Optional() capital?: CapitalBooksService,
+    ) {
+        this.capital = capital ?? new CapitalBooksService(db);
+    }
 
     async onApplicationBootstrap(): Promise<void> {
         await this.dispatchReceiptNotifications();
@@ -258,6 +265,8 @@ export class ChargesService implements OnApplicationBootstrap {
             voucherAmount = Number(voucher.amount);
 
             const allocationsRes = await client.query('SELECT * FROM voucher_allocations WHERE voucher_id = $1', [id]);
+            await this.assertExtraSavingsDepositRemovable(client, allocationsRes.rows as Array<{ charge_id: string; amount: string; fine_amount: string | null }>);
+            const emptiedExtraSavings: string[] = [];
 
             for (const allocation of allocationsRes.rows) {
                 const chargeRes = await client.query('SELECT * FROM charges WHERE id = $1 FOR UPDATE', [allocation.charge_id]);
@@ -280,6 +289,24 @@ export class ChargesService implements OnApplicationBootstrap {
                 const newPaidAmount = roundCents(Math.max(0, parseFloat(charge.paid_amount || '0') - allocAmount));
                 const newFineAmount = roundCents(Math.max(0, parseFloat(charge.fine_amount || '0') - allocFine));
                 const newBasePaid = roundCents(newPaidAmount - newFineAmount);
+
+                const deposit = charge as { id: string; type: string; amount: string | null };
+                if (deposit.type === 'extra_savings') {
+                    // Un depósito de ahorro extra es el cargo y su pago a la vez: borrar el
+                    // comprobante retira el depósito (baja el monto del cargo), en vez de dejar
+                    // un "ahorro pendiente" que nadie debe (regla ahorro_extra_pendiente).
+                    const newAmount = roundCents(Math.max(0, parseFloat(deposit.amount || '0') - (allocAmount - allocFine)));
+                    if (newAmount <= 0) {
+                        emptiedExtraSavings.push(deposit.id);
+                    } else {
+                        await client.query(
+                            `UPDATE charges SET amount = $1, paid_amount = $2, fine_amount = $3, status = 'paid', updated_at = NOW()
+                             WHERE id = $4`,
+                            [newAmount.toFixed(2), newPaidAmount.toFixed(2), newFineAmount.toFixed(2), deposit.id],
+                        );
+                    }
+                    continue;
+                }
 
                 let newStatus = 'pending';
                 if (newPaidAmount > 0) {
@@ -354,6 +381,9 @@ export class ChargesService implements OnApplicationBootstrap {
 
             await client.query('DELETE FROM voucher_allocations WHERE voucher_id = $1', [id]);
             await client.query('DELETE FROM vouchers WHERE id = $1', [id]);
+            if (emptiedExtraSavings.length) {
+                await client.query(`DELETE FROM charges WHERE id = ANY($1::uuid[]) AND type = 'extra_savings'`, [emptiedExtraSavings]);
+            }
 
             await client.query('COMMIT');
         } catch (error) {
@@ -375,6 +405,42 @@ export class ChargesService implements OnApplicationBootstrap {
         }
 
         return { success: true };
+    }
+
+    /**
+     * Borrar el comprobante de un depósito de ahorro extra saca ese dinero de la bolsa extra del
+     * socio. Si ya está prestado (la bolsa no tiene libre al menos ese monto), se rechaza: el
+     * préstamo quedaría financiado con dinero que ya no existe. Toma el lock de capital del
+     * grupo, igual que financiar un préstamo (docs/ahorro-extra.md §3.1).
+     */
+    private async assertExtraSavingsDepositRemovable(
+        client: PoolClient,
+        allocations: Array<{ charge_id: string; amount: string; fine_amount: string | null }>,
+    ): Promise<void> {
+        if (!allocations.length) return;
+        const res = await client.query(
+            `SELECT id, group_id, user_id FROM charges WHERE id = ANY($1::uuid[]) AND type = 'extra_savings'`,
+            [allocations.map((a) => a.charge_id)],
+        );
+        if (!res.rows.length) return;
+        const byUser = new Map<string, { groupId: string; cents: number }>();
+        for (const row of res.rows as Array<{ id: string; group_id: string; user_id: string }>) {
+            const base = allocations
+                .filter((a) => a.charge_id === row.id)
+                .reduce((sum, a) => sum + toCents(Number(a.amount || 0)) - toCents(Number(a.fine_amount || 0)), 0);
+            const current = byUser.get(row.user_id) ?? { groupId: row.group_id, cents: 0 };
+            byUser.set(row.user_id, { groupId: row.group_id, cents: current.cents + base });
+        }
+        const groupIds = [...new Set([...byUser.values()].map((v) => v.groupId))];
+        for (const groupId of groupIds) await this.capital.lockGroup(client, groupId);
+        for (const [userId, { groupId, cents }] of byUser) {
+            const free = await this.capital.freeExtraCents(client, groupId, userId);
+            if (cents > free) {
+                throw new ConflictException(
+                    `No se puede borrar este depósito de ahorro extra: el socio solo tiene $${fromCents(Math.max(0, free)).toFixed(2)} libres; el resto ya está prestado. Espera a que vuelva de los préstamos.`,
+                );
+            }
+        }
     }
 
     private async notifyVoucherDeleted(userId: string, groupId: string | null, amount: number, reason?: string): Promise<void> {

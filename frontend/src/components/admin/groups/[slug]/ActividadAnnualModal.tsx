@@ -177,6 +177,8 @@ export default function ActividadAnnualModal({
                     onCreate={editingActivity ? handleUpdateActivity : handleCreateActivity}
                     saving={saving}
                     editingActivity={editingActivity}
+                    groupId={groupId}
+                    cycleYear={cycleYear}
                 />
             )}
 

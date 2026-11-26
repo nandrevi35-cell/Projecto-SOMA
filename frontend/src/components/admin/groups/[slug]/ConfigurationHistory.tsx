@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 type Entry = { id: string; section: string; actor_name: string | null; changed_at: string; previous_config: Record<string, unknown>; applied_config: Record<string, unknown> };
 const labels: Record<string, string> = {
-  annual_policy: 'Reglas del ciclo anual', thresholdPercent: 'Cumplimiento (%)', bonusPercent: 'Bonificación (%)', suspensionRetentionPercent: 'Retención a suspendidos (%)',
+  annual_policy: 'Reglas del ciclo anual', thresholdPercent: 'Cumplimiento (%)', bonusPercent: 'Bonificación (%)', suspensionRetentionPercent: 'Retención a suspendidos (%)', rewardPercent: 'Premios por desempeño (%)',
   baseline: 'Configuración inicial', savings_groups: 'Reglas del grupo', auto_payment_config: 'Comprobantes', notification_automation_config: 'Avisos automáticos',
   fees: 'Cuotas', agasajo: 'Agasajo', loans: 'Préstamos', adminFee: 'Administración', extraActivity: 'Actividades', receipts: 'Comprobantes',
   enabled: 'Habilitado', amount: 'Monto', interestRate: 'Tasa de interés', maxAmount: 'Monto máximo', paymentDayOfMonth: 'Día de vencimiento',

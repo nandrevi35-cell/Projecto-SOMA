@@ -1,8 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { createHash } from 'crypto';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { CapitalBooksService } from '../capital/capital-books.service';
+import { CAPITAL_BOOKS_FROM_YEAR } from '../capital/capital-funding';
+import { fromCents } from '../common/money';
 
 export interface LedgerViolation {
   rule: string;
@@ -20,13 +23,17 @@ export interface LedgerViolation {
 //   `pending` no tiene dinero, `partial` está entre ambos; nunca se paga más que la base.
 // - Un comprobante se reparte entero entre sus cargos, y siempre dentro de su grupo.
 // - Un cargo de ahorro no traspasa más de lo que tiene pagado como base.
+// - Bolsas de capital (grupos 2027+, docs/ahorro-extra.md): cada préstamo y actividad con costo
+//   está financiado exactamente por su monto; un depósito de ahorro extra siempre está pagado;
+//   no se entrega más de lo aprobado en un retiro. Las bolsas en negativo se calculan aparte
+//   (LedgerIntegrityService.check), porque dependen del reparto con mayor resto.
 // Tolerancia de 1 centavo por el redondeo de roundCents.
 export const LEDGER_INTEGRITY_SQL = `
 WITH va AS (SELECT charge_id, SUM(amount) a, SUM(COALESCE(fine_amount,0)) f FROM voucher_allocations GROUP BY 1),
 it_in AS (SELECT to_charge_id id, SUM(amount) a, SUM(COALESCE(fine_amount,0)) f FROM internal_transfers GROUP BY 1),
 it_out AS (SELECT from_charge_id id, SUM(amount) a FROM internal_transfers GROUP BY 1),
 c AS (
-  SELECT ch.id, ch.status, ch.amount, COALESCE(ch.paid_amount,0) p, COALESCE(ch.fine_amount,0) fa,
+  SELECT ch.id, ch.type, ch.status, ch.amount, COALESCE(ch.paid_amount,0) p, COALESCE(ch.fine_amount,0) fa,
          COALESCE(va.a,0) + COALESCE(it_in.a,0) expected_p, COALESCE(va.f,0) + COALESCE(it_in.f,0) expected_fa,
          COALESCE(it_out.a,0) given
   FROM charges ch
@@ -54,6 +61,23 @@ UNION ALL SELECT 'comprobante_mal_repartido', v.id::text, format('monto %s, asig
 UNION ALL SELECT 'asignacion_entre_grupos', va.id::text, format('comprobante %s, cargo %s', va.voucher_id, va.charge_id)
   FROM voucher_allocations va JOIN charges ch ON ch.id = va.charge_id JOIN vouchers v ON v.id = va.voucher_id
   WHERE v.group_id IS NOT NULL AND ch.group_id <> v.group_id
+UNION ALL SELECT 'ahorro_extra_pendiente', id::text, format('estado %s, base pagada %s de %s', status, p - fa, amount)
+  FROM c WHERE type = 'extra_savings' AND status <> 'paid'
+UNION ALL SELECT 'financiamiento_distinto_de_prestamo', l.id::text, format('financiado %s, prestado %s', COALESCE(f.a,0), l.amount)
+  FROM loans l
+  JOIN savings_groups g ON g.id = l.group_id
+  LEFT JOIN (SELECT loan_id, SUM(amount) a FROM capital_fundings WHERE loan_id IS NOT NULL GROUP BY 1) f ON f.loan_id = l.id
+  WHERE (g.cycle_year >= ${CAPITAL_BOOKS_FROM_YEAR} OR f.loan_id IS NOT NULL) AND abs(COALESCE(f.a,0) - l.amount) > 0.01
+UNION ALL SELECT 'financiamiento_distinto_de_inversion', ea.id::text, format('financiado %s, costo %s', COALESCE(f.a,0), COALESCE(ea.investment_cost,0))
+  FROM extra_activities ea
+  JOIN savings_groups g ON g.id = ea.group_id
+  LEFT JOIN (SELECT activity_id, SUM(amount) a FROM capital_fundings WHERE activity_id IS NOT NULL GROUP BY 1) f ON f.activity_id = ea.id
+  WHERE (g.cycle_year >= ${CAPITAL_BOOKS_FROM_YEAR} OR f.activity_id IS NOT NULL)
+    AND abs(COALESCE(f.a,0) - COALESCE(ea.investment_cost,0)) > 0.01
+UNION ALL SELECT 'retiro_entregado_mayor_que_aprobado', w.id::text, format('entregado %s, aprobado %s', d.a, COALESCE(w.approved_amount,0))
+  FROM extra_savings_withdrawals w
+  JOIN (SELECT withdrawal_id, SUM(amount) a FROM extra_savings_withdrawal_deliveries GROUP BY 1) d ON d.withdrawal_id = w.id
+  WHERE d.a > COALESCE(w.approved_amount,0) + 0.01
 ORDER BY 1, 2
 LIMIT 200`;
 
@@ -61,15 +85,31 @@ LIMIT 200`;
 export class LedgerIntegrityService {
   private readonly logger = new Logger(LedgerIntegrityService.name);
 
+  private readonly capital: CapitalBooksService;
+
   constructor(
     private readonly db: DatabaseService,
     private readonly queue: NotificationQueueService,
-  ) {}
+    @Optional() capital?: CapitalBooksService,
+  ) {
+    this.capital = capital ?? new CapitalBooksService(db);
+  }
 
   async check(): Promise<{ ok: boolean; violations: LedgerViolation[] }> {
     const result = await this.db.query(LEDGER_INTEGRITY_SQL);
-    const violations = result.rows as LedgerViolation[];
+    const violations = [...(result.rows as LedgerViolation[]), ...(await this.negativeCapitalBuckets())];
     return { ok: violations.length === 0, violations };
+  }
+
+  // Una bolsa con saldo libre negativo significa que se borró dinero (un pago de cuota, un
+  // depósito) que ya estaba prestado: el préstamo quedó financiado con dinero que no existe.
+  async negativeCapitalBuckets(): Promise<LedgerViolation[]> {
+    const negatives = await this.capital.listNegativeBuckets();
+    return negatives.map((n) => ({
+      rule: 'bolsa_negativa',
+      id: `${n.groupId}:${n.userId}:${n.bucket}`,
+      detail: `libre ${fromCents(n.free).toFixed(2)}`,
+    }));
   }
 
   // 02:30 Ecuador, antes del respaldo de las 03:00. Reloj real, nunca TimeService.
