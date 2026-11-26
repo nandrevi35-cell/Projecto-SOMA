@@ -1,6 +1,13 @@
 import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from '../charges/annual-closeout-message';
 import type { CloseoutMember } from '../charges/annual-closeout-calculator';
 import { buildClosureReportMessage } from '../charges/closure-report';
+import {
+  buildExtraSavingsDeliveryMessage,
+  buildExtraSavingsDepositMessage,
+  buildExtraSavingsWithdrawalAdminMessage,
+  buildExtraSavingsWithdrawalApprovedMessage,
+  buildExtraSavingsWithdrawalRejectedMessage,
+} from '../capital/extra-savings-message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
 import {
   buildLoanRequestAdjustedMessage,
@@ -205,6 +212,32 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'extra_savings_deposit',
+      category: 'Ahorro extra',
+      label: 'Depósito registrado',
+      message: buildExtraSavingsDepositMessage({ firstName, groupName, amount: 100, date: '2027-03-10T17:00:00Z', extraBalance: 350 }),
+    },
+    {
+      id: 'extra_savings_withdrawal_approved',
+      category: 'Ahorro extra',
+      label: 'Retiro aprobado (una parte prestada)',
+      message: buildExtraSavingsWithdrawalApprovedMessage({
+        firstName, groupName, amount: 300, freeNow: 120, deliveryDate: '2027-06-16T04:59:59.999Z', note: null,
+      }),
+    },
+    {
+      id: 'extra_savings_withdrawal_rejected',
+      category: 'Ahorro extra',
+      label: 'Retiro rechazado',
+      message: buildExtraSavingsWithdrawalRejectedMessage({ firstName, groupName, amount: 300, reason: 'Ya se entregó todo lo pedido la semana pasada' }),
+    },
+    {
+      id: 'extra_savings_delivery',
+      category: 'Ahorro extra',
+      label: 'Entrega de retiro',
+      message: buildExtraSavingsDeliveryMessage({ firstName, groupName, amount: 120, date: '2027-06-15T17:00:00Z', remaining: 180, extraBalance: 230 }),
+    },
+    {
       id: 'closure',
       category: 'Cierre',
       label: 'Cierre de cuenta',
@@ -254,6 +287,12 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       category: 'Administración',
       label: 'Nueva solicitud de préstamo',
       message: buildLoanRequestAdminAlertMessage({ memberName: 'Ana Pérez', groupName, amount: 300, termMonths: 3, reason: 'Arreglo del techo' }),
+    },
+    {
+      id: 'admin_extra_savings_withdrawal',
+      category: 'Administración',
+      label: 'Nueva solicitud de retiro de ahorro extra',
+      message: buildExtraSavingsWithdrawalAdminMessage({ memberName: 'Ana Pérez', groupName, amount: 300, freeNow: 120, reason: 'Matrícula del colegio' }),
     },
     {
       id: 'admin_operational',

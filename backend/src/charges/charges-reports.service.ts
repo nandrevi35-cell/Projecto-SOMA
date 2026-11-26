@@ -1,4 +1,5 @@
 import { roundMoney } from '../common/money';
+import { capitalCashFlows } from '../capital/group-cash';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { calculateInterestDistribution } from './interest-distribution-calculator';
@@ -763,10 +764,15 @@ export class ChargesReportsService {
         const movementsNet = Number(globalMovementsRes.rows[0].movements_net || 0);
         const closeoutPayoutsAllTime = Number(closeoutPayoutsRes.rows[0]?.all_time || 0);
         const closeoutPayoutsMonthly = Number(closeoutPayoutsRes.rows[0]?.monthly || 0);
+        // Ahorro extra (docs/ahorro-extra.md): las entregas de retiro salen de caja y las ventas
+        // externas de actividades entran, hasta el fin del mes consultado. Misma fórmula que
+        // LoansService.getLiquidity (capital/group-cash.ts).
+        const capitalFlows = await capitalCashFlows(this.db, groupId, endDate);
         // Efectivo físico en caja = recaudado − prestado − invertido en actividades + neto de
         // movimientos no oficiales (in/out del modal de Reportes). Es el "capital disponible"
         // real para prestar o invertir hoy (no incluye lo que aún deben los socios).
-        const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested + movementsNet - closeoutPayoutsAllTime);
+        const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested + movementsNet - closeoutPayoutsAllTime
+            - capitalFlows.withdrawalsDelivered + capitalFlows.externalSales);
         // Patrimonio total = efectivo + saldo pendiente de préstamos (dinero que retornará).
         const availableLiquidity = physicalCash + remainingBalance;
 
@@ -796,6 +802,8 @@ export class ChargesReportsService {
                 monthlyLiquidityNet,
                 closeoutPayoutsAllTime,
                 closeoutPayoutsMonthly,
+                extraSavingsWithdrawalsAllTime: capitalFlows.withdrawalsDelivered,
+                activityExternalSalesAllTime: capitalFlows.externalSales,
             },
             yearlyBreakdown: yearlyRes.rows,
             yearlySettled: yearlySettledRes.rows,

@@ -423,6 +423,11 @@ describe('ChargesService.deleteVoucherById', () => {
             if (sql.includes('SELECT * FROM charges WHERE id')) {
                 return Promise.resolve({ rows: overrides.chargeRows ?? [{ id: 'charge-1', user_id: 'user-1', amount: '20.00', paid_amount: '20.00' }] });
             }
+            // ¿El comprobante incluye depósitos de ahorro extra? Por defecto no (cubierto con
+            // Postgres real en test/ledger-db.e2e-spec.ts).
+            if (sql.includes("type = 'extra_savings'") && sql.includes('SELECT id, group_id, user_id')) {
+                return Promise.resolve({ rows: [] });
+            }
             if (sql.includes('UPDATE charges SET')) {
                 return Promise.resolve({ rows: [] });
             }

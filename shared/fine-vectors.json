@@ -147,6 +147,14 @@
       "due_date": "2026-07-16T04:59:59.999Z",
       "currentTime": "2026-08-16T17:00:00.000Z",
       "expected": false
+    },
+    {
+      "name": "un deposito de ahorro extra nunca es deuda ni se multa",
+      "type": "extra_savings",
+      "status": "partial",
+      "due_date": "2026-07-16T04:59:59.999Z",
+      "currentTime": "2026-08-16T17:00:00.000Z",
+      "expected": false
     }
   ],
   "loanSplit": [
