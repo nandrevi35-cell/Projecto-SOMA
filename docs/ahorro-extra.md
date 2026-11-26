@@ -104,8 +104,13 @@ a mes.
 - **Cuota y agasajo**: el interés que cada socio ganó con esas bolsas durante el año — de préstamos **y de
   actividades** — es su **interés atribuido**; sobre él se aplican las normas actuales del grupo — umbral (65 % por defecto), bono (10 %),
   retención a suspendidos — todas editables por grupo. Se devuelve el capital aportado como hoy.
-- **Extra**: se entrega **completo**, depósitos − retiros + todo el interés ganado, **sin** regla del 65 %.
+- **Extra**: se entrega **completo**, depósitos − retiros + todo el interés ganado, **sin** regla del 65 %
+  (solo aporta al fondo de premios, §2.9, igual que las demás bolsas).
 - **Fondo SOMA**: no se reparte.
+
+Orden del cálculo en diciembre: (1) interés ganado por cada bolsa en el año, de préstamos y actividades →
+(2) se separa el **fondo de premios** (§2.9) → (3) con lo que queda, cuota y agasajo aplican umbral, bono y
+retención; el extra se entrega completo → (4) los premios se entregan completos a los premiados.
 
 ### 2.7 Préstamos que no se pagan
 
@@ -138,6 +143,35 @@ actividad.
    igual que una venta a un socio.
 
 Ejemplo numérico en §6.2.
+
+### 2.9 Premios por buen desempeño (decidido el 2026-11-26)
+
+Quien más préstamos pagó generó más interés para todos; el grupo puede premiarlo con una parte del interés.
+
+- **Porcentaje** (`rewardPercent` en las normas anuales del grupo, junto al umbral y al bono; 0 % = sin
+  premios). Se fija **a inicio de año** y se anuncia, pero se puede **modificar hasta que se apruebe el
+  cierre** (mismo mecanismo que las demás normas: cada cambio queda en el historial de configuración y nada se
+  edita después de congelar). Solo grupos 2027+.
+- **De dónde sale**: el fondo de premios es `rewardPercent` × el interés total del año. Cada bolsa que ganó
+  interés aporta **el mismo porcentaje de lo que ganó** — cuota, agasajo, **extra incluido** (decisión del
+  usuario: el extra se entrega completo salvo este aporte, y hay que avisarlo desde el inicio) y lo que ganó el
+  Fondo SOMA como financiador. Se reparte con mayor resto: los aportes suman exacto el fondo.
+- **A quién**: el sistema muestra un ranking (interés pagado en el año, número y monto de préstamos,
+  puntualidad: cuotas a tiempo y multas) y **el admin marca a quién premiar**. Avisa, sin bloquear, si marca a
+  alguien con deuda vencida al cierre o suspendido.
+- **Cómo dividirlo** (el admin elige): en proporción al **interés que pagó** cada premiado (recomendado), en
+  **partes iguales**, o **a mano** por porcentaje (suma 100 %) o por monto (suma exacto el fondo).
+- **Entrega**: el premio va completo al premiado, fuera de la regla del 65 %. El recibo de cierre de cada socio
+  muestra "Aporte al fondo de premios: −$X" y el del premiado "Premio por buen desempeño: +$Y" con el motivo.
+- **Se congela** con el cierre: porcentaje, premiados, modo y montos.
+
+Ejemplo: interés del año $1.000, premio 10 % → fondo $100; quien ganó $80 aporta $8. Premiados Diego (pagó $300
+de interés) y Carla ($150): proporcional 66,67 / 33,33 · partes iguales 50 / 50 · a mano 70/30 → 70 / 30.
+
+Implementado ya (2026-11-26): el campo `rewardPercent` en las normas (migración
+`1788910000000_annual-policy-reward`, editable en "Reparto y cierre anual" para grupos 2027+) y el cálculo puro
+(`backend/src/capital/performance-rewards.ts`: fondo, aportes por bolsa, ranking y los cuatro modos de
+reparto). Falta conectarlo al cierre anual (fase 3).
 
 ## 3. Modelo de datos
 
@@ -382,8 +416,8 @@ su extra, cada agasajo 1,62–1,63, cada cuota 2,53. El admin podrá cubrir esos
    actividades**, ventas externas, depósitos manuales, retiros, liquidez, integridad, pantallas de admin y
    socio, mensajes, casos en `test/ledger-db.e2e-spec.ts`.
 2. **Depósito automático por WhatsApp** y "Pasar a ahorro extra" en Revisar Pagos.
-3. **Antes de diciembre de 2027**: cierre anual con bolsas (§2.6), préstamos impagos "por cobrar" y cobertura
-   con Fondo SOMA. **Hasta entonces, el cierre anual de un grupo 2027 no sabe devolver el ahorro extra**: no
+3. **Antes de diciembre de 2027**: cierre anual con bolsas (§2.6), premios por desempeño (§2.9), préstamos
+   impagos "por cobrar" y cobertura con Fondo SOMA. **Hasta entonces, el cierre anual de un grupo 2027 no sabe devolver el ahorro extra**: no
    cerrar un grupo 2027 con el código actual.
 
 ## 8. Estado de la implementación (fase 1, motor)
