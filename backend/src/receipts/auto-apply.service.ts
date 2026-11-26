@@ -1,6 +1,6 @@
 import { toCents } from '../common/money';
 import { receiptAllocationDate } from '../charges/payment-date';
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
 import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
@@ -9,6 +9,7 @@ import { NotificationQueueService } from '../notifications/notification-queue.se
 import { ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildAdminReceiptAlertMessage, buildReceiptPendingReviewMessage } from '../messaging/message-catalog';
 import { buildFamilyResidualAllocation } from './multi-user-allocation';
+import { ExtraSavingsService } from '../capital/extra-savings.service';
 
 const REASON_LABELS: Record<string, string> = {
     strategy_not_exact_match: 'SOMA no pudo determinar una asignación inequívoca; el importe puede ser correcto',
@@ -22,6 +23,10 @@ const REASON_LABELS: Record<string, string> = {
     daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
     duplicate_receipt: 'el N° de comprobante ya fue usado antes',
     reversed_direction: 'el destinatario coincide con quien envió el comprobante, pero la cuenta receptora del grupo no pudo verificarse',
+    extra_savings_mixed: 'el socio pidió ahorro extra junto con otro pago; hay que repartirlo a mano',
+    extra_savings_has_overdue: 'el socio pidió ahorro extra pero tiene cargos vencidos; conviene aplicar primero a su deuda',
+    extra_savings_not_accepted: 'el socio pidió ahorro extra pero el grupo no lo recibe ahora (desactivado, en pausa, fuera de fecha, socio suspendido o monto bajo el mínimo)',
+    extra_savings_unavailable: 'el socio pidió ahorro extra pero el registro automático no está disponible',
 };
 
 export interface AutoApplyInput {
@@ -142,7 +147,114 @@ export class AutoApplyService {
         private readonly charges: ChargesService,
         private readonly groups: GroupsService,
         private readonly notificationQueue: NotificationQueueService,
+        // Depósito automático de ahorro extra (fase 2). Opcional para los tests que construyen
+        // el servicio a mano; Nest siempre lo inyecta (ReceiptsModule importa ExtraSavingsModule).
+        @Optional() private readonly extraSavings?: ExtraSavingsService,
     ) { }
+
+    /**
+     * El socio escribió "ahorro extra" (docs/ahorro-extra.md §4.4): el comprobante completo es un
+     * depósito, sin repartir en cargos. Mismas compuertas que tryApply — N° de transacción,
+     * duplicado, fecha, interruptor y tope diario del grupo, cuenta receptora — más las del ahorro
+     * extra: el grupo lo recibe (2027+, activado, sin pausa, dentro de fecha, monto ≥ mínimo) y el
+     * socio no tiene cargos vencidos. Si algo falla, queda en Revisar Pagos con su motivo.
+     */
+    async tryApplyExtraSavings(input: Omit<AutoApplyInput, 'allocationResult' | 'candidateUserIds' | 'typeFilterByUser' | 'familyResidualDependentIds'>): Promise<AutoApplyOutcome> {
+        if (!this.extraSavings) return this.requestReview(input, 'extra_savings_unavailable');
+        if (!input.transactionId) return this.reject(input as AutoApplyInput, 'missing_transaction_id');
+        const existingVoucherId = await this.findExistingVoucher(this.db, input.transactionId, input.bankName);
+        if (existingVoucherId) {
+            await this.dismissDuplicateIntake(input.intakeId, existingVoucherId);
+            return { applied: false, reason: 'duplicate_receipt' };
+        }
+        if (!input.receiptDate) return this.reject(input as AutoApplyInput, 'missing_receipt_date');
+        if (!this.isDateWithinProximity(input.receiptDate, input.receivedAt)) return this.reject(input as AutoApplyInput, 'date_out_of_range');
+        const configRes = await this.db.query('SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1', [input.groupId]);
+        if (!(configRes.rows[0] as { enabled?: boolean } | undefined)?.enabled) {
+            // Sin autonomía en el grupo: igual que un pago normal, queda para el admin sin alerta.
+            return { applied: false, reason: 'auto_apply_disabled' };
+        }
+
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.userId]);
+            const duplicateAfterLock = await this.findExistingVoucher(client, input.transactionId, input.bankName);
+            if (duplicateAfterLock) {
+                await client.query('ROLLBACK');
+                await this.dismissDuplicateIntake(input.intakeId, duplicateAfterLock);
+                return { applied: false, reason: 'duplicate_receipt' };
+            }
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`receipt-auto-cap:${input.groupId}`]);
+            const groupRules = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1 FOR SHARE', [input.groupId]);
+            const receipts = (groupRules.rows[0] as { modules_config?: { receipts?: { destinationAccount?: string; destinationName?: string } } } | undefined)?.modules_config?.receipts;
+            const expectedAccount = String(receipts?.destinationAccount ?? '').replace(/\s|-/g, '');
+            if (!expectedAccount || !matchesDestinationAccount(input.destinationAccount, expectedAccount, {
+                bankName: input.bankName, destinationName: input.destinationName, expectedName: receipts?.destinationName,
+            })) {
+                await client.query('ROLLBACK');
+                return this.reject(input as AutoApplyInput, 'destination_account_unverified');
+            }
+            const freshConfig = await client.query('SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1 FOR SHARE', [input.groupId]);
+            const cfg = (freshConfig.rows[0] as { enabled?: boolean; daily_cap?: number } | undefined) ?? { enabled: false, daily_cap: 30 };
+            if (!cfg.enabled) { await client.query('ROLLBACK'); return { applied: false, reason: 'auto_apply_disabled' }; }
+            const appliedToday = await client.query(
+                `SELECT count(*)::int AS n FROM vouchers
+                 WHERE group_id = $1 AND source = 'auto_applied' AND created_at >= (date_trunc('day', NOW() AT TIME ZONE 'America/Guayaquil') AT TIME ZONE 'America/Guayaquil')`,
+                [input.groupId],
+            );
+            if (Number((appliedToday.rows[0] as { n: number }).n) >= Number(cfg.daily_cap ?? 30)) {
+                await client.query('ROLLBACK');
+                return this.reject(input as AutoApplyInput, 'daily_cap_reached');
+            }
+            if (await this.extraSavings.hasOverdueCharges(client, input.groupId, input.userId)) {
+                await client.query('ROLLBACK');
+                return this.requestReview(input, 'extra_savings_has_overdue');
+            }
+            const allocationDate = receiptAllocationDate(input.receiptDate, input.receivedAt ? new Date(input.receivedAt) : new Date());
+            let voucherId: string;
+            try {
+                ({ voucherId } = await this.extraSavings.registerDepositWithClient(client, input.groupId, {
+                    userId: input.userId,
+                    amount: input.amount,
+                    paidAt: allocationDate.toISOString(),
+                    transactionId: input.transactionId,
+                    bankName: input.bankName,
+                    originName: input.originName,
+                    originAccount: input.originAccount,
+                    destinationName: input.destinationName,
+                    destinationAccount: input.destinationAccount,
+                    receiptDate: input.receiptDate,
+                    intakeId: input.intakeId,
+                    autoApplied: true,
+                }));
+            } catch (error) {
+                // Reglas del ahorro extra (pausado, fuera de fecha, mínimo, socio suspendido):
+                // no es un error del sistema, es un caso para el admin.
+                if (error instanceof BadRequestException) {
+                    await client.query('ROLLBACK');
+                    return this.requestReview(input, 'extra_savings_not_accepted');
+                }
+                throw error;
+            }
+            await client.query('COMMIT');
+            this.charges.notifyReceiptStatus(input.intakeId, input.groupId, voucherId).catch((err) => {
+                this.logger.error('Fallo al notificar ahorro extra auto-aplicado', err);
+            });
+            this.logger.log(`Ahorro extra auto-aplicado: intake ${input.intakeId} -> voucher ${voucherId} ($${input.amount.toFixed(2)})`);
+            return { applied: true, voucherId };
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            if (error instanceof ConflictException || ((error as { code?: string })?.code === '23505' && String((error as Error)?.message).includes('referencia bancaria'))) {
+                await this.dismissDuplicateIntake(input.intakeId);
+                return { applied: false, reason: 'duplicate_receipt' };
+            }
+            this.logger.error(`Ahorro extra automático falló para intake ${input.intakeId}`, error as Error);
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
 
     async isVerifiedGroupDestination(groupId: string, destination: Pick<AutoApplyInput, 'destinationAccount' | 'destinationName' | 'bankName'>): Promise<boolean> {
         const result = await this.db.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
@@ -415,6 +527,9 @@ export class AutoApplyService {
             missing_receipt_date: 'No se ve la fecha del comprobante.',
             daily_cap_reached: 'Hoy ya se registraron varios pagos automáticos y este queda para la administración.',
             reversed_direction: 'Parece una transferencia enviada por el grupo, no un pago hacia el grupo.',
+            extra_savings_mixed: 'Pediste ahorro extra junto con otro pago; la administración lo va a repartir.',
+            extra_savings_has_overdue: 'Tienes pagos atrasados: la administración decidirá si este dinero va primero a esa deuda o a tu ahorro extra.',
+            extra_savings_not_accepted: 'Ahora el grupo no está recibiendo ahorro extra de forma automática; la administración lo revisará.',
         };
         const message = buildReceiptPendingReviewMessage({
             amount: input.amount,

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback, useEffect } from 'react';
+import ToExtraSavingsButton from './member-payment/ToExtraSavingsButton';
 import { Search } from 'lucide-react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, computeLoanSplit } from '@/utils/financialUtils';
@@ -283,6 +284,7 @@ export default function MemberPaymentPanel({
             'loan_payment': 'Préstamo',
             'loan_capital': 'Capital Préstamo', 'loan_interest': 'Interés Préstamo',
             'extra_activity': 'Actividad',
+            'extra_savings': 'Ahorro extra',
             'fine': 'Multa',
         };
         return labels[type] || type;
@@ -672,6 +674,22 @@ export default function MemberPaymentPanel({
                   setShowImageLightbox={setShowImageLightbox}
                   setShowReceiptModal={setShowReceiptModal}
                 />
+
+                {/* Grupos con ahorro extra (2027+): el comprobante de WhatsApp completo como depósito */}
+                {intakeId && selectedMemberId && groupId && groupConfig?.extraSavings?.enabled && (
+                    <ToExtraSavingsButton
+                        groupId={groupId}
+                        userId={selectedMemberId}
+                        intakeId={intakeId}
+                        receipt={receiptData}
+                        amount={Number(manualAmount) || Number(receiptData?.amount) || 0}
+                        minDeposit={Number(groupConfig.extraSavings.minDeposit ?? 20)}
+                        onDone={async () => {
+                            await loadPendingReceipts(selectedMemberId);
+                            if (onPaymentComplete) onPaymentComplete(true);
+                        }}
+                    />
+                )}
 
                 {/* Body */}
                 <PaymentPanelBody

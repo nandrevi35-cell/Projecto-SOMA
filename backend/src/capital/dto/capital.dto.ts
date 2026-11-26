@@ -66,6 +66,16 @@ export class RegisterExtraSavingsDepositDto {
     @IsString()
     @MaxLength(500)
     notes?: string;
+
+    // "Pasar a ahorro extra" desde Revisar Pagos: el comprobante de WhatsApp que se resuelve.
+    @IsOptional()
+    @IsUUID()
+    intakeId?: string;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(20)
+    receiptDate?: string;
 }
 
 export class RequestExtraSavingsWithdrawalDto {
