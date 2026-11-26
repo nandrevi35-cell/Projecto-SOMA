@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import FundingPreview from '@/components/capital/FundingPreview';
 import { PartyPopper, Search, Wallet, Calendar, Package, DollarSign, CheckCircle2, Ticket, ShoppingBag, XCircle, AlertTriangle } from 'lucide-react';
 import { ActivityAssignment, ExtraActivity } from './annual/activityTypes';
 import { formatMemberName } from '@/lib/memberName';
@@ -15,6 +16,8 @@ export default function CreateActivityModal({
     onCreate,
     saving,
     editingActivity,
+    groupId,
+    cycleYear,
 }: {
     members: any[];
     currentTime: Date;
@@ -24,6 +27,9 @@ export default function CreateActivityModal({
     onCreate: (data: { name: string; unitLabel: string; termMonths: number; paymentDeadlineDay: number; investmentCost: number; assignments: ActivityAssignment[] }) => void;
     saving: boolean;
     editingActivity?: ExtraActivity | null;
+    /** Grupos 2027+: muestra de qué bolsas sale la inversión (FundingPreview). */
+    groupId?: string;
+    cycleYear?: number;
 }) {
     const isEditing = !!editingActivity;
     const [name, setName] = useState(editingActivity?.name || '');
@@ -312,6 +318,9 @@ export default function CreateActivityModal({
                                     <p className={`text-xl font-black ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>${profit.toFixed(2)}</p>
                                 </div>
                             </div>
+                        )}
+                        {!isEditing && groupId && Number(cycleYear) >= 2027 && investmentVal > 0 && (
+                            <FundingPreview groupId={groupId} amount={investmentVal} interestTotal={profit > 0 ? profit : undefined} label="costo de la actividad" />
                         )}
                     </div>
                 </div>

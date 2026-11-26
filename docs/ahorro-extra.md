@@ -437,10 +437,25 @@ Hecho y probado (2026-11-25):
 - Pruebas: `src/capital/*.spec.ts` (ejemplos §6.1 y §6.2 al centavo) y `test/capital-books-db.e2e-spec.ts`
   (flujo completo contra Postgres real, libro en cero tras cada paso).
 
+Pantallas (2026-11-26, según los bocetos aprobados "SOMA 2027 · Bocetos", paleta de la marca: verde bosque
+`#1E4D2B` y dorado `#C9A24A`, cifras en Bricolage Grotesque — clase `font-display`):
+
+- **Admin → pestaña "Capital"** (solo grupos 2027+, `components/admin/groups/[slug]/capital/`): dona de la caja
+  por dueño, columnas por bolsa (aportado / ganado / afuera), barras por socio (toque → sus tres anillos),
+  "Dinero afuera" (toque → financiadores y, en actividades, ventas externas), y **Ahorro extra**: activar,
+  ajustes (`POST /extra-savings/group/:groupId/settings`: mínimo, último mes, metas, pausa), depósitos por mes,
+  registrar depósito, retiros con la barra partida (en el corte / en espera) y aprobar, rechazar, entregar o
+  cerrar.
+- **Vista previa del financiamiento** (`components/capital/FundingPreview.tsx`) en "Generar préstamo" y en
+  "Crear actividad".
+- **Socio → Resumen → "Mi capital trabajando"** (`components/user/resumen/MemberCapitalCard.tsx`): la vasija,
+  los tres anillos, "Así trabajó tu dinero" y el seguimiento de su retiro o el botón para pedirlo.
+- Cálculos de las pantallas puros en `frontend/src/lib/capitalBooks.ts` (con pruebas). Para verlas en local con
+  datos de ejemplo: `backend/scripts/seed-capital-demo.ts` (solo base local vacía).
+- El guardado general de módulos conserva `modules_config.extraSavings` (tiene su propio formulario).
+
 Pendiente:
 
-- **Pantallas** (§5): admin (bolsas, ahorro extra, vista previa del financiamiento, financiadores, ventas
-  externas, configuración `extraSavings`) y socio ("Mi capital trabajando", retiros). Se diseñan nuevas para
-  2027; mientras tanto todo está disponible por la API.
-- Los reportes de recaudado ya muestran `extra_savings` como un tipo más; falta su etiqueta en la interfaz.
-- Fases 2 y 3.
+- Los reportes de recaudado muestran `extra_savings` como un tipo más; falta su etiqueta en la interfaz.
+- Pantalla de premios (§2.9) y el resto del cierre 2027: fase 3.
+- Fase 2 (depósito automático por WhatsApp).

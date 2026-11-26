@@ -364,7 +364,12 @@ export class GroupsService {
             await client.query('BEGIN');
             await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
             await client.query(
-                `UPDATE savings_groups SET modules_config = ($1::jsonb - 'receipts') || jsonb_build_object('receipts', COALESCE(modules_config->'receipts', '{}'::jsonb)) WHERE id = $2`,
+                // receipts y extraSavings tienen su propio formulario y endpoint: el guardado
+                // general de módulos los conserva tal como están en la base.
+                `UPDATE savings_groups SET modules_config = ($1::jsonb - 'receipts' - 'extraSavings')
+                    || jsonb_build_object('receipts', COALESCE(modules_config->'receipts', '{}'::jsonb))
+                    || CASE WHEN modules_config ? 'extraSavings' THEN jsonb_build_object('extraSavings', modules_config->'extraSavings') ELSE '{}'::jsonb END
+                 WHERE id = $2`,
                 [config, groupId]
             );
             await client.query('COMMIT');

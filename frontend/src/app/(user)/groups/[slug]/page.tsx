@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
 import { useLoanRequests } from './useLoanRequests';
+import { useMemberCapital } from './useMemberCapital';
+import MemberCapitalCard from '@/components/user/resumen/MemberCapitalCard';
 import { fmtMoney2, CONCEPTS, LOAN_CONCEPT_KEYS } from '@/lib/memberFinance';
 import KpiTile from '@/components/user/resumen/KpiTile';
 import SavingsChart from '@/components/user/resumen/SavingsChart';
@@ -25,6 +27,8 @@ export default function UserGroupResumenPage() {
         years, year, matrix, loanViews, charges,
     } = useMemberFinance();
     const loanRequests = useLoanRequests(groupConfig?.loans?.enabled ? slug : undefined);
+    // Grupos 2027+: bolsas de capital y ahorro extra (docs/ahorro-extra.md).
+    const capital = useMemberCapital(Number(group?.cycle_year) >= 2027 ? slug : undefined);
 
     if (loading) return (
         <div className="min-h-screen flex items-center justify-center p-8">
@@ -97,6 +101,11 @@ export default function UserGroupResumenPage() {
                         <p className="font-black text-slate-900">{new Date(kpis.proximoVencimiento.due_date).toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}</p>
                     </div>
                 </div>
+            )}
+
+            {/* Mi capital trabajando: bolsas, historia del dinero y retiros (2027+) */}
+            {capital.data?.books?.enabled && (
+                <MemberCapitalCard data={capital.data} onRequestWithdrawal={capital.requestWithdrawal} onCancelWithdrawal={capital.cancelWithdrawal} />
             )}
 
             {/* Ahorro (pagado, diferenciado) + Deuda (pendiente, diferenciada) */}

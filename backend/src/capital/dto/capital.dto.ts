@@ -1,9 +1,37 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 // Cada propiedad lleva un decorador de class-validator: el ValidationPipe global rechaza
 // cualquier campo no declarado (forbidNonWhitelisted). El frontend arma estos cuerpos con
 // campos exactos en lib/apiPayloads.ts.
+
+export class ExtraSavingsSettingsDto {
+    @IsBoolean()
+    enabled: boolean;
+
+    @IsBoolean()
+    depositsPaused: boolean;
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(1)
+    @Max(100000)
+    minDeposit: number;
+
+    @IsInt()
+    @Min(1)
+    @Max(12)
+    lastDepositMonth: number;
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0)
+    @Max(100)
+    targetExtraPercent: number;
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0)
+    @Max(100)
+    targetAgasajoPercent: number;
+}
 
 export class FundingPreviewQueryDto {
     @Type(() => Number)
