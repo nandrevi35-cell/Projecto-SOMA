@@ -57,7 +57,8 @@ fi
 PG=$(cid '^soma-postgres$')
 if [ -z "$PG" ] || ! docker exec "$PG" pg_isready -q -U nixjosue -d SOMAdb; then problem "PostgreSQL de SOMA no responde"; fi
 
-code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$PUBLIC_URL" || echo 000)
+# curl ya escribe 000 cuando no conecta; con `|| echo 000` quedaba "000000".
+code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$PUBLIC_URL") || true; code=${code:-000}
 [ "$code" = 200 ] || problem "La web pública no responde (HTTP $code): túnel, Cloudflare o red"
 
 # ---------------------------------------------------------------- WhatsApp
@@ -113,12 +114,21 @@ fi
 send() { # texto
   local phone; phone=$( [ -n "$BACKEND" ] && envof "$BACKEND" ADMIN_WHATSAPP_PHONE )
   phone=${ADMIN_WHATSAPP_PHONE:-$phone}; phone=$(printf '%s' "$phone" | tr -dc 0-9)
-  case "$phone" in 09?????????) phone="593${phone#0}" ;; esac
+  # Celular de Ecuador: 09 + 8 dígitos (10 en total). El patrón pedía 11 y nunca ponía el 593,
+  # así que Evolution rechazaba todos los avisos (HTTP 400) desde el 2026-11-09.
+  case "$phone" in 09????????) phone="593${phone#0}" ;; esac
   if [ "$WA_OK" != 1 ] || [ -z "$phone" ] || [ -z "$EVO_KEY" ]; then log "SIN CANAL para avisar: $1"; return 1; fi
   local body; body=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'BEGIN{ORS="\\n"} {print}')
   curl -s -o /dev/null -m 25 -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "apikey: $EVO_KEY" \
     -d "{\"number\":\"$phone\",\"text\":\"$body\"}" "http://localhost:8080/message/sendText/$EVO_INSTANCE" | grep -q '^20'
 }
+
+# TEST_ALERT=1 soma-monitor: manda un WhatsApp de prueba y sale, sin tocar el estado.
+if [ -n "${TEST_ALERT:-}" ]; then
+  send "*SOMA · Servidor*
+Prueba: los avisos del monitor llegan." && log "AVISO enviado: prueba" && exit 0
+  log "AVISO no enviado: prueba"; exit 1
+fi
 
 KEYFILE="$STATE/last_problems"; SENTFILE="$STATE/last_sent"
 current=$(printf '%s\n' "${PROBLEMS[@]+"${PROBLEMS[@]}"}" | sort)
