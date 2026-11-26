@@ -123,6 +123,7 @@ export function extraSavingsSettingsPayload(form: {
 /** Campos de RegisterExtraSavingsDepositDto. */
 export function extraSavingsDepositPayload(form: {
     userId?: unknown; amount?: unknown; paidAt?: unknown; transactionId?: unknown; bankName?: unknown; notes?: unknown;
+    intakeId?: unknown; receiptDate?: unknown;
 }) {
     return {
         userId: trimmed(form.userId),
@@ -131,6 +132,8 @@ export function extraSavingsDepositPayload(form: {
         ...optional('transactionId', form.transactionId),
         ...optional('bankName', form.bankName),
         ...optional('notes', form.notes),
+        ...optional('intakeId', form.intakeId),
+        ...optional('receiptDate', form.receiptDate),
     };
 }
 

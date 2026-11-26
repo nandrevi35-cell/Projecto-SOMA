@@ -1017,7 +1017,8 @@ export class ChargesService implements OnApplicationBootstrap {
             const perUserRes = await this.db.query(
                 `SELECT c.user_id,
                         SUM(va.amount) AS amount,
-                        SUM(CASE WHEN c.type = 'fine' THEN va.amount ELSE COALESCE(va.fine_amount, 0) END) AS fine_total
+                        SUM(CASE WHEN c.type = 'fine' THEN va.amount ELSE COALESCE(va.fine_amount, 0) END) AS fine_total,
+                        SUM(CASE WHEN c.type = 'extra_savings' THEN va.amount ELSE 0 END) AS extra_total
                  FROM voucher_allocations va
                  JOIN charges c ON c.id = va.charge_id
                  WHERE va.voucher_id = $1
@@ -1082,6 +1083,7 @@ export class ChargesService implements OnApplicationBootstrap {
                     }),
                     pendingAmount,
                     pendingFineAmount: pendingFine,
+                    extraSavingsAmount: roundCents((contributions as Array<{ extra_total?: string | null }>).reduce((sum, row) => sum + Number(row.extra_total || 0), 0)),
                 });
                 const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,member_name,phone,category,message,status,subtype,period,receipt_key)
                     VALUES ($1,$2,$3,$4,'receipt_status',$5,'queued',$6,$7,$8)

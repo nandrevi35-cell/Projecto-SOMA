@@ -212,6 +212,12 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'receipt_extra_savings',
+      category: 'Ahorro extra',
+      label: 'Comprobante de WhatsApp registrado como ahorro extra',
+      message: buildReceiptConfirmationMessage({ firstName, groupName, reference: '40000001', amount: 100, people: [{ name: 'Ana Pérez', amount: 100 }], pendingAmount: 0, extraSavingsAmount: 100 }),
+    },
+    {
       id: 'extra_savings_deposit',
       category: 'Ahorro extra',
       label: 'Depósito registrado',

@@ -27,7 +27,7 @@ const conceptLabels: Record<ReportConcept, string> = {
 };
 const chargeLabels: Record<string, string> = {
     fee: 'Cuota de ahorro', agasajo: 'Agasajo', adminFee: 'Administración', admin_fee: 'Administración',
-    loan_capital: 'Capital de préstamo', loan_interest: 'Interés de préstamo', loan_payment: 'Cuota de préstamo', fine: 'Multa', extra_activity: 'Actividad adicional',
+    loan_capital: 'Capital de préstamo', loan_interest: 'Interés de préstamo', loan_payment: 'Cuota de préstamo', fine: 'Multa', extra_activity: 'Actividad adicional', extra_savings: 'Ahorro extra',
 };
 const emptyReport: MemberReportData = { charges: [], payments: [], transfers: [], loans: [] };
 const conceptIcons: Record<ReportConcept, LucideIcon> = { fee: PiggyBank, agasajo: Gift, admin: ShieldCheck, loan: Landmark, fine: Scale, extra: ReceiptText };

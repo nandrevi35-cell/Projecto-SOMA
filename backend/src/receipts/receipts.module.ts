@@ -12,9 +12,10 @@ import { AutoApplyService } from './auto-apply.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HumanizationModule } from '../humanization/humanization.module';
 import { GroupsModule } from '../groups/groups.module';
+import { ExtraSavingsModule } from '../capital/extra-savings.module';
 
 @Module({
-    imports: [ChargesModule, NotificationsModule, HumanizationModule, GroupsModule],
+    imports: [ChargesModule, NotificationsModule, HumanizationModule, GroupsModule, ExtraSavingsModule],
     controllers: [ReceiptsWebhookController, ReceiptsTextWebhookController, ReceiptReviewController],
     providers: [ReceiptsWebhookService, ReceiptsTextWebhookService, PhoneResolutionService, ShadowModeService, AutoApplyService, ReceiptReviewService],
     exports: [PhoneResolutionService, ShadowModeService],
