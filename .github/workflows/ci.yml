@@ -26,6 +26,11 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm run build
+      # Producción arranca con `node dist/main` (backend/nixpacks.toml). Si algún .ts fuera
+      # de src/ entra al build, tsc sube la raíz y deja dist/src/main.js: CI pasaba y el
+      # backend nuevo no arrancaba (2026-11-26, rollback automático de Swarm).
+      - name: El arranque de producción existe (dist/main.js)
+        run: test -f dist/main.js
       - run: npm test
       - name: Lint sin problemas nuevos (trinquete)
         run: node ../scripts/lint-ratchet.mjs
