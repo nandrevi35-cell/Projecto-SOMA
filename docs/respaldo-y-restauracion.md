@@ -181,6 +181,7 @@ problema y avisa cuando se normaliza. Log en `/var/log/soma-monitor.log` (tambi�
 los conteos de comprobantes y mensajes que antes guardaba `monitor-receipts-messages.sh`).
 
 - **Probar sin enviar nada:** `sudo DRY_RUN=1 /usr/local/sbin/soma-monitor`.
+- **Probar que los avisos llegan:** `sudo TEST_ALERT=1 /usr/local/sbin/soma-monitor` manda un WhatsApp de prueba y sale. Hasta el 2026-11-25 ningún aviso salió (el número no se convertía a 593…, Evolution respondía 400): conviene correrlo después de tocar el script.
 - **Si el servidor entero se apaga o WhatsApp es lo que falla**, no hay por dónde avisar.
   Para eso: crear un chequeo gratuito en un servicio tipo healthchecks.io (periodo 10 min,
   gracia 30 min) y poner su URL en `/etc/soma-monitor.env` como `HEALTHCHECK_URL=...`

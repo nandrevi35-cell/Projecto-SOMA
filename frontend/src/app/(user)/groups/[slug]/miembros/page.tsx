@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Users } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
+import GroupRules from '@/components/user/panel/GroupRules';
 
 interface Member {
     id: string;
@@ -22,6 +23,8 @@ interface GroupDetails {
     name: string;
     member_count: number;
     members: Member[];
+    cycle_year?: number;
+    modules_config?: unknown;
 }
 
 const getAvatarColor = (firstName: string, lastName: string) => {
@@ -58,15 +61,17 @@ export default function UserGroupMembersPage() {
     if (!group) return <div className="min-h-screen flex items-center justify-center text-slate-400">Grupo no encontrado</div>;
 
     return (
-        <div className="p-4 md:p-8 max-w-[1200px] mx-auto">
-            <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-                <div>
-                    <h1 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight">Participantes</h1>
-                    <p className="text-slate-500 font-semibold mt-1">Miembros de {group.name}</p>
-                </div>
-                <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-2xl border border-slate-200 shadow-sm text-sm font-bold text-slate-600">
-                    <Users className="w-4 h-4 text-emerald-600" /> {group.member_count} miembros
-                </div>
+        <div className="p-4 md:p-8 max-w-3xl mx-auto space-y-4">
+            <header className="px-1">
+                <h1 className="text-xl md:text-3xl font-black text-slate-900 tracking-tight">{group.name}</h1>
+                <p className="text-sm text-slate-500 mt-0.5">Cómo funciona el grupo y quiénes lo forman.</p>
+            </header>
+
+            {/* Las reglas explican cada cargo y cada multa que el socio ve en Pagos. */}
+            <GroupRules config={group.modules_config} cycleYear={group.cycle_year} />
+
+            <div className="flex items-center gap-2 px-1 pt-2 text-sm font-black uppercase tracking-wide text-slate-500">
+                <Users className="w-4 h-4 text-emerald-600" aria-hidden="true" /> {group.member_count} miembros
             </div>
 
             <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

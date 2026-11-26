@@ -448,7 +448,7 @@ Pantallas (2026-11-26, según los bocetos aprobados "SOMA 2027 · Bocetos", pale
   cerrar.
 - **Vista previa del financiamiento** (`components/capital/FundingPreview.tsx`) en "Generar préstamo" y en
   "Crear actividad".
-- **Socio → Resumen → "Mi capital trabajando"** (`components/user/resumen/MemberCapitalCard.tsx`): la vasija,
+- **Socio → Inicio → "Mi capital trabajando"** (`components/user/panel/MemberCapitalCard.tsx`): la vasija,
   los tres anillos, "Así trabajó tu dinero" y el seguimiento de su retiro o el botón para pedirlo.
 - Cálculos de las pantallas puros en `frontend/src/lib/capitalBooks.ts` (con pruebas). Para verlas en local con
   datos de ejemplo: `backend/scripts/seed-capital-demo.ts` (solo base local vacía).
