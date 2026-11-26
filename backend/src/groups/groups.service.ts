@@ -1,4 +1,6 @@
 import { AnnualPolicyDto } from './dto/annual-policy.dto';
+import { policyForCycle } from './annual-policy';
+import { CAPITAL_BOOKS_FROM_YEAR } from '../capital/capital-funding';
 import { Injectable, BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
@@ -379,7 +381,13 @@ export class GroupsService {
         const result = await this.db.query(
             'SELECT annual_rules AS policy, annual_rules_locked AS locked, cycle_year AS year FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
         if (!result.rows.length) throw new BadRequestException('Grupo no encontrado');
-        return result.rows[0];
+        const row = result.rows[0] as { policy: AnnualPolicyDto; locked: boolean; year: number };
+        return {
+            ...row,
+            policy: policyForCycle(row.policy, row.year, CAPITAL_BOOKS_FROM_YEAR),
+            // El panel muestra el campo de premios solo cuando el grupo los admite.
+            supportsRewards: Number(row.year) >= CAPITAL_BOOKS_FROM_YEAR,
+        };
     }
 
     async updateAnnualPolicy(slugOrId: string, policy: AnnualPolicyDto, actorId: string) {
@@ -389,10 +397,15 @@ export class GroupsService {
             await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
             const group = await client.query('SELECT id, cycle_year FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
             if (!group.rows.length) throw new BadRequestException('Grupo no encontrado');
+            const cycleYear = Number((group.rows[0] as { cycle_year: number }).cycle_year);
+            if (cycleYear < CAPITAL_BOOKS_FROM_YEAR && Number(policy.rewardPercent || 0) > 0) {
+                throw new BadRequestException(`Los premios por desempeño aplican desde los grupos del ciclo ${CAPITAL_BOOKS_FROM_YEAR}`);
+            }
+            const stored = policyForCycle(policy, cycleYear, CAPITAL_BOOKS_FROM_YEAR);
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`annual-closeout:${group.rows[0].id}:${group.rows[0].cycle_year}`]);
             const result = await client.query('SELECT id, annual_rules_locked FROM savings_groups WHERE id = $1 FOR UPDATE', [group.rows[0].id]);
             if (result.rows[0].annual_rules_locked) throw new BadRequestException('El cierre ya fue aprobado; sus reglas se conservan');
-            await client.query('UPDATE savings_groups SET annual_rules = $1 WHERE id = $2', [policy, result.rows[0].id]);
+            await client.query('UPDATE savings_groups SET annual_rules = $1 WHERE id = $2', [stored, result.rows[0].id]);
             await client.query('COMMIT');
             return { success: true };
         } catch (error) {
