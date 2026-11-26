@@ -57,6 +57,16 @@ describe('historia del dinero del socio', () => {
         expect(story[4]).toMatchObject({ what: 'Volvió completo y con ganancia', amount: '+$42.21' });
     });
 
+    it('incluye las entregas de retiros, en su fecha', () => {
+        const story = memberStory([], [{ id: 'v1', amount: 300, date: '2027-03-20T15:00:00Z' }], [{
+            id: 'w1', requestedAmount: 280, approvedAmount: 280, status: 'approved', reason: null, decisionNote: null,
+            createdAt: '2027-05-02T15:00:00Z', delivered: 246.43, remaining: 33.57, nextCutDate: '2027-06-16T04:59:59Z',
+            deliveries: [{ amount: 246.43, deliveredAt: '2027-05-15T17:00:00Z' }],
+        }]);
+        expect(story.map((s) => [s.tone, s.amount])).toEqual([['in', '+$300.00'], ['out', '−$246.43']]);
+        expect(story[1].what).toBe('Te entregamos parte de tu ahorro extra');
+    });
+
     it('formatea dinero con miles y signo', () => {
         expect(money(1234.5)).toBe('$1,234.50');
         expect(money(-3)).toBe('−$3.00');

@@ -69,6 +69,7 @@ export interface MemberWithdrawal {
     delivered: number;
     remaining: number | null;
     nextCutDate: string;
+    deliveries?: Array<{ amount: number; deliveredAt: string }>;
 }
 
 export interface MemberCapital {
@@ -223,8 +224,15 @@ const shortDate = (iso: string | null) =>
  * "Así trabajó tu dinero": depósitos, salidas a préstamos/actividades y lo que volvió, en
  * orden. Sin nombres de deudores (el backend ya no los manda al socio).
  */
-export function memberStory(ventures: MemberVenture[], deposits: Array<{ id: string; amount: number; date: string }>): StoryEntry[] {
+export function memberStory(
+    ventures: MemberVenture[],
+    deposits: Array<{ id: string; amount: number; date: string }>,
+    withdrawals: MemberWithdrawal[] = [],
+): StoryEntry[] {
     const entries: StoryEntry[] = [];
+    withdrawals.forEach((w) => (w.deliveries ?? []).forEach((d, i) => {
+        entries.push({ key: `del-${w.id}-${i}`, when: shortDate(d.deliveredAt), what: 'Te entregamos parte de tu ahorro extra', amount: `−${money(d.amount)}`, tone: 'out', sort: new Date(d.deliveredAt).getTime() });
+    }));
     for (const d of deposits) {
         entries.push({ key: `dep-${d.id}`, when: shortDate(d.date), what: 'Depositaste ahorro extra', amount: `+${money(d.amount)}`, tone: 'in', sort: new Date(d.date).getTime() });
     }

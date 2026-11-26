@@ -18,6 +18,8 @@ import { buildAdminReceiptAlertMessage, buildReceiptTechnicalIssueMessage, ecDat
 import { diagnoseReceipt, ReceiptDiagnosis } from './receipt-diagnosis';
 import { looksLikeOwnDestination } from './payment-direction';
 import { resolveOwnTypeHint } from './single-user-intent';
+import { detectExtraSavingsIntent, ExtraSavingsIntent } from './extra-savings-intent';
+import { usesCapitalBooks } from '../capital/capital-funding';
 
 // Procesa OCR, identidad y asignación. Conserva la propuesta antes de intentar la
 // autoaplicación real; los casos que no califican permanecen para revisión humana.
@@ -128,6 +130,13 @@ export class ShadowModeService implements OnApplicationBootstrap {
         }
     }
 
+    /** Solo grupos con bolsas de capital (2027+) reconocen "ahorro extra" en el texto. */
+    private async extraSavingsIntent(groupId: string, intake: { phone: string; received_at: Date; caption: string | null }): Promise<ExtraSavingsIntent> {
+        const group = await this.db.query('SELECT cycle_year FROM savings_groups WHERE id = $1', [groupId]);
+        if (!usesCapitalBooks((group.rows[0] as { cycle_year?: number } | undefined)?.cycle_year)) return 'none';
+        return detectExtraSavingsIntent(await getContextText(this.db, intake.phone, intake.received_at, intake.caption));
+    }
+
     private async notifySystemFailure(intakeId: string): Promise<void> {
         const result = await this.db.query(`SELECT i.phone, i.received_at, d.matched_user_id, d.matched_group_id, d.parsed_bank_name, d.parsed_transaction_id,
                 TRIM(CONCAT_WS(' ', u.first_name, u.second_name)) AS member_name
@@ -227,7 +236,43 @@ export class ShadowModeService implements OnApplicationBootstrap {
         // miembro (no ambiguo), se pudo extraer un monto del comprobante, y la
         // dirección del dinero no está invertida -- en cualquier otro caso queda
         // registrado como "no se pudo proponer nada" en vez de adivinar.
-        if (matches.length === 1 && parsed.amount !== undefined && !reversedDirection) {
+        // Fase 2 del ahorro extra (docs/ahorro-extra.md §4.4): en grupos 2027+, si el socio
+        // escribió "ahorro extra", el comprobante completo es un depósito y no se reparte en
+        // cargos. Un mensaje mixto ("la cuota y el resto ahorro extra") va siempre a revisión.
+        const extraIntent: ExtraSavingsIntent = matches.length === 1 && parsed.amount !== undefined && !reversedDirection
+            ? await this.extraSavingsIntent(matches[0].groupId, intake)
+            : 'none';
+        if (extraIntent !== 'none' && parsed.amount !== undefined) {
+            matchedUserId = matches[0].userId;
+            matchedGroupId = matches[0].groupId;
+            allocationStrategy = extraIntent === 'mixed' ? 'extra_savings_mixed' : 'extra_savings';
+            await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, [], null, text,
+                diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection }));
+            shadowDecisionSaved = true;
+            duplicateOfIntakeId = await this.findEquivalentPendingIntake(intake, parsed);
+            if (!duplicateOfIntakeId && !unverifiedDocument) {
+                const request = {
+                    intakeId: intake.id,
+                    userId: matchedUserId,
+                    groupId: matchedGroupId,
+                    amount: parsed.amount,
+                    transactionId: parsed.transactionId || undefined,
+                    bankName: parsed.bankName || undefined,
+                    originName: parsed.originName || undefined,
+                    originAccount: parsed.originAccount || undefined,
+                    destinationName: parsed.destinationName || undefined,
+                    destinationAccount: parsed.destinationAccount || undefined,
+                    receiptDate: parsed.date || undefined,
+                    receivedAt: intake.received_at,
+                };
+                const result = extraIntent === 'mixed'
+                    ? await this.autoApply.requestReview(request, 'extra_savings_mixed')
+                    : await this.autoApply.tryApplyExtraSavings(request);
+                autoApplyOutcome = result.applied ? { applied: true } : { applied: false, reason: result.reason };
+            } else if (unverifiedDocument) {
+                autoApplyOutcome = { applied: false, reason: 'document_unverified' };
+            }
+        } else if (matches.length === 1 && parsed.amount !== undefined && !reversedDirection) {
             matchedUserId = matches[0].userId;
             matchedGroupId = matches[0].groupId;
             const dependents = matches[0].dependents || [];
