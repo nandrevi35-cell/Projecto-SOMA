@@ -1002,6 +1002,7 @@ export default function PagosTab({
             {liquidity && handleLoanRequest && handleRestructureSuccess && handleDeleteLoan && setLoanToDelete && handleApproveLoanRequest && handleRejectLoanRequest && (
                 <PrestamosAnnualModal
                     cycleYear={cycleYear}
+                    groupId={groupId}
                     isOpen={showPrestamosModal}
                     onClose={() => setShowPrestamosModal(false)}
                     members={rosterMembers || members}

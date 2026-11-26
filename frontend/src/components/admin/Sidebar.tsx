@@ -22,6 +22,7 @@ import {
     ScanLine,
     MoreHorizontal
 } from 'lucide-react';
+import { Coins } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -91,7 +92,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     // Navigation items order state
     // Aportes/Préstamos/Actividad-Extra dejaron de ser pestañas de nivel superior: ahora
     // se acceden como "Gestionar" desde el hub Caja (tab 'pagos'). Sus rutas siguen vivas.
-    const defaultOrder = ['miembros', 'pagos', 'reportes', 'configuracion'];
+    const defaultOrder = ['miembros', 'pagos', 'capital', 'reportes', 'configuracion'];
     const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
 
     // Load saved order from localStorage
@@ -387,6 +388,8 @@ function groupNavItems(enabledModules: string[]): GroupNavItem[] {
     return [
         { id: 'miembros', icon: Users, label: 'Miembros', short: 'Miembros', tab: 'overview' },
         { id: 'pagos', icon: CreditCard, label: 'Caja', short: 'Caja', tab: 'pagos', condition: enabledModules.some(m => ['fees', 'adminFee', 'loans', 'extraActivity'].includes(m)) },
+        // Grupos 2027+: bolsas de capital y ahorro extra (la página agrega el marcador 'capitalBooks').
+        { id: 'capital', icon: Coins, label: 'Capital', short: 'Capital', tab: 'capital', condition: enabledModules.includes('capitalBooks') },
         { id: 'reportes', icon: LayoutDashboard, label: 'Reportes', short: 'Reportes', tab: 'reportes', condition: enabledModules.length > 0 },
         { id: 'configuracion', icon: Settings, label: 'Configuración', short: 'Ajustes', tab: 'config' },
     ];

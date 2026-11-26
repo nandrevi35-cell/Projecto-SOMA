@@ -7,6 +7,7 @@ import { ecuadorEndOfDayUTC, ecuadorYMD } from '../notifications/fine-utils';
 import { fromCents, roundMoney, toCents } from '../common/money';
 import { CapitalBooksService } from './capital-books.service';
 import { rowsOf } from './group-cash';
+import { auditActorId } from '../common/audit-actor';
 import type { Queryable } from './group-cash';
 import { usesCapitalBooks } from './capital-funding';
 import {
@@ -114,6 +115,62 @@ export class ExtraSavingsService {
         const books = await this.capital.loadBooks(q, groupId);
         const extra = books.members[userId]?.extra;
         return { free: extra?.free ?? 0, total: (extra?.free ?? 0) + (extra?.lent ?? 0) };
+    }
+
+    // ── Ajustes del grupo (modules_config.extraSavings) ──────────────────────
+
+    async getSettings(groupId: string) {
+        const group = await this.group(this.db, groupId);
+        const es = ((group.modules_config ?? {}) as Record<string, Record<string, unknown> | undefined>).extraSavings ?? {};
+        const config = extraSavingsConfig(group.modules_config);
+        return {
+            supported: usesCapitalBooks(group.cycle_year),
+            enabled: config.enabled,
+            depositsPaused: config.depositsPaused,
+            minDeposit: config.minDeposit,
+            lastDepositMonth: config.lastDepositMonth,
+            cutDay: config.cutDay,
+            targetExtraPercent: Number(es.targetExtraPercent ?? 25),
+            targetAgasajoPercent: Number(es.targetAgasajoPercent ?? 50),
+        };
+    }
+
+    async updateSettings(groupId: string, dto: {
+        enabled: boolean; depositsPaused: boolean; minDeposit: number; lastDepositMonth: number;
+        targetExtraPercent: number; targetAgasajoPercent: number;
+    }, actor: string) {
+        const client = await this.db.getPool().connect();
+        try {
+            await client.query('BEGIN');
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actor)]);
+            const res = await client.query('SELECT id, cycle_year FROM savings_groups WHERE id = $1 FOR UPDATE', [groupId]);
+            const [group] = rowsOf<{ id: string; cycle_year: number }>(res);
+            if (!group) throw new NotFoundException('Grupo no encontrado');
+            if (!usesCapitalBooks(group.cycle_year)) {
+                throw new BadRequestException('El ahorro extra está disponible desde los grupos del ciclo 2027');
+            }
+            const settings = {
+                enabled: dto.enabled,
+                depositsPaused: dto.depositsPaused,
+                minDeposit: roundMoney(dto.minDeposit),
+                lastDepositMonth: dto.lastDepositMonth,
+                targetExtraPercent: dto.targetExtraPercent,
+                targetAgasajoPercent: dto.targetAgasajoPercent,
+            };
+            await client.query(
+                `UPDATE savings_groups
+                    SET modules_config = jsonb_set(COALESCE(modules_config, '{}'::jsonb), '{extraSavings}', $2::jsonb)
+                  WHERE id = $1`,
+                [groupId, JSON.stringify(settings)],
+            );
+            await client.query('COMMIT');
+            return { success: true, settings };
+        } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+        } finally {
+            client.release();
+        }
     }
 
     // ── Depósitos ────────────────────────────────────────────────────────────

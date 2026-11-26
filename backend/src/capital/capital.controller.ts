@@ -7,6 +7,7 @@ import { ExtraSavingsService } from './extra-savings.service';
 import {
     ApproveExtraSavingsWithdrawalDto,
     DeliverExtraSavingsWithdrawalDto,
+    ExtraSavingsSettingsDto,
     FundingPreviewQueryDto,
     RegisterExtraSavingsDepositDto,
     RejectExtraSavingsWithdrawalDto,
@@ -68,6 +69,18 @@ export class ExtraSavingsController {
     }
 
     // ── Administración ──
+    @Roles('admin')
+    @Get('group/:groupId/settings')
+    settings(@Param('groupId', ParseUUIDPipe) groupId: string) {
+        return this.extraSavings.getSettings(groupId);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/settings')
+    updateSettings(@Param('groupId', ParseUUIDPipe) groupId: string, @Body() dto: ExtraSavingsSettingsDto, @CurrentUser() user: AuthUser) {
+        return this.extraSavings.updateSettings(groupId, dto, user.sub);
+    }
+
     @Roles('admin')
     @Get('group/:groupId/deposits')
     deposits(@Param('groupId', ParseUUIDPipe) groupId: string) {
