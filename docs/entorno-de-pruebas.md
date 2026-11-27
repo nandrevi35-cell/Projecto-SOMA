@@ -85,3 +85,25 @@ túnel de Cloudflare), sin despliegue automático y sin conexión con Evolution 
   necesita probar WhatsApp, usar un número de prueba distinto, jamás la instancia `SOMA`.
 - No publicar staging en el túnel ni abrir puertos en el router.
 - No se respalda (se regenera desde producción en minutos).
+
+## Ensayo del cierre anual (sin montar staging)
+
+`scripts/ensayo-cierre/ensayar.sh` arma una copia anonimizada en un Postgres desechable, en una red
+de Docker **interna** (sin salida a internet: no puede salir ningún WhatsApp), levanta la misma imagen
+del backend que está en producción con el reloj fijado en diciembre y hace las llamadas de la pantalla
+del cierre: reparto, borrador, guardar agasajo, vista previa del mensaje, aprobar, subir comprobante,
+entregar a cada socio, revertir y volver a entregar; al final revisa el libro. Al terminar borra todo.
+
+```bash
+sudo ENSAYO_FECHA=2026-12-15T15:00:00Z ENSAYO_ANIO=2026 bash scripts/ensayo-cierre/ensayar.sh
+```
+
+Primer ensayo (2026-11-27, cierre 2026 con datos del 27 de noviembre):
+
+- Todos los pasos funcionaron y el libro quedó en cero. Antes de `1789010000000_closeout-actor-text` ninguno
+  se podía guardar (el administrador tiene `sub = 'admin'` y las columnas eran UUID).
+- Faltaba efectivo: a devolver $6,688.90 (agasajo devuelto a todos), en caja $3,076.18. La diferencia
+  está afuera: $3,149.09 en 42 salidas de liquidez sin devolver y $1,173.07 de capital de préstamos aún
+  sin pagar. El sistema solo deja entregar lo que hay en caja; lo demás queda pendiente.
+- El ensayo destapó un error en `staging-refresh.sh` (el teléfono de los comprobantes es parte de una
+  clave única y se ponía igual para todos); ya corregido.
