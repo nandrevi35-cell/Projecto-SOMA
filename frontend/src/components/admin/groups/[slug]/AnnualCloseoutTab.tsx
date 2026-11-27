@@ -17,6 +17,9 @@ import { CycleTotalsHero } from './annual-cycle/CycleTotalsHero';
 import { InterestFlowPanel } from './annual-cycle/InterestFlowPanel';
 import { MemberLedgerList } from './annual-cycle/MemberLedgerList';
 import { MemberLedgerDrawer } from './annual-cycle/MemberLedgerDrawer';
+import { CapitalYearPanel } from './annual-cycle/CapitalYearPanel';
+import { RewardsPanel } from './annual-cycle/RewardsPanel';
+import { coveragePayload, money as capitalMoney, type rewardsPayload } from '@/lib/closeoutCapital';
 
 /**
  * Cierre del ciclo: un solo lugar, en cuatro pasos, para entender el reparto de intereses,
@@ -50,7 +53,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState("");
   const [messagePreview, setMessagePreview] = useState("");
-  const [messageBreakdown, setMessageBreakdown] = useState<{ fee: number; interest: number; agasajo: number; remainingAfter: number } | null>(null);
+  const [messageBreakdown, setMessageBreakdown] = useState<{ fee: number; interest: number; agasajo: number; extra?: number; reward?: number; recovery?: number; remainingAfter: number } | null>(null);
   const [draftMember, setDraftMember] = useState<CloseoutMember | null>(null);
   const [draftMessage, setDraftMessage] = useState("");
   const [draftError, setDraftError] = useState("");
@@ -182,6 +185,18 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
           }),
         ),
       "Configuración guardada",
+    );
+
+  const saveRewards = (body: ReturnType<typeof rewardsPayload>) =>
+    run(
+      () => responseOrError(fetch(`${baseUrl}/rewards`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })),
+      "Premios guardados",
+    );
+
+  const saveCoverage = (coverage: Record<string, number>) =>
+    run(
+      () => responseOrError(fetch(`${baseUrl}/coverage`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(coveragePayload(coverage)) })),
+      "Cobertura guardada",
     );
 
   const freeze = () =>
@@ -350,12 +365,26 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
   };
 
   const next = data ? cycleNextStep(data, { year, configChanged: !!configChanged, freezeAllowed }) : null;
-  const defaultView: CycleView = data?.status === "frozen" ? "members" : showInterest ? "interest" : "members";
+  const capital = data?.capital ?? null;
+  const policy = report?.current.policy ?? { thresholdPercent: 65, bonusPercent: 10, suspensionRetentionPercent: 50 };
+  const defaultView: CycleView = data?.status === "frozen" ? "members" : capital ? "capital" : showInterest ? "interest" : "members";
   const activeView = view ?? defaultView;
   const deliveredCount = data ? data.members.filter((member) => member.paymentStatus === "paid").length : 0;
   const owedCount = data ? data.members.filter((member) => member.paymentStatus !== "none").length : 0;
   const steps: JourneyStep[] = data ? [
-    ...(showInterest ? [{
+    ...(capital ? [{
+      view: "capital" as const,
+      title: "El interés del año",
+      short: "Interés",
+      caption: `Se ganaron ${capitalMoney(capital.totalEarned)}`,
+      done: true,
+    }, {
+      view: "rewards" as const,
+      title: "Premios",
+      short: "Premios",
+      caption: capital.rewardPercent <= 0 ? "Sin premios" : capital.rewards.error ? "Falta elegir" : `${capitalMoney(capital.pool)} repartidos`,
+      done: capital.rewardPercent <= 0 || !capital.rewards.error,
+    }] : showInterest ? [{
       view: "interest" as const,
       title: "Cómo se reparte el interés",
       short: "Interés",
@@ -371,6 +400,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
     if (!data || !next) return;
     if (next.action === "save-agasajo") { setView("approval"); void saveAgasajo(); }
     else if (next.action === "members") setView("members");
+    else if (next.action === "rewards") setView("rewards");
     else if (next.action === "approve") setView("approval");
     else if (next.action === "deliveries") setView("deliveries");
     else if (next.action === "deliver") {
@@ -427,7 +457,15 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
             <CycleJourney steps={steps} view={activeView} onView={setView} next={next} onAction={runNextAction} busy={saving} />
             <div className="order-last sm:order-none"><CycleTotalsHero data={data} year={year} /></div>
 
-            {activeView === "interest" && showInterest && (
+            {activeView === "capital" && capital && (
+              <CapitalYearPanel key={capital.ventures.map((v) => `${v.key}:${v.covered}`).join('|')} capital={capital} policy={policy} frozen={data.status === "frozen"} saving={saving}
+                onSaveCoverage={(coverage) => void saveCoverage(coverage)} onNext={() => setView("rewards")} />
+            )}
+            {activeView === "rewards" && capital && (
+              <RewardsPanel key={JSON.stringify([capital.rewards.mode, capital.rewards.winners])} capital={capital} frozen={data.status === "frozen"} saving={saving}
+                onSave={(body) => void saveRewards(body)} onNext={() => setView("members")} />
+            )}
+            {activeView === "interest" && showInterest && !capital && (
               <InterestFlowPanel
                 report={report}
                 loading={reportLoading}
@@ -487,6 +525,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
           onPrepare={(member: MemberLedger) => { const original = data.members.find((m) => m.userId === member.userId); if (original) preparePayout(original); }}
           onPreviewDraft={(member: MemberLedger) => { const original = data.members.find((m) => m.userId === member.userId); if (original) void previewDraft(original); }}
           onOpenSuspensionDetails={onOpenSuspensionDetails}
+          thresholdPercent={policy.thresholdPercent}
         />
       )}
       {showInterest && (

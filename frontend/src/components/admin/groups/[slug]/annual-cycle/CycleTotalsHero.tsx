@@ -12,6 +12,12 @@ export function CycleTotalsHero({ data, year }: { data: Closeout; year: number }
         { key: 'fee', label: 'Cuotas ahorradas', value: sum(m => m.feeRefund), color: PART_COLORS.fee },
         { key: 'interest', label: 'Interés ganado', value: sum(m => m.interestRefund), color: PART_COLORS.interest },
         { key: 'agasajo', label: 'Agasajo', value: sum(m => m.agasajoRefund), color: PART_COLORS.agasajo },
+        // 2027+: el ahorro extra, los premios y lo cobrado después del cierre.
+        ...(data.capital ? [
+            { key: 'extra', label: 'Ahorro extra', value: sum(m => m.extraRefund ?? 0), color: PART_COLORS.extra },
+            { key: 'reward', label: 'Premios', value: sum(m => m.rewardAmount ?? 0), color: PART_COLORS.reward },
+            { key: 'recovery', label: 'Cobrado después', value: sum(m => m.recoveryAmount ?? 0), color: PART_COLORS.recovery },
+        ].filter((part) => part.value > 0.004) : []),
     ];
     const { entitlement, paid, remaining } = data.totals;
     const paidPct = entitlement > 0 ? Math.min(100, (paid / entitlement) * 100) : 0;
