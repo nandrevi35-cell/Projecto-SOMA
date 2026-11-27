@@ -58,3 +58,19 @@ El texto debe usar cifras de cierre aprobadas y registros efectivamente contabil
 5. **Validación real:** una entrega de prueba controlada, verificación del archivo recibido y de las cifras, sin alterar comprobantes ni saldos preexistentes.
 
 El estado financiero **Liquidado** se alcanza cuando todas las obligaciones de devolución aprobadas están cubiertas y el total entregado más el pendiente concilia por socio y por grupo. Los mensajes aún no enviados permanecen visibles como una tarea operativa separada. Cada entrega nueva debe tener constancia verificable, el mensaje enviado debe coincidir con la vista previa congelada y un reintento no debe duplicar ni pago ni mensaje.
+
+## El cierre en el panel del socio (2026-11-27)
+
+Con el cierre **aprobado**, el socio ve en Inicio la tarjeta "Tu cierre del año"
+(`components/user/panel/MemberCloseoutCard.tsx`):
+
+- Cuánto le toca, con una barra de lo ya recibido y lo que falta.
+- Cada concepto una sola vez: cuotas, agasajo, ahorro extra, interés, premio y lo cobrado después.
+- Un aviso si su agasajo no se devuelve.
+- En los grupos 2027+, "De dónde sale cada dólar" (el recibo por bolsas).
+- "¿Por qué recibes ese interés?", con el mismo texto del WhatsApp (`closeoutInterestLines`).
+- Sus entregas, con fecha y medio.
+
+Datos: `GET /charges/closeout/mine/group/:group` (rol `user`, el socio sale del JWT). Devuelve solo su fila
+de la foto aprobada y sus entregas no revertidas; nunca la lista del grupo. Mientras el cierre es borrador
+no muestra montos: cambian con cada cobro y el agasajo aún no se decide.
