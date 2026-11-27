@@ -446,8 +446,7 @@ su extra, cada agasajo 1,62–1,63, cada cuota 2,53. El admin podrá cubrir esos
    socio, mensajes, casos en `test/ledger-db.e2e-spec.ts`.
 2. **Depósito automático por WhatsApp** y "Pasar a ahorro extra" en Revisar Pagos.
 3. **Antes de diciembre de 2027**: cierre anual con bolsas (§2.6), premios por desempeño (§2.9), préstamos
-   impagos "por cobrar" y cobertura con Fondo SOMA. **Hasta entonces, el cierre anual de un grupo 2027 no sabe devolver el ahorro extra**: no
-   cerrar un grupo 2027 con el código actual.
+   impagos "por cobrar" y cobertura con Fondo SOMA. Hecha el 2026-11-26 (§8, "Fase 3").
 
 ## 8. Estado de la implementación (fase 1, motor)
 
@@ -483,10 +482,50 @@ Pantallas (2026-11-26, según los bocetos aprobados "SOMA 2027 · Bocetos", pale
   datos de ejemplo: `backend/scripts/seed-capital-demo.ts` (solo base local vacía).
 - El guardado general de módulos conserva `modules_config.extraSavings` (tiene su propio formulario).
 
-Pendiente:
-
-- Pantalla de premios (§2.9) y el resto del cierre 2027: fase 3.
-
 Fase 2 (2026-11-26): hecha — §4.4. Además, `extra_savings` tiene su etiqueta "Ahorro extra" en Caja, el
 reporte del socio y el historial de multas, y "Así trabajó tu dinero" del socio muestra las entregas de su
 retiro.
+
+Fase 3 (2026-11-26): hecha — el cierre de diciembre de los grupos 2027+. Bocetos aprobados en el lienzo
+"SOMA 2027 · Bocetos" (fila "Cierre de diciembre"). Los grupos 2026 siguen con el cierre de siempre.
+
+- **Cálculo puro** `backend/src/capital/closeout-capital.ts` (`computeCapitalCloseout`): parte de los libros y
+  da, por socio y bolsa, lo aportado, lo ganado, el aporte al fondo de premios (`computeRewardPool`, mismo %
+  para todas las bolsas, extra y Fondo SOMA incluidos), lo que quedó afuera en préstamos o actividades sin
+  cobrar (`lost`) y lo que cubre el Fondo SOMA (`covered`, repartido en proporción a lo que cada uno tenía
+  afuera, mayor resto). De ahí: capital de cuota y de agasajo = aportado − perdido + cubierto; **extra** =
+  aportado + ganado − aporte − perdido + cubierto (se entrega completo, sin umbral); interés de cuota y agasajo
+  = ganado − aporte, que entra a las normas de siempre.
+- **Normas**: `calculateInterestDistribution` acepta una atribución ya hecha (`InterestAttribution`). En 2027+
+  `ChargesReportsService.getInterestDistribution` la arma con las bolsas en vez de repartir por aportes; umbral,
+  bono y retención no cambian. Los ajustes de simulación no aplican a 2027+ (no se pueden atribuir a una bolsa).
+- **Borrador** (`AnnualCloseoutService.capitalDraft`): devuelve `capital` con el flujo del interés, el fondo de
+  premios, el ranking (`rankPerformers`: interés pagado, préstamos, cuotas tarde, multas, avisos de deuda o
+  suspensión), lo que no volvió por préstamo o actividad y el Fondo SOMA antes y después (= efectivo − Σ libre −
+  cubierto − aporte del propio fondo al premio). Comprobado contra Postgres: Σ lo que se entrega + Fondo SOMA
+  después = efectivo.
+- **Decisiones del admin** (solo en borrador): `PUT .../closeout/:year/rewards` (premiados y modo:
+  proporcional, iguales, a mano en % o en $; los montos los calcula `splitRewardPool`) y
+  `PUT .../closeout/:year/coverage` (cuánto cubre el Fondo SOMA de cada préstamo o actividad). Se guardan en
+  `annual_closeouts.rewards` / `loss_coverage` (migración `1789000000000_annual-closeout-capital`).
+- **Aprobar** exige premiados válidos (si el fondo es > 0) y ningún retiro de ahorro extra abierto. La foto
+  (versión 4) guarda por socio `extraRefund`, `rewardAmount` y el detalle por bolsa, y `capital` con lo que
+  quedó afuera (`frozenVentures`, en centavos).
+- **Lo cobrado después de aprobar** (`lateRecovery`): si el deudor paga después, cada dólar se reparte como lo
+  que estaba afuera; la parte cubierta y la del propio Fondo SOMA vuelven al fondo, el resto aparece como
+  `recoveryAmount` del financiador y se entrega como cualquier saldo del cierre.
+- **Entregas**: `annual_closeout_payouts` suma `extra_amount`, `reward_amount` y `recovery_amount`; una entrega
+  cubre en orden cuota → interés → agasajo → extra → premio → recuperado (`splitCloseoutPayment`). El mensaje
+  de WhatsApp nombra el extra, el premio, el aporte y lo perdido (vista previa `annual_closeout_2027`).
+- **Pantallas** (`AnnualCloseoutTab`, cinco pasos en 2027+): "El interés del año" (`annual-cycle/CapitalYearPanel`:
+  flujo de bolsas a destinos y "Dinero que no volvió" con la cobertura), "Premios" (`RewardsPanel`: podio,
+  modo, montos a mano), recibos (el panel de cada socio suma `CapitalReceipt`, barras en cascada), aprobación y
+  entregas como siempre. Cálculo puro en `frontend/src/lib/closeoutCapital.ts` (con pruebas). Con el cierre
+  aprobado, la pestaña Capital avisa y mide el Fondo SOMA como antes de las entregas.
+- **Arreglo de paso** (`1789010000000_closeout-actor-text`): las columnas de quién hizo cada acción del cierre
+  (`updated_by`, `frozen_by`, `created_by`, `reversed_by`, `uploaded_by`) eran UUID con llave a `users`, pero el
+  administrador tiene `sub = 'admin'`: guardar el agasajo, aprobar o registrar una entrega fallaba en todos los
+  grupos (también 2026). Ahora son texto.
+- Pruebas: `closeout-capital.spec.ts`, casos 2027+ en `interest-distribution-calculator.spec.ts` y
+  `annual-closeout-calculator.spec.ts`, y `test/closeout-capital-db.e2e-spec.ts` (borrador, premios,
+  cobertura, cuadre con la caja, aprobación, entregas y cobro posterior, contra Postgres real).

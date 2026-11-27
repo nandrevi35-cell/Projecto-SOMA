@@ -1,8 +1,12 @@
 import { roundMoney } from '../common/money';
 import { capitalCashFlows } from '../capital/group-cash';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
-import { calculateInterestDistribution } from './interest-distribution-calculator';
+import { calculateInterestDistribution, InterestAttribution, InterestParticipant } from './interest-distribution-calculator';
+import { CapitalBooksService } from '../capital/capital-books.service';
+import { usesCapitalBooks } from '../capital/capital-funding';
+import { CapitalCloseout, computeCapitalCloseout } from '../capital/closeout-capital';
+import { annualPolicy, type AnnualPolicy } from '../groups/annual-policy';
 
 // Reportes / métricas de SOLO LECTURA del panel admin (recaudado mensual y global,
 // liquidez, distribución de interés, historial de comprobantes). Extraído de
@@ -13,7 +17,18 @@ const VOUCHER_HISTORY_GLOBAL_LIMIT = 300;
 
 @Injectable()
 export class ChargesReportsService {
-    constructor(private db: DatabaseService) { }
+    constructor(private db: DatabaseService, @Optional() private capital?: CapitalBooksService) { }
+
+    /**
+     * Grupos 2027+: el interés de cada socio sale de lo que ganaron sus bolsas (préstamos y
+     * actividades), ya sin su aporte al fondo de premios (docs/ahorro-extra.md §2.6). La
+     * cobertura de pérdidas no cambia el interés, solo el capital (la aplica el cierre).
+     */
+    async capitalCloseout(groupId: string, memberIds: string[], rewardPercent: number, coverage: Record<string, number> = {}): Promise<CapitalCloseout> {
+        if (!this.capital) throw new BadRequestException('Las bolsas de capital no están disponibles');
+        const books = await this.capital.loadBooks(this.db, groupId);
+        return computeCapitalCloseout(books, memberIds, rewardPercent, coverage);
+    }
 
     async assertGroupCycle(groupId: string, year: number) {
         const result = await this.db.query('SELECT cycle_year, annual_rules FROM savings_groups WHERE id = $1', [groupId]);
@@ -1079,6 +1094,35 @@ export class ChargesReportsService {
             interestPending: pendingMap[member.id] || 0,
             ahorro: ahorroMap[member.id] || 0,
         }));
+
+        if (usesCapitalBooks(year)) {
+            const people = participants as InterestParticipant[];
+            const rules = policy as AnnualPolicy | undefined;
+            const close = await this.capitalCloseout(groupId, people.map((p) => p.userId), Number(annualPolicy(rules).rewardPercent ?? 0));
+            const attribution: InterestAttribution = Object.fromEntries(
+                Object.values(close.members).map((m) => [m.userId, { fee: m.feeInterest, agasajo: m.agasajoInterest }]),
+            );
+            const dollars = (c: number) => c / 100;
+            return {
+                year,
+                asOf: new Date().toISOString(),
+                totalMembers,
+                totalInterestCollected: dollars(close.totalEarned),
+                totalInterestPending: roundCents(automaticInterestPending),
+                totalAhorro: roundCents(totalAhorro),
+                // Los ajustes de simulación no se pueden atribuir a una bolsa: no aplican en 2027+.
+                simulation: { collected: 0, planned: 0 },
+                capitalBooks: {
+                    totalEarned: dollars(close.totalEarned),
+                    rewardPercent: close.rewardPercent,
+                    pool: dollars(close.pool),
+                    earnedByBucket: Object.fromEntries(Object.entries(close.earnedByBucket).map(([k, v]) => [k, dollars(v)])),
+                    poolByBucket: Object.fromEntries(Object.entries(close.poolByBucket).map(([k, v]) => [k, dollars(v)])),
+                },
+                current: calculateInterestDistribution(people, 0, false, rules, attribution),
+                future: calculateInterestDistribution(people, 0, true, rules, attribution),
+            };
+        }
 
         return {
             year,

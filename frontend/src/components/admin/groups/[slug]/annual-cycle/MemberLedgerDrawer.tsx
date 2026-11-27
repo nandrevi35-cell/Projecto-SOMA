@@ -5,10 +5,12 @@ import { AlertTriangle, ChevronDown, HandCoins, MessageCircle, ShieldAlert, X } 
 import type { MemberLedger } from '@/lib/annualCycle';
 import { methodLabel, type Payout } from '../annual-closeout/closeoutShared';
 import { GROUP_COLORS, PART_COLORS, StackedBar, memberParts, money } from './cycleUi';
+import { CapitalReceipt } from './CapitalReceipt';
 
 /** El recibo de un socio: de dónde sale cada dólar que recibe y qué falta hacer con él. */
-export function MemberLedgerDrawer({ member, payouts, frozen, onClose, onPrepare, onPreviewDraft, onOpenSuspensionDetails }: {
+export function MemberLedgerDrawer({ member, payouts, frozen, onClose, onPrepare, onPreviewDraft, onOpenSuspensionDetails, thresholdPercent = 65 }: {
     member: MemberLedger;
+    thresholdPercent?: number;
     payouts: Payout[];
     frozen: boolean;
     onClose: () => void;
@@ -47,6 +49,7 @@ export function MemberLedgerDrawer({ member, payouts, frozen, onClose, onPrepare
 
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
                     <StackedBar parts={memberParts(member)} total={member.entitlement} height="h-3" label="Composición del recibo" />
+                    {member.capital && <CapitalReceipt member={member} thresholdPercent={thresholdPercent} />}
 
                     <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
                         <Line color={PART_COLORS.fee} label="Cuotas que ahorró" value={member.feeRefund} />
@@ -70,6 +73,9 @@ export function MemberLedgerDrawer({ member, payouts, frozen, onClose, onPrepare
                             )}
                         </div>
                         <Line color={PART_COLORS.agasajo} label="Agasajo" value={member.agasajoRefund} note={agasajoExcluded ? `Aportó ${money(member.agasajoEligible)}, pero el criterio actual no lo devuelve.` : undefined} />
+                        {(member.extraRefund ?? 0) > 0.004 && <Line color={PART_COLORS.extra} label="Ahorro extra, completo" value={member.extraRefund!} />}
+                        {(member.rewardAmount ?? 0) > 0.004 && <Line color={PART_COLORS.reward} label="Premio por buen desempeño" value={member.rewardAmount!} note={member.capital?.rewardReason ?? undefined} />}
+                        {(member.recoveryAmount ?? 0) > 0.004 && <Line color={PART_COLORS.recovery} label="Cobrado después del cierre" value={member.recoveryAmount!} note="De un préstamo o actividad que había quedado pendiente." />}
                         <div className="flex items-baseline justify-between gap-3 bg-slate-50 px-4 py-3">
                             <dt className="text-sm font-bold text-slate-900">Total a recibir</dt>
                             <dd className="font-mono text-lg font-bold tabular-nums text-slate-950">{money(member.entitlement)}</dd>

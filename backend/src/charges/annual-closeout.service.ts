@@ -17,10 +17,74 @@ import { describeCloseoutInterest } from './annual-closeout-interest';
 import {
   CloseoutMember,
   closeoutBalance,
+  closeoutEntitlementCents,
+  MemberCapitalDetail,
   splitCloseoutPayment,
 } from './annual-closeout-calculator';
+import { CapitalBooksService } from '../capital/capital-books.service';
+import { usesCapitalBooks } from '../capital/capital-funding';
+import { BucketCloseout, FrozenVenture, lateRecovery } from '../capital/closeout-capital';
+import { loadGroupCash } from '../capital/group-cash';
+import {
+  rankPerformers,
+  RewardSplitError,
+  RewardSplitMode,
+  splitRewardPool,
+} from '../capital/performance-rewards';
 
 type AgasajoMode = 'none' | 'all' | 'selected';
+export type RewardsConfig = {
+  mode: RewardSplitMode;
+  winners: Array<{ userId: string; percent?: number; amount?: number }>;
+};
+const REWARD_MODES: RewardSplitMode[] = ['proportional', 'equal', 'manual_percent', 'manual_amount'];
+
+/** Cierre 2027+ con bolsas (docs/ahorro-extra.md §2.6–§2.9), en dólares salvo `frozenVentures`. */
+export interface CloseoutCapitalSummary {
+  rewardPercent: number;
+  totalEarned: number;
+  earnedByBucket: Record<string, number>;
+  pool: number;
+  poolByBucket: Record<string, number>;
+  somaEarned: number;
+  somaContribution: number;
+  rewards: {
+    mode: RewardSplitMode | null;
+    winners: RewardsConfig['winners'];
+    error: string | null;
+    prizes: Record<string, number>;
+  };
+  ranking: Array<{
+    userId: string;
+    fullName: string;
+    rank: number;
+    interestPaid: number;
+    loanCount: number;
+    lent: number;
+    lateInstallments: number;
+    finesPaid: number;
+    warning: string | null;
+    prize: number;
+  }>;
+  ventures: Array<{
+    key: string;
+    kind: 'loan' | 'activity';
+    id: string;
+    title: string;
+    principal: number;
+    pending: number;
+    coverable: number;
+    covered: number;
+    byBucket: Record<string, number>;
+    financiers: number;
+  }>;
+  fund: { before: number; covered: number; after: number };
+  openWithdrawals: number;
+  /** Centavos: base para lo que se cobre después de aprobar (§2.7). */
+  frozenVentures: FrozenVenture[];
+  lateRecovery: number;
+}
+
 type PayoutMethod = 'cash' | 'transfer' | 'other';
 type SettingRow = {
   status: 'draft' | 'frozen';
@@ -29,8 +93,11 @@ type SettingRow = {
     version?: number;
     groupName?: string;
     members: CloseoutMember[];
+    capital?: CloseoutCapitalSummary;
   } | null;
   frozen_at: Date | null;
+  rewards?: RewardsConfig | null;
+  loss_coverage?: Record<string, number> | null;
 };
 type PayoutRow = {
   id: string;
@@ -43,6 +110,9 @@ type PayoutRow = {
   fee_amount: string;
   interest_amount: string;
   agasajo_amount: string;
+  extra_amount?: string;
+  reward_amount?: string;
+  recovery_amount?: string;
   paid_at: Date;
   method: PayoutMethod;
   reference: string;
@@ -59,6 +129,20 @@ type PayoutRow = {
 };
 const cents = (value: number) => toCents(value);
 const money = (value: number) => roundMoney(value);
+const dollars = (value: number) => value / 100;
+const bucketDollars = (b: BucketCloseout) => ({
+  contributed: dollars(b.contributed),
+  earned: dollars(b.earned),
+  rewardContribution: dollars(b.rewardContribution),
+  lost: dollars(b.lost),
+  covered: dollars(b.covered),
+});
+const REWARD_REASON: Record<RewardSplitMode, string> = {
+  proportional: 'Repartido según el interés que pagó cada premiado',
+  equal: 'Repartido en partes iguales entre los premiados',
+  manual_percent: 'Porcentaje elegido por la administración',
+  manual_amount: 'Monto elegido por la administración',
+};
 
 @Injectable()
 export class AnnualCloseoutService {
@@ -67,6 +151,7 @@ export class AnnualCloseoutService {
     private readonly db: DatabaseService,
     private readonly reports: ChargesReportsService,
     @Optional() private readonly notifications?: NotificationQueueService,
+    @Optional() private readonly capitalBooks?: CapitalBooksService,
   ) {}
 
   private assertYear(year: number) {
@@ -193,6 +278,228 @@ export class AnnualCloseoutService {
     });
   }
 
+  /** Préstamos, atrasos y multas de cada socio en el ciclo: base del ranking de premios. */
+  private async performanceRows(groupId: string) {
+    const result = await this.db.query(
+      `SELECT gm.user_id,
+              (SELECT COUNT(*)::int FROM loans l WHERE l.group_id = $1 AND l.user_id = gm.user_id
+                 AND l.status IN ('active', 'approved', 'paid', 'completed')) AS loan_count,
+              (SELECT COALESCE(SUM(COALESCE(l.original_amount, l.amount)), 0) FROM loans l WHERE l.group_id = $1
+                 AND l.user_id = gm.user_id AND l.status IN ('active', 'approved', 'paid', 'completed')) AS lent,
+              (SELECT COUNT(*)::int FROM charges c WHERE c.group_id = $1 AND c.user_id = gm.user_id
+                 AND c.type IN ('loan_capital', 'loan_interest', 'loan_payment')
+                 AND ((c.status = 'paid' AND c.paid_at > c.due_date)
+                   OR (c.status IN ('pending', 'partial') AND c.due_date < NOW()))) AS late,
+              (SELECT COALESCE(SUM(CASE WHEN c.type = 'fine' THEN LEAST(c.amount, COALESCE(c.paid_amount, 0))
+                                        ELSE COALESCE(c.fine_amount, 0) END), 0)
+                 FROM charges c WHERE c.group_id = $1 AND c.user_id = gm.user_id) AS fines_paid,
+              EXISTS (SELECT 1 FROM charges c WHERE c.group_id = $1 AND c.user_id = gm.user_id
+                 AND c.status IN ('pending', 'partial') AND c.due_date < NOW()
+                 AND c.type <> 'extra_savings' AND NOT COALESCE(c.interest_waived, false)) AS overdue
+       FROM group_members gm WHERE gm.group_id = $1`,
+      [groupId],
+    );
+    return new Map(
+      (result.rows as { user_id: string; loan_count: number; lent: string; late: number; fines_paid: string; overdue: boolean }[])
+        .map((row) => [row.user_id, {
+          loanCount: Number(row.loan_count),
+          lentCents: cents(Number(row.lent)),
+          lateInstallments: Number(row.late),
+          finesPaidCents: cents(Number(row.fines_paid)),
+          overdueAtClose: Boolean(row.overdue),
+        }]),
+    );
+  }
+
+  /**
+   * Borrador del cierre 2027+: capital por bolsa, pérdidas y su cobertura, aporte y reparto de
+   * premios, y el interés de cuota y agasajo con las normas del grupo (docs/ahorro-extra.md §2.6).
+   */
+  private async capitalDraft(
+    groupId: string,
+    year: number,
+    mode: AgasajoMode,
+    selectedIds: Set<string>,
+    row: SettingRow | undefined,
+  ): Promise<{ members: CloseoutMember[]; capital: CloseoutCapitalSummary }> {
+    if (!this.capitalBooks) throw new ConflictException('Las bolsas de capital no están disponibles');
+    const distribution = await this.reports.getInterestDistribution(groupId, year);
+    if (distribution.current.unallocatedInterest > 0.009) {
+      throw new ConflictException(
+        'No hay socios activos que cumplan el mínimo del ciclo para recibir el interés retenido a suspendidos; no se puede preparar un cierre pagadero',
+      );
+    }
+    const people = distribution.current.distribution;
+    const memberIds = people.map((member) => member.userId);
+    const rewardPercent = Number(distribution.current.policy.rewardPercent ?? 0);
+    const [close, performance, cash, open, titles] = await Promise.all([
+      this.reports.capitalCloseout(groupId, memberIds, rewardPercent, row?.loss_coverage ?? {}),
+      this.performanceRows(groupId),
+      loadGroupCash(this.db, groupId),
+      this.db.query(
+        `SELECT COUNT(*)::int AS n FROM extra_savings_withdrawals WHERE group_id = $1 AND status IN ('pending', 'approved')`,
+        [groupId],
+      ),
+      this.capitalBooks.ventureTitles(groupId),
+    ]);
+    const byUser = new Map(people.map((member) => [member.userId, member]));
+    const interestPaidCents = (userId: string) => cents(byUser.get(userId)?.interestGenerated || 0);
+
+    const config = row?.rewards ?? null;
+    let prizes: Record<string, number> = {};
+    let rewardError: string | null = null;
+    if (close.pool > 0) {
+      if (!config?.winners?.length) {
+        rewardError = 'Elige a quién premiar';
+      } else {
+        try {
+          prizes = splitRewardPool(
+            close.pool,
+            config.winners.map((winner) => ({
+              userId: winner.userId,
+              interestPaidCents: interestPaidCents(winner.userId),
+              percent: winner.percent,
+              amountCents: winner.amount == null ? undefined : cents(winner.amount),
+            })),
+            config.mode,
+          );
+        } catch (error) {
+          if (!(error instanceof RewardSplitError)) throw error;
+          rewardError = error.message;
+        }
+      }
+    }
+    const ranking = rankPerformers(memberIds.map((userId) => ({
+      userId,
+      interestPaidCents: interestPaidCents(userId),
+      loanCount: performance.get(userId)?.loanCount ?? 0,
+      lentCents: performance.get(userId)?.lentCents ?? 0,
+      lateInstallments: performance.get(userId)?.lateInstallments ?? 0,
+      finesPaidCents: performance.get(userId)?.finesPaidCents ?? 0,
+      overdueAtClose: performance.get(userId)?.overdueAtClose ?? false,
+      suspended: byUser.get(userId)?.status === 'suspended',
+    })));
+
+    const interestDetails = describeCloseoutInterest(distribution.current);
+    const members: CloseoutMember[] = people.map((member) => {
+      const c = close.members[member.userId];
+      const agasajo = Math.max(0, c.agasajoCapital);
+      const capital: MemberCapitalDetail = {
+        buckets: {
+          fee: bucketDollars(c.buckets.fee),
+          agasajo: bucketDollars(c.buckets.agasajo),
+          extra: bucketDollars(c.buckets.extra),
+        },
+        rewardContribution: dollars(c.rewardContribution),
+        interestPaid: member.interestGenerated,
+        rewardReason: prizes[member.userId] && config ? REWARD_REASON[config.mode] : null,
+      };
+      return {
+        userId: member.userId,
+        fullName: member.fullName,
+        status: member.status,
+        feeRefund: dollars(Math.max(0, c.feeCapital)),
+        interestRefund: member.payout,
+        interestGenerated: member.interestGenerated,
+        interestBreakdown: interestDetails.get(member.userId),
+        interestBeforeSuspension: member.interestBeforeSuspension,
+        suspensionWithheld: member.suspensionWithheld,
+        suspensionRedistribution: member.suspensionRedistribution,
+        agasajoRefund:
+          mode === 'all' || (mode === 'selected' && selectedIds.has(member.userId))
+            ? dollars(agasajo)
+            : 0,
+        agasajoEligible: dollars(agasajo),
+        extraRefund: dollars(Math.max(0, c.extraRefund)),
+        rewardAmount: dollars(prizes[member.userId] ?? 0),
+        capital,
+      };
+    });
+
+    const fundBefore = cents(cash.cash) - close.totalFree;
+    return {
+      members,
+      capital: {
+        rewardPercent: close.rewardPercent,
+        totalEarned: dollars(close.totalEarned),
+        earnedByBucket: Object.fromEntries(Object.entries(close.earnedByBucket).map(([k, v]) => [k, dollars(v)])),
+        pool: dollars(close.pool),
+        poolByBucket: Object.fromEntries(Object.entries(close.poolByBucket).map(([k, v]) => [k, dollars(v)])),
+        somaEarned: dollars(close.somaEarned),
+        somaContribution: dollars(close.somaContribution),
+        rewards: {
+          mode: config?.mode ?? null,
+          winners: config?.winners ?? [],
+          error: rewardError,
+          prizes: Object.fromEntries(Object.entries(prizes).map(([k, v]) => [k, dollars(v)])),
+        },
+        ranking: ranking.map((item) => ({
+          userId: item.userId,
+          fullName: byUser.get(item.userId)?.fullName ?? 'Socio',
+          rank: item.rank,
+          interestPaid: dollars(item.interestPaidCents),
+          loanCount: item.loanCount,
+          lent: dollars(item.lentCents),
+          lateInstallments: item.lateInstallments,
+          finesPaid: dollars(item.finesPaidCents),
+          warning: item.warning,
+          prize: dollars(prizes[item.userId] ?? 0),
+        })),
+        ventures: close.ventures.map((venture) => ({
+          key: venture.key,
+          kind: venture.kind,
+          id: venture.id,
+          title: titles.get(venture.key) ?? (venture.kind === 'loan' ? 'Préstamo' : 'Actividad'),
+          principal: dollars(venture.principal),
+          pending: dollars(venture.pending),
+          coverable: dollars(venture.coverable),
+          covered: dollars(venture.covered),
+          byBucket: Object.fromEntries((['fee', 'agasajo', 'extra', 'soma'] as const).map((bucket) => [
+            bucket,
+            dollars(venture.shares.filter((share) => share.bucket === bucket).reduce((sum, share) => sum + share.lent, 0)),
+          ])),
+          financiers: new Set(venture.shares.filter((share) => share.userId).map((share) => share.userId)).size,
+        })),
+        // El Fondo SOMA paga la cobertura y también su aporte al fondo de premios (lo que ganó
+        // como financiador ya está dentro de su efectivo).
+        fund: {
+          before: dollars(fundBefore),
+          covered: dollars(close.totalCovered),
+          after: dollars(fundBefore - close.totalCovered - close.somaContribution),
+        },
+        openWithdrawals: Number((open.rows[0] as { n: number } | undefined)?.n ?? 0),
+        frozenVentures: close.ventures.map(({ key, pending, covered, returned, shares }) => ({
+          key, pending, covered, returned,
+          shares: shares.map(({ userId, bucket, lent, covered: c }) => ({ userId, bucket, lent, covered: c })),
+        })),
+        lateRecovery: 0,
+      },
+    };
+  }
+
+  /** Lo cobrado después de aprobar de lo que había quedado afuera (§2.7), por socio, en dólares. */
+  private async recoveryByMember(groupId: string, capital: CloseoutCapitalSummary | undefined | null) {
+    if (!capital?.frozenVentures?.length || !this.capitalBooks) return {} as Record<string, number>;
+    const books = await this.capitalBooks.loadBooks(this.db, groupId);
+    const live = Object.fromEntries(
+      books.ventures.map((venture) => [
+        `${venture.kind}:${venture.id}`,
+        venture.capitalReturnedCents + venture.interestReturnedCents,
+      ]),
+    );
+    return Object.fromEntries(
+      Object.entries(lateRecovery(capital.frozenVentures, live)).map(([userId, c]) => [userId, dollars(c)]),
+    );
+  }
+
+  /** Socios de un cierre aprobado con lo recuperado después de aprobar ya sumado. */
+  private async frozenMembers(groupId: string, snapshot: NonNullable<SettingRow['snapshot']>) {
+    const recovery = await this.recoveryByMember(groupId, snapshot.capital);
+    return snapshot.members.map((member) =>
+      snapshot.capital ? { ...member, recoveryAmount: recovery[member.userId] ?? 0 } : member,
+    );
+  }
+
   async getPreview(groupId: string, year: number) {
     await this.assertGroupCycle(groupId, year);
     const [setting, selections, payouts, attempts] = await Promise.all([
@@ -234,10 +541,21 @@ export class AnnualCloseoutService {
     const selectedIds = new Set<string>(
       (selections.rows as { user_id: string }[]).map((item) => item.user_id),
     );
-    const base: CloseoutMember[] =
-      row?.status === 'frozen'
-        ? row.snapshot?.members || []
-        : await this.draftMembers(groupId, year, mode, selectedIds);
+    let base: CloseoutMember[];
+    let capital: CloseoutCapitalSummary | null = null;
+    if (row?.status === 'frozen') {
+      base = row.snapshot ? await this.frozenMembers(groupId, row.snapshot) : [];
+      if (row.snapshot?.capital) {
+        capital = {
+          ...row.snapshot.capital,
+          lateRecovery: money(base.reduce((sum, member) => sum + (member.recoveryAmount || 0), 0)),
+        };
+      }
+    } else if (usesCapitalBooks(year)) {
+      ({ members: base, capital } = await this.capitalDraft(groupId, year, mode, selectedIds, row));
+    } else {
+      base = await this.draftMembers(groupId, year, mode, selectedIds);
+    }
     const payoutRows = payouts.rows as PayoutRow[];
     const attemptRows = attempts.rows as {
       id: string;
@@ -302,6 +620,7 @@ export class AnnualCloseoutService {
         ),
       },
       members: membersWithDebt,
+      capital,
       payouts: payoutRows.map((item) => ({
         id: item.id,
         userId: item.user_id,
@@ -315,6 +634,9 @@ export class AnnualCloseoutService {
         feeAmount: Number(item.fee_amount),
         interestAmount: Number(item.interest_amount),
         agasajoAmount: Number(item.agasajo_amount),
+        extraAmount: Number(item.extra_amount || 0),
+        rewardAmount: Number(item.reward_amount || 0),
+        recoveryAmount: Number(item.recovery_amount || 0),
         paidAt: item.paid_at,
         method: item.method,
         reference: item.reference,
@@ -402,6 +724,94 @@ export class AnnualCloseoutService {
     }
   }
 
+  /** Guarda en el borrador una decisión del cierre 2027+ (premios o cobertura de pérdidas). */
+  private async saveCapitalDraft(
+    groupId: string,
+    year: number,
+    column: 'rewards' | 'loss_coverage',
+    value: unknown,
+    actor: string,
+  ) {
+    await this.assertGroupCycle(groupId, year);
+    if (!usesCapitalBooks(year))
+      throw new BadRequestException('Solo los grupos 2027+ tienen premios y bolsas de capital');
+    const client = await this.db.getClient();
+    try {
+      await client.query('BEGIN');
+      await this.lock(client, groupId, year);
+      const existing = await client.query<{ status: string }>(
+        'SELECT status FROM annual_closeouts WHERE group_id = $1 AND year = $2',
+        [groupId, year],
+      );
+      if (existing.rows[0]?.status === 'frozen')
+        throw new ConflictException('El cierre aprobado ya no admite cambios');
+      await client.query(
+        `INSERT INTO annual_closeouts (group_id, year, ${column}, updated_by) VALUES ($1, $2, $3::jsonb, $4)
+         ON CONFLICT (group_id, year) DO UPDATE SET ${column} = EXCLUDED.${column},
+           updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [groupId, year, JSON.stringify(value), actor],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    return this.getPreview(groupId, year);
+  }
+
+  /** Premiados y modo de reparto del fondo de premios (docs/ahorro-extra.md §2.9). */
+  async setRewards(
+    groupId: string,
+    year: number,
+    body: { mode: RewardSplitMode; winners: Array<{ userId: string; percent?: number; amount?: number }> },
+    actor: string,
+  ) {
+    if (!REWARD_MODES.includes(body.mode)) throw new BadRequestException('Modo de reparto inválido');
+    const winners = (body.winners ?? []).map((winner) => ({
+      userId: winner.userId,
+      ...(body.mode === 'manual_percent' ? { percent: Number(winner.percent) } : {}),
+      ...(body.mode === 'manual_amount' ? { amount: money(Number(winner.amount)) } : {}),
+    }));
+    const ids = winners.map((winner) => winner.userId);
+    if (new Set(ids).size !== ids.length)
+      throw new BadRequestException('Una persona no puede repetirse en los premios');
+    if (winners.some((w) => [w.percent, w.amount].some((v) => v !== undefined && (!Number.isFinite(v) || v < 0))))
+      throw new BadRequestException('Los porcentajes y montos deben ser números positivos');
+    if (ids.length) {
+      const valid = await this.db.query(
+        'SELECT user_id FROM group_members WHERE group_id = $1 AND user_id = ANY($2::uuid[])',
+        [groupId, ids],
+      );
+      if (valid.rows.length !== ids.length)
+        throw new BadRequestException('La selección contiene socios ajenos al grupo');
+    }
+    return this.saveCapitalDraft(groupId, year, 'rewards', { mode: body.mode, winners }, actor);
+  }
+
+  /**
+   * Cuánto de cada préstamo o actividad que no volvió cubre el Fondo SOMA (§2.7). Se guarda en
+   * centavos por clave; el cálculo la recorta a lo que los socios tienen afuera.
+   */
+  async setLossCoverage(
+    groupId: string,
+    year: number,
+    body: { coverage: Array<{ key: string; amount: number }> },
+    actor: string,
+  ) {
+    const coverage: Record<string, number> = {};
+    for (const item of body.coverage ?? []) {
+      if (!/^(loan|activity):[0-9a-f-]{36}$/i.test(item.key ?? ''))
+        throw new BadRequestException('Préstamo o actividad inválido');
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount < 0)
+        throw new BadRequestException('El monto a cubrir debe ser un número positivo');
+      if (cents(amount) > 0) coverage[item.key] = cents(amount);
+    }
+    return this.saveCapitalDraft(groupId, year, 'loss_coverage', coverage, actor);
+  }
+
   async freeze(groupId: string, year: number, actor: string) {
     await this.assertGroupCycle(groupId, year);
     const groupDate = new Intl.DateTimeFormat('en-US', {
@@ -434,6 +844,14 @@ export class AnnualCloseoutService {
       const preview = await this.getPreview(groupId, year);
       if (!preview.members.length)
         throw new ConflictException('El grupo no tiene socios para cerrar');
+      if (preview.capital) {
+        if (preview.capital.openWithdrawals > 0)
+          throw new ConflictException(
+            'Hay retiros de ahorro extra sin cerrar: entrégalos o ciérralos antes de aprobar',
+          );
+        if (preview.capital.rewards.error)
+          throw new ConflictException(`Premios: ${preview.capital.rewards.error}`);
+      }
       const loans = await this.db.query(
         `SELECT user_id, COUNT(*)::int AS loan_count,
                 COALESCE(SUM(original_amount), 0) AS capital
@@ -496,8 +914,9 @@ export class AnnualCloseoutService {
           year,
           preview.mode,
           JSON.stringify({
-            version: 3,
+            version: preview.capital ? 4 : 3,
             groupName: group.rows[0]?.name || 'Grupo de ahorro',
+            ...(preview.capital ? { capital: preview.capital } : {}),
             members: preview.members.map(
               ({
                 userId,
@@ -513,6 +932,9 @@ export class AnnualCloseoutService {
                 agasajoRefund,
                 agasajoEligible,
                 outstandingDebt,
+                extraRefund,
+                rewardAmount,
+                capital,
               }) => ({
                 userId,
                 fullName,
@@ -533,6 +955,7 @@ export class AnnualCloseoutService {
                 agasajoRefund,
                 agasajoEligible,
                 outstandingDebt,
+                ...(capital ? { extraRefund, rewardAmount, capital } : {}),
               }),
             ),
           }),
@@ -608,10 +1031,10 @@ export class AnnualCloseoutService {
         throw new BadRequestException(
           'La entrega no puede ser anterior a la aprobación',
         );
-      const member: CloseoutMember | undefined =
-        closeout.rows[0].snapshot.members.find(
-          (item: CloseoutMember) => item.userId === body.userId,
-        );
+      const snapshotMembers = await this.frozenMembers(groupId, closeout.rows[0].snapshot);
+      const member: CloseoutMember | undefined = snapshotMembers.find(
+        (item: CloseoutMember) => item.userId === body.userId,
+      );
       if (!member)
         throw new NotFoundException('Socio no incluido en el cierre aprobado');
       let proof:
@@ -639,22 +1062,19 @@ export class AnnualCloseoutService {
         fee: string;
         interest: string;
         agasajo: string;
+        extra: string;
+        reward: string;
+        recovery: string;
       }>(
         `SELECT COALESCE(SUM(amount), 0) AS amount, COALESCE(SUM(fee_amount), 0) AS fee,
-                COALESCE(SUM(interest_amount), 0) AS interest, COALESCE(SUM(agasajo_amount), 0) AS agasajo
+                COALESCE(SUM(interest_amount), 0) AS interest, COALESCE(SUM(agasajo_amount), 0) AS agasajo,
+                COALESCE(SUM(extra_amount), 0) AS extra, COALESCE(SUM(reward_amount), 0) AS reward,
+                COALESCE(SUM(recovery_amount), 0) AS recovery
          FROM annual_closeout_payouts WHERE group_id = $1 AND year = $2 AND user_id = $3 AND reversed_at IS NULL`,
         [groupId, year, body.userId],
       );
       const paid = previous.rows[0];
-      if (
-        cents(body.amount) >
-        cents(
-          member.feeRefund +
-            member.interestRefund +
-            member.agasajoRefund -
-            Number(paid.amount),
-        )
-      ) {
+      if (cents(body.amount) > closeoutEntitlementCents(member) - cents(Number(paid.amount))) {
         throw new ConflictException(
           'La entrega supera el saldo pendiente del socio',
         );
@@ -676,13 +1096,17 @@ export class AnnualCloseoutService {
           fee: Number(paid.fee),
           interest: Number(paid.interest),
           agasajo: Number(paid.agasajo),
+          extra: Number(paid.extra || 0),
+          reward: Number(paid.reward || 0),
+          recovery: Number(paid.recovery || 0),
         },
         body.amount,
       );
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO annual_closeout_payouts
-         (group_id, year, user_id, amount, fee_amount, interest_amount, agasajo_amount, paid_at, method, reference, idempotency_key, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+         (group_id, year, user_id, amount, fee_amount, interest_amount, agasajo_amount, extra_amount, reward_amount, recovery_amount,
+          paid_at, method, reference, idempotency_key, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [
           groupId,
           year,
@@ -691,6 +1115,9 @@ export class AnnualCloseoutService {
           split.fee,
           split.interest,
           split.agasajo,
+          split.extra,
+          split.reward,
+          split.recovery,
           paidAt,
           body.method,
           body.reference.trim(),
@@ -728,11 +1155,14 @@ export class AnnualCloseoutService {
             'Grupo de ahorro',
           year,
           member,
-          groupMembers: closeout.rows[0].snapshot.members,
+          groupMembers: snapshotMembers,
           amount: money(body.amount),
           feeAmount: split.fee,
           interestAmount: split.interest,
           agasajoAmount: split.agasajo,
+          extraAmount: split.extra,
+          rewardAmount: split.reward,
+          recoveryAmount: split.recovery,
           paidTotal,
           paidAt,
           reference: body.reference.trim(),
@@ -815,6 +1245,9 @@ export class AnnualCloseoutService {
         fee: previous.reduce((sum, item) => sum + item.feeAmount, 0),
         interest: previous.reduce((sum, item) => sum + item.interestAmount, 0),
         agasajo: previous.reduce((sum, item) => sum + item.agasajoAmount, 0),
+        extra: previous.reduce((sum, item) => sum + item.extraAmount, 0),
+        reward: previous.reduce((sum, item) => sum + item.rewardAmount, 0),
+        recovery: previous.reduce((sum, item) => sum + item.recoveryAmount, 0),
       },
       body.amount,
     );
@@ -869,6 +1302,9 @@ export class AnnualCloseoutService {
         feeAmount: split.fee,
         interestAmount: split.interest,
         agasajoAmount: split.agasajo,
+        extraAmount: split.extra,
+        rewardAmount: split.reward,
+        recoveryAmount: split.recovery,
         paidTotal: money(member.paid + body.amount),
         paidAt,
         reference: body.reference.trim(),

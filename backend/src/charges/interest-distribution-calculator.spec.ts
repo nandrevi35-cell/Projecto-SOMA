@@ -286,4 +286,29 @@ describe('configured annual policy', () => {
     expect(result.distribution[0].payout).toBe(100.01);
     expect(result.suspensionWithheld).toBe(0);
   });
+  it('2027+: usa el interés que ganaron las bolsas y aplica las mismas normas', () => {
+    // Ana ganó $0.90 + $0.22 con sus bolsas pero no pidió préstamos; Beto ganó $2.03 y pagó $3.
+    const result = calculateInterestDistribution(
+      [participant('ana', 10, 5, 0), participant('beto', 10, 0, 3)],
+      999,
+      false,
+      undefined,
+      { ana: { fee: 90, agasajo: 22 }, beto: { fee: 203, agasajo: 0 } },
+    );
+    const ana = result.distribution.find((m) => m.userId === 'ana')!;
+    const beto = result.distribution.find((m) => m.userId === 'beto')!;
+    expect(result.totalInterest).toBe(3.15);
+    expect([result.feeFund, result.agasajoFund]).toEqual([2.93, 0.22]);
+    expect([ana.feeInterest, ana.agasajoInterest, ana.attributedInterest]).toEqual([0.9, 0.22, 1.12]);
+    expect(ana.reachesThreshold).toBe(false);
+    expect(ana.payout).toBe(0.16);
+    expect(beto.reachesThreshold).toBe(true);
+    expect(beto.payout).toBe(2.99);
+    expect(result.unallocatedInterest).toBe(0);
+  });
+  it('2027+: sin interés ganado no hay nada que repartir ni que quede sin asignar', () => {
+    const result = calculateInterestDistribution([participant('ana', 10, 0)], 0, false, undefined, {});
+    expect(result.totalInterest).toBe(0);
+    expect(result.unallocatedInterest).toBe(0);
+  });
 });
