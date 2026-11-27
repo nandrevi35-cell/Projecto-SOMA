@@ -94,6 +94,13 @@ export class ChargesController {
         return this.reportsService.getInterestDistribution(groupId, Number(year));
     }
 
+    /** El cierre propio del socio (después de aprobar). El socio sale del JWT, nunca de la URL. */
+    @Roles('user')
+    @Get('closeout/mine/group/:group')
+    getMyCloseout(@Param('group') group: string, @CurrentUser() user: AuthUser) {
+        return this.closeoutService.getMineBySlugOrId(user.sub, group);
+    }
+
     @Roles('admin')
     @Get('group/:groupId/closeout/:year')
     getAnnualCloseout(@Param('groupId') groupId: string, @Param('year') year: string) {
