@@ -228,7 +228,7 @@ export class CapitalBooksService {
         if (!usesCapitalBooks(group.cycle_year)) {
             return { enabled: false as const, cycleYear: Number(group.cycle_year), targets };
         }
-        const [books, cash, membersRes, names, excluded, labelsRes] = await Promise.all([
+        const [books, cash, membersRes, names, excluded, labelsRes, closedRes] = await Promise.all([
             this.loadBooks(this.db, groupId),
             loadGroupCash(this.db, groupId),
             this.db.query(
@@ -247,6 +247,10 @@ export class CapitalBooksService {
                    WHERE ea.group_id = $1 AND EXISTS (SELECT 1 FROM capital_fundings f WHERE f.activity_id = ea.id)`,
                 [groupId],
             ),
+            this.db.query(
+                `SELECT 1 FROM annual_closeouts WHERE group_id = $1 AND year = $2 AND status = 'frozen'`,
+                [groupId, Number(group.cycle_year)],
+            ),
         ]);
 
         const totals: Record<CapitalBucket, BucketBalance> = Object.fromEntries(
@@ -259,7 +263,10 @@ export class CapitalBooksService {
                 membersFree += buckets[bucket].free;
             }
         }
-        const cashCents = toCents(cash.cash);
+        // Con el cierre aprobado, las entregas sacan de caja el dinero de las bolsas, que los
+        // libros siguen mostrando como libre: el Fondo SOMA se mide como antes de entregar.
+        const cycleClosed = closedRes.rows.length > 0;
+        const cashCents = toCents(cash.cash) + (cycleClosed ? toCents(cash.closeoutPayouts) : 0);
         const memberRows = rowsOf<{ user_id: string; status: string | null }>(membersRes);
         const statusById = new Map(memberRows.map((row) => [row.user_id, row.status]));
         const userIds = new Set([...memberRows.map((row) => row.user_id), ...Object.keys(books.members)]);
@@ -271,6 +278,7 @@ export class CapitalBooksService {
             cycleYear: Number(group.cycle_year),
             targets,
             cash: fromCents(cashCents),
+            cycleClosed,
             somaFund: {
                 // Todo el efectivo que no es de ninguna bolsa: multas, ganancias de actividades
                 // sin costo, movimientos, y lo que el Fondo puso/recuperó como último recurso.
@@ -311,6 +319,25 @@ export class CapitalBooksService {
                 free: fromCents(n.free),
             })),
         };
+    }
+
+    /** Nombre corto de cada préstamo o actividad con financiamiento ("loan:<id>" → "Préstamo a Ana"). */
+    async ventureTitles(groupId: string): Promise<Map<string, string>> {
+        const [names, labelsRes] = await Promise.all([
+            this.memberNames(groupId),
+            this.db.query(
+                `SELECT 'loan' AS kind, l.id, l.created_at, l.user_id, NULL::text AS name FROM loans l
+                   WHERE l.group_id = $1 AND EXISTS (SELECT 1 FROM capital_fundings f WHERE f.loan_id = l.id)
+                 UNION ALL
+                 SELECT 'activity', ea.id, ea.created_at, NULL, ea.name FROM extra_activities ea
+                   WHERE ea.group_id = $1 AND EXISTS (SELECT 1 FROM capital_fundings f WHERE f.activity_id = ea.id)`,
+                [groupId],
+            ),
+        ]);
+        return new Map(rowsOf<VentureLabelRow>(labelsRes).map((row) => [
+            `${row.kind}:${row.id}`,
+            row.kind === 'activity' ? row.name ?? 'Actividad' : `Préstamo a ${names.get(row.user_id ?? '') ?? 'socio'}`,
+        ]));
     }
 
     /** Financiadores de un préstamo o actividad (admin). */

@@ -1,8 +1,12 @@
 // Piezas visuales compartidas por el cierre del ciclo. Paletas validadas con validate_palette.js
 // (modo claro): conceptos = colores de CONCEPTS en memberFinance; grupos de reparto = azul/naranja.
 import { CONCEPTS } from '@/lib/memberFinance';
+import { BRAND, BUCKET_STYLE } from '@/lib/capitalBooks';
 
-export const PART_COLORS = { fee: CONCEPTS.fee.color, interest: CONCEPTS.interest.color, agasajo: CONCEPTS.agasajo.color };
+export const PART_COLORS = {
+    fee: CONCEPTS.fee.color, interest: CONCEPTS.interest.color, agasajo: CONCEPTS.agasajo.color,
+    extra: BUCKET_STYLE.extra.color, reward: BRAND.gold, recovery: BRAND.forest,
+};
 export const GROUP_COLORS = { cumplen: '#2563eb', 'no-cumplen': '#ea580c' } as const;
 
 export const money = (value: number) =>
@@ -35,10 +39,13 @@ export function Legend({ parts }: { parts: BarPart[] }) {
     );
 }
 
-export function memberParts(m: { feeRefund: number; interestRefund: number; agasajoRefund: number }): BarPart[] {
+export function memberParts(m: { feeRefund: number; interestRefund: number; agasajoRefund: number; extraRefund?: number; rewardAmount?: number; recoveryAmount?: number }): BarPart[] {
     return [
         { key: 'fee', label: 'Cuotas', value: m.feeRefund, color: PART_COLORS.fee },
         { key: 'interest', label: 'Interés', value: m.interestRefund, color: PART_COLORS.interest },
         { key: 'agasajo', label: 'Agasajo', value: m.agasajoRefund, color: PART_COLORS.agasajo },
+        { key: 'extra', label: 'Ahorro extra', value: m.extraRefund ?? 0, color: PART_COLORS.extra },
+        { key: 'reward', label: 'Premio', value: m.rewardAmount ?? 0, color: PART_COLORS.reward },
+        { key: 'recovery', label: 'Cobrado después', value: m.recoveryAmount ?? 0, color: PART_COLORS.recovery },
     ];
 }

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Patch, Delete, Query, ForbiddenException, StreamableFile, Header } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Patch, Put, Delete, Query, ForbiddenException, StreamableFile, Header } from '@nestjs/common';
 import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
 import { ChargesMigrationsService } from './charges-migrations.service';
@@ -9,7 +9,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -104,6 +104,18 @@ export class ChargesController {
     @Patch('group/:groupId/closeout/:year/agasajo')
     setCloseoutAgasajo(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: SetCloseoutAgasajoDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.setAgasajoMode(groupId, Number(year), body.mode, body.userIds, actor.sub);
+    }
+
+    @Roles('admin')
+    @Put('group/:groupId/closeout/:year/rewards')
+    setCloseoutRewards(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: SetCloseoutRewardsDto, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.setRewards(groupId, Number(year), body, actor.sub);
+    }
+
+    @Roles('admin')
+    @Put('group/:groupId/closeout/:year/coverage')
+    setCloseoutCoverage(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: SetCloseoutCoverageDto, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.setLossCoverage(groupId, Number(year), body, actor.sub);
     }
 
     @Roles('admin')

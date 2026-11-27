@@ -1,6 +1,6 @@
 import { toCents } from '../common/money';
 import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
-import { CloseoutMember } from './annual-closeout-calculator';
+import { CloseoutMember, closeoutEntitlementCents } from './annual-closeout-calculator';
 
 type PayoutMessage = {
   groupName: string;
@@ -11,6 +11,9 @@ type PayoutMessage = {
   feeAmount: number;
   interestAmount: number;
   agasajoAmount: number;
+  extraAmount?: number;
+  rewardAmount?: number;
+  recoveryAmount?: number;
   paidTotal: number;
   paidAt: Date;
   reference: string;
@@ -30,12 +33,15 @@ export const closeoutFirstNames = (fullName: string): string =>
 
 export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
   const member = input.member;
-  const entitlement =
-    (toCents(member.feeRefund) +
-      toCents(member.interestRefund) +
-      toCents(member.agasajoRefund)) /
-    100;
+  const entitlement = closeoutEntitlementCents(member) / 100;
+  const capital = member.capital;
+  // Lo que se perdió de la cuota o el agasajo en un préstamo o actividad que no volvió y que el
+  // Fondo SOMA no cubrió (docs/ahorro-extra.md §2.7).
+  const lostOf = (bucket: 'fee' | 'agasajo' | 'extra') =>
+    capital ? Math.max(0, (toCents(capital.buckets[bucket].lost) - toCents(capital.buckets[bucket].covered)) / 100) : 0;
   const remaining = Math.max(0, (toCents(entitlement) - toCents(input.paidTotal)) / 100);
+  const lostNote = (bucket: 'fee' | 'agasajo' | 'extra') =>
+    hasAmount(lostOf(bucket)) ? ` (menos ${format(lostOf(bucket))} de un préstamo o actividad que no se pagó)` : '';
   const lines: string[] = [
     title(`Cierre anual ${input.year}`),
     `Grupo: ${safeInline(input.groupName)}`,
@@ -44,20 +50,37 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
     ...(input.isDraft ? ['Vista previa: los montos pueden cambiar hasta que el cierre se apruebe.'] : []),
     '',
     `*Te corresponden ${format(entitlement)} en total:*`,
-    `• Tus cuotas mensuales ahorradas: ${format(member.feeRefund)}`,
+    `• Tus cuotas mensuales ahorradas: ${format(member.feeRefund)}${lostNote('fee')}`,
     ...(hasAmount(member.agasajoRefund)
-      ? [`• Agasajo que se te devuelve: ${format(member.agasajoRefund)}`]
+      ? [`• Agasajo que se te devuelve: ${format(member.agasajoRefund)}${lostNote('agasajo')}`]
+      : []),
+    ...(hasAmount(member.extraRefund)
+      ? [`• Tu ahorro extra con lo que ganó: ${format(member.extraRefund!)}${lostNote('extra')}`]
       : []),
     ...(hasAmount(member.interestRefund)
       ? [`• Tu parte de los intereses del grupo: ${format(member.interestRefund)}`]
       : []),
+    ...(hasAmount(member.rewardAmount)
+      ? [`• 🏆 Premio por buen desempeño: ${format(member.rewardAmount!)}`]
+      : []),
+    ...(hasAmount(member.recoveryAmount)
+      ? [`• Cobrado después del cierre de un préstamo que había quedado pendiente: ${format(member.recoveryAmount!)}`]
+      : []),
   ];
+  if (capital && hasAmount(capital.rewardContribution)) {
+    lines.push(
+      `De lo que ganó tu dinero, aportaste ${format(capital.rewardContribution)} al fondo de premios del grupo (todos aportan el mismo porcentaje).`,
+    );
+  }
 
   if (!input.isDraft) {
     const components = [
       ...(hasAmount(input.feeAmount) ? [`cuotas ${format(input.feeAmount)}`] : []),
       ...(hasAmount(input.interestAmount) ? [`intereses ${format(input.interestAmount)}`] : []),
       ...(hasAmount(input.agasajoAmount) ? [`agasajo ${format(input.agasajoAmount)}`] : []),
+      ...(hasAmount(input.extraAmount) ? [`ahorro extra ${format(input.extraAmount!)}`] : []),
+      ...(hasAmount(input.rewardAmount) ? [`premio ${format(input.rewardAmount!)}`] : []),
+      ...(hasAmount(input.recoveryAmount) ? [`cobrado después ${format(input.recoveryAmount!)}`] : []),
     ];
     lines.push(
       '',
@@ -141,8 +164,15 @@ function interestExplanation(member: CloseoutMember): string[] {
   const lines = [
     '',
     `*¿De dónde salen tus ${format(member.interestRefund)} de interés?*`,
-    'Los intereses que se pagan por los préstamos se reparten entre los socios.',
-    `• Por lo que ahorraste te tocaban ${format(detail.attributedInterest)}.`,
+    ...(member.capital
+      ? [
+          'Tus cuotas y tu agasajo se prestaron a socios y se invirtieron en actividades del grupo.',
+          `• Lo que ganaron, ya sin tu aporte al fondo de premios: ${format(detail.attributedInterest)}.`,
+        ]
+      : [
+          'Los intereses que se pagan por los préstamos se reparten entre los socios.',
+          `• Por lo que ahorraste te tocaban ${format(detail.attributedInterest)}.`,
+        ]),
   ];
 
   if (detail.calculationMode === 'standard') {
@@ -166,10 +196,11 @@ function interestExplanation(member: CloseoutMember): string[] {
       );
     }
   } else if (detail.calculationMode === 'proportional-fallback') {
+    const byWhat = member.capital ? 'según lo que ganó el dinero de cada uno' : 'según lo que ahorró cada uno';
     lines.push(
       detail.group.qualifierCount === 0
-        ? `• Este año ningún socio llegó al mínimo del ${policy.thresholdPercent} %, así que el interés se repartió según lo que ahorró cada uno.`
-        : '• Este año el fondo no alcanzaba para las bonificaciones, así que el interés se repartió según lo que ahorró cada uno.',
+        ? `• Este año ningún socio llegó al mínimo del ${policy.thresholdPercent} %, así que el interés se repartió ${byWhat}.`
+        : `• Este año el fondo no alcanzaba para las bonificaciones, así que el interés se repartió ${byWhat}.`,
     );
   }
 

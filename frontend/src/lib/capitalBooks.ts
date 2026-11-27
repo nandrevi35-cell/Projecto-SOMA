@@ -21,6 +21,8 @@ export interface GroupBooks {
     cycleYear: number;
     targets: { extraPercent: number; agasajoPercent: number };
     cash: number;
+    /** El cierre del ciclo ya se aprobó: caja y Fondo SOMA se muestran como antes de las entregas. */
+    cycleClosed?: boolean;
     somaFund: { free: number; lent: number; earned: number };
     totals: Record<CapitalBucket, BucketMoney>;
     members: Array<{ userId: string; name: string; status: string | null; openWithdrawal: boolean; buckets: Record<CapitalBucket, BucketMoney> }>;

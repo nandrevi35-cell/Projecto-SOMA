@@ -36,14 +36,30 @@ function allocate(total: number, weights: number[], keys: string[]): number[] {
   return result;
 }
 
+/**
+ * Interés ya atribuido por socio, en centavos (grupos 2027+, docs/ahorro-extra.md §2.6): lo que
+ * ganaron sus bolsas de cuota y agasajo, ya sin su aporte al fondo de premios. Sustituye el reparto
+ * por aportes históricos; umbral, bono y retención se aplican igual.
+ */
+export type InterestAttribution = Record<string, { fee: number; agasajo: number }>;
+
 export function calculateInterestDistribution(
   participants: InterestParticipant[],
   fund: number,
   includePending: boolean,
   configuredPolicy?: AnnualPolicy,
+  attribution?: InterestAttribution,
 ) {
   const policy = annualPolicy(configuredPolicy);
-  const totalInterestCents = Math.max(0, cents(fund));
+  const attributed = (userId: string, key: 'fee' | 'agasajo') =>
+    Math.max(0, Math.round(attribution?.[userId]?.[key] ?? 0));
+  const totalInterestCents = attribution
+    ? participants.reduce(
+        (sum, member) =>
+          sum + attributed(member.userId, 'fee') + attributed(member.userId, 'agasajo'),
+        0,
+      )
+    : Math.max(0, cents(fund));
   const feeWeights = participants.map((member) =>
     Math.max(0, cents(member.feeContributions)),
   );
@@ -52,21 +68,27 @@ export function calculateInterestDistribution(
   );
   const totalFee = feeWeights.reduce((sum, amount) => sum + amount, 0);
   const totalAgasajo = agasajoWeights.reduce((sum, amount) => sum + amount, 0);
-  const [feeFund, agasajoFund] = allocate(
-    totalInterestCents,
-    [totalFee, totalAgasajo],
-    ['fee', 'agasajo'],
-  );
-  const feeShares = allocate(
-    feeFund,
-    feeWeights,
-    participants.map((member) => member.userId),
-  );
-  const agasajoShares = allocate(
-    agasajoFund,
-    agasajoWeights,
-    participants.map((member) => member.userId),
-  );
+  const feeShares = attribution
+    ? participants.map((member) => attributed(member.userId, 'fee'))
+    : [];
+  const agasajoShares = attribution
+    ? participants.map((member) => attributed(member.userId, 'agasajo'))
+    : [];
+  let feeFund = feeShares.reduce((sum, amount) => sum + amount, 0);
+  let agasajoFund = agasajoShares.reduce((sum, amount) => sum + amount, 0);
+  if (!attribution) {
+    [feeFund, agasajoFund] = allocate(
+      totalInterestCents,
+      [totalFee, totalAgasajo],
+      ['fee', 'agasajo'],
+    );
+    feeShares.push(
+      ...allocate(feeFund, feeWeights, participants.map((member) => member.userId)),
+    );
+    agasajoShares.push(
+      ...allocate(agasajoFund, agasajoWeights, participants.map((member) => member.userId)),
+    );
+  }
   const baseShare = participants.length
     ? totalInterestCents / participants.length
     : 0;
@@ -132,7 +154,7 @@ export function calculateInterestDistribution(
   let calculationMode:
     'standard' | 'proportional-fallback' | 'no-contributions' = 'standard';
 
-  if (totalFee + totalAgasajo === 0) {
+  if (attribution ? totalInterestCents === 0 : totalFee + totalAgasajo === 0) {
     calculationMode = 'no-contributions';
   } else if (!qualifiers.length || surplus < 0) {
     // Do not take away a qualifying member's contribution-based share to fund

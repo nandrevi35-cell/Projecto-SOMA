@@ -182,6 +182,50 @@ export class SetCloseoutAgasajoDto {
     userIds: string[];
 }
 
+export class CloseoutRewardWinnerDto {
+    @IsUUID()
+    userId: string;
+
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0)
+    percent?: number;
+
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0)
+    amount?: number;
+}
+
+/** Premios del cierre 2027+ (docs/ahorro-extra.md §2.9). */
+export class SetCloseoutRewardsDto {
+    @IsIn(['proportional', 'equal', 'manual_percent', 'manual_amount'])
+    mode: 'proportional' | 'equal' | 'manual_percent' | 'manual_amount';
+
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => CloseoutRewardWinnerDto)
+    winners: CloseoutRewardWinnerDto[];
+}
+
+export class CloseoutCoverageItemDto {
+    @IsString()
+    @MaxLength(60)
+    key: string;
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0)
+    amount: number;
+}
+
+/** Cuánto cubre el Fondo SOMA de cada préstamo o actividad que no volvió (§2.7). */
+export class SetCloseoutCoverageDto {
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => CloseoutCoverageItemDto)
+    coverage: CloseoutCoverageItemDto[];
+}
+
 export class RecordCloseoutPayoutDto {
     @IsUUID('4')
     userId: string;
