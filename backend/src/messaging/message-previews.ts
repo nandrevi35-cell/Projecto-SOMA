@@ -81,6 +81,33 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       },
     },
   };
+  // Ejemplo del boceto del cierre 2027 (Diego): cumple el 65 %, premiado, y el Fondo SOMA cubrió
+  // su parte de un préstamo que no volvió.
+  const capitalMember: CloseoutMember = {
+    ...closeoutMember,
+    fullName: 'Ramos - Diego',
+    feeRefund: 240,
+    agasajoRefund: 60,
+    interestRefund: 51.4,
+    extraRefund: 109,
+    rewardAmount: 66.67,
+    interestGenerated: 300,
+    interestBreakdown: closeoutMember.interestBreakdown && {
+      ...closeoutMember.interestBreakdown,
+      feeInterest: 32.4, agasajoInterest: 12.6, attributedInterest: 45, personalThreshold: 29.25,
+      ownInterest: 300, thresholdExtra: 6.4,
+    },
+    capital: {
+      buckets: {
+        fee: { contributed: 240, earned: 36, rewardContribution: 3.6, lost: 9.5, covered: 9.5 },
+        agasajo: { contributed: 60, earned: 14, rewardContribution: 1.4, lost: 0, covered: 0 },
+        extra: { contributed: 100, earned: 10, rewardContribution: 1, lost: 0, covered: 0 },
+      },
+      rewardContribution: 6,
+      interestPaid: 300,
+      rewardReason: 'Repartido según el interés que pagó cada premiado',
+    },
+  };
   return [
     { id: 'verification', category: 'Acceso', label: 'Número verificado', message: buildAccessMessage('success', { firstName }) },
     { id: 'already_verified', category: 'Acceso', label: 'Ya verificado', message: buildAccessMessage('verified', { firstName }) },
@@ -268,6 +295,16 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         groupName, year: 2026, member: closeoutMember, groupMembers: [closeoutMember],
         amount: 296.42, feeAmount: 240, interestAmount: 36.42, agasajoAmount: 20, paidTotal: 296.42,
         paidAt: new Date('2026-12-20T17:00:00Z'), reference: 'TRX-0001',
+      }),
+    },
+    {
+      id: 'annual_closeout_2027',
+      category: 'Cierre',
+      label: 'Cierre anual con ahorro extra y premio (2027+)',
+      message: buildAnnualCloseoutMessage({
+        groupName, year: 2027, member: capitalMember, groupMembers: [capitalMember],
+        amount: 527.07, feeAmount: 240, interestAmount: 51.4, agasajoAmount: 60, extraAmount: 109, rewardAmount: 66.67,
+        paidTotal: 527.07, paidAt: new Date('2027-12-20T17:00:00Z'), reference: 'TRX-0002',
       }),
     },
     {

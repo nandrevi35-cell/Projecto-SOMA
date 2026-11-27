@@ -31,7 +31,7 @@ export function RecordPayoutModal({
   amount: string;
   debtReviewed: boolean;
   error: string;
-  messageBreakdown: { fee: number; interest: number; agasajo: number; remainingAfter: number; } | null;
+  messageBreakdown: { fee: number; interest: number; agasajo: number; extra?: number; reward?: number; recovery?: number; remainingAfter: number; } | null;
   messagePreview: string;
   method: "cash" | "transfer" | "other";
   payoutMember: CloseoutMember;
@@ -152,7 +152,7 @@ export function RecordPayoutModal({
             <p className="mt-1">Se adjuntará este comprobante. El historial mostrará si el aviso se envió o falló.</p>
             <button type="button" disabled={saving || !reference.trim() || !Number(amount)} onClick={() => void previewMessage()} className="mt-2 font-bold text-emerald-700 underline disabled:opacity-40">Vista previa del mensaje</button>
             {messagePreview && <WhatsAppMessagePreview message={messagePreview} className="mt-3 max-h-48 overflow-auto rounded-lg bg-white p-3 text-xs leading-relaxed text-slate-800" />}
-            {messageBreakdown && <p className="mt-2 font-semibold">Esta entrega: cuotas {money(messageBreakdown.fee)} · interés {money(messageBreakdown.interest)} · agasajo {money(messageBreakdown.agasajo)}. Restará {money(messageBreakdown.remainingAfter)}.</p>}
+            {messageBreakdown && <p className="mt-2 font-semibold">Esta entrega: cuotas {money(messageBreakdown.fee)} · interés {money(messageBreakdown.interest)} · agasajo {money(messageBreakdown.agasajo)}{(messageBreakdown.extra ?? 0) > 0.004 ? ` · ahorro extra ${money(messageBreakdown.extra!)}` : ''}{(messageBreakdown.reward ?? 0) > 0.004 ? ` · premio ${money(messageBreakdown.reward!)}` : ''}{(messageBreakdown.recovery ?? 0) > 0.004 ? ` · cobrado después ${money(messageBreakdown.recovery!)}` : ''}. Restará {money(messageBreakdown.remainingAfter)}.</p>}
           </div>
         )}
         {error && (

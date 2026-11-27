@@ -26,6 +26,11 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
 
     return (
         <div className="grid items-start gap-5 lg:grid-cols-2 lg:gap-6">
+            {books.cycleClosed && (
+                <p className="rounded-2xl bg-[#F5ECD3] p-3 text-sm font-semibold text-[#5B430C] lg:col-span-2">
+                    El cierre del ciclo ya se aprobó. Estas cifras son las de antes de las entregas; lo que falta entregar a cada socio está en Resumen → Cierre del ciclo.
+                </p>
+            )}
             <section className={`${heroClass} bg-[#1E4D2B] p-5 sm:p-6`}>
                 <DotTexture />
                 <p className="relative text-xs font-bold uppercase tracking-[0.08em] text-[#C9A24A]">La caja, por dueño</p>

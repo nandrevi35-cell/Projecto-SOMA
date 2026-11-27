@@ -26,9 +26,12 @@ export interface CycleMember {
     feeRefund: number; interestRefund: number; agasajoRefund: number; agasajoEligible: number;
     entitlement: number; paid: number; remaining: number; overpaid: number; outstandingDebt: number;
     paymentStatus: 'none' | 'pending' | 'partial' | 'paid';
+    extraRefund?: number; rewardAmount?: number; recoveryAmount?: number;
+    capital?: import('./closeoutCapital').MemberCapitalDetail;
 }
 export interface CycleCloseout {
     status: 'draft' | 'frozen';
+    capital?: { pool: number; rewards: { error: string | null }; openWithdrawals: number } | null;
     cashAvailable: number;
     totals: { entitlement: number; paid: number; remaining: number };
     members: CycleMember[];
@@ -195,8 +198,8 @@ export function filterLedgers(members: MemberLedger[], filter: LedgerFilter, sea
 
 // ── En qué etapa está el cierre y qué toca ahora ─────────────────────────────────────────
 
-export type CycleView = 'interest' | 'members' | 'approval' | 'deliveries';
-export type NextAction = 'save-agasajo' | 'members' | 'approve' | 'deliver' | 'deliveries' | null;
+export type CycleView = 'interest' | 'capital' | 'rewards' | 'members' | 'approval' | 'deliveries';
+export type NextAction = 'save-agasajo' | 'members' | 'rewards' | 'approve' | 'deliver' | 'deliveries' | null;
 export interface NextStep {
     stage: 'review' | 'approve' | 'deliver' | 'done';
     title: string;
@@ -214,6 +217,17 @@ export function cycleNextStep(closeout: CycleCloseout, opts: { year: number; con
             stage: 'review', tone: 'warning', action: 'save-agasajo', actionLabel: 'Guardar criterio',
             title: 'Tienes cambios de agasajo sin guardar',
             detail: 'Guárdalos para que los saldos de cada socio los reflejen.',
+        };
+        // 2027+: sin elegir premiados (habiendo fondo) o con retiros abiertos no se puede aprobar.
+        if (closeout.capital?.rewards.error && closeout.capital.pool > EPS) return {
+            stage: 'review', tone: 'warning', action: 'rewards', actionLabel: 'Ir a premios',
+            title: 'Falta decidir los premios',
+            detail: `${closeout.capital.rewards.error}: el fondo de premios es de ${money(closeout.capital.pool)}.`,
+        };
+        if (closeout.capital && closeout.capital.openWithdrawals > 0 && opts.freezeAllowed) return {
+            stage: 'review', tone: 'warning', action: null,
+            title: 'Hay retiros de ahorro extra sin cerrar',
+            detail: 'Entrégalos o ciérralos en la pestaña Capital antes de aprobar el cierre.',
         };
         if (!opts.freezeAllowed) return {
             stage: 'review', tone: 'info', action: 'members', actionLabel: 'Revisar saldos',

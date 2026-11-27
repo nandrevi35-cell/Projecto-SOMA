@@ -33,6 +33,17 @@ describe('annual closeout amounts', () => {
       fee: 5,
       interest: 35.65,
       agasajo: 0,
+      extra: 0,
+      reward: 0,
+      recovery: 0,
+    });
+  });
+
+  it('2027+: after fee, interest and agasajo come extra savings, the prize and late recovery', () => {
+    const capital = { ...member, agasajoRefund: 0, extraRefund: 100, rewardAmount: 66.67, recoveryAmount: 1.13 };
+    expect(closeoutBalance(capital, 0).entitlement).toBe(180 + 35.65 + 100 + 66.67 + 1.13);
+    expect(splitCloseoutPayment(capital, { fee: 180, interest: 35.65, agasajo: 0, extra: 50 }, 117.8)).toEqual({
+      fee: 0, interest: 0, agasajo: 0, extra: 50, reward: 66.67, recovery: 1.13,
     });
   });
 

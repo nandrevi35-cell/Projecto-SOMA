@@ -51,7 +51,7 @@ export function CycleJourney({ steps, view, onView, next, onAction, busy }: {
 
             {/* Celular: los pasos van primero y quedan fijos arriba al desplazarse. */}
             <nav ref={navRef} aria-label="Pasos del cierre" className="sticky -top-5 z-10 -mx-3 -mt-5 order-first bg-slate-50/95 px-3 py-2 backdrop-blur sm:static sm:order-none sm:mx-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-                <ol className="grid grid-cols-4 gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none">
+                <ol className={`grid ${steps.length > 4 ? "grid-cols-5" : "grid-cols-4"} gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none`}>
                     {steps.map((step, index) => {
                         const active = step.view === view;
                         return (

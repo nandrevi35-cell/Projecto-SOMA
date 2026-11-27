@@ -1,5 +1,6 @@
 
 // Tipos y utilidades del cierre anual compartidos por AnnualCloseoutTab y sus subcomponentes.
+import type { CloseoutCapital, MemberCapitalDetail } from '@/lib/closeoutCapital';
 
 export type AgasajoMode = "none" | "all" | "selected";
 export type CloseoutMember = {
@@ -20,6 +21,11 @@ export type CloseoutMember = {
   outstandingDebt: number;
   phone: string | null;
   paymentStatus: "none" | "pending" | "partial" | "paid";
+  // Grupos 2027+ (bolsas de capital).
+  extraRefund?: number;
+  rewardAmount?: number;
+  recoveryAmount?: number;
+  capital?: MemberCapitalDetail;
 };
 export type Payout = {
   id: string;
@@ -29,6 +35,9 @@ export type Payout = {
   feeAmount: number;
   interestAmount: number;
   agasajoAmount: number;
+  extraAmount?: number;
+  rewardAmount?: number;
+  recoveryAmount?: number;
   paidAt: string;
   method: "cash" | "transfer" | "other";
   reference: string;
@@ -55,6 +64,8 @@ export type Closeout = {
   totals: { entitlement: number; paid: number; remaining: number };
   members: CloseoutMember[];
   payouts: Payout[];
+  /** Solo grupos 2027+: bolsas, premios y lo que no volvió. */
+  capital?: CloseoutCapital | null;
 };
 
 export const money = (value: number) =>
