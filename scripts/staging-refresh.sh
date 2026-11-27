@@ -87,6 +87,11 @@ ALTER TABLE charges ENABLE TRIGGER USER;
 ALTER TABLE loans ENABLE TRIGGER USER;
 ALTER TABLE group_configuration_history ENABLE TRIGGER USER;
 
+-- El teléfono de un comprobante es parte de una clave única (teléfono + imagen): cada uno recibe
+-- su propio valor anónimo; con uno solo para todos, un mismo comprobante reenviado choca.
+-- (La columna es VARCHAR(20): un número correlativo cabe y no se repite.)
+UPDATE whatsapp_receipt_intakes w SET phone = 'anon-' || n.rn
+FROM (SELECT id, row_number() OVER (ORDER BY id) AS rn FROM whatsapp_receipt_intakes) n WHERE n.id = w.id;
 -- Mensajería, comprobantes de WhatsApp y diagnóstico: todo texto/teléfono/nombre/cuenta/OCR
 -- se reemplaza (NULL si la columna lo admite). Genérico a propósito, para no olvidar
 -- columnas que se agreguen después.
@@ -102,6 +107,7 @@ BEGIN
       AND data_type IN ('text', 'character varying')
       AND column_name ~ '(phone|telefono|name|account|message|text|ocr|caption|image|path|note)'
       AND column_name NOT IN ('state', 'status', 'category', 'subtype', 'source_key')
+      AND NOT (table_name = 'whatsapp_receipt_intakes' AND column_name = 'phone')
       AND column_name !~ '_id$'  -- identificadores de WhatsApp (únicos), no datos personales
   LOOP
     EXECUTE format('UPDATE %I SET %I = %s', r.table_name, r.column_name,
@@ -123,6 +129,7 @@ echo "4/4 Verificando..."
 leaks=$(docker exec -i "$TARGET" psql -U "$TARGET_USER" -d "$TARGET_DB" -XqAt <<'SQL'
 SELECT (SELECT count(*) FROM users WHERE telefono IS NOT NULL OR email NOT LIKE '%@staging.local' OR cedula !~ '^9')
      + (SELECT count(*) FROM notification_deliveries WHERE phone <> '[anonimizado]')
+     + (SELECT count(*) FROM whatsapp_receipt_intakes WHERE phone NOT LIKE 'anon-%')
      + (SELECT count(*) FROM notification_deliveries WHERE state NOT IN ('accepted','delivered','read','review'))
      + (SELECT count(*) FROM savings_groups WHERE coalesce(modules_config->'receipts'->>'destinationName', 'Titular de prueba') <> 'Titular de prueba')
      + (SELECT count(*) FROM charges WHERE coalesce(rules_config->'receipts'->>'destinationName', 'Titular de prueba') <> 'Titular de prueba')
