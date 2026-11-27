@@ -147,6 +147,16 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
 }
 
 /**
+ * La misma explicación del interés que lleva el WhatsApp del cierre, en líneas de texto plano
+ * (sin el formato de WhatsApp): la muestra el panel del socio, así ambos dicen exactamente lo mismo.
+ */
+export function closeoutInterestLines(member: CloseoutMember): string[] {
+  return interestExplanation(member)
+    .map((line) => line.replace(/\*/g, '').replace(/^•\s*/, '').trim())
+    .filter(Boolean);
+}
+
+/**
  * Explica, sin jerga, por qué el socio recibe ese interés. Antes hablaba de "regla del
  * 65 %", "redistribución del interés no asignado" y "promedio del fondo" sin decir qué
  * significaba cada cosa.
