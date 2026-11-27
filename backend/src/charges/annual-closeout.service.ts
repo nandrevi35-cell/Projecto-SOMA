@@ -2,6 +2,7 @@ import { roundMoney, toCents } from '../common/money';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,7 +13,7 @@ import type { PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ChargesReportsService } from './charges-reports.service';
-import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from './annual-closeout-message';
+import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage, closeoutInterestLines } from './annual-closeout-message';
 import { describeCloseoutInterest } from './annual-closeout-interest';
 import {
   CloseoutMember,
@@ -498,6 +499,72 @@ export class AnnualCloseoutService {
     return snapshot.members.map((member) =>
       snapshot.capital ? { ...member, recoveryAmount: recovery[member.userId] ?? 0 } : member,
     );
+  }
+
+  /**
+   * El cierre de un socio para su propio panel. Solo existe después de aprobar (antes los montos
+   * cambian con cada cobro y el agasajo aún no se decide) y solo trae SUS datos: ni la lista del
+   * grupo ni los montos de otros socios.
+   */
+  async getMineBySlugOrId(userId: string, slugOrId: string) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+    const groupRes = await this.db.query(
+      `SELECT g.id, g.cycle_year FROM savings_groups g WHERE ${isUuid ? 'g.id = $1::uuid' : 'g.slug = $1'}`,
+      [slugOrId],
+    );
+    const group = groupRes.rows[0] as { id: string; cycle_year: number } | undefined;
+    if (!group) throw new NotFoundException('Grupo no encontrado');
+    const member = await this.db.query(
+      'SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2',
+      [group.id, userId],
+    );
+    if (!member.rows.length) throw new ForbiddenException('No perteneces a este grupo');
+    const year = Number(group.cycle_year);
+    const setting = await this.db.query(
+      'SELECT status, snapshot, frozen_at FROM annual_closeouts WHERE group_id = $1 AND year = $2',
+      [group.id, year],
+    );
+    const row = setting.rows[0] as Pick<SettingRow, 'status' | 'snapshot' | 'frozen_at'> | undefined;
+    if (row?.status !== 'frozen' || !row.snapshot) {
+      return { groupId: group.id, year, status: 'pending' as const };
+    }
+    const own = (await this.frozenMembers(group.id, row.snapshot)).find((item) => item.userId === userId);
+    if (!own) return { groupId: group.id, year, status: 'pending' as const };
+    const payouts = await this.db.query(
+      `SELECT amount, paid_at, method FROM annual_closeout_payouts
+       WHERE group_id = $1 AND year = $2 AND user_id = $3 AND reversed_at IS NULL ORDER BY paid_at, created_at`,
+      [group.id, year, userId],
+    );
+    const delivered = (payouts.rows as { amount: string; paid_at: Date; method: PayoutMethod }[]).map((item) => ({
+      amount: Number(item.amount),
+      paidAt: item.paid_at,
+      method: item.method,
+    }));
+    const balance = closeoutBalance(own, delivered.reduce((sum, item) => sum + item.amount, 0));
+    return {
+      groupId: group.id,
+      year,
+      status: 'frozen' as const,
+      frozenAt: row.frozen_at,
+      thresholdPercent: own.interestBreakdown?.group.policy?.thresholdPercent ?? 65,
+      member: {
+        feeRefund: balance.feeRefund,
+        interestRefund: balance.interestRefund,
+        agasajoRefund: balance.agasajoRefund,
+        agasajoEligible: balance.agasajoEligible ?? 0,
+        extraRefund: balance.extraRefund ?? 0,
+        rewardAmount: balance.rewardAmount ?? 0,
+        recoveryAmount: balance.recoveryAmount ?? 0,
+        suspensionWithheld: balance.suspensionWithheld ?? 0,
+        capital: balance.capital ?? null,
+        entitlement: balance.entitlement,
+        paid: balance.paid,
+        remaining: balance.remaining,
+        paymentStatus: balance.paymentStatus,
+      },
+      interestLines: closeoutInterestLines(own),
+      payouts: delivered,
+    };
   }
 
   async getPreview(groupId: string, year: number) {

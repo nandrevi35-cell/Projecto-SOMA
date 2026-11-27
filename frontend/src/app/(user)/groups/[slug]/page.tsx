@@ -7,6 +7,8 @@ import { useMemberFinance } from './useMemberFinance';
 import { useLoanRequests } from './useLoanRequests';
 import { useMemberCapital } from './useMemberCapital';
 import MemberCapitalCard from '@/components/user/panel/MemberCapitalCard';
+import MemberCloseoutCard from '@/components/user/panel/MemberCloseoutCard';
+import { useMemberCloseout } from './useMemberCloseout';
 import { DueCard, SavingsCard, LoanBrief } from '@/components/user/panel/HomeCards';
 import HowToPay from '@/components/user/panel/HowToPay';
 import { Card, PanelError, PanelLoading } from '@/components/user/panel/ui';
@@ -23,6 +25,8 @@ export default function MemberHomePage() {
     const loanRequests = useLoanRequests(groupConfig?.loans?.enabled ? slug : undefined);
     // Grupos 2027+: bolsas de capital y ahorro extra (docs/ahorro-extra.md).
     const capital = useMemberCapital(Number(group?.cycle_year) >= 2027 ? slug : undefined);
+    // Cierre del año (solo con el cierre aprobado): lo que le toca en diciembre.
+    const closeout = useMemberCloseout(slug);
     const [howToPay, setHowToPay] = useState(false);
 
     if (loading) return <PanelLoading label="Cargando tu resumen…" />;
@@ -39,6 +43,8 @@ export default function MemberHomePage() {
                 <p className="text-sm text-slate-500 first-letter:uppercase">{WEEKDAY.format(currentTime)}</p>
                 <h1 className="truncate text-xl font-black tracking-tight text-slate-900 md:text-3xl">{group?.name}</h1>
             </header>
+
+            {closeout && <MemberCloseoutCard data={closeout} />}
 
             <DueCard due={due} today={today} pagosHref={`${base}/pagos`} onHowToPay={() => setHowToPay(true)} />
 

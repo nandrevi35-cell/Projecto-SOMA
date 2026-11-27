@@ -581,3 +581,49 @@ describe('AnnualCloseoutService approval gate', () => {
     }
   });
 });
+
+describe('AnnualCloseoutService: el cierre en el panel del socio', () => {
+  const GROUP = '11111111-1111-4111-8111-111111111111';
+  const snapshot = {
+    version: 3,
+    members: [
+      { userId: 'ana', fullName: 'Pérez - Ana', status: 'active', feeRefund: 220, interestRefund: 19.65, agasajoRefund: 20, agasajoEligible: 20 },
+      { userId: 'beto', fullName: 'Ramos - Beto', status: 'active', feeRefund: 999, interestRefund: 99, agasajoRefund: 0 },
+    ],
+  };
+  const make = (opts: { member?: boolean; status?: 'draft' | 'frozen' | null }) => {
+    const query = jest.fn((sql: string) => {
+      if (sql.includes('FROM savings_groups')) return Promise.resolve({ rows: [{ id: GROUP, cycle_year: 2026 }] });
+      if (sql.includes('FROM group_members')) return Promise.resolve({ rows: opts.member === false ? [] : [{ '?column?': 1 }] });
+      if (sql.includes('FROM annual_closeouts'))
+        return Promise.resolve({ rows: opts.status ? [{ status: opts.status, snapshot: opts.status === 'frozen' ? snapshot : null, frozen_at: new Date('2026-12-02T15:00:00Z') }] : [] });
+      if (sql.includes('FROM annual_closeout_payouts'))
+        return Promise.resolve({ rows: [{ amount: '100.00', paid_at: new Date('2026-12-10T15:00:00Z'), method: 'cash' }] });
+      return Promise.resolve({ rows: [] });
+    });
+    return { service: new AnnualCloseoutService({ query } as unknown as DatabaseService, {} as unknown as ChargesReportsService), query };
+  };
+
+  it('antes de aprobar no muestra montos (cambian con cada cobro)', async () => {
+    await expect(make({ status: 'draft' }).service.getMineBySlugOrId('ana', 'grupo-2026')).resolves.toEqual({ groupId: GROUP, year: 2026, status: 'pending' });
+    await expect(make({ status: null }).service.getMineBySlugOrId('ana', 'grupo-2026')).resolves.toMatchObject({ status: 'pending' });
+  });
+
+  it('aprobado: solo sus montos, lo entregado y lo que falta, sin datos de otros socios', async () => {
+    const { service, query } = make({ status: 'frozen' });
+    const mine = await service.getMineBySlugOrId('ana', 'grupo-2026');
+    expect(mine).toMatchObject({
+      status: 'frozen',
+      member: { feeRefund: 220, interestRefund: 19.65, agasajoRefund: 20, entitlement: 259.65, paid: 100, remaining: 159.65, paymentStatus: 'partial' },
+      payouts: [{ amount: 100, method: 'cash' }],
+    });
+    expect(JSON.stringify(mine)).not.toContain('Beto');
+    expect(JSON.stringify(mine)).not.toContain('999');
+    const payoutSql = query.mock.calls.find(([sql]) => sql.includes('FROM annual_closeout_payouts'));
+    expect(payoutSql?.[1]).toEqual([GROUP, 2026, 'ana']);
+  });
+
+  it('quien no es del grupo no ve nada', async () => {
+    await expect(make({ member: false, status: 'frozen' }).service.getMineBySlugOrId('intruso', 'grupo-2026')).rejects.toThrow('No perteneces');
+  });
+});
