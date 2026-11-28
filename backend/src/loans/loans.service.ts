@@ -122,7 +122,7 @@ export class LoansService {
     // aprobación de una solicitud (LoanRequestsService.approve), para que ambos caminos
     // validen exactamente lo mismo.
     async createLoanWithClient(client: PoolClient, dto: CreateLoanInput): Promise<string> {
-        const groupRes = await client.query('SELECT modules_config, cycle_year FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
+        const groupRes = await client.query('SELECT modules_config, cycle_year, capital_books FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
         if (!groupRes.rows.length) throw new NotFoundException('Grupo no encontrado');
         const config = groupRes.rows[0].modules_config?.loans;
         if (!config?.enabled) throw new BadRequestException('Los préstamos no están habilitados en este grupo');
@@ -208,12 +208,12 @@ export class LoansService {
             ]);
         }
 
-        // Grupos 2027+: el préstamo sale del dinero libre de las bolsas de capital y queda
+        // Grupos con bolsas de capital: el préstamo sale del dinero libre de las bolsas y queda
         // congelado quién lo financió (docs/ahorro-extra.md §2.2). Misma transacción.
-        const groupRow = groupRes.rows[0] as { cycle_year: number; modules_config: unknown };
+        const groupRow = groupRes.rows[0] as { capital_books: boolean; modules_config: unknown };
         await this.capital.fundVentureWithClient(client, {
             groupId: dto.groupId,
-            cycleYear: groupRow.cycle_year,
+            capitalBooks: groupRow.capital_books,
             modulesConfig: groupRow.modules_config,
             amount: dto.amount,
             loanId: String(loanId),

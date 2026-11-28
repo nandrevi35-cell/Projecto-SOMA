@@ -114,8 +114,10 @@ describe('configuración', () => {
             .toEqual({ extraPercent: 30, agasajoPercent: 50 });
     });
 
-    it('las bolsas aplican desde el ciclo 2027', () => {
-        expect(usesCapitalBooks(2026)).toBe(false);
-        expect(usesCapitalBooks('2027')).toBe(true);
+    it('las bolsas son una opción del grupo, no del año', () => {
+        expect(usesCapitalBooks(true)).toBe(true);
+        expect(usesCapitalBooks(false)).toBe(false);
+        expect(usesCapitalBooks(null)).toBe(false);
+        expect(usesCapitalBooks(undefined)).toBe(false);
     });
 });

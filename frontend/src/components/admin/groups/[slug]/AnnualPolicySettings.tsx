@@ -12,7 +12,7 @@ const fields: Field[] = [
   { key: 'bonusPercent', label: 'Bonificación del reparto', basis: 'Sobre el promedio del fondo', icon: Sparkles, max: 100 },
   { key: 'suspensionRetentionPercent', label: 'Retención a suspendidos', basis: 'Sobre el interés asignado al socio', icon: ShieldCheck, max: 100 },
 ];
-// Premios por buen desempeño (docs/ahorro-extra.md §2.9): solo grupos 2027+. Se fija a inicio de año y
+// Premios por buen desempeño (docs/ahorro-extra.md §2.9): solo grupos con bolsas de capital. Se fija a inicio de año y
 // se puede cambiar hasta aprobar el cierre; cada cambio queda en el historial de configuración.
 const rewardField: Field = {
   key: 'rewardPercent', label: 'Premios por buen desempeño', icon: Award, max: 50,

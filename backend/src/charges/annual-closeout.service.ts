@@ -162,7 +162,7 @@ export class AnnualCloseoutService {
 
   private async assertGroupCycle(groupId: string, year: number) {
     this.assertYear(year);
-    await this.reports.assertGroupCycle(groupId, year);
+    return ((await this.reports.assertGroupCycle(groupId, year)) ?? {}) as { capital_books?: boolean };
   }
 
   private async lock(client: PoolClient, groupId: string, year: number) {
@@ -568,7 +568,7 @@ export class AnnualCloseoutService {
   }
 
   async getPreview(groupId: string, year: number) {
-    await this.assertGroupCycle(groupId, year);
+    const groupRow = await this.assertGroupCycle(groupId, year);
     const [setting, selections, payouts, attempts] = await Promise.all([
       this.db.query(
         'SELECT * FROM annual_closeouts WHERE group_id = $1 AND year = $2',
@@ -618,7 +618,7 @@ export class AnnualCloseoutService {
           lateRecovery: money(base.reduce((sum, member) => sum + (member.recoveryAmount || 0), 0)),
         };
       }
-    } else if (usesCapitalBooks(year)) {
+    } else if (usesCapitalBooks(groupRow.capital_books)) {
       ({ members: base, capital } = await this.capitalDraft(groupId, year, mode, selectedIds, row));
     } else {
       base = await this.draftMembers(groupId, year, mode, selectedIds);
@@ -799,9 +799,9 @@ export class AnnualCloseoutService {
     value: unknown,
     actor: string,
   ) {
-    await this.assertGroupCycle(groupId, year);
-    if (!usesCapitalBooks(year))
-      throw new BadRequestException('Solo los grupos 2027+ tienen premios y bolsas de capital');
+    const groupRow = await this.assertGroupCycle(groupId, year);
+    if (!usesCapitalBooks(groupRow.capital_books))
+      throw new BadRequestException('Solo los grupos con bolsas de capital tienen premios y cobertura');
     const client = await this.db.getClient();
     try {
       await client.query('BEGIN');
