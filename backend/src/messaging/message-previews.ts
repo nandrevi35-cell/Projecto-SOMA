@@ -300,7 +300,7 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
     {
       id: 'annual_closeout_2027',
       category: 'Cierre',
-      label: 'Cierre anual con ahorro extra y premio (2027+)',
+      label: 'Cierre anual con ahorro extra y premio (grupos con bolsas)',
       message: buildAnnualCloseoutMessage({
         groupName, year: 2027, member: capitalMember, groupMembers: [capitalMember],
         amount: 527.07, feeAmount: 240, interestAmount: 51.4, agasajoAmount: 60, extraAmount: 109, rewardAmount: 66.67,

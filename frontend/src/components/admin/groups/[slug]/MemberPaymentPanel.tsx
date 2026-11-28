@@ -675,7 +675,7 @@ export default function MemberPaymentPanel({
                   setShowReceiptModal={setShowReceiptModal}
                 />
 
-                {/* Grupos con ahorro extra (2027+): el comprobante de WhatsApp completo como depósito */}
+                {/* Grupos con ahorro extra (bolsas de capital): el comprobante de WhatsApp completo como depósito */}
                 {intakeId && selectedMemberId && groupId && groupConfig?.extraSavings?.enabled && (
                     <ToExtraSavingsButton
                         groupId={groupId}

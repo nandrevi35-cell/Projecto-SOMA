@@ -17,7 +17,6 @@ export default function CreateActivityModal({
     saving,
     editingActivity,
     groupId,
-    cycleYear,
 }: {
     members: any[];
     currentTime: Date;
@@ -27,9 +26,8 @@ export default function CreateActivityModal({
     onCreate: (data: { name: string; unitLabel: string; termMonths: number; paymentDeadlineDay: number; investmentCost: number; assignments: ActivityAssignment[] }) => void;
     saving: boolean;
     editingActivity?: ExtraActivity | null;
-    /** Grupos 2027+: muestra de qué bolsas sale la inversión (FundingPreview). */
+    /** Muestra de qué bolsas sale la inversión (FundingPreview; se oculta si el grupo no usa bolsas). */
     groupId?: string;
-    cycleYear?: number;
 }) {
     const isEditing = !!editingActivity;
     const [name, setName] = useState(editingActivity?.name || '');
@@ -319,7 +317,7 @@ export default function CreateActivityModal({
                                 </div>
                             </div>
                         )}
-                        {!isEditing && groupId && Number(cycleYear) >= 2027 && investmentVal > 0 && (
+                        {!isEditing && groupId && investmentVal > 0 && (
                             <FundingPreview groupId={groupId} amount={investmentVal} interestTotal={profit > 0 ? profit : undefined} label="costo de la actividad" />
                         )}
                     </div>

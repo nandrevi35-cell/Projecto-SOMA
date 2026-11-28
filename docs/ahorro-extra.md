@@ -529,3 +529,22 @@ Fase 3 (2026-11-26): hecha — el cierre de diciembre de los grupos 2027+. Bocet
 - Pruebas: `closeout-capital.spec.ts`, casos 2027+ en `interest-distribution-calculator.spec.ts` y
   `annual-closeout-calculator.spec.ts`, y `test/closeout-capital-db.e2e-spec.ts` (borrador, premios,
   cobertura, cuadre con la caja, aprobación, entregas y cobro posterior, contra Postgres real).
+
+## 9. Bolsas de capital por grupo (2026-11-27)
+
+Hasta aquí la regla era "desde 2027". Ahora es una opción de cada grupo (`savings_groups.capital_books`,
+migración `1789020000000_group-capital-books`), en Configuración → "Bolsas de capital"
+(`CapitalBooksSetting.tsx`; boceto aprobado en el lienzo, fila "Ajustes del grupo").
+
+- **Grupos existentes**: conservan lo que tenían (2027 en adelante con bolsas, 2026 sin ellas).
+- **Grupos nuevos**: la app los crea con las bolsas activadas. Un INSERT a mano que no la indique la toma
+  del año, como antes (trigger `guard_capital_books`), así los scripts y las pruebas no cambian.
+- **Candado**: se puede cambiar (`PUT /groups/:id/capital-books`) solo mientras el grupo no tenga préstamos,
+  actividades ni depósitos de ahorro extra. Después queda fija: el servicio lo rechaza con un mensaje claro y el
+  trigger lo rechaza también en la base. La tarjeta muestra desde cuándo quedó fija (`capital_books_locked_since`).
+- **Todo sigue la opción, no el año**: financiamiento de préstamos y actividades, ahorro extra (también por
+  WhatsApp), reparto de intereses y cierre con bolsas, premios (`policyForCycle(valor, capitalBooks)`), reglas de
+  la verificación nocturna, la pestaña Capital, la vista previa del financiamiento y la tarjeta del socio.
+- Pruebas: `test/capital-books-flag-db.e2e-spec.ts` (valor inicial por año, cambiar antes del primer movimiento,
+  candado del servicio y del trigger, préstamo sin financiamiento en un grupo sin bolsas con el libro en cero).
+

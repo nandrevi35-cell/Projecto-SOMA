@@ -29,7 +29,7 @@ export class ExtraActivitiesService {
         try {
             await client.query('BEGIN');
 
-            const groupResult = await client.query('SELECT cycle_year, modules_config FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
+            const groupResult = await client.query('SELECT cycle_year, capital_books, modules_config FROM savings_groups WHERE id = $1 FOR SHARE', [dto.groupId]);
             const group = groupResult.rows[0];
             if (!group?.modules_config?.extraActivity?.enabled) throw new BadRequestException('El módulo de actividades adicionales está desactivado');
             const ids = dto.assignments.map(assignment => assignment.memberId);
@@ -98,12 +98,12 @@ export class ExtraActivitiesService {
                 );
             }
 
-            // Grupos 2027+: la actividad es una inversión del grupo; su costo sale del dinero
-            // libre de las bolsas y queda congelado quién lo puso (docs/ahorro-extra.md §2.8).
-            const groupRow = group as { cycle_year: number; modules_config: unknown };
+            // Grupos con bolsas de capital: la actividad es una inversión del grupo; su costo sale
+            // del dinero libre de las bolsas y queda congelado quién lo puso (docs/ahorro-extra.md §2.8).
+            const groupRow = group as { capital_books: boolean; modules_config: unknown };
             await this.capital.fundVentureWithClient(client, {
                 groupId: dto.groupId,
-                cycleYear: groupRow.cycle_year,
+                capitalBooks: groupRow.capital_books,
                 modulesConfig: groupRow.modules_config,
                 amount: Number(dto.investmentCost || 0),
                 activityId: String(activityId),
@@ -202,12 +202,12 @@ export class ExtraActivitiesService {
         try {
             await client.query('BEGIN');
             const activityRes = await client.query(
-                `SELECT ea.id, ea.group_id, ea.status, g.cycle_year
+                `SELECT ea.id, ea.group_id, ea.status, g.capital_books
                  FROM extra_activities ea JOIN savings_groups g ON g.id = ea.group_id
                  WHERE ea.id = $1 FOR UPDATE OF ea`,
                 [activityId],
             );
-            const [activity] = rowsOf<{ id: string; group_id: string; status: string; cycle_year: number }>(activityRes);
+            const [activity] = rowsOf<{ id: string; group_id: string; status: string; capital_books: boolean }>(activityRes);
             if (!activity) throw new NotFoundException('Actividad no encontrada');
             if (activity.status === 'archived') throw new BadRequestException('La actividad está archivada');
             if (dto.idempotencyKey) {
@@ -219,7 +219,7 @@ export class ExtraActivitiesService {
                     return { success: true, saleId: prior.id, duplicate: true };
                 }
             }
-            if (usesCapitalBooks(activity.cycle_year)) await this.capital.lockGroup(client, activity.group_id);
+            if (usesCapitalBooks(activity.capital_books)) await this.capital.lockGroup(client, activity.group_id);
             const res = await client.query(
                 `INSERT INTO extra_activity_sales (activity_id, group_id, amount, sold_at, buyer_note, reference, idempotency_key, created_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,

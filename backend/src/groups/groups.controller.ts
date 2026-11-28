@@ -1,5 +1,6 @@
 import { AnnualPolicyDto } from './dto/annual-policy.dto';
-import { Controller, Get, Post, Body, Param, Query, Delete, ForbiddenException } from '@nestjs/common';
+import { SetCapitalBooksDto } from './dto/capital-books.dto';
+import { Controller, Get, Post, Body, Param, Query, Delete, Put, ForbiddenException } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -86,6 +87,12 @@ export class GroupsController {
     @Get(':id/config-history')
     getConfigHistory(@Param('id') id: string) {
         return this.groupsService.getConfigurationHistory(id);
+    }
+
+    @Roles('admin')
+    @Put(':id/capital-books')
+    setCapitalBooks(@Param('id') id: string, @Body() body: SetCapitalBooksDto, @CurrentUser() user: AuthUser) {
+        return this.groupsService.setCapitalBooks(id, body.enabled, user.sub);
     }
 
     @Roles('admin')

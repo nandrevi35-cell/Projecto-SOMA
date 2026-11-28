@@ -8,13 +8,13 @@ import type { ChargesService } from '../charges/charges.service';
 const base = { thresholdPercent: 65, bonusPercent: 10, suspensionRetentionPercent: 50 };
 
 describe('policyForCycle (premios por desempeño, docs/ahorro-extra.md §2.9)', () => {
-    it('un grupo 2026 no lleva premios: la clave se descarta', () => {
-        expect(policyForCycle({ ...base, rewardPercent: 10 }, 2026, 2027)).toEqual(base);
+    it('un grupo sin bolsas no lleva premios: la clave se descarta', () => {
+        expect(policyForCycle({ ...base, rewardPercent: 10 }, false)).toEqual(base);
     });
 
-    it('un grupo 2027 siempre la trae, 0 si no se fijó', () => {
-        expect(policyForCycle(base, 2027, 2027)).toEqual({ ...base, rewardPercent: 0 });
-        expect(policyForCycle({ ...base, rewardPercent: 12.5 }, 2027, 2027)).toEqual({ ...base, rewardPercent: 12.5 });
+    it('un grupo con bolsas siempre la trae, 0 si no se fijó', () => {
+        expect(policyForCycle(base, true)).toEqual({ ...base, rewardPercent: 0 });
+        expect(policyForCycle({ ...base, rewardPercent: 12.5 }, true)).toEqual({ ...base, rewardPercent: 12.5 });
     });
 });
 
@@ -24,7 +24,7 @@ describe('GroupsService.updateAnnualPolicy con premios', () => {
         const client = {
             query: jest.fn((sql: string, params?: unknown[]) => {
                 if (sql.includes('UPDATE savings_groups SET annual_rules')) writes.push(params ?? []);
-                if (sql.includes('SELECT id, cycle_year FROM savings_groups')) return Promise.resolve({ rows: [{ id: 'g1', cycle_year: cycleYear }] });
+                if (sql.includes('SELECT id, cycle_year, capital_books FROM savings_groups')) return Promise.resolve({ rows: [{ id: 'g1', cycle_year: cycleYear, capital_books: cycleYear >= 2027 }] });
                 if (sql.includes('annual_rules_locked FROM savings_groups')) return Promise.resolve({ rows: [{ id: 'g1', annual_rules_locked: false }] });
                 return Promise.resolve({ rows: [] });
             }),

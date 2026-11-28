@@ -4,7 +4,6 @@ import { createHash } from 'crypto';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { CapitalBooksService } from '../capital/capital-books.service';
-import { CAPITAL_BOOKS_FROM_YEAR } from '../capital/capital-funding';
 import { fromCents } from '../common/money';
 
 export interface LedgerViolation {
@@ -67,12 +66,12 @@ UNION ALL SELECT 'financiamiento_distinto_de_prestamo', l.id::text, format('fina
   FROM loans l
   JOIN savings_groups g ON g.id = l.group_id
   LEFT JOIN (SELECT loan_id, SUM(amount) a FROM capital_fundings WHERE loan_id IS NOT NULL GROUP BY 1) f ON f.loan_id = l.id
-  WHERE (g.cycle_year >= ${CAPITAL_BOOKS_FROM_YEAR} OR f.loan_id IS NOT NULL) AND abs(COALESCE(f.a,0) - l.amount) > 0.01
+  WHERE (g.capital_books OR f.loan_id IS NOT NULL) AND abs(COALESCE(f.a,0) - l.amount) > 0.01
 UNION ALL SELECT 'financiamiento_distinto_de_inversion', ea.id::text, format('financiado %s, costo %s', COALESCE(f.a,0), COALESCE(ea.investment_cost,0))
   FROM extra_activities ea
   JOIN savings_groups g ON g.id = ea.group_id
   LEFT JOIN (SELECT activity_id, SUM(amount) a FROM capital_fundings WHERE activity_id IS NOT NULL GROUP BY 1) f ON f.activity_id = ea.id
-  WHERE (g.cycle_year >= ${CAPITAL_BOOKS_FROM_YEAR} OR f.activity_id IS NOT NULL)
+  WHERE (g.capital_books OR f.activity_id IS NOT NULL)
     AND abs(COALESCE(f.a,0) - COALESCE(ea.investment_cost,0)) > 0.01
 UNION ALL SELECT 'retiro_entregado_mayor_que_aprobado', w.id::text, format('entregado %s, aprobado %s', d.a, COALESCE(w.approved_amount,0))
   FROM extra_savings_withdrawals w

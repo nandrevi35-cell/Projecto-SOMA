@@ -57,6 +57,9 @@ export interface Member {
 export interface GroupDetails {
     id: string;
     cycle_year: number;
+    /** Bolsas de capital (opción del grupo; fija desde su primer préstamo, actividad o depósito extra). */
+    capital_books?: boolean;
+    capital_books_locked_since?: string | null;
     name: string;
     icon?: string;
     slug: string;
