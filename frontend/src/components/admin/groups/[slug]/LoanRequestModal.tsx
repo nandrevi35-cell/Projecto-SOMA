@@ -262,7 +262,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
                                                         : `El grupo cierra en diciembre de ${cycleYear}: ya no quedan meses para cobrar cuotas.`}
                                                 </p>
                                             )}
-                                            {groupId && Number(cycleYear) >= 2027 && (
+                                            {groupId && (
                                                 <div className="mt-4">
                                                     <FundingPreview groupId={groupId} amount={amountN} interestTotal={schedule.totalInterest} />
                                                 </div>

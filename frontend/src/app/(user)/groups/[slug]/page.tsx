@@ -23,8 +23,8 @@ const WEEKDAY = new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil'
 export default function MemberHomePage() {
     const { slug, loading, error, group, groupConfig, currentTime, today, kpis, savingsStacked, due, loanViews } = useMemberFinance();
     const loanRequests = useLoanRequests(groupConfig?.loans?.enabled ? slug : undefined);
-    // Grupos 2027+: bolsas de capital y ahorro extra (docs/ahorro-extra.md).
-    const capital = useMemberCapital(Number(group?.cycle_year) >= 2027 ? slug : undefined);
+    // Grupos con bolsas de capital y ahorro extra (docs/ahorro-extra.md).
+    const capital = useMemberCapital(group?.capital_books ? slug : undefined);
     // Cierre del año (solo con el cierre aprobado): lo que le toca en diciembre.
     const closeout = useMemberCloseout(slug);
     const [howToPay, setHowToPay] = useState(false);
@@ -50,7 +50,7 @@ export default function MemberHomePage() {
 
             <SavingsCard total={kpis.ahorroTotal} cuotas={kpis.ahorroCuotas} agasajo={kpis.ahorroAgasajo} series={savingsStacked} />
 
-            {/* Mi capital trabajando: bolsas, historia del dinero y retiros (2027+) */}
+            {/* Mi capital trabajando: bolsas, historia del dinero y retiros (grupos con bolsas) */}
             {capital.data?.books?.enabled && (
                 <MemberCapitalCard data={capital.data} onRequestWithdrawal={capital.requestWithdrawal} onCancelWithdrawal={capital.cancelWithdrawal} />
             )}

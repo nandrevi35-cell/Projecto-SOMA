@@ -178,7 +178,6 @@ export default function ActividadAnnualModal({
                     saving={saving}
                     editingActivity={editingActivity}
                     groupId={groupId}
-                    cycleYear={cycleYear}
                 />
             )}
 

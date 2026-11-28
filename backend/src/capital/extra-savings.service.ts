@@ -78,7 +78,7 @@ export interface ExtraSavingsDepositInput {
     autoApplied?: boolean;
 }
 
-interface GroupRow { id: string; name: string; cycle_year: number; modules_config: unknown }
+interface GroupRow { id: string; name: string; cycle_year: number; capital_books: boolean; modules_config: unknown }
 interface WithdrawalRow {
     id: string; group_id: string; user_id: string; requested_amount: string; approved_amount: string | null;
     status: string; reason: string | null;
@@ -105,7 +105,7 @@ export class ExtraSavingsService {
 
     private async group(q: Queryable, groupId: string, lock = false): Promise<GroupRow> {
         const res = await q.query(
-            `SELECT id, name, cycle_year, modules_config FROM savings_groups WHERE id = $1${lock ? ' FOR SHARE' : ''}`,
+            `SELECT id, name, cycle_year, capital_books, modules_config FROM savings_groups WHERE id = $1${lock ? ' FOR SHARE' : ''}`,
             [groupId],
         );
         const [group] = rowsOf<GroupRow>(res);
@@ -114,8 +114,8 @@ export class ExtraSavingsService {
     }
 
     private assertCapitalGroup(group: GroupRow) {
-        if (!usesCapitalBooks(group.cycle_year)) {
-            throw new BadRequestException('El ahorro extra está disponible desde los grupos del ciclo 2027');
+        if (!usesCapitalBooks(group.capital_books)) {
+            throw new BadRequestException('El ahorro extra necesita las bolsas de capital activadas en el grupo');
         }
         if (!extraSavingsConfig(group.modules_config).enabled) {
             throw new BadRequestException('El ahorro extra no está habilitado en este grupo');
@@ -142,7 +142,7 @@ export class ExtraSavingsService {
         const es = ((group.modules_config ?? {}) as Record<string, Record<string, unknown> | undefined>).extraSavings ?? {};
         const config = extraSavingsConfig(group.modules_config);
         return {
-            supported: usesCapitalBooks(group.cycle_year),
+            supported: usesCapitalBooks(group.capital_books),
             enabled: config.enabled,
             depositsPaused: config.depositsPaused,
             minDeposit: config.minDeposit,
@@ -161,11 +161,11 @@ export class ExtraSavingsService {
         try {
             await client.query('BEGIN');
             await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actor)]);
-            const res = await client.query('SELECT id, cycle_year FROM savings_groups WHERE id = $1 FOR UPDATE', [groupId]);
-            const [group] = rowsOf<{ id: string; cycle_year: number }>(res);
+            const res = await client.query('SELECT id, cycle_year, capital_books FROM savings_groups WHERE id = $1 FOR UPDATE', [groupId]);
+            const [group] = rowsOf<{ id: string; cycle_year: number; capital_books: boolean }>(res);
             if (!group) throw new NotFoundException('Grupo no encontrado');
-            if (!usesCapitalBooks(group.cycle_year)) {
-                throw new BadRequestException('El ahorro extra está disponible desde los grupos del ciclo 2027');
+            if (!usesCapitalBooks(group.capital_books)) {
+                throw new BadRequestException('El ahorro extra necesita las bolsas de capital activadas en el grupo');
             }
             const settings = {
                 enabled: dto.enabled,
@@ -564,8 +564,8 @@ export class ExtraSavingsService {
         const status = await this.memberStatus(this.db, groupId, userId);
         if (!status) throw new ForbiddenException('No perteneces a este grupo');
         const config = extraSavingsConfig(group.modules_config);
-        const enabled = usesCapitalBooks(group.cycle_year) && config.enabled;
-        if (!usesCapitalBooks(group.cycle_year)) return { enabled: false };
+        const enabled = usesCapitalBooks(group.capital_books) && config.enabled;
+        if (!usesCapitalBooks(group.capital_books)) return { enabled: false };
         const [books, deposits, withdrawals] = await Promise.all([
             this.capital.getMemberBooks(groupId, userId),
             this.listDeposits(groupId, userId),

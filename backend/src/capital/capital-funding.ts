@@ -10,8 +10,12 @@ export const CAPITAL_BUCKETS: CapitalBucket[] = ['fee', 'agasajo', 'extra'];
 /** Grupos desde este ciclo llevan bolsas de capital; los anteriores cierran como siempre. */
 export const CAPITAL_BOOKS_FROM_YEAR = 2027;
 
-export const usesCapitalBooks = (cycleYear: number | string | null | undefined): boolean =>
-    Number(cycleYear) >= CAPITAL_BOOKS_FROM_YEAR;
+/**
+ * ¿El grupo usa bolsas de capital? Desde la migración 1789020000000 es una opción del grupo
+ * (`savings_groups.capital_books`), no el año: CAPITAL_BOOKS_FROM_YEAR solo da el valor inicial
+ * de los grupos que ya existían y de los que se insertan a mano sin indicarlo.
+ */
+export const usesCapitalBooks = (capitalBooks: boolean | null | undefined): boolean => capitalBooks === true;
 
 export interface CapitalTargets {
     /** % del monto que se busca financiar con ahorro extra (resto: el grupo). */
