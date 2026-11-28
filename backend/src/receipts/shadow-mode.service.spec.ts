@@ -41,8 +41,9 @@ function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; u
         if (sql.includes('INSERT INTO notification_logs')) {
             return Promise.resolve({ rows: [{ id: 'log-1' }] });
         }
-        if (sql.includes('SELECT cycle_year FROM savings_groups')) {
-            return Promise.resolve({ rows: [{ cycle_year: overrides.cycleYear ?? 2026 }] });
+        if (sql.includes('SELECT capital_books FROM savings_groups')) {
+            // Los grupos de ejemplo siguen la regla de siempre: con bolsas desde 2027.
+            return Promise.resolve({ rows: [{ capital_books: (overrides.cycleYear ?? 2026) >= 2027 }] });
         }
         throw new Error(`Unexpected query: ${sql}`);
     });

@@ -3,7 +3,6 @@ import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { fromCents, toCents } from '../common/money';
 import {
-    CAPITAL_BOOKS_FROM_YEAR,
     CAPITAL_BUCKETS,
     CapitalBucket,
     FundingBucket,
@@ -150,13 +149,13 @@ export class CapitalBooksService {
 
     /**
      * Financia un préstamo o actividad recién insertado (misma transacción) y guarda sus
-     * capital_fundings. Devuelve null si el grupo no lleva bolsas (ciclo < 2027) o el monto es 0.
+     * capital_fundings. Devuelve null si el grupo no lleva bolsas (opción del grupo apagada) o el monto es 0.
      */
     async fundVentureWithClient(
         client: PoolClient,
-        input: { groupId: string; cycleYear: number | string; modulesConfig: unknown; amount: number } & VentureRef,
+        input: { groupId: string; capitalBooks: boolean; modulesConfig: unknown; amount: number } & VentureRef,
     ): Promise<FundingPlan | null> {
-        if (!usesCapitalBooks(input.cycleYear)) return null;
+        if (!usesCapitalBooks(input.capitalBooks)) return null;
         const amountCents = toCents(input.amount);
         if (!(amountCents > 0)) return null;
         await this.lockGroup(client, input.groupId);
@@ -174,8 +173,8 @@ export class CapitalBooksService {
     }
 
     private async group(groupId: string) {
-        const res = await this.db.query('SELECT id, name, cycle_year, modules_config FROM savings_groups WHERE id = $1', [groupId]);
-        const [group] = rowsOf<{ id: string; name: string; cycle_year: number; modules_config: unknown }>(res);
+        const res = await this.db.query('SELECT id, name, cycle_year, capital_books, modules_config FROM savings_groups WHERE id = $1', [groupId]);
+        const [group] = rowsOf<{ id: string; name: string; cycle_year: number; capital_books: boolean; modules_config: unknown }>(res);
         if (!group) throw new NotFoundException('Grupo no encontrado');
         return group;
     }
@@ -183,7 +182,7 @@ export class CapitalBooksService {
     /** Vista previa (sin escribir nada) de cómo se financiaría hoy un monto. */
     async previewFunding(groupId: string, amount: number) {
         const group = await this.group(groupId);
-        if (!usesCapitalBooks(group.cycle_year)) {
+        if (!usesCapitalBooks(group.capital_books)) {
             return { enabled: false as const, amount, rows: [], byBucket: null };
         }
         const amountCents = toCents(amount);
@@ -225,7 +224,7 @@ export class CapitalBooksService {
     async getGroupBooks(groupId: string) {
         const group = await this.group(groupId);
         const targets = capitalTargetsFromConfig(group.modules_config);
-        if (!usesCapitalBooks(group.cycle_year)) {
+        if (!usesCapitalBooks(group.capital_books)) {
             return { enabled: false as const, cycleYear: Number(group.cycle_year), targets };
         }
         const [books, cash, membersRes, names, excluded, labelsRes, closedRes] = await Promise.all([
@@ -377,7 +376,7 @@ export class CapitalBooksService {
         const membership = await this.db.query('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
         if (!membership.rows.length) throw new ForbiddenException('No perteneces a este grupo');
         const group = await this.group(groupId);
-        if (!usesCapitalBooks(group.cycle_year)) return { enabled: false as const };
+        if (!usesCapitalBooks(group.capital_books)) return { enabled: false as const };
         const [books, labelsRes] = await Promise.all([
             this.loadBooks(this.db, groupId),
             this.db.query(
@@ -416,9 +415,9 @@ export class CapitalBooksService {
         };
     }
 
-    /** Bolsas con saldo libre negativo en todos los grupos 2027+ (verificación nocturna). */
+    /** Bolsas con saldo libre negativo en todos los grupos con bolsas (verificación nocturna). */
     async listNegativeBuckets(): Promise<Array<{ groupId: string; userId: string; bucket: CapitalBucket; free: number }>> {
-        const groups = await this.db.query('SELECT id FROM savings_groups WHERE cycle_year >= $1', [CAPITAL_BOOKS_FROM_YEAR]);
+        const groups = await this.db.query('SELECT id FROM savings_groups WHERE capital_books', []);
         const out: Array<{ groupId: string; userId: string; bucket: CapitalBucket; free: number }> = [];
         for (const { id } of rowsOf<{ id: string }>(groups)) {
             for (const n of negativeBuckets(await this.loadBooks(this.db, id))) out.push({ groupId: id, ...n });

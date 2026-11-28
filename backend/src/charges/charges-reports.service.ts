@@ -31,7 +31,7 @@ export class ChargesReportsService {
     }
 
     async assertGroupCycle(groupId: string, year: number) {
-        const result = await this.db.query('SELECT cycle_year, annual_rules FROM savings_groups WHERE id = $1', [groupId]);
+        const result = await this.db.query('SELECT cycle_year, annual_rules, capital_books FROM savings_groups WHERE id = $1', [groupId]);
         if (!result.rows.length || Number(result.rows[0].cycle_year) !== year) {
             throw new BadRequestException('El año solicitado no pertenece al ciclo del grupo');
         }
@@ -1095,7 +1095,7 @@ export class ChargesReportsService {
             ahorro: ahorroMap[member.id] || 0,
         }));
 
-        if (usesCapitalBooks(year)) {
+        if (usesCapitalBooks((group as { capital_books?: boolean }).capital_books)) {
             const people = participants as InterestParticipant[];
             const rules = policy as AnnualPolicy | undefined;
             const close = await this.capitalCloseout(groupId, people.map((p) => p.userId), Number(annualPolicy(rules).rewardPercent ?? 0));

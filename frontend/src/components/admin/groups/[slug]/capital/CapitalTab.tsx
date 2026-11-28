@@ -33,7 +33,7 @@ async function fetchCapital(groupId: string): Promise<CapitalData> {
 }
 
 /**
- * Pestaña "Capital" de los grupos 2027+ (docs/ahorro-extra.md): bolsas de capital, dinero afuera
+ * Pestaña "Capital" de los grupos con bolsas de capital (docs/ahorro-extra.md): bolsas de capital, dinero afuera
  * y ahorro extra. Trae sus propios datos (como GeneralSummaryTab) y se refresca tras cada acción.
  */
 export default function CapitalTab({ groupId }: { groupId: string }) {
@@ -62,8 +62,8 @@ export default function CapitalTab({ groupId }: { groupId: string }) {
             <section className={`${heroClass} bg-[#1E4D2B] p-6`}>
                 <DotTexture />
                 <p className="relative text-xs font-bold uppercase tracking-[0.08em] text-[#C9A24A]">Capital del grupo</p>
-                <h1 className="relative mt-1 font-display text-3xl font-extrabold">Las bolsas empiezan en 2027</h1>
-                <p className="relative mt-2 max-w-xl text-sm text-[#D9E5DC]">Desde los grupos del ciclo 2027 cada préstamo y actividad se financia con las bolsas de cuota, agasajo y ahorro extra, y cada socio ve cuánto ganó su dinero. Este grupo ({data.books.cycleYear}) cierra como siempre.</p>
+                <h1 className="relative mt-1 font-display text-3xl font-extrabold">Este grupo no usa bolsas de capital</h1>
+                <p className="relative mt-2 max-w-xl text-sm text-[#D9E5DC]">Con las bolsas, cada préstamo y actividad se financia con las bolsas de cuota, agasajo y ahorro extra, y cada socio ve cuánto ganó su dinero. Este grupo cierra como siempre. Se activan en Configuración → “Bolsas de capital”, antes del primer préstamo, actividad o depósito de ahorro extra.</p>
             </section>
         );
     }

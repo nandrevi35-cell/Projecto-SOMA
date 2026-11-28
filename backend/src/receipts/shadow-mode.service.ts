@@ -132,8 +132,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
     /** Solo grupos con bolsas de capital (2027+) reconocen "ahorro extra" en el texto. */
     private async extraSavingsIntent(groupId: string, intake: { phone: string; received_at: Date; caption: string | null }): Promise<ExtraSavingsIntent> {
-        const group = await this.db.query('SELECT cycle_year FROM savings_groups WHERE id = $1', [groupId]);
-        if (!usesCapitalBooks((group.rows[0] as { cycle_year?: number } | undefined)?.cycle_year)) return 'none';
+        const group = await this.db.query('SELECT capital_books FROM savings_groups WHERE id = $1', [groupId]);
+        if (!usesCapitalBooks((group.rows[0] as { capital_books?: boolean } | undefined)?.capital_books)) return 'none';
         return detectExtraSavingsIntent(await getContextText(this.db, intake.phone, intake.received_at, intake.caption));
     }
 

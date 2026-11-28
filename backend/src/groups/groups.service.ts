@@ -1,7 +1,6 @@
 import { AnnualPolicyDto } from './dto/annual-policy.dto';
 import { policyForCycle } from './annual-policy';
-import { CAPITAL_BOOKS_FROM_YEAR } from '../capital/capital-funding';
-import { Injectable, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { ChargesService } from '../charges/charges.service';
@@ -42,7 +41,9 @@ export class GroupsService {
             await client.query('BEGIN');
             const slug = `${this.slugify(name)}-${Math.random().toString(36).substring(2, 8)}`;
             const result = await client.query(
-                'INSERT INTO savings_groups (name, icon, slug, cycle_year, modules_config) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+                // Un grupo nuevo empieza con bolsas de capital; se pueden apagar en Ajustes hasta
+                // su primer préstamo, actividad o depósito de ahorro extra.
+                'INSERT INTO savings_groups (name, icon, slug, cycle_year, modules_config, capital_books) VALUES ($1, $2, $3, $4, $5, true) RETURNING *',
                 [name.trim(), icon || 'PiggyBank', slug, cycleYear, { receipts: { destinationAccount: '' } }],
             );
             const group = result.rows[0];
@@ -142,6 +143,13 @@ export class GroupsService {
                 g.slug,
                 g.created_at,
                 g.cycle_year,
+                g.capital_books,
+                -- Desde cuándo la opción quedó fija: el primer préstamo, actividad o depósito extra.
+                LEAST(
+                    (SELECT MIN(l.created_at) FROM loans l WHERE l.group_id = g.id),
+                    (SELECT MIN(ea.created_at) FROM extra_activities ea WHERE ea.group_id = g.id),
+                    (SELECT MIN(c.created_at) FROM charges c WHERE c.group_id = g.id AND c.type = 'extra_savings')
+                ) AS capital_books_locked_since,
                 g.modules_config,
                 COALESCE(
                     json_agg(
@@ -195,6 +203,7 @@ export class GroupsService {
                 g.slug,
                 g.created_at,
                 g.cycle_year,
+                g.capital_books,
                 g.modules_config,
                 COALESCE(
                     json_agg(
@@ -382,16 +391,54 @@ export class GroupsService {
         }
     }
 
+    /**
+     * Activa o apaga las bolsas de capital del grupo (docs/ahorro-extra.md §9). Solo mientras el
+     * grupo no tenga préstamos, actividades ni depósitos de ahorro extra; después queda fija (el
+     * trigger guard_capital_books lo vuelve a exigir en la base).
+     */
+    async setCapitalBooks(slugOrId: string, enabled: boolean, actorId: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
+            const res = await client.query(
+                'SELECT id, capital_books FROM savings_groups WHERE id::text = $1 OR slug = $1 FOR UPDATE',
+                [slugOrId],
+            );
+            const group = res.rows[0] as { id: string; capital_books: boolean } | undefined;
+            if (!group) throw new NotFoundException('Grupo no encontrado');
+            if (group.capital_books !== enabled) {
+                const used = await client.query(
+                    `SELECT EXISTS (SELECT 1 FROM loans WHERE group_id = $1)
+                         OR EXISTS (SELECT 1 FROM extra_activities WHERE group_id = $1)
+                         OR EXISTS (SELECT 1 FROM charges WHERE group_id = $1 AND type = 'extra_savings') AS used`,
+                    [group.id],
+                );
+                if ((used.rows[0] as { used: boolean }).used) {
+                    throw new ConflictException('Las bolsas de capital quedan fijas desde el primer préstamo, actividad o depósito de ahorro extra');
+                }
+                await client.query('UPDATE savings_groups SET capital_books = $2 WHERE id = $1', [group.id, enabled]);
+            }
+            await client.query('COMMIT');
+            return { success: true, capitalBooks: enabled };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
     async getAnnualPolicy(slugOrId: string) {
         const result = await this.db.query(
-            'SELECT annual_rules AS policy, annual_rules_locked AS locked, cycle_year AS year FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
+            'SELECT annual_rules AS policy, annual_rules_locked AS locked, cycle_year AS year, capital_books FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
         if (!result.rows.length) throw new BadRequestException('Grupo no encontrado');
-        const row = result.rows[0] as { policy: AnnualPolicyDto; locked: boolean; year: number };
+        const { capital_books: capitalBooks, ...row } = result.rows[0] as { policy: AnnualPolicyDto; locked: boolean; year: number; capital_books: boolean };
         return {
             ...row,
-            policy: policyForCycle(row.policy, row.year, CAPITAL_BOOKS_FROM_YEAR),
+            policy: policyForCycle(row.policy, capitalBooks),
             // El panel muestra el campo de premios solo cuando el grupo los admite.
-            supportsRewards: Number(row.year) >= CAPITAL_BOOKS_FROM_YEAR,
+            supportsRewards: capitalBooks === true,
         };
     }
 
@@ -400,13 +447,13 @@ export class GroupsService {
         try {
             await client.query('BEGIN');
             await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
-            const group = await client.query('SELECT id, cycle_year FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
+            const group = await client.query('SELECT id, cycle_year, capital_books FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
             if (!group.rows.length) throw new BadRequestException('Grupo no encontrado');
-            const cycleYear = Number((group.rows[0] as { cycle_year: number }).cycle_year);
-            if (cycleYear < CAPITAL_BOOKS_FROM_YEAR && Number(policy.rewardPercent || 0) > 0) {
-                throw new BadRequestException(`Los premios por desempeño aplican desde los grupos del ciclo ${CAPITAL_BOOKS_FROM_YEAR}`);
+            const capitalBooks = (group.rows[0] as { capital_books: boolean }).capital_books === true;
+            if (!capitalBooks && Number(policy.rewardPercent || 0) > 0) {
+                throw new BadRequestException('Los premios por desempeño necesitan las bolsas de capital activadas en el grupo');
             }
-            const stored = policyForCycle(policy, cycleYear, CAPITAL_BOOKS_FROM_YEAR);
+            const stored = policyForCycle(policy, capitalBooks);
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`annual-closeout:${group.rows[0].id}:${group.rows[0].cycle_year}`]);
             const result = await client.query('SELECT id, annual_rules_locked FROM savings_groups WHERE id = $1 FOR UPDATE', [group.rows[0].id]);
             if (result.rows[0].annual_rules_locked) throw new BadRequestException('El cierre ya fue aprobado; sus reglas se conservan');
