@@ -47,7 +47,7 @@ interface PagosTabProps {
     onOpenSuspensionDetails?: (memberId: string) => void;
     handleGenerateFees?: (data: any) => void;
     // Handlers/estado migrados desde AportesTab/LoansTab para los modales anuales.
-    handleDeleteMonthlyCharges?: (months: string[]) => Promise<void>;
+    handleDeleteMonthlyCharges?: (months: string[], types: string[]) => Promise<void>;
     setShowUnifiedConfig?: (show: boolean) => void;
     newDueDate?: string;
     setNewDueDate?: (d: string) => void;

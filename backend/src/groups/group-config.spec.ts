@@ -41,6 +41,52 @@ describe('group configuration', () => {
       groupDueDate(2027, 0, 5),
     );
   });
+  it('skips only the December savings fee when the group says so', () => {
+    const config = {
+      fees: { enabled: true, amount: 20, skipDecember: true },
+      adminFee: { enabled: true, amount: 0.5 },
+    };
+    const charges = configuredGroupCharges(
+      config,
+      2027,
+      ['a', 'b'],
+      ['2027-11', '2027-12'],
+    );
+    expect(charges.map((c) => `${c.userId}:${c.period}:${c.type}`).sort()).toEqual([
+      'a:2027-11:adminFee',
+      'a:2027-11:fee',
+      'a:2027-12:adminFee',
+      'b:2027-11:adminFee',
+      'b:2027-11:fee',
+      'b:2027-12:adminFee',
+    ]);
+    // El valor puede venir como texto desde el formulario.
+    expect(
+      configuredGroupCharges(
+        { fees: { enabled: true, amount: 20, skipDecember: 'true' } },
+        2027,
+        ['a'],
+        ['2027-11', '2027-12'],
+      ),
+    ).toHaveLength(1);
+    expect(() =>
+      configuredGroupCharges(
+        { fees: { enabled: true, amount: 20, skipDecember: true } },
+        2027,
+        ['a'],
+        ['2027-12'],
+      ),
+    ).toThrow('no cobra cuota en diciembre');
+    // Sin la opción, diciembre se cobra como siempre.
+    expect(
+      configuredGroupCharges(
+        { fees: { enabled: true, amount: 20 } },
+        2027,
+        ['a'],
+        ['2027-12'],
+      ),
+    ).toHaveLength(1);
+  });
   it('does not create disabled modules or a second annual gift', () => {
     expect(
       configuredGroupCharges(

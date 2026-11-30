@@ -48,7 +48,9 @@ export async function DELETE(
         const group = await groupRes.json();
         const groupId = group.id;
 
-        const response = await backendFetch(`/charges/group/${groupId}/period/${period}`, {
+        const types = new URL(request.url).searchParams.get('types');
+        const query = types ? `?types=${encodeURIComponent(types)}` : '';
+        const response = await backendFetch(`/charges/group/${groupId}/period/${period}${query}`, {
             method: 'DELETE',
         });
 

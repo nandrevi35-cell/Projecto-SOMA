@@ -7,7 +7,7 @@ const labels: Record<string, string> = {
   annual_policy: 'Reglas del ciclo anual', thresholdPercent: 'Cumplimiento (%)', bonusPercent: 'Bonificación (%)', suspensionRetentionPercent: 'Retención a suspendidos (%)', rewardPercent: 'Premios por desempeño (%)',
   baseline: 'Configuración inicial', savings_groups: 'Reglas del grupo', auto_payment_config: 'Comprobantes', notification_automation_config: 'Avisos automáticos',
   fees: 'Cuotas', agasajo: 'Agasajo', loans: 'Préstamos', adminFee: 'Administración', extraActivity: 'Actividades', receipts: 'Comprobantes',
-  enabled: 'Habilitado', amount: 'Monto', interestRate: 'Tasa de interés', maxAmount: 'Monto máximo', paymentDayOfMonth: 'Día de vencimiento',
+  enabled: 'Habilitado', amount: 'Monto', interestRate: 'Tasa de interés', maxAmount: 'Monto máximo', paymentDayOfMonth: 'Día de vencimiento', skipDecember: 'Sin cuota en diciembre',
   months: 'Mes de vencimiento', frequency: 'Periodicidad', fineType: 'Tipo de multa', fineAmount: 'Multa fija', finePercentage: 'Porcentaje de multa',
   fineDailyPercentage: 'Porcentaje diario', fineInitialPercentage: 'Porcentaje inicial', fineDailyPercentageStep: 'Incremento diario',
   destinationAccount: 'Cuenta receptora', daily_cap: 'Límite diario', payment_days: 'Días de aviso', fine_notice_enabled: 'Avisos de multa',
