@@ -1,8 +1,10 @@
 import { roundMoney } from '../common/money';
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
+import { CapitalBooksService } from '../capital/capital-books.service';
+import { usesCapitalBooks } from '../capital/capital-funding';
 
 // Panel de Suspensión: acciones para dar de baja a un socio sin corromper los totales
 // del grupo -- liquidar ahorro contra deuda (internal_transfers), omitir cuotas
@@ -13,7 +15,7 @@ const roundCents = roundMoney;
 
 @Injectable()
 export class ChargesSuspensionService {
-    constructor(private db: DatabaseService) { }
+    constructor(private db: DatabaseService, @Optional() private capital?: CapitalBooksService) { }
 
     // Panel de Suspensión (Fase 6): resuelve el grupo familiar plano de un socio a
     // partir de group_members.family_head_id -- mismo patrón que
@@ -88,8 +90,9 @@ export class ChargesSuspensionService {
                 familyIds = await this.resolveFamilyMemberIds(client, groupId, anchorUserId);
             }
 
-            const groupRes = await client.query('SELECT modules_config FROM savings_groups WHERE id = $1', [groupId]);
+            const groupRes = await client.query('SELECT modules_config, capital_books FROM savings_groups WHERE id = $1', [groupId]);
             const groupConfig = groupRes.rows[0]?.modules_config || {};
+            const capitalBooks = usesCapitalBooks((groupRes.rows[0] as { capital_books?: boolean } | undefined)?.capital_books) && this.capital;
             const now = asOfDate ? new Date(asOfDate) : new Date();
 
             const chargesRes = await client.query(
@@ -125,6 +128,32 @@ export class ChargesSuspensionService {
                 }))
                 .filter((s: any) => s.remaining > 0);
 
+            // Grupos con bolsas de capital (docs/ahorro-extra.md): el ahorro de cuota y agasajo
+            // puede estar PRESTADO a otros socios. Solo se cruza lo que está libre en caja; lo
+            // prestado se podrá cruzar cuando vuelva. Sin este tope, la bolsa quedaba con dinero
+            // libre negativo (se usaba dos veces el mismo dinero; lo encontró la simulación 2027).
+            let lentSavings = 0;
+            if (capitalBooks) {
+                await this.capital!.lockGroup(client, groupId);
+                const books = await this.capital!.loadBooks(client, groupId);
+                const freeLeft = new Map<string, number>();
+                for (const userId of familyIds) {
+                    for (const bucket of ['fee', 'agasajo'] as const) {
+                        freeLeft.set(`${userId}|${bucket}`, Math.max(0, (books.members[userId]?.[bucket]?.free ?? 0) / 100));
+                    }
+                }
+                for (const source of sources) {
+                    const charge = source.charge as { user_id: string; type: string };
+                    const key = `${charge.user_id}|${charge.type}`;
+                    const cap = roundCents(freeLeft.get(key) ?? 0);
+                    const usable = roundCents(Math.min(source.remaining, cap));
+                    lentSavings = roundCents(lentSavings + source.remaining - usable);
+                    source.remaining = usable;
+                    freeLeft.set(key, roundCents(cap - usable));
+                }
+                for (let i = sources.length - 1; i >= 0; i--) if (sources[i].remaining <= 0) sources.splice(i, 1);
+            }
+
             const targets = chargesRes.rows
                 .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
@@ -159,7 +188,7 @@ export class ChargesSuspensionService {
 
             if (offsetBudget <= 0) {
                 await client.query('ROLLBACK');
-                return { applied: 0, favorBefore, debtBefore, netAfter, touchedSources: [], touchedTargets: [], linkedUserIds: familyIds };
+                return { applied: 0, favorBefore, debtBefore, netAfter, lentSavings, touchedSources: [], touchedTargets: [], linkedUserIds: familyIds };
             }
 
             let sIdx = 0, tIdx = 0;
@@ -289,7 +318,7 @@ export class ChargesSuspensionService {
             );
 
             await client.query('COMMIT');
-            return { applied: offsetBudget, favorBefore, debtBefore, netAfter, touchedSources, touchedTargets, linkedUserIds: familyIds };
+            return { applied: offsetBudget, favorBefore, debtBefore, netAfter, lentSavings, touchedSources, touchedTargets, linkedUserIds: familyIds };
         } catch (e) {
             await client.query('ROLLBACK');
             throw e;
