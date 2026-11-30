@@ -36,6 +36,11 @@ export interface MemberCapitalCloseout {
     feeInterest: number;
     agasajoInterest: number;
     rewardContribution: number;
+    /**
+     * Lo que el socio quedaría debiendo si sus pérdidas superan todo lo que tiene (casi imposible:
+     * solo si perdió más que lo aportado y lo ganado). No se entrega ni se cobra; queda a la vista.
+     */
+    deficit: number;
 }
 
 export interface PendingVentureShare {
@@ -96,7 +101,7 @@ export function computeCapitalCloseout(
             members[userId] = {
                 userId,
                 buckets: { fee: emptyBucket(), agasajo: emptyBucket(), extra: emptyBucket() },
-                feeCapital: 0, agasajoCapital: 0, extraRefund: 0, feeInterest: 0, agasajoInterest: 0, rewardContribution: 0,
+                feeCapital: 0, agasajoCapital: 0, extraRefund: 0, feeInterest: 0, agasajoInterest: 0, rewardContribution: 0, deficit: 0,
             };
         }
         return members[userId];
@@ -166,6 +171,7 @@ export function computeCapitalCloseout(
         m.feeInterest = fee.earned - fee.rewardContribution;
         m.agasajoInterest = agasajo.earned - agasajo.rewardContribution;
         m.rewardContribution = fee.rewardContribution + agasajo.rewardContribution + extra.rewardContribution;
+        absorbDeficits(m);
     }
 
     return {
@@ -181,6 +187,36 @@ export function computeCapitalCloseout(
         totalCovered,
         totalFree,
     };
+}
+
+/**
+ * Lo ganado por una bolsa se vuelve a prestar, así que lo que no vuelve puede superar lo que el socio
+ * aportó a esa bolsa. Ninguna parte puede quedar negativa (no se "entrega" dinero negativo): lo que
+ * falte se descuenta primero de lo que ganó esa misma bolsa (que es lo que se volvió a prestar), y
+ * si no alcanza, de sus otras partes. Así cada socio recibe exactamente lo que tiene y el cierre
+ * cuadra con la caja. Sin esto, la parte negativa se recortaba a 0 y se entregaba de más (lo
+ * encontró la simulación del año 2027).
+ */
+function absorbDeficits(m: MemberCapitalCloseout): void {
+    const take = (field: 'feeCapital' | 'agasajoCapital' | 'extraRefund' | 'feeInterest' | 'agasajoInterest', amount: number) => {
+        const used = Math.min(Math.max(0, m[field]), amount);
+        m[field] -= used;
+        return amount - used;
+    };
+    let fee = m.feeCapital < 0 ? -m.feeCapital : 0;
+    let agasajo = m.agasajoCapital < 0 ? -m.agasajoCapital : 0;
+    let extra = m.extraRefund < 0 ? -m.extraRefund : 0;
+    if (fee) m.feeCapital = 0;
+    if (agasajo) m.agasajoCapital = 0;
+    if (extra) m.extraRefund = 0;
+    fee = take('feeInterest', fee);
+    agasajo = take('agasajoInterest', agasajo);
+    let left = fee + agasajo + extra;
+    for (const field of ['feeInterest', 'agasajoInterest', 'extraRefund', 'feeCapital', 'agasajoCapital'] as const) {
+        if (!left) break;
+        left = take(field, left);
+    }
+    m.deficit = left;
 }
 
 /** Lo que quedó afuera de una inversión al aprobar el cierre (se guarda en la foto congelada). */

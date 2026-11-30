@@ -84,3 +84,28 @@ describe('lateRecovery', () => {
         expect(lateRecovery(frozenFrom(0), {})).toEqual({});
     });
 });
+
+describe('pérdidas mayores que lo aportado (la ganancia se volvió a prestar)', () => {
+    // Ana aporta $1 a su cuota; L1 la presta toda y vuelve con $0.20 de interés; L2 presta los
+    // $1.20 (capital + ganancia) y no vuelve nada. Su cuota queda en cero, no en −$0.20.
+    const lost = computeCapitalBooks(
+        [{ userId: 'Ana', bucket: 'fee', cents: 100 }, { userId: 'Beto', bucket: 'fee', cents: 100 }],
+        [
+            { kind: 'loan', id: 'L1', principalCents: 100, capitalReturnedCents: 100, interestReturnedCents: 20, fundings: [{ userId: 'Ana', bucket: 'fee', cents: 100 }] },
+            { kind: 'loan', id: 'L2', principalCents: 120, capitalReturnedCents: 0, interestReturnedCents: 0, fundings: [{ userId: 'Ana', bucket: 'fee', cents: 120 }] },
+        ],
+    );
+
+    it('la falta se descuenta de lo que ganó la misma bolsa y nada queda negativo', () => {
+        const close = computeCapitalCloseout(lost, ['Ana', 'Beto'], 0);
+        expect(close.members.Ana).toMatchObject({ feeCapital: 0, feeInterest: 0, deficit: 0 });
+        // Lo que se entrega a todos = lo libre de las bolsas (+ lo cubierto): el cierre cuadra.
+        const delivered = Object.values(close.members).reduce((s, m) => s + m.feeCapital + m.feeInterest + m.agasajoCapital + m.agasajoInterest + m.extraRefund, 0);
+        expect(delivered).toBe(close.totalFree);
+    });
+
+    it('si el Fondo SOMA cubre la pérdida, vuelve el capital y la ganancia', () => {
+        const close = computeCapitalCloseout(lost, ['Ana', 'Beto'], 0, { 'loan:L2': 120 });
+        expect(close.members.Ana).toMatchObject({ feeCapital: 100, feeInterest: 20 });
+    });
+});
