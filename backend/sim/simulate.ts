@@ -660,7 +660,27 @@ async function main() {
                 tested = true;
                 break;
             }
-            if (!tested) edge.push({ name: 'Borrar un depósito de ahorro extra ya prestado', expected: 'rechaza', actual: 'sin caso: todo el extra estaba libre', ok: true });
+            if (!tested) {
+                // Todo el extra estaba libre: un socio sin extra deposita $20 y enseguida sale un préstamo,
+                // que toma parte del extra (25 %) en proporción a lo libre; su depósito queda prestado en parte.
+                try {
+                    const saver = await (async () => {
+                        for (const x of activeMembers()) if ((await capital.freeExtraCents(db, groupId, x.id)) === 0) return x;
+                        return undefined;
+                    })();
+                    const busy = new Set((await q(`SELECT DISTINCT user_id FROM charges WHERE group_id = $1 AND period = '${YEAR}-11' AND type IN ('loan_capital', 'loan_interest')`, [groupId])).map((r: any) => r.user_id as string));
+                    const borrower = activeMembers().find((x) => x.id !== saver?.id && !busy.has(x.id));
+                    if (!saver || !borrower) throw new Error('sin socios para armar el caso');
+                    await extra.registerDeposit(groupId, { userId: saver.id, amount: 20, paidAt: nowIso() });
+                    await loans.createLoan({ groupId, userId: borrower.id, amount: 300, interestRate: 5, termMonths: 1, simulatedDate: nowIso() });
+                    const [dep] = await q(`SELECT v.id FROM vouchers v JOIN voucher_allocations va ON va.voucher_id = v.id JOIN charges c ON c.id = va.charge_id
+                                           WHERE c.group_id = $1 AND c.user_id = $2 AND c.type = 'extra_savings' ORDER BY v.created_at DESC LIMIT 1`, [groupId, saver.id]);
+                    const free = (await capital.freeExtraCents(db, groupId, saver.id)) / 100;
+                    await expectEdge(`Borrar un depósito de ahorro extra ya prestado (libre $${free.toFixed(2)} < $20)`, 'rechaza', () => charges.deleteVoucherById(dep.id, 'Simulación', 'admin'));
+                } catch (e) {
+                    edge.push({ name: 'Borrar un depósito de ahorro extra ya prestado', expected: 'rechaza', actual: `sin caso: ${(e as Error).message}`, ok: true });
+                }
+            }
         }
         if (m === 11 && d === 5) await expectEdge('Préstamo en noviembre a 3 meses (pasa de diciembre)', 'rechaza', () => loans.createLoan({ groupId, userId: activeMembers()[13].id, amount: 100, interestRate: 5, termMonths: 3, simulatedDate: nowIso() }));
         if (m === 11 && d === 30) await expectEdge('Aprobar el cierre antes de diciembre', 'rechaza', () => closeout.freeze(groupId, YEAR, 'admin'));
