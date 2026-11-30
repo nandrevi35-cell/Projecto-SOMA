@@ -241,7 +241,8 @@ export function buildGroupRules(config: any): GroupRule[] {
     const fees = config?.fees;
     if (fees?.enabled) {
         const day = fees.paymentDayOfMonth ? ` hasta el día ${fees.paymentDayOfMonth} de cada mes` : ' cada mes';
-        rules.push({ key: 'fees', badge: money(fees.amount), title: 'Cuota mensual', text: `Se paga${day}. Es tu ahorro y se te devuelve al cierre del ciclo. ${describeFineRule(fees)}` });
+        const december = fees.skipDecember === true || fees.skipDecember === 'true' ? ' En diciembre no hay cuota.' : '';
+        rules.push({ key: 'fees', badge: money(fees.amount), title: 'Cuota mensual', text: `Se paga${day}.${december} Es tu ahorro y se te devuelve al cierre del ciclo. ${describeFineRule(fees)}` });
     }
     const agasajo = config?.agasajo;
     if (agasajo?.enabled) {

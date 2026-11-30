@@ -151,7 +151,16 @@ export class ChargesService implements OnApplicationBootstrap {
     // de los reportes y el comprobante quedaba huérfano. Ahora solo toca cuotas recurrentes
     // (fee/agasajo/gestión) sin ningún dinero aplicado; las que tienen pagos se reportan
     // en `skipped` y se resuelven borrando antes su comprobante, como en deleteCharge.
-    async deleteMonthlyCharges(groupId: string, period: string): Promise<{ deleted: number; skipped: number }> {
+    async deleteMonthlyCharges(groupId: string, period: string, types?: string[]): Promise<{ deleted: number; skipped: number }> {
+        // `types` limita qué conceptos se borran (p. ej. solo la cuota de diciembre,
+        // dejando la gestión). Nunca amplía la lista: préstamos, multas y actividades
+        // no se borran desde aquí.
+        const allowed = ['fee', 'agasajo', 'adminFee', 'admin_fee'];
+        const requested = types?.length ? types.filter((t) => allowed.includes(t)) : allowed;
+        if (types?.length && requested.length !== types.length) {
+            throw new BadRequestException('Solo se pueden eliminar cuotas, agasajo o gestión');
+        }
+        if (requested.includes('adminFee') && !requested.includes('admin_fee')) requested.push('admin_fee');
         const result = await this.db.query(
             `WITH candidates AS (
                 SELECT c.id,
@@ -161,14 +170,14 @@ export class ChargesService implements OnApplicationBootstrap {
                        ) AS has_money
                 FROM charges c
                 WHERE c.group_id = $1 AND c.period = $2
-                  AND c.type IN ('fee', 'agasajo', 'adminFee', 'admin_fee')
+                  AND c.type = ANY($3::text[])
                 FOR UPDATE OF c
             ), removed AS (
                 DELETE FROM charges WHERE id IN (SELECT id FROM candidates WHERE NOT has_money) RETURNING id
             )
             SELECT (SELECT COUNT(*) FROM removed)::int AS deleted,
                    (SELECT COUNT(*) FROM candidates WHERE has_money)::int AS skipped`,
-            [groupId, period]
+            [groupId, period, requested]
         );
         const { deleted, skipped } = result.rows[0];
         this.logger.log(`Cuotas ${period} del grupo ${groupId}: ${deleted} eliminadas, ${skipped} con pagos conservadas`);

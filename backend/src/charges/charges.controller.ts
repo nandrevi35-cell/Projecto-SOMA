@@ -248,8 +248,13 @@ export class ChargesController {
 
     @Roles('admin')
     @Delete('group/:groupId/period/:period')
-    deleteMonthlyCharges(@Param('groupId') groupId: string, @Param('period') period: string) {
-        return this.chargesService.deleteMonthlyCharges(groupId, period);
+    deleteMonthlyCharges(
+        @Param('groupId') groupId: string,
+        @Param('period') period: string,
+        @Query('types') types?: string,
+    ) {
+        const list = types?.split(',').map((t) => t.trim()).filter(Boolean);
+        return this.chargesService.deleteMonthlyCharges(groupId, period, list);
     }
 
     @Roles('admin')
