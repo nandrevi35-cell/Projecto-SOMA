@@ -29,3 +29,6 @@ backups/
 
 # Carpeta de secretos locales (vault, firma Android, llaves). El usuario la respalda a mano.
 Vital/
+
+# Resultados de la simulación del año (backend/sim)
+backend/sim-output/
