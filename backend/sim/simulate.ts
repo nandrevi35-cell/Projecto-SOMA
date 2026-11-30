@@ -6,6 +6,7 @@
 import { ec, nowIso, setJsClock } from './clock';
 import 'reflect-metadata';
 import { writeFileSync, mkdirSync } from 'fs';
+import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { Client } from 'pg';
 import { SCENARIOS, Scenario, Profile, ActivityPlan } from './scenarios';
@@ -179,6 +180,7 @@ async function main() {
 
     // ── Estado de la simulación ──────────────────────────────────────────────────────────
     const suspended = new Set<string>();
+    const suspendedAt = new Map<string, string>();
     const defaultLoans = new Set<string>();
     const loanList: Array<{ id: string; userId: string; month: number; amount: number; term: number }> = [];
     const withdrawals: Array<{ id: string; userId: string }> = [];
@@ -319,8 +321,12 @@ async function main() {
                     for (let k = 0; k < w.count && savers.length; k++) {
                         const who = savers.splice(Math.floor(rand() * savers.length), 1)[0];
                         const free = (await capital.freeExtraCents(db, groupId, who.id)) / 100;
-                        const [mine] = await q(`SELECT COALESCE(SUM(c.paid_amount),0)::float AS put FROM charges c WHERE c.group_id=$1 AND c.user_id=$2 AND c.type='extra_savings'`, [groupId, who.id]);
-                        const amount = money(Math.max(20, mine.put * w.share));
+                        // No más de lo que tiene en su ahorro extra (libre + prestado).
+                        const bookNow = await capital.loadBooks(db, groupId);
+                        const bucket = bookNow.members[who.id]?.extra;
+                        const balance = bucket ? (bucket.free + bucket.lent) / 100 : 0;
+                        if (balance < 20) continue;
+                        const amount = money(Math.max(20, Math.floor(balance * w.share * 100) / 100));
                         const r = await attempt('pedido de retiro', () => extra.requestWithdrawal(who.id, groupId, { amount, reason: 'Simulación' }), { socio: who.name, amount, libre: free });
                         if (r?.id) withdrawals.push({ id: r.id, userId: who.id });
                     }
@@ -338,7 +344,7 @@ async function main() {
             }
             for (const a of activityIds) {
                 if (a.plan.month === m && d === 20) {
-                    for (const amount of a.plan.externalSales) await attempt('venta externa', () => activities.registerExternalSale(a.id, { amount, buyerNote: 'Vecino', idempotencyKey: `sale-${a.id}-${amount}` }, 'admin'));
+                    for (const amount of a.plan.externalSales) await attempt('venta externa', () => activities.registerExternalSale(a.id, { amount, buyerNote: 'Vecino', idempotencyKey: randomUUID() }, 'admin'));
                 }
             }
             // Salidas de liquidez y su devolución.
@@ -436,7 +442,7 @@ async function main() {
                  FROM extra_savings_withdrawals w WHERE w.id = $1`, [w.id]);
             const free = (await capital.freeExtraCents(db, groupId, w.user_id)) / 100;
             const amount = money(Math.min(left.remaining, free));
-            if (amount > 0) await attempt('entregar retiro', () => extra.deliverWithdrawal(groupId, w.id, { amount, method: 'cash', idempotencyKey: `wd-${w.id}-${nowIso()}` }, 'admin'), { amount, libre: free });
+            if (amount > 0) await attempt('entregar retiro', () => extra.deliverWithdrawal(groupId, w.id, { amount, method: 'cash', idempotencyKey: randomUUID() }, 'admin'), { amount, libre: free });
             else log('retiro en espera (sin extra libre)', true, { remaining: left.remaining });
             if (closeAll) {
                 const [still] = await q(`SELECT status FROM extra_savings_withdrawals WHERE id = $1`, [w.id]);
@@ -472,6 +478,7 @@ async function main() {
         await attempt('cruzar ahorro con deuda', () => suspension.settleMemberSavings(groupId, target.id, nowIso(), 'admin'), { socio: target.name });
         await attempt('suspender socio', () => groups.setMemberSuspension(groupId, target.id, true, 'Simulación: no puede seguir'), { socio: target.name });
         suspended.add(target.id);
+        suspendedAt.set(target.id, nowIso());
     }
 
     // ── Cierre ───────────────────────────────────────────────────────────────────────────
@@ -526,13 +533,13 @@ async function main() {
             if (transfer) proofId = (await attempt('subir comprobante de entrega', () => closeout.uploadProof(groupId, YEAR, { userId: mbr.userId, fileName: 'sim.png', mimeType: 'image/png', contentBase64: PNG }, 'admin')) as any)?.id;
             const res = await attempt('entregar cierre', () => closeout.recordPayout(groupId, YEAR, {
                 userId: mbr.userId, amount, paidAt: nowIso(), method: proofId ? 'transfer' : 'cash', reference: proofId ? `TRX-${d}` : 'EFECTIVO',
-                idempotencyKey: `po-${mbr.userId}-${d}-${recovery}`, debtReviewed: true, proofId,
+                idempotencyKey: randomUUID(), debtReviewed: true, proofId,
             }, 'admin'), { socio: mbr.fullName, amount, parcial: amount < mbr.remaining });
             // Una entrega se revierte y se repite (error de monto), como pasa en la vida real.
             if (res && d === 12 && !closeoutSummary.reverso) {
                 closeoutSummary.reverso = true;
                 await attempt('revertir entrega', () => closeout.reversePayout(groupId, YEAR, (res as any).id, 'Simulación: monto equivocado', true, 'admin'));
-                await attempt('repetir entrega', () => closeout.recordPayout(groupId, YEAR, { userId: mbr.userId, amount, paidAt: nowIso(), method: 'cash', reference: 'EFECTIVO-2', idempotencyKey: `po2-${mbr.userId}`, debtReviewed: true }, 'admin'));
+                await attempt('repetir entrega', () => closeout.recordPayout(groupId, YEAR, { userId: mbr.userId, amount, paidAt: nowIso(), method: 'cash', reference: 'EFECTIVO-2', idempotencyKey: randomUUID(), debtReviewed: true }, 'admin'));
             }
         }
         await flush();
@@ -609,9 +616,18 @@ async function main() {
         }
         if (m === 9 && d === 10) await expectEdge('Cambiar las bolsas de capital con el año en curso', 'rechaza', () => groups.setCapitalBooks(groupId, false, 'admin'));
         if (m === 10 && d === 10) {
-            const [dep] = await q(`SELECT v.id FROM vouchers v JOIN voucher_allocations va ON va.voucher_id = v.id JOIN charges c ON c.id = va.charge_id
-                                   WHERE c.group_id = $1 AND c.type = 'extra_savings' ORDER BY v.date LIMIT 1`, [groupId]);
-            if (dep) await expectEdge('Borrar un depósito de ahorro extra que ya se prestó', 'rechaza', () => charges.deleteVoucherById(dep.id, 'Simulación', 'admin'));
+            // Un depósito que el socio no tiene libre para cubrir (está prestado).
+            const deps = await q(`SELECT v.id, v.amount::float AS amount, c.user_id FROM vouchers v JOIN voucher_allocations va ON va.voucher_id = v.id JOIN charges c ON c.id = va.charge_id
+                                   WHERE c.group_id = $1 AND c.type = 'extra_savings' ORDER BY v.amount DESC`, [groupId]);
+            let tested = false;
+            for (const dep of deps) {
+                const free = (await capital.freeExtraCents(db, groupId, dep.user_id)) / 100;
+                if (free >= dep.amount) continue;
+                await expectEdge(`Borrar un depósito de ahorro extra ya prestado (libre $${free.toFixed(2)} < $${dep.amount})`, 'rechaza', () => charges.deleteVoucherById(dep.id, 'Simulación', 'admin'));
+                tested = true;
+                break;
+            }
+            if (!tested) edge.push({ name: 'Borrar un depósito de ahorro extra ya prestado', expected: 'rechaza', actual: 'sin caso: todo el extra estaba libre', ok: true });
         }
         if (m === 11 && d === 5) await expectEdge('Préstamo en noviembre a 3 meses (pasa de diciembre)', 'rechaza', () => loans.createLoan({ groupId, userId: activeMembers()[13].id, amount: 100, interestRate: 5, termMonths: 3, simulatedDate: nowIso() }));
         if (m === 11 && d === 30) await expectEdge('Aprobar el cierre antes de diciembre', 'rechaza', () => closeout.freeze(groupId, YEAR, 'admin'));
@@ -622,7 +638,7 @@ async function main() {
         if (m === 12 && d === 13) {
             const prev: any = await closeout.getPreview(groupId, YEAR).catch(() => null);
             const mbr = prev?.members?.find((x: any) => x.remaining > 1);
-            if (mbr) await expectEdge('Entregar más de lo que le falta a un socio', 'rechaza', () => closeout.recordPayout(groupId, YEAR, { userId: mbr.userId, amount: money(mbr.remaining + 50), paidAt: nowIso(), method: 'cash', reference: 'X', idempotencyKey: `over-${mbr.userId}`, debtReviewed: true }, 'admin'));
+            if (mbr) await expectEdge('Entregar más de lo que le falta a un socio', 'rechaza', () => closeout.recordPayout(groupId, YEAR, { userId: mbr.userId, amount: money(mbr.remaining + 50), paidAt: nowIso(), method: 'cash', reference: 'X', idempotencyKey: randomUUID(), debtReviewed: true }, 'admin'));
         }
     }
 
@@ -678,7 +694,8 @@ async function main() {
         if (/undefined|NaN|\bnull\b|\{[a-zA-Z]|\$-|−\$0\.00|\$0\.00 en total/.test(s.text)) anomalies.push({ at: s.at, problema: 'texto raro', texto: s.text.slice(0, 300) });
         if (s.text.length > 3500) anomalies.push({ at: s.at, problema: 'muy largo', texto: s.text.slice(0, 120) });
         const mbr = phoneToMember.get(s.phone);
-        if (mbr && suspended.has(mbr.id) && /Recordatorio|vence|pagar/i.test(k)) anomalies.push({ at: s.at, problema: 'recordatorio a socio suspendido', texto: s.text.slice(0, 200) });
+        const since = mbr ? suspendedAt.get(mbr.id) : undefined;
+        if (since && s.at > since && /Valores pendientes|Recordatorio|vence|Multa/i.test(k)) anomalies.push({ at: s.at, problema: 'aviso de cobro a socio ya suspendido', texto: s.text.slice(0, 200) });
     }
     const busiest = Object.entries(perDay).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => ({ telefono: k.split('|')[0].slice(-4), dia: k.split('|')[1], mensajes: n }));
 
@@ -687,7 +704,11 @@ async function main() {
     const counts: Record<string, number> = {};
     for (const e of events) if (e.ok) counts[e.kind] = (counts[e.kind] ?? 0) + 1;
 
+    const reasons = (kind: string) => events.filter((e) => e.kind === kind).reduce((acc: Record<string, number>, e) => {
+        const r = String((e.detail as { razon?: string })?.razon ?? '?'); acc[r] = (acc[r] ?? 0) + 1; return acc;
+    }, {});
     const report = {
+        razonesRevision: { pagos: reasons('comprobante a revisión'), ahorroExtra: reasons('ahorro extra a revisión') },
         escenario: scenario.name, descripcion: scenario.label, generado: new Date().toISOString(),
         perfiles: profiles.reduce((acc: Record<string, number>, p) => ((acc[p] = (acc[p] ?? 0) + 1), acc), {}),
         ahorristasExtra: members.filter((x) => x.extraMonthly > 0).length,
