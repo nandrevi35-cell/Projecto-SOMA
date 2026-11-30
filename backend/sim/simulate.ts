@@ -497,6 +497,32 @@ async function main() {
             const coverage = cap.ventures.map((v: any) => { const amount = money(Math.min(v.coverable, budget)); budget -= amount; return { key: v.key, amount }; });
             await attempt('cobertura del Fondo SOMA', () => closeout.setLossCoverage(groupId, YEAR, { coverage }, 'admin'), { coverage });
         }
+        // Desglose del cuadre en el borrador: dónde se separa Σ entregas + Fondo SOMA de la caja.
+        const draft: any = await closeout.getPreview(groupId, YEAR).catch(() => null);
+        if (draft?.capital) {
+            const c = (n: number) => Math.round(n * 100);
+            let fee = 0, ag = 0, ex = 0, int = 0, rew = 0, attributed = 0, clipped = 0, notReturnedAgasajo = 0;
+            for (const x of draft.members) {
+                const b = x.capital.buckets;
+                const feeCap = c(b.fee.contributed) - c(b.fee.lost) + c(b.fee.covered);
+                const agCap = c(b.agasajo.contributed) - c(b.agasajo.lost) + c(b.agasajo.covered);
+                const exCap = c(b.extra.contributed) + c(b.extra.earned) - c(b.extra.rewardContribution) - c(b.extra.lost) + c(b.extra.covered);
+                clipped += (c(x.feeRefund) - feeCap) + (c(x.agasajoEligible) - agCap) + (c(x.extraRefund ?? 0) - exCap);
+                notReturnedAgasajo += c(x.agasajoEligible) - c(x.agasajoRefund);
+                fee += c(x.feeRefund); ag += c(x.agasajoRefund); ex += c(x.extraRefund ?? 0); int += c(x.interestRefund); rew += c(x.rewardAmount ?? 0);
+                attributed += c(b.fee.earned) - c(b.fee.rewardContribution) + c(b.agasajo.earned) - c(b.agasajo.rewardContribution);
+            }
+            const cash = c((await loadGroupCash(db, groupId)).cash);
+            const total = fee + ag + ex + int + rew;
+            closeoutSummary.desgloseBorrador = {
+                cuotas: fee / 100, agasajo: ag / 100, extra: ex / 100, interes: int / 100, premios: rew / 100,
+                interesAtribuido: attributed / 100, diferenciaInteres: (int - attributed) / 100,
+                recortesANegativo: clipped / 100, agasajoNoDevuelto: notReturnedAgasajo / 100,
+                fondoAntes: draft.capital.fund.before, fondoDespues: draft.capital.fund.after, caja: cash / 100,
+                descuadre: (total + c(draft.capital.fund.after) - cash) / 100,
+                modoReparto: draft.members[0]?.interestBreakdown?.calculationMode ?? null,
+            };
+        }
     }
     async function freezeCloseout() {
         const pre = await closeout.getPreview(groupId, YEAR).catch(() => null);
@@ -694,7 +720,9 @@ async function main() {
         if (/undefined|NaN|\bnull\b|\{[a-zA-Z]|\$-|−\$0\.00|\$0\.00 en total/.test(s.text)) anomalies.push({ at: s.at, problema: 'texto raro', texto: s.text.slice(0, 300) });
         if (s.text.length > 3500) anomalies.push({ at: s.at, problema: 'muy largo', texto: s.text.slice(0, 120) });
         const mbr = phoneToMember.get(s.phone);
-        const since = mbr ? suspendedAt.get(mbr.id) : undefined;
+        // Un jefe de familia suspendido sigue recibiendo los avisos de sus dependientes activos.
+        const isHead = mbr ? members.some((x) => x.headId === mbr.id) : false;
+        const since = mbr && !isHead ? suspendedAt.get(mbr.id) : undefined;
         if (since && s.at > since && /Valores pendientes|Recordatorio|vence|Multa/i.test(k)) anomalies.push({ at: s.at, problema: 'aviso de cobro a socio ya suspendido', texto: s.text.slice(0, 200) });
     }
     const busiest = Object.entries(perDay).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => ({ telefono: k.split('|')[0].slice(-4), dia: k.split('|')[1], mensajes: n }));
