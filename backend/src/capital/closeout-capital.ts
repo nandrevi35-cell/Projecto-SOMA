@@ -205,7 +205,7 @@ function absorbDeficits(m: MemberCapitalCloseout): void {
     };
     let fee = m.feeCapital < 0 ? -m.feeCapital : 0;
     let agasajo = m.agasajoCapital < 0 ? -m.agasajoCapital : 0;
-    let extra = m.extraRefund < 0 ? -m.extraRefund : 0;
+    const extra = m.extraRefund < 0 ? -m.extraRefund : 0;
     if (fee) m.feeCapital = 0;
     if (agasajo) m.agasajoCapital = 0;
     if (extra) m.extraRefund = 0;
