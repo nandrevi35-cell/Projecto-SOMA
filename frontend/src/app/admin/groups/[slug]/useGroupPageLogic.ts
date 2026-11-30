@@ -469,8 +469,13 @@ export const useGroupPageLogic = () => {
                 throw new Error(err.message || 'Error liquidando ahorro');
             }
             const result = await res.json();
+            // Con bolsas de capital solo se cruza el ahorro libre; lo prestado a otros socios espera a que vuelva.
+            const lent = Number(result.lentSavings) || 0;
+            const lentNote = lent > 0 ? ` $${lent.toFixed(2)} de su ahorro están prestados y se podrán usar cuando vuelvan.` : '';
             if (result.applied > 0) {
-                toast.success(`Se compensaron $${result.applied.toFixed(2)} de ahorro contra deudas pendientes.`);
+                toast.success(`Se compensaron $${result.applied.toFixed(2)} de ahorro contra deudas pendientes.${lentNote}`);
+            } else if (lent > 0) {
+                toast.info(`No hay ahorro libre para compensar ahora.${lentNote}`);
             } else {
                 toast.info('No hay ahorro y deuda pendiente que compensar.');
             }

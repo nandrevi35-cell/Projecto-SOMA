@@ -35,7 +35,7 @@ function makeClient(overrides: Partial<{
             // resolveFamilyMemberIds: sin family_head_id en este spec, devuelve solo el propio id
             return Promise.resolve({ rows: [{ user_id: params![1] }] });
         }
-        if (sql.includes('SELECT modules_config FROM savings_groups')) {
+        if (sql.includes('SELECT modules_config, capital_books FROM savings_groups')) {
             return Promise.resolve({ rows: [{ modules_config: groupConfig }] });
         }
         if (sql.includes('FROM charges c') && sql.includes('LEFT JOIN loans l') && sql.includes('FOR UPDATE OF c')) {

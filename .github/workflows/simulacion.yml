@@ -1,0 +1,57 @@
+name: Simulación del año
+
+# Simula un año completo de un grupo con bolsas de capital (backend/sim/README.md) usando el
+# código real contra un Postgres 15 vacío: cobros, multas, comprobantes de WhatsApp, avisos
+# diarios, préstamos, ahorro extra, retiros, actividades, suspensiones y el cierre de
+# diciembre con premios, cobertura y entregas. No se conecta a WhatsApp ni a producción.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/simulacion-**']
+    paths: ['backend/**', '.github/workflows/simulacion.yml']
+
+jobs:
+  simular:
+    name: Simulación (${{ matrix.escenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        escenario: [base, estres, bordes]
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: soma
+          POSTGRES_PASSWORD: soma
+          POSTGRES_DB: soma_sim
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U soma" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_USER: soma
+      DB_PASSWORD: soma
+      DB_NAME: soma_sim
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Migraciones desde cero
+        run: npm run migrate:up:prod
+      - name: Simular el año
+        run: npx ts-node -T -P tsconfig.json sim/simulate.ts ${{ matrix.escenario }} sim-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulacion-${{ matrix.escenario }}
+          path: backend/sim-output/
