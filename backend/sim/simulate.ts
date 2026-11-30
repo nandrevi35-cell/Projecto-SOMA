@@ -622,15 +622,22 @@ async function main() {
         if (m === 7 && d === 15) {
             // 23:30 del día de vencimiento (hora de Ecuador): sin multa.
             await setClock(ec(YEAR, 7, 15, 23, 30));
-            const mbr = activeMembers()[11];
-            const dues = await outstanding(mbr.id, ec(YEAR, 7, 31, 23, 59));
-            const fine = dues.reduce((s: number, c: any) => s + c.fineOutstandingCents, 0);
-            edge.push({ name: 'Pago a las 23:30 del día de vencimiento', expected: 'sin multa', actual: fine ? `multa $${(fine / 100).toFixed(2)}` : 'sin multa', ok: !fine || dues.some((c: any) => c.overdue && new Date(c.due_date) < new Date(ec(YEAR, 7, 1))) });
-            await setClock(ec(YEAR, 7, 16, 0, 30));
-            const late = await outstanding(mbr.id, ec(YEAR, 7, 31, 23, 59));
-            const july = late.filter((c: any) => c.due_date && new Date(c.due_date).toISOString().startsWith(`${YEAR}-07`));
-            const lateFine = july.reduce((s: number, c: any) => s + c.fineOutstandingCents, 0);
-            edge.push({ name: 'Pago a las 00:30 del día siguiente', expected: 'con multa', actual: lateFine ? `multa $${(lateFine / 100).toFixed(2)}` : 'sin multa', ok: lateFine > 0 || !july.length });
+            // Solo cuentan los cargos que vencen hoy, de un socio que todavía no pagó julio.
+            const dueToday = (rows: any[]) => rows.filter((c: any) => c.due_date && new Date(c.due_date).toISOString().startsWith(`${YEAR}-07-16`));
+            const fineOf = (rows: any[]) => dueToday(rows).reduce((s: number, c: any) => s + c.fineOutstandingCents, 0);
+            let mbr: (typeof members)[number] | undefined;
+            for (const x of activeMembers()) {
+                if (dueToday(await outstanding(x.id, ec(YEAR, 7, 31, 23, 59))).length) { mbr = x; break; }
+            }
+            if (!mbr) {
+                edge.push({ name: 'Pago a las 23:30 / 00:30 del vencimiento', expected: 'sin multa / con multa', actual: 'sin caso: todos pagaron julio antes', ok: true });
+            } else {
+                const fine = fineOf(await outstanding(mbr.id, ec(YEAR, 7, 31, 23, 59)));
+                edge.push({ name: 'Pago a las 23:30 del día de vencimiento', expected: 'sin multa', actual: fine ? `multa $${(fine / 100).toFixed(2)}` : 'sin multa', ok: !fine });
+                await setClock(ec(YEAR, 7, 16, 0, 30));
+                const lateFine = fineOf(await outstanding(mbr.id, ec(YEAR, 7, 31, 23, 59)));
+                edge.push({ name: 'Pago a las 00:30 del día siguiente', expected: 'con multa', actual: lateFine ? `multa $${(lateFine / 100).toFixed(2)}` : 'sin multa', ok: lateFine > 0 });
+            }
             await setClock(ec(YEAR, 7, 15, 11));
         }
         if (m === 8 && d === 21) {

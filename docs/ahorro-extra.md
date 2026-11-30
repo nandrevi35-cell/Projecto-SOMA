@@ -548,3 +548,33 @@ migración `1789020000000_group-capital-books`), en Configuración → "Bolsas d
 - Pruebas: `test/capital-books-flag-db.e2e-spec.ts` (valor inicial por año, cambiar antes del primer movimiento,
   candado del servicio y del trigger, préstamo sin financiamiento en un grupo sin bolsas con el libro en cero).
 
+
+## 10. Simulación del año 2027 (2026-11-29)
+
+`backend/sim/` simula un grupo con bolsas de enero a diciembre de 2027 con el código real (servicios de
+Nest, Postgres migrado, reloj movido a la vez en la app y en `NOW()`, WhatsApp reemplazado por una cola
+que solo anota). Tres escenarios calibrados con el grupo 2026 (agregados, sin datos personales): `base`,
+`estres` (más morosos, 3 préstamos impagos, una actividad que pierde, caja corta) y `bordes` (casos
+límite inyectados). Corre en CI con el workflow **Simulación del año**; detalles en `backend/sim/README.md`.
+
+Encontró dos errores reales, ya corregidos:
+
+- **Cruzar ahorro con deuda (Suspensión) dejaba bolsas negativas.** `settleMemberSavings` usaba todo el
+  ahorro pagado del socio, aunque parte estuviera prestada a otros socios. Con bolsas de capital ahora
+  solo cruza lo **libre** de cada bolsa (bajo el candado del grupo) y devuelve `lentSavings`, lo que no se
+  pudo usar porque está prestado; cuando el préstamo devuelve capital, se puede volver a cruzar.
+  Prueba: `test/settlement-capital-db.e2e-spec.ts`.
+- **El cierre entregaba de más cuando una pérdida superaba lo aportado.** Lo ganado por una bolsa se
+  vuelve a prestar; si ese préstamo no vuelve, la pérdida puede superar el capital aportado. El capital
+  negativo se recortaba a cero y el cierre ya no cuadraba con la caja. Ahora (`absorbDeficits` en
+  `closeout-capital.ts`) la falta se descuenta primero del interés de esa misma bolsa y después de las
+  otras partes del socio; lo que aún faltara queda en `deficit` (no se entrega ni se cobra).
+
+Lo que conviene saber para operar 2027 (no son errores):
+
+- El **Fondo SOMA puede quedar negativo** en los primeros meses si se presta más de lo que hay libre en las
+  bolsas, y con salidas de liquidez que no vuelven. Se corrige solo a medida que entran cuotas y pagos.
+- En un año malo (`estres`) lo que corresponde entregar en diciembre puede superar la caja, porque hay
+  dinero afuera (préstamos impagos, liquidez no devuelta): las entregas quedan limitadas por la caja.
+- Un socio recibe como máximo 4 mensajes en un día (cuando vencen varias cosas a la vez); ningún texto
+  salió con `undefined`, `NaN` ni montos negativos.
