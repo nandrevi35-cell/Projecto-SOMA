@@ -160,6 +160,23 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         expect(await integrity()).toEqual([]);
     });
 
+    it('eliminar solo la cuota de un mes deja la gestión y el agasajo', async () => {
+        const insert = async (type: string, amount: number) => ((await db.query(
+            `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+             VALUES ($1, $2, $3, $4, '2026-12-16T04:59:59Z', '2026-12', 'pending') RETURNING id`,
+            [groupId, userId, type, amount],
+        )).rows[0] as { id: string }).id;
+        await insert('fee', 20);
+        const admin = await insert('adminFee', 0.5);
+        const gift = await insert('agasajo', 20);
+
+        await expect(charges.deleteMonthlyCharges(groupId, '2026-12', ['loan_capital'])).rejects.toThrow('Solo se pueden eliminar');
+        expect(await charges.deleteMonthlyCharges(groupId, '2026-12', ['fee'])).toEqual({ deleted: 1, skipped: 0 });
+        const left = ((await db.query('SELECT id FROM charges WHERE group_id = $1 AND period = $2', [groupId, '2026-12'])).rows as { id: string }[]).map((r) => r.id);
+        expect(left.sort()).toEqual([admin, gift].sort());
+        expect(await integrity()).toEqual([]);
+    });
+
     it('no se puede borrar un socio con pagos; uno sin dinero sí', async () => {
         const auth = new AuthService(db, {} as any, {} as any, {} as any, {} as any, {} as any);
         const id = await fee('2026-04', '2026-04-06T04:59:59Z');

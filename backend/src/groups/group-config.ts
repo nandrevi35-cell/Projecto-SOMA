@@ -63,6 +63,13 @@ export function validateGroupConfig(config: GroupConfig): void {
       throw new BadRequestException('El día de pago debe estar entre 1 y 31');
     }
     if (
+      key === 'fees' &&
+      module.skipDecember !== undefined &&
+      ![true, false, 'true', 'false'].includes(module.skipDecember as never)
+    ) {
+      throw new BadRequestException('Valor inválido: fees.skipDecember');
+    }
+    if (
       key === 'agasajo' &&
       module.months !== undefined &&
       module.months !== '' &&
@@ -88,6 +95,17 @@ export function validateGroupConfig(config: GroupConfig): void {
       throw new BadRequestException('Tipo de multa inválido');
     }
   }
+}
+
+/**
+ * "Sin cuota en diciembre" (`fees.skipDecember`): en diciembre se cierra el ciclo y
+ * el ahorro se devuelve, así que pedir la cuota del 15 para entregarla días después
+ * no tiene sentido. Sin el cargo no hay recordatorio ni multa; gestión, agasajo y
+ * cuotas de préstamo siguen igual.
+ */
+export function skipsDecemberFee(config: GroupConfig | null | undefined): boolean {
+  const flag = config?.fees?.skipDecember;
+  return flag === true || flag === 'true';
 }
 
 export function groupDueDate(year: number, month0: number, day: number): Date {
@@ -119,6 +137,7 @@ export function configuredGroupCharges(
     period: string;
     dueDate: Date;
   }[] = [];
+  let skippedDecember = 0;
   for (const userId of new Set(memberIds)) {
     for (const period of new Set(months)) {
       const month0 = Number(period.slice(5)) - 1;
@@ -129,6 +148,10 @@ export function configuredGroupCharges(
       ]) {
         const module = config[key];
         if (!module?.enabled || (key === 'agasajo' && month0 !== 0)) continue;
+        if (key === 'fees' && month0 === 11 && skipsDecemberFee(config)) {
+          skippedDecember++;
+          continue;
+        }
         const dueMonth =
           key === 'agasajo' ? Number(module.months || 1) - 1 : month0;
         const dueDay = Number(
@@ -146,6 +169,10 @@ export function configuredGroupCharges(
       }
     }
   }
+  if (!charges.length && skippedDecember)
+    throw new BadRequestException(
+      'Este grupo no cobra cuota en diciembre; no hay nada que generar',
+    );
   if (!charges.length)
     throw new BadRequestException(
       'Activa y configura los aportes antes de generar cargos',
