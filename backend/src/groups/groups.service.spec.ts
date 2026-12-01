@@ -74,6 +74,12 @@ describe('new savings groups', () => {
     ).toBe(true);
     expect(calls.at(-1)).toBe('COMMIT');
     expect(client.release).toHaveBeenCalled();
+    const insert = client.query.mock.calls.find(([sql]) =>
+      sql.includes('INSERT INTO savings_groups'),
+    );
+    expect(insert?.[1]?.[4]).toMatchObject({
+      fees: { enabled: false, skipDecember: true },
+    });
   });
   it('rolls back the group if membership cannot be created', async () => {
     const { service, client } = setup({ failMember: true });
