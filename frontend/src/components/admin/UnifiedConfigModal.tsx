@@ -108,6 +108,9 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
             ...prev,
             [moduleKey]: {
                 ...(['fees', 'adminFee'].includes(moduleKey) ? { frequency: 'monthly', paymentDayOfMonth: '15' } : {}),
+                // Diciembre sin cuota es lo normal (el ahorro se devuelve en el cierre); lo
+                // que ya esté guardado en el grupo manda sobre este valor inicial.
+                ...(moduleKey === 'fees' ? { skipDecember: true } : {}),
                 ...(prev[moduleKey] || {}),
                 enabled
             }

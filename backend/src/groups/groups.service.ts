@@ -42,9 +42,13 @@ export class GroupsService {
             const slug = `${this.slugify(name)}-${Math.random().toString(36).substring(2, 8)}`;
             const result = await client.query(
                 // Un grupo nuevo empieza con bolsas de capital; se pueden apagar en Ajustes hasta
-                // su primer préstamo, actividad o depósito de ahorro extra.
+                // su primer préstamo, actividad o depósito de ahorro extra. También empieza sin
+                // cuota en diciembre (el ahorro se devuelve en el cierre); se cambia en Cuotas.
                 'INSERT INTO savings_groups (name, icon, slug, cycle_year, modules_config, capital_books) VALUES ($1, $2, $3, $4, $5, true) RETURNING *',
-                [name.trim(), icon || 'PiggyBank', slug, cycleYear, { receipts: { destinationAccount: '' } }],
+                [name.trim(), icon || 'PiggyBank', slug, cycleYear, {
+                    receipts: { destinationAccount: '' },
+                    fees: { enabled: false, skipDecember: true },
+                }],
             );
             const group = result.rows[0];
             for (const userId of new Set(memberIds || [])) {
