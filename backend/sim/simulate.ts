@@ -155,7 +155,7 @@ async function main() {
     const groupId: string = created.group.id;
     const slug: string = created.group.slug;
     await groups.updateGroupConfig(groupId, {
-        fees: { enabled: true, amount: 20, frequency: 'monthly', paymentDayOfMonth: 15, fineType: 'step_cumulative', fineInitialPercentage: 12.5, fineDailyPercentageStep: 2.5 },
+        fees: { enabled: true, amount: 20, frequency: 'monthly', paymentDayOfMonth: 15, skipDecember: true, fineType: 'step_cumulative', fineInitialPercentage: 12.5, fineDailyPercentageStep: 2.5 },
         loans: { enabled: true, interestRate: 5, maxAmount: 600, paymentDayOfMonth: 15, fineType: 'step_cumulative', fineInitialPercentage: 50, fineDailyPercentageStep: 2.5 },
         agasajo: { enabled: true, amount: 20, months: 5, fineType: 'step_cumulative', fineInitialPercentage: 12.5, fineDailyPercentageStep: 2.5 },
         adminFee: { enabled: true, amount: 0.5, frequency: 'monthly', paymentDayOfMonth: 15 },
