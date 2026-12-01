@@ -304,10 +304,11 @@ export const useGroupPageLogic = () => {
         }
     };
 
-    const handleDeleteMonthlyCharges = async (periods: string[]) => {
+    const handleDeleteMonthlyCharges = async (periods: string[], types?: string[]) => {
         try {
+            const query = types?.length ? `?types=${encodeURIComponent(types.join(','))}` : '';
             const results = await Promise.all(periods.map(async (period) => {
-                const response = await fetch(`/api/admin/groups/${params.slug}/fees/${period}`, {
+                const response = await fetch(`/api/admin/groups/${params.slug}/fees/${period}${query}`, {
                     method: 'DELETE',
                 });
                 if (!response.ok) throw new Error(`Failed to delete fees for ${period}`);

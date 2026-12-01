@@ -55,6 +55,12 @@ export const MODULES = {
                     type: 'number' as const,
                     placeholder: '0.00'
                 },
+                {
+                    key: 'skipDecember',
+                    label: 'Sin cuota en diciembre',
+                    type: 'switch' as const,
+                    description: 'En diciembre se cierra el ciclo y el ahorro se devuelve: no se genera la cuota de ese mes, así que tampoco hay recordatorio ni multa. Gestión, agasajo y cuotas de préstamo siguen igual.'
+                },
                 // --- FINES CONFIGURATION ---
                 {
                     key: 'fineType',

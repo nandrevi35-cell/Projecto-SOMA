@@ -108,7 +108,15 @@ describe('reglas del grupo', () => {
     expect(rules[3].badge).toBe('5 %');
     expect(buildGroupRules({ fees: { enabled: false } })).toEqual([]);
   });
+  it('avisa cuando el grupo no cobra cuota en diciembre', () => {
+    expect(rulesText({ ...config.fees, skipDecember: true })).toContain('En diciembre no hay cuota.');
+    expect(rulesText(config.fees)).not.toContain('diciembre');
+  });
 });
+
+function rulesText(fees: Record<string, unknown>): string {
+  return buildGroupRules({ fees }).find((r) => r.key === 'fees')?.text || '';
+}
 
 describe('fechas en Ecuador', () => {
   it('un vencimiento a las 23:59 de Ecuador sigue siendo ese día', () => {

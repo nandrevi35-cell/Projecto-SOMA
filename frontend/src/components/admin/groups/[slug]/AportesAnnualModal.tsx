@@ -21,7 +21,7 @@ interface AportesAnnualModalProps {
     onSelectMember: (memberId: string) => void;
     // Acciones (handlers del hook)
     handleGenerateFees: (data: any) => void;
-    handleDeleteMonthlyCharges: (months: string[]) => Promise<void>;
+    handleDeleteMonthlyCharges: (months: string[], types: string[]) => Promise<void>;
     setShowUnifiedConfig: (show: boolean) => void;
     // Estado de "editar vencimiento" (del hook)
     newDueDate: string;

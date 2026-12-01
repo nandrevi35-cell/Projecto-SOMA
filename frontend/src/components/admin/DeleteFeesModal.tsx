@@ -9,13 +9,22 @@ import ConfirmationModal from '@/components/ui/ConfirmationModal';
 interface DeleteFeesModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onDelete: (selectedMonths: string[]) => Promise<void>;
+    onDelete: (selectedMonths: string[], types: string[]) => Promise<void>;
     groupName: string;
     availableMonths: string[];
 }
 
+// Conceptos que este botón puede borrar (solo los que no tienen pagos). Préstamos,
+// multas y actividades nunca se borran desde aquí.
+const CONCEPTS = [
+    { type: 'fee', label: 'Cuota de ahorro' },
+    { type: 'agasajo', label: 'Agasajo' },
+    { type: 'adminFee', label: 'Gestión' },
+];
+
 export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, availableMonths }: DeleteFeesModalProps) {
     const [selectedMonths, setSelectedMonths] = useState<Set<string>>(new Set());
+    const [types, setTypes] = useState<Set<string>>(new Set(CONCEPTS.map((c) => c.type)));
     const [loading, setLoading] = useState(false);
     const [showConfirm, setShowConfirm] = useState(false);
 
@@ -31,6 +40,16 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
         setSelectedMonths(newSet);
     };
 
+    const toggleType = (type: string) => {
+        const next = new Set(types);
+        if (next.has(type)) next.delete(type); else next.add(type);
+        setTypes(next);
+    };
+    const typeLabels = CONCEPTS.filter((c) => types.has(c.type)).map((c) => c.label.toLowerCase());
+    const typesText = typeLabels.length > 1
+        ? `${typeLabels.slice(0, -1).join(', ')} y ${typeLabels[typeLabels.length - 1]}`
+        : typeLabels[0] || '';
+
     // Helper to format month for display (YYYY-MM -> "Enero 2026")
     const formatMonthDisplay = (yyyyMm: string) => {
         if (!yyyyMm) return '';
@@ -45,13 +64,17 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
             toast.error('Por favor selecciona al menos un mes');
             return;
         }
+        if (types.size === 0) {
+            toast.error('Elige al menos un concepto');
+            return;
+        }
         setShowConfirm(true);
     };
 
     const handleConfirmDelete = async () => {
         setLoading(true);
         try {
-            await onDelete(Array.from(selectedMonths));
+            await onDelete(Array.from(selectedMonths), Array.from(types));
             setShowConfirm(false);
             onClose();
             setSelectedMonths(new Set());
@@ -101,11 +124,33 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
                                 Eliminar Cuotas
                             </h3>
                             <p className="text-slate-500 mt-2 font-medium max-w-lg">
-                                Selecciona los meses que deseas limpiar. Se eliminarán <span className="text-rose-600 font-bold">todos</span> los registros de los periodos seleccionados.
+                                Elige qué conceptos y de qué meses. Solo se borran los que todavía no tienen pagos.
                             </p>
                         </div>
 
                         <form onSubmit={handleSubmit} className="flex-1 overflow-hidden flex flex-col p-8 pt-6 space-y-6">
+                            <fieldset className="text-left">
+                                <legend className="text-sm font-black text-slate-400 uppercase tracking-widest mb-2 px-1">Qué borrar</legend>
+                                <div className="flex flex-wrap gap-2">
+                                    {CONCEPTS.map((c) => {
+                                        const on = types.has(c.type);
+                                        return (
+                                            <button
+                                                key={c.type}
+                                                type="button"
+                                                aria-pressed={on}
+                                                onClick={() => toggleType(c.type)}
+                                                className={`min-h-11 inline-flex items-center gap-2 px-4 rounded-xl border text-sm font-bold transition-colors ${on ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}
+                                            >
+                                                <span className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center ${on ? 'bg-rose-500 border-rose-500' : 'border-slate-300'}`}>
+                                                    {on && <Check className="w-3 h-3 text-white" />}
+                                                </span>
+                                                {c.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </fieldset>
                             <div className="space-y-2 text-left flex-1 overflow-hidden flex flex-col">
                                 <div className="flex items-center justify-between mb-2 px-1">
                                     <label className="text-sm font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
@@ -154,7 +199,7 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
                             <div className="p-4 bg-amber-50 rounded-xl flex gap-3 text-amber-800 text-sm font-bold border border-amber-100/50">
                                 <AlertCircle className="w-5 h-5 shrink-0 text-amber-600" />
                                 <p>
-                                    Precaución: Esta acción borrará todos los registros de aportes, agasajos y multas del mes.
+                                    Se borra {typesText || 'nada'} sin pagos de los meses elegidos. Préstamos, multas, actividades y lo que ya tiene un pago no se tocan.
                                 </p>
                             </div>
 
@@ -169,7 +214,7 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
                                 </button>
                                 <button
                                     type="submit"
-                                    disabled={loading || selectedMonths.size === 0}
+                                    disabled={loading || selectedMonths.size === 0 || types.size === 0}
                                     className="flex-1 py-3.5 px-4 bg-slate-900 hover:bg-black text-white rounded-2xl font-black shadow-xl shadow-slate-900/20 transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                                 >
                                     {loading ? (
@@ -192,7 +237,7 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
                 onClose={() => setShowConfirm(false)}
                 onConfirm={handleConfirmDelete}
                 title="Confirmar Eliminación"
-                message={`Se eliminarán las cuotas de aporte, agasajo y gestión SIN pagos de los ${selectedMonths.size} meses seleccionados. Las que ya tienen un pago registrado, los préstamos y las actividades no se tocan. Esta acción es irreversible.`}
+                message={`Se eliminará ${typesText} SIN pagos de ${selectedMonths.size === 1 ? 'el mes seleccionado' : `los ${selectedMonths.size} meses seleccionados`}. Lo que ya tiene un pago registrado, los préstamos, las multas y las actividades no se tocan. Esta acción es irreversible.`}
                 type="danger"
                 confirmText="Sí, Eliminar"
                 loading={loading}

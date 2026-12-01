@@ -236,11 +236,15 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                                                         options={field.options || []}
                                                     />
                                                 ) : field.type === 'switch' ? (
-                                                    <div className="flex items-center justify-between w-full py-2 px-1">
-                                                        <span className="text-sm font-bold text-slate-700">{field.label}</span>
-                                                        <label className="relative inline-flex items-center cursor-pointer hover:scale-105 transition-transform duration-200">
+                                                    <div className="flex items-center justify-between gap-4 w-full py-2 px-1">
+                                                        <span className="min-w-0">
+                                                            <span className="block text-sm font-bold text-slate-700">{field.label}</span>
+                                                            {field.description && <span className="block text-xs text-slate-400 mt-1 leading-snug font-medium">{field.description}</span>}
+                                                        </span>
+                                                        <label className="relative inline-flex shrink-0 items-center cursor-pointer hover:scale-105 transition-transform duration-200">
                                                             <input
                                                                 type="checkbox"
+                                                                aria-label={field.label}
                                                                 className="sr-only peer"
                                                                 checked={activeModuleConfig[field.key] === true || activeModuleConfig[field.key] === 'true'}
                                                                 onChange={(e) => handleFieldChange(activeTab, field.key, e.target.checked)}
