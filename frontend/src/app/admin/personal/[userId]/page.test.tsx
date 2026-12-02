@@ -3,6 +3,7 @@ import React from "react";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import Page from "./page";
+import MemberPage from "@/app/(user)/dashboard/personal/page";
 
 vi.mock("@/components/admin/Sidebar", () => ({ default: () => null }));
 vi.mock("next/link", () => ({
@@ -318,5 +319,43 @@ describe("gestión personal: planificación", () => {
     await open();
     goTo("Planificación");
     expect(screen.getByText("La planificación aún no está disponible")).toBeInTheDocument();
+  });
+});
+
+describe("gestión personal del propio usuario", () => {
+  const openMine = async () => {
+    render(<MemberPage />);
+    await screen.findByText("Andrade Velez - Nixon José");
+  };
+
+  it("usa solo sus rutas (/api/user/personal), nunca las del admin", async () => {
+    await openMine();
+    goTo("Interés");
+    await screen.findByText("Feriados bancarios");
+    const urls = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    await waitFor(() => expect(urls().some((url) => url.startsWith("/api/user/personal/interest/projection"))).toBe(true));
+    expect(urls().some((url) => url.startsWith("/api/user/personal?month="))).toBe(true);
+    expect(urls().some((url) => url.includes("/api/admin/"))).toBe(false);
+  });
+
+  it("maneja sus pagos como el admin, con la misma confirmación", async () => {
+    await openMine();
+    goTo("Planificación");
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmar pago/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sí, ya pagué" }));
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      "/api/user/personal/obligations/o/confirm",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ dueOn: "2020-01-01" }) }),
+    ));
+  });
+
+  it("no puede quitar la gestión ni editar los feriados, y vuelve a Mis grupos", async () => {
+    await openMine();
+    expect(screen.queryByText("Eliminar gestión personal")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Mis grupos/ })).toHaveAttribute("href", "/dashboard");
+    goTo("Interés");
+    expect(await screen.findByText(/los carga el administrador/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Eliminar el feriado/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Agregar" })).not.toBeInTheDocument();
   });
 });

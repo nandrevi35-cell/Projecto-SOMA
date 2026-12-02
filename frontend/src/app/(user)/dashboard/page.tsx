@@ -78,7 +78,7 @@ export default function UserDashboard() {
             {hasPersonal && (
                 <Link href="/dashboard/personal" className="flex items-center gap-4 rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100 sm:p-6">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-emerald-700"><Wallet className="h-6 w-6" /></div>
-                    <div className="min-w-0 flex-1"><h2 className="font-bold">Mi gestión personal</h2><p className="text-sm text-emerald-800">Consulta tus movimientos, pendientes y presupuesto.</p></div>
+                    <div className="min-w-0 flex-1"><h2 className="font-bold">Mi gestión personal</h2><p className="text-sm text-emerald-800">Tu dinero, tus pagos pendientes, tu planificación y tu interés.</p></div>
                     <ExternalLink className="h-5 w-5 shrink-0" />
                 </Link>
             )}

@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { CalendarClock, Check, Info, Pencil, Plus, RefreshCw, Settings2, Sprout, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { daysLabel, ecuadorToday, fmt, formatDate, formatDayShort, formatRatePct, nominalFromEffective } from "./format";
-import { api } from "./usePersonal";
+import { api, personalApi } from "./usePersonal";
 import { ProjectionPanel } from "./ProjectionPanel";
 import { Badge, btnGhost, btnPrimary, btnSecondary, btnTiny, Empty, Eyebrow, Field, inputClass, Panel, Segmented, SparkBars, Stat, Switch } from "./ui";
 import type { Dashboard, InterestAccrual, InterestOverview } from "./types";
@@ -36,7 +36,7 @@ function SettingsCard({ userId, interest, onChanged }: { userId: string; interes
   const put = async (patch: Record<string, unknown>, okMessage: string) => {
     setSaving(true);
     try {
-      await api(`/api/admin/personal/${userId}/interest`, "PUT", patch);
+      await api(`${personalApi(userId)}/interest`, "PUT", patch);
       toast.success(okMessage);
       await onChanged();
     } catch (error) {
@@ -137,7 +137,7 @@ function AccrualRow({ accrual, userId, onChanged }: { accrual: InterestAccrual; 
     if (!Number.isFinite(amount) || amount <= 0) { toast.error("Ingresa el monto que acreditó el banco."); return; }
     setSaving(true);
     try {
-      await api(`/api/admin/personal/${userId}/interest/accruals/${accrual.id}/reconcile`, "POST", { bankAmount: amount });
+      await api(`${personalApi(userId)}/interest/accruals/${accrual.id}/reconcile`, "POST", { bankAmount: amount });
       toast.success("Interés conciliado con el banco.");
       setEditing(false);
       await onChanged();
@@ -187,7 +187,7 @@ function AccrualRow({ accrual, userId, onChanged }: { accrual: InterestAccrual; 
 }
 
 // ------------------------------------------------------------------------- feriados
-function Holidays({ interest, onChanged }: { interest: InterestOverview; onChanged: () => Promise<void> | void }) {
+function Holidays({ interest, onChanged, canEdit }: { interest: InterestOverview; onChanged: () => Promise<void> | void; canEdit: boolean }) {
   const [date, setDate] = useState("");
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -224,13 +224,14 @@ function Holidays({ interest, onChanged }: { interest: InterestOverview; onChang
               <CalendarClock className="h-4 w-4 text-slate-400" />
               <span className="w-28 font-medium capitalize text-slate-800">{formatDayShort(h.date)}</span>
               <span className="flex-1 truncate text-slate-500">{h.name}</span>
-              <button type="button" aria-label={`Eliminar el feriado ${h.name}`} onClick={() => remove(h.date)} className={`${btnTiny} text-slate-400 hover:bg-rose-50 hover:text-rose-600`}><Trash2 className="h-3.5 w-3.5" /></button>
+              {canEdit && <button type="button" aria-label={`Eliminar el feriado ${h.name}`} onClick={() => remove(h.date)} className={`${btnTiny} text-slate-400 hover:bg-rose-50 hover:text-rose-600`}><Trash2 className="h-3.5 w-3.5" /></button>}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-slate-500">No hay feriados cargados a futuro. Agrégalos para que los pagos de esos días cubran los días correctos.</p>
+        <p className="text-sm text-slate-500">{canEdit ? "No hay feriados cargados a futuro. Agrégalos para que los pagos de esos días cubran los días correctos." : "No hay feriados cargados a futuro."}</p>
       )}
+      {canEdit ? <>
       <form onSubmit={add} className="mt-4 flex flex-wrap items-end gap-3 border-t border-slate-100 pt-4">
         <div className="w-40"><Field label="Fecha"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} /></Field></div>
         <div className="min-w-48 flex-1"><Field label="Nombre"><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Ej.: Día de Difuntos" className={inputClass} /></Field></div>
@@ -240,12 +241,18 @@ function Holidays({ interest, onChanged }: { interest: InterestOverview; onChang
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         Los feriados que se trasladan por decreto (varios de 2027) no están cargados todavía: agrégalos cuando se publiquen.
       </p>
+      </> : (
+        <p className="mt-3 flex items-start gap-2 text-xs text-slate-500">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          Los feriados son los mismos para todos y los carga el administrador.
+        </p>
+      )}
     </Panel>
   );
 }
 
 // ---------------------------------------------------------------------------- panel
-export function InterestPanel({ userId, data, onChanged }: { userId: string; data: Dashboard; onChanged: () => Promise<void> | void }) {
+export function InterestPanel({ userId, data, onChanged, canEditHolidays = true }: { userId: string; data: Dashboard; onChanged: () => Promise<void> | void; canEditHolidays?: boolean }) {
   const interest = data.interest;
   const [running, setRunning] = useState(false);
 
@@ -260,7 +267,7 @@ export function InterestPanel({ userId, data, onChanged }: { userId: string; dat
   const run = async () => {
     setRunning(true);
     try {
-      const result = await api<{ created: number }>(`/api/admin/personal/${userId}/interest/run`, "POST");
+      const result = await api<{ created: number }>(`${personalApi(userId)}/interest/run`, "POST");
       toast.success(result.created ? `Se registraron ${result.created} día(s) pendientes.` : "No había días pendientes por registrar.");
       await onChanged();
     } catch (error) {
@@ -331,7 +338,7 @@ export function InterestPanel({ userId, data, onChanged }: { userId: string; dat
 
       <ProjectionPanel userId={userId} refreshKey={`${settings.enabled}-${settings.effectiveRate}-${settings.dayBasis}-${settings.includeGroupCapital}-${settings.startOn}`} />
 
-      <Holidays interest={interest} onChanged={onChanged} />
+      <Holidays interest={interest} onChanged={onChanged} canEdit={canEditHolidays} />
     </div>
   );
 }

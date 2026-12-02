@@ -19,6 +19,18 @@ export async function api<T = unknown>(url: string, method: "GET" | "POST" | "PU
   return (await res.json().catch(() => ({}))) as T;
 }
 
+/** Id de ruta con el que el propio usuario abre SU gestión (el backend lo resuelve con la sesión). */
+export const OWN_PERSONAL = "me";
+
+/**
+ * Base de las rutas de la gestión personal. El admin entra por `/api/admin/personal/:userId`
+ * (bloqueado para socios por el middleware); el propio usuario por `/api/user/personal`, que
+ * el backend resuelve a su sesión y nunca a otro id.
+ */
+export function personalApi(userId: string): string {
+  return userId === OWN_PERSONAL ? "/api/user/personal" : `/api/admin/personal/${userId}`;
+}
+
 export function usePersonalDashboard(userId: string) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [month, setMonth] = useState(ecuadorToday().slice(0, 7));
@@ -33,11 +45,14 @@ export function usePersonalDashboard(userId: string) {
     setLoadError("");
     setRefreshing(true);
     try {
-      const next = await api<Dashboard>(`/api/admin/personal/${userId}?month=${month}`);
+      const next = await api<Dashboard>(`${personalApi(userId)}?month=${month}`);
       if (mine === sequence.current) setData(next);
-    } catch {
+    } catch (caught) {
       if (mine === sequence.current) {
-        setLoadError("No se pudo cargar la gestión personal. Revisa tu conexión e intenta nuevamente.");
+        const disabled = caught instanceof Error && caught.message.includes("no está habilitada");
+        setLoadError(disabled
+          ? "La gestión personal no está habilitada para esta cuenta. Consulta con el administrador."
+          : "No se pudo cargar la gestión personal. Revisa tu conexión e intenta nuevamente.");
       }
     } finally {
       if (mine === sequence.current) setRefreshing(false);
