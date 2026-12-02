@@ -5,11 +5,12 @@ import { ChargesMigrationsService } from './charges-migrations.service';
 import { ChargesSuspensionService } from './charges-suspension.service';
 import { AnnualCloseoutService } from './annual-closeout.service';
 import { LedgerIntegrityService } from './ledger-integrity.service';
+import { FailedMonthsService } from './failed-months.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -20,6 +21,7 @@ export class ChargesController {
         private readonly suspensionService: ChargesSuspensionService,
         private readonly closeoutService: AnnualCloseoutService,
         private readonly ledgerIntegrity: LedgerIntegrityService,
+        private readonly failedMonths: FailedMonthsService,
     ) { }
 
     @Public()
@@ -92,6 +94,27 @@ export class ChargesController {
     @Get('group/:groupId/distribution/:year')
     getInterestDistribution(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.reportsService.getInterestDistribution(groupId, Number(year));
+    }
+
+    /** Meses fallados del propio socio (docs/meses-fallados.md). El socio sale del JWT. */
+    @Roles('user')
+    @Get('failed-months/mine/group/:group')
+    getMyFailedMonths(@Param('group') group: string, @CurrentUser() user: AuthUser) {
+        return this.failedMonths.getMine(user.sub, group);
+    }
+
+    /** Meses fallados de todos los socios del grupo: quién llegó al límite (para suspender). */
+    @Roles('admin')
+    @Get('group/:groupId/failed-months')
+    getGroupFailedMonths(@Param('groupId') groupId: string) {
+        return this.failedMonths.getGroupFailures(groupId);
+    }
+
+    /** Cuántos meses fallados llevan a "para suspender" (0 = sin control). */
+    @Roles('admin')
+    @Put('group/:groupId/failed-months/limit')
+    setFailedMonthsLimit(@Param('groupId') groupId: string, @Body() dto: SetFailedMonthsLimitDto, @CurrentUser() user: AuthUser) {
+        return this.failedMonths.setLimit(groupId, dto.limit, user.sub);
     }
 
     /** El cierre propio del socio (después de aprobar). El socio sale del JWT, nunca de la URL. */
