@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Layers, Link2, Unlink } from "lucide-react";
 import { fmt } from "./format";
-import { api } from "./usePersonal";
+import { api, personalApi } from "./usePersonal";
 import { btnPrimary, btnTiny, Empty, Modal, inputClass } from "./ui";
 import type { Dashboard, LinkedGroup } from "./types";
 
@@ -26,7 +26,7 @@ export function GroupsDialog({ userId, data, onClose, onSaved, onUnlink }: {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api<AvailableGroup[]>(`/api/admin/personal/${userId}/groups`).then(setAvailable).catch(() => setAvailable([]));
+    api<AvailableGroup[]>(`${personalApi(userId)}/groups`).then(setAvailable).catch(() => setAvailable([]));
   }, [userId, data.linked_groups.length]);
 
   const link = async () => {
@@ -34,7 +34,7 @@ export function GroupsDialog({ userId, data, onClose, onSaved, onUnlink }: {
     setError("");
     setSaving(true);
     try {
-      await api(`/api/admin/personal/${userId}/groups`, "POST", { groupId });
+      await api(`${personalApi(userId)}/groups`, "POST", { groupId });
       setGroupId("");
       await onSaved();
     } catch (caught) {
