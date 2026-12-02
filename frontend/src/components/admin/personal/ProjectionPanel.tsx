@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Info, TrendingUp } from "lucide-react";
 import { fmt, formatDate, formatRatePct } from "./format";
-import { api } from "./usePersonal";
+import { api, personalApi } from "./usePersonal";
 import { Badge, Eyebrow, Field, inputClass, Panel, Segmented, SparkBars, Stat } from "./ui";
 import type { Projection } from "./types";
 
@@ -31,7 +31,7 @@ export function ProjectionPanel({ userId, refreshKey }: { userId: string; refres
       try {
         const amount = Number(deposit.replace(",", "."));
         const query = `months=${horizon}${Number.isFinite(amount) && amount > 0 ? `&monthlyDeposit=${amount}` : ""}`;
-        const result = await api<Projection>(`/api/admin/personal/${userId}/interest/projection?${query}`);
+        const result = await api<Projection>(`${personalApi(userId)}/interest/projection?${query}`);
         if (!Array.isArray(result?.months)) throw new Error("La proyección devolvió una respuesta inválida.");
         if (!cancelled) { setData(result); setError(""); }
       } catch (caught) {
