@@ -10,6 +10,6 @@
   "@typescript-eslint/no-unsafe-return": 151,
   "@typescript-eslint/no-unused-vars": 4,
   "@typescript-eslint/require-await": 11,
-  "@typescript-eslint/unbound-method": 5,
+  "@typescript-eslint/unbound-method": 2,
   "no-control-regex": 2
 }

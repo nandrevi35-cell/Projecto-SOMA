@@ -4,13 +4,22 @@ import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { logout } from '@/lib/logout';
-import { LogOut, LayoutDashboard } from 'lucide-react';
+import { LogOut, LayoutDashboard, Wallet } from 'lucide-react';
 import { memberSections } from './memberNav';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
     const pathname = usePathname();
     const [isMobile, setIsMobile] = useState(false);
+    // Solo quien tiene la gestión personal habilitada ve el acceso (el backend responde 404 si no).
+    const [hasPersonal, setHasPersonal] = useState(false);
+    useEffect(() => {
+        let alive = true;
+        fetch('/api/user/personal', { cache: 'no-store' })
+            .then((response) => { if (alive) setHasPersonal(response.ok); })
+            .catch(() => { if (alive) setHasPersonal(false); });
+        return () => { alive = false; };
+    }, []);
 
     // Check if we are inside a group
     // Path structure: /groups/[slug]
@@ -47,6 +56,9 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
             path: '/dashboard',
             icon: LayoutDashboard
         });
+    }
+    if (hasPersonal) {
+        navItems.push({ name: 'Mi gestión personal', path: '/dashboard/personal', icon: Wallet });
     }
 
     const sidebarClass = isGroupContext

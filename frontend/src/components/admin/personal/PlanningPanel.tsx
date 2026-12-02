@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CalendarRange, Check, CheckCircle2, Clock, Pencil, Repeat, Sprout, Trash2, X } from "lucide-react";
 import { ecuadorToday, fmtBalance, FREQUENCY_LABEL, formatDate, formatDayShort, formatRatePct, monthLabel } from "./format";
 import { PlanningChart } from "./PlanningChart";
-import { api } from "./usePersonal";
+import { api, personalApi } from "./usePersonal";
 import { Badge, btnPrimary, btnSecondary, btnTiny, Empty, Eyebrow, Panel, Segmented, Switch } from "./ui";
 import type { Dashboard, Obligation, PageActions, Plan, PlanningEvent, PlanningProjection } from "./types";
 
@@ -209,7 +209,7 @@ export function PlanningPanel({ userId, data, actions }: { userId: string; data:
     const query = new URLSearchParams();
     if (until) query.set("until", until);
     if (!withInterest) query.set("interest", "0");
-    api<PlanningProjection>(`/api/admin/personal/${userId}/plans/projection${query.size ? `?${query}` : ""}`)
+    api<PlanningProjection>(`${personalApi(userId)}/plans/projection${query.size ? `?${query}` : ""}`)
       .then((next) => { if (mine === sequence.current) { setProjection(next); setError(""); } })
       .catch(() => { if (mine === sequence.current) setError("No se pudo calcular la proyección. Intenta nuevamente."); });
     // `plans`/`obligations` cambian después de cada guardado (load): así la proyección se recalcula sola.

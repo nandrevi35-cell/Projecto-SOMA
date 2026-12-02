@@ -3,7 +3,7 @@
 import { FormEvent, ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { ecuadorToday, fmt, FREQUENCY_LABEL } from "./format";
-import { api } from "./usePersonal";
+import { api, personalApi } from "./usePersonal";
 import { btnGhost, btnPrimary, Field, inputClass, Modal, Segmented } from "./ui";
 import type { Dashboard, MovementKind, PersonalLoan, Plan } from "./types";
 
@@ -63,7 +63,7 @@ export function MovementForm({ userId, data, onClose, onSaved }: FormProps & { d
 
   return (
     <Modal title="Registrar movimiento" subtitle="Un ingreso o un gasto que ya ocurrió." onClose={onClose} busy={saving}>
-      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/admin/personal/${userId}/transactions`, "POST", { kind, description, amount: Number(amount), occurredOn, categoryId: categoryId || undefined, notes: notes || undefined }), "Movimiento registrado."); }}>
+      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(`${personalApi(userId)}/transactions`, "POST", { kind, description, amount: Number(amount), occurredOn, categoryId: categoryId || undefined, notes: notes || undefined }), "Movimiento registrado."); }}>
         <Segmented label="Tipo de movimiento" value={kind} onChange={(next) => { setKind(next); setCategoryId(""); }} options={[{ value: "expense", label: "Gasto" }, { value: "income", label: "Ingreso" }]} />
         <Field label="Descripción">
           <input list="personal-descriptions" required value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} placeholder="Ej.: Supermercado" maxLength={255} />
@@ -98,7 +98,7 @@ export function LoanForm({ userId, onClose, onSaved }: FormProps) {
   const { saving, error, run } = useSubmit(onSaved, onClose);
   return (
     <Modal title="Registrar préstamo" subtitle="Dinero que prestaste y debes cobrar." onClose={onClose} busy={saving}>
-      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/admin/personal/${userId}/loans`, "POST", { borrowerName, amount: Number(amount), lentOn, reminderOn: reminderOn || undefined, description: description || undefined }), "Préstamo registrado."); }}>
+      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(`${personalApi(userId)}/loans`, "POST", { borrowerName, amount: Number(amount), lentOn, reminderOn: reminderOn || undefined, description: description || undefined }), "Préstamo registrado."); }}>
         <Field label="¿A quién le prestaste?"><input required value={borrowerName} onChange={(e) => setBorrowerName(e.target.value)} className={inputClass} maxLength={120} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Monto (USD)"><input required type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} placeholder="0,00" /></Field>
@@ -130,7 +130,7 @@ export function LoanPaymentForm({ userId, loan, onClose, onSaved }: FormProps & 
         const payment = Math.round(Number(amount) * 100) / 100;
         if (!Number.isFinite(payment) || payment <= 0 || payment > outstanding) { setLocalError("Ingresa un abono válido dentro del saldo pendiente."); return; }
         setLocalError("");
-        void run(() => api(`/api/admin/personal/${userId}/loans/${loan.id}/payments`, "POST", { amount: payment, paidOn, notes: notes.trim() || undefined, requestId }), "Abono registrado.");
+        void run(() => api(`${personalApi(userId)}/loans/${loan.id}/payments`, "POST", { amount: payment, paidOn, notes: notes.trim() || undefined, requestId }), "Abono registrado.");
       }}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Monto del abono"><input required type="number" min="0.01" step="0.01" max={outstanding} value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} placeholder="0,00" /></Field>
@@ -191,7 +191,7 @@ export function PlanForm({ userId, data, plan, initialKind = "expense", onClose,
 
   const submit = () => {
     if (recurring) {
-      return api(`/api/admin/personal/${userId}/obligations`, "POST", {
+      return api(`${personalApi(userId)}/obligations`, "POST", {
         kind: "expense", frequency: repeat, description, amount: Number(amount), dueOn: plannedOn,
         dayOfMonth: repeat === "weekly" ? undefined : date.getDate(),
         dayOfWeek: repeat === "weekly" ? date.getDay() : undefined,
@@ -199,7 +199,7 @@ export function PlanForm({ userId, data, plan, initialKind = "expense", onClose,
       });
     }
     const body = { kind, description, amount: Number(amount), plannedOn, categoryId: categoryId || undefined, notes: notes.trim() || undefined };
-    return plan ? api(`/api/admin/personal/${userId}/plans/${plan.id}`, "PUT", body) : api(`/api/admin/personal/${userId}/plans`, "POST", body);
+    return plan ? api(`${personalApi(userId)}/plans/${plan.id}`, "PUT", body) : api(`${personalApi(userId)}/plans`, "POST", body);
   };
 
   return (
@@ -265,7 +265,7 @@ export function CompletePlanForm({ userId, plan, onClose, onSaved }: FormProps &
         e.preventDefault();
         if (!valid) { setLocalError("Ingresa un monto válido."); return; }
         setLocalError("");
-        void run(() => api(`/api/admin/personal/${userId}/plans/${plan.id}/complete`, "POST", { amount: Math.round(value * 100) / 100, occurredOn, notes: notes.trim() || undefined }), income ? "Ingreso registrado." : "Gasto registrado.");
+        void run(() => api(`${personalApi(userId)}/plans/${plan.id}/complete`, "POST", { amount: Math.round(value * 100) / 100, occurredOn, notes: notes.trim() || undefined }), income ? "Ingreso registrado." : "Gasto registrado.");
       }}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Monto real (USD)"><input required inputMode="decimal" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} /></Field>
