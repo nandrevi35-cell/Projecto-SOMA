@@ -1,6 +1,7 @@
 import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from '../charges/annual-closeout-message';
 import type { CloseoutMember } from '../charges/annual-closeout-calculator';
 import { buildClosureReportMessage } from '../charges/closure-report';
+import { buildFailedMonthMessage, buildFailedMonthsAdminMessage } from '../charges/failed-months-message';
 import {
   buildExtraSavingsDeliveryMessage,
   buildExtraSavingsDepositMessage,
@@ -217,6 +218,48 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'failed_month',
+      category: 'Normativa',
+      label: 'Mes con atraso',
+      message: buildFailedMonthMessage({
+        firstName,
+        groupName,
+        period: '2027-03',
+        items: [
+          { type: 'fee', amount: 20, dueDate: '2027-03-16T04:59:59.999Z', paidAt: '2027-03-19T15:00:00.000Z', daysLate: 4 },
+          { type: 'loan_capital', amount: 50, dueDate: '2027-03-16T04:59:59.999Z', paidAt: null, daysLate: 6 },
+        ],
+        count: 1,
+        limit: 3,
+      }),
+    },
+    {
+      id: 'failed_month_last',
+      category: 'Normativa',
+      label: 'Mes con atraso (le queda uno)',
+      message: buildFailedMonthMessage({
+        firstName,
+        groupName,
+        period: '2027-07',
+        items: [{ type: 'fee', amount: 20, dueDate: '2027-07-16T04:59:59.999Z', paidAt: '2027-07-17T15:00:00.000Z', daysLate: 2 }],
+        count: 2,
+        limit: 3,
+      }),
+    },
+    {
+      id: 'failed_month_limit',
+      category: 'Normativa',
+      label: 'Mes con atraso (llegó al límite)',
+      message: buildFailedMonthMessage({
+        firstName,
+        groupName,
+        period: '2027-09',
+        items: [{ type: 'loan_interest', amount: 5, dueDate: '2027-09-16T04:59:59.999Z', paidAt: null, daysLate: 3 }],
+        count: 3,
+        limit: 3,
+      }),
+    },
+    {
       id: 'loan_request_rejected',
       category: 'Préstamos',
       label: 'Solicitud rechazada',
@@ -324,6 +367,12 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         amount: 25,
         reason: 'No hay una combinación exacta de cargos para el monto.',
       }),
+    },
+    {
+      id: 'admin_failed_months',
+      category: 'Administración',
+      label: 'Socio para suspender (meses con atraso)',
+      message: buildFailedMonthsAdminMessage({ memberName: 'Pérez - Ana', groupName, periods: ['2027-03', '2027-07', '2027-09'], limit: 3 }),
     },
     {
       id: 'admin_loan_request',

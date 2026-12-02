@@ -4,8 +4,8 @@ import { buildGroupRules } from '@/lib/memberPanel';
 import { Card, Eyebrow } from './ui';
 
 /** Grupo: las reglas que generan cada cargo y cada multa, en lenguaje simple. */
-export default function GroupRules({ config, cycleYear }: { config: unknown; cycleYear?: number | string }) {
-    const rules = buildGroupRules(config);
+export default function GroupRules({ config, cycleYear, failedMonthsLimit }: { config: unknown; cycleYear?: number | string; failedMonthsLimit?: number }) {
+    const rules = buildGroupRules(config, failedMonthsLimit);
     if (rules.length === 0) return null;
     return (
         <Card>
