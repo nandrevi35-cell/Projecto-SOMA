@@ -20,6 +20,7 @@ import SuspensionTab from '@/components/admin/groups/[slug]/SuspensionTab';
 import GroupHeader from '@/components/admin/groups/[slug]/GroupHeader';
 import CapitalTab from '@/components/admin/groups/[slug]/capital/CapitalTab';
 import CapitalBooksSetting from '@/components/admin/groups/[slug]/CapitalBooksSetting';
+import FailedMonthsSetting from '@/components/admin/groups/[slug]/FailedMonthsSetting';
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
@@ -188,6 +189,7 @@ export default function GroupDetailPage() {
                         {notificationsEnabled && renderNotificationSettings()}
                         <CapitalBooksSetting groupSlug={group.slug} enabled={group.capital_books === true}
                             lockedSince={group.capital_books_locked_since} onChanged={fetchGroupDetails} />
+                        <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
                         </div>
 
                     ) : activeTab === 'capital' ? (

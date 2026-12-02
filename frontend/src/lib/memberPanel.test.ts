@@ -108,6 +108,11 @@ describe('reglas del grupo', () => {
     expect(rules[3].badge).toBe('5 %');
     expect(buildGroupRules({ fees: { enabled: false } })).toEqual([]);
   });
+  it('explica el límite de meses con atraso solo cuando el grupo lo tiene', () => {
+    expect(buildGroupRules(config, 3).at(-1)).toMatchObject({ key: 'failedMonths', badge: '3' });
+    expect(buildGroupRules(config, 3).at(-1)?.text).toContain('Al sumar 3 meses con atraso');
+    expect(buildGroupRules(config, 0).some((r) => r.key === 'failedMonths')).toBe(false);
+  });
   it('avisa cuando el grupo no cobra cuota en diciembre', () => {
     expect(rulesText({ ...config.fees, skipDecember: true })).toContain('En diciembre no hay cuota.');
     expect(rulesText(config.fees)).not.toContain('diciembre');

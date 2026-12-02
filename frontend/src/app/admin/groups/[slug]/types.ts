@@ -60,6 +60,8 @@ export interface GroupDetails {
     /** Bolsas de capital (opción del grupo; fija desde su primer préstamo, actividad o depósito extra). */
     capital_books?: boolean;
     capital_books_locked_since?: string | null;
+    /** Meses fallados que llevan a "para suspender" (0 = sin control; docs/meses-fallados.md). */
+    failed_months_limit?: number;
     name: string;
     icon?: string;
     slug: string;

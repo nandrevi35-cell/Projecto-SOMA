@@ -236,7 +236,7 @@ export function describeFineRule(config: any, base = 'del valor'): string {
     }
 }
 
-export function buildGroupRules(config: any): GroupRule[] {
+export function buildGroupRules(config: any, failedMonthsLimit = 0): GroupRule[] {
     const rules: GroupRule[] = [];
     const fees = config?.fees;
     if (fees?.enabled) {
@@ -258,6 +258,16 @@ export function buildGroupRules(config: any): GroupRule[] {
     if (loans?.enabled) {
         const max = Number(loans.maxAmount) > 0 ? ` Puedes pedir hasta ${money(loans.maxAmount)}.` : '';
         rules.push({ key: 'loans', badge: pct(loans.interestRate), title: 'Préstamos', text: `Interés mensual sobre lo prestado, pagado junto con el capital en cuotas iguales.${max} Si una cuota se atrasa: ${describeFineRule(loans, 'del interés de la cuota').replace(/^./, (c) => c.toLowerCase())} El capital no genera multa.` });
+    }
+    const limit = Number(failedMonthsLimit);
+    if (Number.isInteger(limit) && limit > 0 && rules.length > 0) {
+        // docs/meses-fallados.md: el mismo criterio que calcula el backend, dicho en simple.
+        rules.push({
+            key: 'failedMonths',
+            badge: String(limit),
+            title: 'Meses con atraso',
+            text: `Si en un mes pagas la cuota o la cuota de préstamo después del vencimiento (aunque sea un día), ese mes cuenta como mes con atraso; varios atrasos del mismo mes cuentan una vez. Al sumar ${limit} ${limit === 1 ? 'mes' : 'meses'} con atraso en el año, la administración revisa la suspensión de la cuenta. Te avisamos por WhatsApp cada vez.`,
+        });
     }
     return rules;
 }

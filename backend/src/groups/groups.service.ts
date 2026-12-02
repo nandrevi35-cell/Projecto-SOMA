@@ -148,6 +148,7 @@ export class GroupsService {
                 g.created_at,
                 g.cycle_year,
                 g.capital_books,
+                g.failed_months_limit,
                 -- Desde cuándo la opción quedó fija: el primer préstamo, actividad o depósito extra.
                 LEAST(
                     (SELECT MIN(l.created_at) FROM loans l WHERE l.group_id = g.id),
@@ -208,6 +209,7 @@ export class GroupsService {
                 g.created_at,
                 g.cycle_year,
                 g.capital_books,
+                g.failed_months_limit,
                 g.modules_config,
                 COALESCE(
                     json_agg(

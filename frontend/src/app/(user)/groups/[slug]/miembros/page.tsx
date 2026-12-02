@@ -24,6 +24,7 @@ interface GroupDetails {
     member_count: number;
     members: Member[];
     cycle_year?: number;
+    failed_months_limit?: number;
     modules_config?: unknown;
 }
 
@@ -68,7 +69,7 @@ export default function UserGroupMembersPage() {
             </header>
 
             {/* Las reglas explican cada cargo y cada multa que el socio ve en Pagos. */}
-            <GroupRules config={group.modules_config} cycleYear={group.cycle_year} />
+            <GroupRules config={group.modules_config} cycleYear={group.cycle_year} failedMonthsLimit={Number(group.failed_months_limit ?? 0)} />
 
             <div className="flex items-center gap-2 px-1 pt-2 text-sm font-black uppercase tracking-wide text-slate-500">
                 <Users className="w-4 h-4 text-emerald-600" aria-hidden="true" /> {group.member_count} miembros
