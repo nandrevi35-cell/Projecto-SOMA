@@ -8,6 +8,7 @@ import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { ItemDetailModal } from './suspension/ItemDetailModal';
 import { LoanInterestModal } from './suspension/LoanInterestModal';
 import { PaySavingsModal } from './suspension/PaySavingsModal';
+import { FailedMonthsDetail, FailedMonthsOverview, useGroupFailures } from './suspension/FailedMonthsPanel';
 import { displayName, fmt, getFamilyMembers, useFamilySuspensionSummary, useMemberSuspensionSummary } from './suspension/suspensionModel';
 
 interface SuspensionTabProps {
@@ -47,6 +48,8 @@ export default function SuspensionTab({
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(focusedMemberId || null);
+    // Meses con atraso (docs/meses-fallados.md): se recargan cuando cambian los cargos.
+    const failures = useGroupFailures(groupId, fees);
     const [confirmAction, setConfirmAction] = useState<'suspend' | 'reactivate' | null>(null);
     const [reason, setReason] = useState('');
     const [saving, setSaving] = useState(false);
@@ -263,6 +266,7 @@ export default function SuspensionTab({
                     Revisa deudas y ahorros antes de suspender. Un socio suspendido no recibe cuotas nuevas ni avisos ordinarios; si debe capital de préstamo, puede recibir un recordatorio semanal. Su historial se conserva.
                 </p>
             </div>}
+            {!focusedMemberId && <FailedMonthsOverview data={failures} onSelect={setSelectedId} />}
 
             <div className={focusedMemberId ? 'grid grid-cols-1 gap-5' : 'grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5'}>
                 {/* Member picker */}
@@ -365,6 +369,8 @@ export default function SuspensionTab({
                                 </button>
                             )}
                         </div>
+
+                        <FailedMonthsDetail data={failures} userId={selectedMember.id} />
 
                         <div className={`rounded-2xl border p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${activeLinkMode ? 'bg-indigo-50/60 border-indigo-200' : 'bg-white border-slate-200'}`}>
                             <div className="flex items-center gap-3 min-w-0">

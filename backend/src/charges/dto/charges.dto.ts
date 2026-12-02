@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class BulkChargeItemDto {
     @IsUUID()
@@ -276,4 +276,12 @@ export class ReverseCloseoutPayoutDto {
 
     @IsBoolean()
     cashRestored: boolean;
+}
+
+/** Meses fallados que llevan a "para suspender" (0 = sin control). */
+export class SetFailedMonthsLimitDto {
+    @IsInt()
+    @Min(0)
+    @Max(12)
+    limit: number;
 }

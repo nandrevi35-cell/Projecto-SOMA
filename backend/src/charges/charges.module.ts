@@ -8,6 +8,7 @@ import { AnnualCloseoutService } from './annual-closeout.service';
 import { AllocationService } from './allocation.service';
 import { OcrService } from './ocr.service';
 import { LedgerIntegrityService } from './ledger-integrity.service';
+import { FailedMonthsService } from './failed-months.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HumanizationModule } from '../humanization/humanization.module';
 import { CapitalModule } from '../capital/capital.module';
@@ -15,7 +16,7 @@ import { CapitalModule } from '../capital/capital.module';
 @Module({
     imports: [NotificationsModule, HumanizationModule, CapitalModule],
     controllers: [ChargesController],
-    providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AnnualCloseoutService, AllocationService, OcrService, LedgerIntegrityService],
-    exports: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService],
+    providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AnnualCloseoutService, AllocationService, OcrService, LedgerIntegrityService, FailedMonthsService],
+    exports: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService, FailedMonthsService],
 })
 export class ChargesModule { }

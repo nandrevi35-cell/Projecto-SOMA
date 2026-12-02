@@ -119,6 +119,7 @@ async function main() {
     const autoApply = get('../src/receipts/auto-apply.service', 'AutoApplyService');
     const automation = get('../src/notifications/notification-automation.service', 'NotificationAutomationService');
     const integrity = get('../src/charges/ledger-integrity.service', 'LedgerIntegrityService');
+    const failedMonths = get('../src/charges/failed-months.service', 'FailedMonthsService');
     const closeout = get('../src/charges/annual-closeout.service', 'AnnualCloseoutService');
     const reports = get('../src/charges/charges-reports.service', 'ChargesReportsService');
     const { loadGroupCash } = require('../src/capital/group-cash');
@@ -300,6 +301,7 @@ async function main() {
             if (weekday === 1) { await setClock(ec(YEAR, m, d, 8)); await attempt('aviso semanal a suspendidos', () => automation.handleWeeklySuspendedDebtReminder()); }
             await setClock(ec(YEAR, m, d, 9));
             await attempt('avisos del día', () => automation.handleDailyCron());
+            await attempt('meses con atraso', () => failedMonths.notifyGroup(groupId));
             await flush();
 
             await setClock(ec(YEAR, m, d, 11));
@@ -383,6 +385,7 @@ async function main() {
         if (weekday === 1) { await setClock(ec(YEAR, 12, d, 8)); await attempt('aviso semanal a suspendidos', () => automation.handleWeeklySuspendedDebtReminder()); }
         await setClock(ec(YEAR, 12, d, 9));
         await attempt('avisos del día', () => automation.handleDailyCron());
+        await attempt('meses con atraso', () => failedMonths.notifyGroup(groupId));
         await flush();
         await setClock(ec(YEAR, 12, d, 11));
         if (d <= 9) {
@@ -762,7 +765,18 @@ async function main() {
     const reasons = (kind: string) => events.filter((e) => e.kind === kind).reduce((acc: Record<string, number>, e) => {
         const r = String((e.detail as { razon?: string })?.razon ?? '?'); acc[r] = (acc[r] ?? 0) + 1; return acc;
     }, {});
+    // Meses con atraso (docs/meses-fallados.md) al cerrar el año: cuántos socios llegaron al límite.
+    const failedYear = await failedMonths.getGroupFailures(groupId);
+    const atrasos = {
+        limite: failedYear.limit,
+        conAlgunAtraso: failedYear.members.filter((x: { count: number }) => x.count > 0).length,
+        paraSuspender: failedYear.members.filter((x: { toSuspend: boolean }) => x.toSuspend).length,
+        porCantidad: failedYear.members.reduce((acc: Record<string, number>, x: { count: number }) => {
+            const k = x.count >= 4 ? '4+' : String(x.count); acc[k] = (acc[k] ?? 0) + 1; return acc;
+        }, {}),
+    };
     const report = {
+        mesesConAtraso: atrasos,
         razonesRevision: { pagos: reasons('comprobante a revisión'), ahorroExtra: reasons('ahorro extra a revisión') },
         escenario: scenario.name, descripcion: scenario.label, generado: new Date().toISOString(),
         perfiles: profiles.reduce((acc: Record<string, number>, p) => ((acc[p] = (acc[p] ?? 0) + 1), acc), {}),
@@ -780,7 +794,7 @@ async function main() {
     };
     mkdirSync(OUT, { recursive: true });
     writeFileSync(join(OUT, `${scenario.name}.json`), JSON.stringify(report, null, 2));
-    console.log(JSON.stringify({ escenario: scenario.name, fallas: failures, diasConViolaciones: violations.length, anomalias: anomalies.length, cierre: closeoutSummary, bordes: edge.filter((e) => !e.ok) }, null, 2));
+    console.log(JSON.stringify({ escenario: scenario.name, mesesConAtraso: atrasos, fallas: failures, diasConViolaciones: violations.length, anomalias: anomalies.length, cierre: closeoutSummary, bordes: edge.filter((e) => !e.ok) }, null, 2));
     await moduleRef.close();
 }
 

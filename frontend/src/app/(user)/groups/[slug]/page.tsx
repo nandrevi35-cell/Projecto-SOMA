@@ -9,6 +9,8 @@ import { useMemberCapital } from './useMemberCapital';
 import MemberCapitalCard from '@/components/user/panel/MemberCapitalCard';
 import MemberCloseoutCard from '@/components/user/panel/MemberCloseoutCard';
 import { useMemberCloseout } from './useMemberCloseout';
+import { useMemberFailures } from './useMemberFailures';
+import FailedMonthsCard from '@/components/user/panel/FailedMonthsCard';
 import { DueCard, SavingsCard, LoanBrief } from '@/components/user/panel/HomeCards';
 import HowToPay from '@/components/user/panel/HowToPay';
 import { Card, PanelError, PanelLoading } from '@/components/user/panel/ui';
@@ -27,6 +29,7 @@ export default function MemberHomePage() {
     const capital = useMemberCapital(group?.capital_books ? slug : undefined);
     // Cierre del año (solo con el cierre aprobado): lo que le toca en diciembre.
     const closeout = useMemberCloseout(slug);
+    const failures = useMemberFailures(slug);
     const [howToPay, setHowToPay] = useState(false);
 
     if (loading) return <PanelLoading label="Cargando tu resumen…" />;
@@ -47,6 +50,8 @@ export default function MemberHomePage() {
             {closeout && <MemberCloseoutCard data={closeout} />}
 
             <DueCard due={due} today={today} pagosHref={`${base}/pagos`} onHowToPay={() => setHowToPay(true)} />
+
+            {failures && <FailedMonthsCard data={failures} />}
 
             <SavingsCard total={kpis.ahorroTotal} cuotas={kpis.ahorroCuotas} agasajo={kpis.ahorroAgasajo} series={savingsStacked} />
 
