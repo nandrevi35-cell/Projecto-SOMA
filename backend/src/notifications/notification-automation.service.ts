@@ -157,10 +157,15 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                 if (!job.rows.length) continue;
                 try {
                     const result=await this.evaluateGroup(config.group_id,config);
+                    // En simulación `queued` guarda cuántos mensajes HABRÍA enviado: el monitor solo
+                    // avisa de una simulación que dejó mensajes reales sin salir (no de un grupo
+                    // nuevo, todavía sin cobros, con los avisos en modo simulación).
+                    const outcome=result as {sent?:number;preview?:unknown[]};
+                    const queued=config.dry_run?(outcome.preview?.length??0):Number(outcome.sent??0);
                     await this.db.query(`UPDATE notification_automation_runs SET state=$2,evaluated=$3,queued=$4,
                         completed_at=NOW(),lease_until=NULL,error=NULL WHERE group_id=$1 AND kind='daily'
                         AND run_day=(NOW() AT TIME ZONE 'America/Guayaquil')::date`,
-                        [config.group_id,config.dry_run?'simulated':'completed',result.evaluated,result.sent]);
+                        [config.group_id,config.dry_run?'simulated':'completed',result.evaluated,queued]);
                 } catch (cause) {
                     await this.db.query(`UPDATE notification_automation_runs SET state='failed',error=$2,lease_until=NULL
                         WHERE group_id=$1 AND kind='daily' AND run_day=(NOW() AT TIME ZONE 'America/Guayaquil')::date`,
