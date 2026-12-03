@@ -5,7 +5,7 @@ import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto } from './dto/groups.dto';
 
 @Controller('groups')
 export class GroupsController {
@@ -193,6 +193,12 @@ export class GroupsController {
     @Delete('liquidity/movements/:id')
     deleteLiquidityMovement(@Param('id') id: string) {
         return this.groupsService.deleteLiquidityMovement(id);
+    }
+
+    @Roles('admin')
+    @Post(':id/liquidity/movements/pay-many')
+    payLiquidityMovements(@Param('id') id: string, @Body() body: PayLiquidityMovementsDto) {
+        return this.groupsService.payLiquidityMovements(id, body.movementIds, body.amount);
     }
 
     @Roles('admin')
