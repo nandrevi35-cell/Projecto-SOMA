@@ -103,6 +103,20 @@ export class PayLiquidityMovementDto {
     amount: number;
 }
 
+/** Un pago sobre el total de varios egresos (Detalle de Capital → una persona). */
+export class PayLiquidityMovementsDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @IsUUID('all', { each: true })
+    movementIds: string[];
+
+    /** Sin monto se paga todo lo pendiente de esos egresos. */
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0.01)
+    amount?: number;
+}
+
 export class GenerateConfiguredFeesDto {
     @IsArray()
     @ArrayMinSize(1)

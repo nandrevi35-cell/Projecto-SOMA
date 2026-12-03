@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import SomaSelect from '@/components/ui/SomaSelect';
+import PayPersonPanel from './liquidity/PayPersonPanel';
 
 interface Movement {
     id: string;
@@ -13,6 +14,7 @@ interface Movement {
     description: string;
     date: string;
     period: string;
+    created_at?: string | null;
 }
 
 interface MovementGroup {
@@ -105,6 +107,8 @@ export default function LiquidityDetailModal({
     const [type, setType] = useState<'in' | 'out'>('out');
     const [payingId, setPayingId] = useState<string | null>(null);
     const [payValue, setPayValue] = useState('');
+    // Persona (grupo de egresos) que se está pagando sobre su total.
+    const [payingGroupKey, setPayingGroupKey] = useState<string | null>(null);
     const [viewMode, setViewMode] = useState<'grouped' | 'flat'>('grouped');
     const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
@@ -350,6 +354,7 @@ export default function LiquidityDetailModal({
                                     </p>
                                 </div>
                             </div>
+                            <div className="flex items-center gap-3">
                             <div className="text-right">
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Total pendiente</p>
                                 <p className={`text-lg font-black tracking-tight ${hasPending ? 'text-rose-600' : hasIncome ? 'text-emerald-600' : 'text-slate-400'}`}>
@@ -361,7 +366,32 @@ export default function LiquidityDetailModal({
                                     </p>
                                 )}
                             </div>
+                            {hasPending && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPayingGroupKey(payingGroupKey === group.key ? null : group.key)}
+                                    aria-expanded={payingGroupKey === group.key}
+                                    className={`min-h-11 rounded-xl px-4 text-xs font-black uppercase tracking-widest transition-all ${payingGroupKey === group.key ? 'bg-slate-800 text-white' : 'bg-emerald-600 text-white shadow-md shadow-emerald-600/15 hover:bg-emerald-700'}`}
+                                >
+                                    Pagar
+                                </button>
+                            )}
+                            </div>
                         </div>
+
+                        {payingGroupKey === group.key && (
+                            <PayPersonPanel
+                                groupId={groupId}
+                                label={group.label}
+                                items={group.items}
+                                onCancel={() => setPayingGroupKey(null)}
+                                onPaid={() => {
+                                    setPayingGroupKey(null);
+                                    fetchMovements();
+                                    onRefresh?.();
+                                }}
+                            />
+                        )}
 
                         {/* Group Items */}
                         <div className="p-3 space-y-2 bg-white">
