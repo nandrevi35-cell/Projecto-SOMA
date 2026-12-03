@@ -7,6 +7,7 @@ import { ChargesService } from '../charges/charges.service';
 import { configuredGroupCharges, validateGroupConfig } from './group-config';
 import { auditActorId } from '../common/audit-actor';
 import { roundMoney } from '../common/money';
+import { distributeLiquidityPayment, type PendingMovement } from './liquidity-payment';
 
 @Injectable()
 export class GroupsService {
@@ -767,6 +768,55 @@ export class GroupsService {
         const query = `DELETE FROM liquidity_movements WHERE id = $1 RETURNING id`;
         const res = await this.db.query(query, [id]);
         return { success: res.rows.length > 0 };
+    }
+
+    /**
+     * Un pago sobre el total de varios egresos de la misma persona (Detalle de Capital): se
+     * reparte del más antiguo al más nuevo (`distributeLiquidityPayment`). Una sola transacción
+     * con los egresos bloqueados, así que un doble clic no abona dos veces más de lo que se debe.
+     * Cada egreso tocado registra su abono en `liquidity_movement_payments`, igual que el pago
+     * individual, para que el capital se recupere en el mes del pago.
+     */
+    async payLiquidityMovements(slugOrId: string, movementIds: string[], payAmount?: number) {
+        const group = (await this.getGroup(slugOrId)) as { id: string } | null;
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        const ids = [...new Set(movementIds)];
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const res = await client.query(
+                `SELECT id, type, amount, paid_amount, date, created_at
+                 FROM liquidity_movements
+                 WHERE group_id = $1 AND id = ANY($2::uuid[])
+                 ORDER BY date, created_at, id
+                 FOR UPDATE`,
+                [group.id, ids],
+            );
+            const rows = res.rows as Array<PendingMovement & { type: string }>;
+            if (rows.length !== ids.length) throw new BadRequestException('Algún egreso no existe o es de otro grupo');
+            if (rows.some((r) => r.type !== 'out')) throw new BadRequestException('Solo se pagan egresos');
+            const plan = distributeLiquidityPayment(rows, payAmount ?? 0);
+            if (plan.pending <= 0) throw new BadRequestException('Estos egresos ya están pagados');
+            if (plan.excess > 0) {
+                throw new BadRequestException(`El pago pasa de lo pendiente: se deben $${plan.pending.toFixed(2)}`);
+            }
+            const byId = new Map(rows.map((r) => [r.id, r]));
+            for (const share of plan.shares) {
+                const finalPaid = roundMoney(Number(byId.get(share.id)!.paid_amount) + share.amount);
+                await client.query('UPDATE liquidity_movements SET paid_amount = $1 WHERE id = $2', [finalPaid, share.id]);
+                await client.query(
+                    'INSERT INTO liquidity_movement_payments (movement_id, amount, paid_at) VALUES ($1, $2, NOW())',
+                    [share.id, share.amount],
+                );
+            }
+            await client.query('COMMIT');
+            return { applied: plan.applied, pendingBefore: plan.pending, shares: plan.shares };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     async payLiquidityMovement(id: string, payAmount: number) {
