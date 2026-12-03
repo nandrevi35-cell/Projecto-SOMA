@@ -50,14 +50,22 @@ export function buildStaleReceiptsText(rows: StaleReceipt[]): string {
 
 // Conteos por tipo en vez de una lista de UUIDs: desde el celular un identificador
 // interno no le dice nada al admin.
-export function buildOperationalAlertText(rows: Array<{ kind: string }>): string {
+export function buildOperationalAlertText(rows: Array<{ kind: string; detail?: string | null }>): string {
   const count = (kind: string) => rows.filter((r) => r.kind === kind).length;
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  // detail de 'programación': "estado|grupo|mensajes" (ver la consulta del monitor).
+  const runs = rows.filter((r) => r.kind === 'programación').map((r) => {
+    const [state, group, queued] = String(r.detail ?? '').split('|');
+    return { state, group: group || 'un grupo', queued: Number(queued) || 0 };
+  });
+  const runLine = (run: { state: string; group: string; queued: number }) => run.state === 'simulated'
+    ? `• Los avisos automáticos de hoy de «${run.group}» están en modo simulación: ${plural(run.queued, 'mensaje no salió', 'mensajes no salieron')}. Si ya debían enviarse, quita la simulación en Notificaciones`
+    : `• Los avisos automáticos de hoy de «${run.group}» fallaron y no se enviaron`;
   const lines = [
     count('comprobante') && `• ${plural(count('comprobante'), 'comprobante lleva', 'comprobantes llevan')} más de 10 minutos sin procesarse`,
     count('confirmación') && `• ${plural(count('confirmación'), 'confirmación de pago no se pudo', 'confirmaciones de pago no se pudieron')} enviar al socio`,
     count('mensaje') && `• ${plural(count('mensaje'), 'mensaje de WhatsApp no se pudo', 'mensajes de WhatsApp no se pudieron')} entregar después de 5 intentos`,
-    count('programación') && '• Los avisos automáticos de hoy no se enviaron (falló o quedó en simulación)',
+    ...(runs.length ? runs.map(runLine) : []),
   ].filter(Boolean);
   return [
     '*SOMA · Atención operativa*',
@@ -78,15 +86,20 @@ export class OperationalMonitorService {
   async monitor(): Promise<void> {
     try {
       const result = await this.db
-        .query(`SELECT 'comprobante' AS kind,id::text AS id FROM whatsapp_receipt_intakes
+        .query(`SELECT 'comprobante' AS kind,id::text AS id,NULL::text AS detail FROM whatsapp_receipt_intakes
         WHERE processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL AND received_at<NOW()-INTERVAL '10 minutes'
-        UNION ALL SELECT 'confirmación',voucher_id::text FROM receipt_notification_outbox WHERE completed_at IS NULL AND attempts>=5
-        UNION ALL SELECT 'mensaje',id::text FROM notification_deliveries WHERE state='review'
-        UNION ALL SELECT 'programación',group_id::text || ':' || run_day::text FROM notification_automation_runs
-          WHERE run_day=(NOW() AT TIME ZONE 'America/Guayaquil')::date AND state IN ('failed','simulated')
+        UNION ALL SELECT 'confirmación',voucher_id::text,NULL FROM receipt_notification_outbox WHERE completed_at IS NULL AND attempts>=5
+        UNION ALL SELECT 'mensaje',id::text,NULL FROM notification_deliveries WHERE state='review'
+        -- Una simulación solo es problema si dejó mensajes sin salir (queued = los que habría
+        -- enviado). Un grupo recién creado, sin cobros, con avisos en simulación no alerta.
+        UNION ALL SELECT 'programación',r.group_id::text || ':' || r.run_day::text,
+            r.state || '|' || COALESCE(g.name,'') || '|' || r.queued::text
+          FROM notification_automation_runs r LEFT JOIN savings_groups g ON g.id = r.group_id
+          WHERE r.run_day=(NOW() AT TIME ZONE 'America/Guayaquil')::date
+            AND (r.state='failed' OR (r.state='simulated' AND r.queued>0))
         ORDER BY kind,id LIMIT 50`);
       if (!result.rows.length) return;
-      const text = buildOperationalAlertText(result.rows as Array<{ kind: string; id: string }>);
+      const text = buildOperationalAlertText(result.rows as Array<{ kind: string; id: string; detail: string | null }>);
       await this.alertAdmin(text, `monitor:${ecuadorDay(new Date())}`, result.rows);
     } catch (cause) {
       this.logger.error('No se pudo supervisar comprobantes y avisos', cause);

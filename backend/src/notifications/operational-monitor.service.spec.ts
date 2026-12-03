@@ -1,5 +1,6 @@
 import {
   OperationalMonitorService,
+  buildOperationalAlertText,
   buildStaleReceiptsText,
   ecuadorWeekStart,
 } from './operational-monitor.service';
@@ -97,5 +98,26 @@ describe('ecuadorWeekStart', () => {
     expect(ecuadorWeekStart(new Date('2026-10-26T13:30:00Z'))).toBe('2026-10-26'); // lunes 08:30
     // Lunes 02:00 UTC todavía es domingo en Ecuador: cuenta para la semana anterior.
     expect(ecuadorWeekStart(new Date('2026-11-02T02:00:00Z'))).toBe('2026-10-26');
+  });
+});
+
+describe('aviso de los avisos automáticos del día', () => {
+  it('nombra el grupo y distingue una simulación con mensajes de una corrida que falló', () => {
+    const text = buildOperationalAlertText([
+      { kind: 'programación', detail: 'simulated|Grupo 2027|4' },
+      { kind: 'programación', detail: 'failed|Grupo 2026|0' },
+    ]);
+    expect(text).toContain('«Grupo 2027» están en modo simulación: 4 mensajes no salieron');
+    expect(text).toContain('«Grupo 2026» fallaron y no se enviaron');
+    expect(text).not.toContain('falló o quedó en simulación');
+  });
+
+  it('el monitor no cuenta una simulación sin mensajes (grupo nuevo, sin cobros)', async () => {
+    const db = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+    const service = new OperationalMonitorService(db as never, { enqueue: jest.fn() } as never);
+    await service.monitor();
+    const sql = String((db.query.mock.calls as unknown[][])[0][0]);
+    expect(sql).toContain("r.state='simulated' AND r.queued>0");
+    expect(sql).not.toMatch(/state IN \('failed','simulated'\)/);
   });
 });
