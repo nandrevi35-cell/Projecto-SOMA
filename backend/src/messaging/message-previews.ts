@@ -390,7 +390,7 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       id: 'admin_operational',
       category: 'Administración',
       label: 'Atención operativa',
-      message: buildOperationalAlertText([{ kind: 'comprobante' }, { kind: 'mensaje' }]),
+      message: buildOperationalAlertText([{ kind: 'comprobante' }, { kind: 'mensaje' }, { kind: 'programación', detail: 'simulated|Grupo de ejemplo|3' }]),
     },
     {
       id: 'admin_stale_receipts',
