@@ -39,8 +39,11 @@ trap cleanup EXIT
 mkdir -p "$STATE"
 log "inicio"
 
-# 1) Extraer solo el dump del último snapshot.
-SNAP=$(restic -r "$LOCAL_REPO" snapshots --host soma-servidor --latest 1 --json | grep -o '"short_id":"[^"]*"' | head -1 | cut -d'"' -f4)
+# 1) Extraer solo el dump del último snapshot. `latest` es EL más reciente del host. No usar
+#    `--latest 1`: da el último de cada grupo de rutas, y el repositorio tiene dos (el del
+#    servidor de casa, 17 rutas, hasta 2026-11-09, y el del VPS, 12 rutas). Con `head -1`
+#    se restauraba el del 9 de noviembre y la prueba del 2026-12-01 falló al comparar.
+SNAP=$(restic -r "$LOCAL_REPO" snapshots --host soma-servidor --json latest | grep -o '"short_id":"[^"]*"' | head -1 | cut -d'"' -f4)
 [ -n "$SNAP" ] || fail "no hay snapshots en el repositorio local"
 restic -r "$LOCAL_REPO" restore "$SNAP" --target "$WORK" --include /var/backups/soma-stage/db/SOMAdb.dump >/dev/null
 DUMP="$WORK/var/backups/soma-stage/db/SOMAdb.dump"
