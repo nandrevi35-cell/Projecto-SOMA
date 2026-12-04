@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Wallet, TrendingUp, Landmark, DollarSign, Gift, Briefcase, Percent, AlertTriangle, Banknote, ArrowLeft, ArrowRight, Calendar, Target, CheckCircle2, Plus, type LucideIcon } from 'lucide-react';
 import LiquidityDetailModal from './LiquidityDetailModal';
+import CashStatement from './cash-statement/CashStatement';
 import InterestAdjustmentsModal from './InterestAdjustmentsModal';
 
 interface GeneralSummaryTabProps {
@@ -362,6 +363,18 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
                 </div>
                 </>}
             </div>
+
+            {/* Estado de cuenta de la caja: cada pago, préstamo y movimiento con el saldo que dejó. */}
+            {groupId && (
+                <CashStatement
+                    groupId={groupId}
+                    year={selectedYear}
+                    monthIndex={selectedMonthIndex}
+                    refreshKey={metricsRefreshKey}
+                    onNavigate={navigateMonth}
+                    onChanged={() => setMetricsRefreshKey(k => k + 1)}
+                />
+            )}
 
             {/* SECTION 2: Monthly Performance */}
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">

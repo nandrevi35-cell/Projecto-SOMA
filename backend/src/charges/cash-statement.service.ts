@@ -1,0 +1,100 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
+import { rowsOf } from '../capital/group-cash';
+import { buildCashStatement, CashEntryInput } from './cash-statement';
+
+/** Nombre corto de cada concepto, para decir qué pagó el socio. */
+const CONCEPT: Record<string, string> = {
+    fee: 'Cuota', agasajo: 'Agasajo', adminFee: 'Gestión', loan_capital: 'Capital', loan_interest: 'Interés',
+    loan_payment: 'Préstamo', fine: 'Multa', extra_activity: 'Actividad', extra_savings: 'Ahorro extra',
+};
+
+// Los nombres llegan con mayúsculas inconsistentes: se muestran "Rosa Chicaiza".
+const fullName = (alias: string) => `NULLIF(INITCAP(LOWER(TRIM(CONCAT_WS(' ', ${alias}.first_name, ${alias}.second_name)))), '')`;
+
+interface PaymentRow { id: string; amount: string; month: string; day: string; at: string; members: string | null; types: string[] | null; notes: string | null }
+interface SimpleRow { id: string; amount: string; month: string; day: string; at: string; name: string | null; description?: string | null; type?: string; ref_id?: string | null }
+
+/**
+ * Estado de cuenta de la caja del grupo para un año (`cash-statement.ts` explica qué entra). Los
+ * meses y días salen de las fechas tal como las corta la tarjeta del Resumen (hora del servidor),
+ * para que el saldo al cerrar cada mes sea el mismo "Capital disponible".
+ */
+@Injectable()
+export class CashStatementService {
+    constructor(private readonly db: DatabaseService) {}
+
+    async getYear(groupId: string, year: number) {
+        if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new BadRequestException('Año inválido');
+        const from = `${year}-01-01 00:00:00`;
+        const to = `${year}-12-31 23:59:59.999`;
+        const yearPrefix = `${year}-%`;
+
+        const [payments, loans, movements, recoveries, payouts] = await Promise.all([
+            // Comprobantes: el monto del comprobante (igual que voucherTotal) y, de sus cargos, a
+            // quién y qué se pagó. Los históricos sin group_id entran por sus cargos, como en el Resumen.
+            this.db.query(`WITH per_voucher AS (
+                    SELECT v.id, v.amount, v.date, v.notes FROM vouchers v
+                    WHERE v.group_id = $1 AND v.date >= $2 AND v.date <= $3
+                    UNION ALL
+                    SELECT v.id, SUM(va.amount), v.date, v.notes FROM vouchers v
+                    JOIN voucher_allocations va ON va.voucher_id = v.id JOIN charges c ON c.id = va.charge_id
+                    WHERE v.group_id IS NULL AND c.group_id = $1 AND v.date >= $2 AND v.date <= $3
+                    GROUP BY v.id)
+                SELECT pv.id, pv.amount, to_char(pv.date, 'YYYY-MM') AS month, to_char(pv.date, 'YYYY-MM-DD') AS day,
+                    to_char(pv.date, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at, pv.notes,
+                    (SELECT string_agg(DISTINCT ${fullName('u')}, ', ') FROM voucher_allocations va
+                        JOIN charges c ON c.id = va.charge_id JOIN users u ON u.id = c.user_id WHERE va.voucher_id = pv.id) AS members,
+                    (SELECT array_agg(DISTINCT c.type) FROM voucher_allocations va JOIN charges c ON c.id = va.charge_id WHERE va.voucher_id = pv.id) AS types
+                FROM per_voucher pv`, [groupId, from, to]),
+            this.db.query(`SELECT l.id, l.amount, to_char(l.created_at, 'YYYY-MM') AS month, to_char(l.created_at, 'YYYY-MM-DD') AS day,
+                    to_char(l.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at, ${fullName('u')} AS name
+                FROM loans l LEFT JOIN users u ON u.id = l.user_id
+                WHERE l.group_id = $1 AND l.created_at >= $2 AND l.created_at <= $3`, [groupId, from, to]),
+            // Movimientos no oficiales: cuentan en el mes de su PERÍODO (como la tarjeta), con su fecha para el orden.
+            this.db.query(`SELECT m.id, m.type, m.amount, m.period AS month,
+                    CASE WHEN to_char(m.date, 'YYYY-MM') = m.period THEN to_char(m.date, 'YYYY-MM-DD') ELSE m.period || '-01' END AS day,
+                    to_char(m.date, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at, m.description, m.id AS ref_id
+                FROM liquidity_movements m WHERE m.group_id = $1 AND m.period LIKE $2`, [groupId, yearPrefix]),
+            // Lo devuelto de una salida vuelve a la caja en el mes en que se devolvió.
+            this.db.query(`SELECT p.id, p.amount, to_char(p.paid_at, 'YYYY-MM') AS month, to_char(p.paid_at, 'YYYY-MM-DD') AS day,
+                    to_char(p.paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at, m.description, m.id AS ref_id
+                FROM liquidity_movement_payments p JOIN liquidity_movements m ON m.id = p.movement_id
+                WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY') = $2`, [groupId, String(year)]),
+            this.db.query(`SELECT p.id, p.amount, p.paid_at, p.reversed_at, ${fullName('u')} AS name,
+                    to_char(p.paid_at, 'YYYY-MM') AS month, to_char(p.paid_at, 'YYYY-MM-DD') AS day, to_char(p.paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at,
+                    to_char(p.reversed_at, 'YYYY-MM') AS r_month, to_char(p.reversed_at, 'YYYY-MM-DD') AS r_day, to_char(p.reversed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS r_at
+                FROM annual_closeout_payouts p LEFT JOIN users u ON u.id = p.user_id
+                WHERE p.group_id = $1 AND ((p.paid_at >= $2 AND p.paid_at <= $3) OR (p.reversed_at >= $2 AND p.reversed_at <= $3))`, [groupId, from, to]),
+        ]);
+
+        const entries: CashEntryInput[] = [];
+        for (const p of rowsOf<PaymentRow>(payments)) {
+            const concepts = [...new Set((p.types ?? []).map((t) => CONCEPT[t] ?? t))].join(', ');
+            entries.push({ id: `v:${p.id}`, kind: 'payment', month: p.month, day: p.day, at: p.at, amount: p.amount,
+                title: p.members ? `Pago de ${p.members}` : 'Pago sin asignar', detail: concepts || p.notes || null });
+        }
+        for (const l of rowsOf<SimpleRow>(loans)) {
+            entries.push({ id: `l:${l.id}`, kind: 'loan', month: l.month, day: l.day, at: l.at, amount: -Number(l.amount),
+                title: l.name ? `Préstamo a ${l.name}` : 'Préstamo entregado', detail: 'Salida para préstamo' });
+        }
+        for (const m of rowsOf<SimpleRow>(movements)) {
+            const inflow = m.type === 'in';
+            entries.push({ id: `m:${m.id}`, kind: inflow ? 'movement_in' : 'movement_out', month: m.month, day: m.day, at: m.at,
+                amount: inflow ? Number(m.amount) : -Number(m.amount), title: m.description?.trim() || (inflow ? 'Ingreso' : 'Salida'),
+                detail: inflow ? 'Ingreso no oficial' : 'Salida no oficial', refId: m.ref_id });
+        }
+        for (const r of rowsOf<SimpleRow>(recoveries)) {
+            entries.push({ id: `p:${r.id}`, kind: 'movement_recovery', month: r.month, day: r.day, at: r.at, amount: r.amount,
+                title: `Devolución: ${r.description?.trim() || 'salida'}`, detail: 'Vuelve a la caja', refId: r.ref_id });
+        }
+        const inYear = (month: string | null) => Boolean(month && month.startsWith(`${year}-`));
+        for (const p of rowsOf<SimpleRow & { r_month: string | null; r_day: string | null; r_at: string | null }>(payouts)) {
+            if (inYear(p.month)) entries.push({ id: `c:${p.id}`, kind: 'closeout_payout', month: p.month, day: p.day, at: p.at, amount: -Number(p.amount),
+                title: p.name ? `Entrega del cierre a ${p.name}` : 'Entrega del cierre', detail: 'Cierre del ciclo' });
+            if (p.r_month && inYear(p.r_month)) entries.push({ id: `r:${p.id}`, kind: 'closeout_reversal', month: p.r_month, day: p.r_day!, at: p.r_at!, amount: p.amount,
+                title: p.name ? `Reversión de la entrega a ${p.name}` : 'Reversión de una entrega', detail: 'Cierre del ciclo' });
+        }
+        return buildCashStatement(entries, year);
+    }
+}
