@@ -1,52 +1,186 @@
 "use client";
 
-import { AlertCircle, ArrowDownLeft, ArrowUpRight, BellRing, Check, HandCoins, Layers, Receipt, Sprout, Wallet } from "lucide-react";
-import { daysLabel, ecuadorToday, fmt, formatDate, formatDayShort, formatRatePct } from "./format";
+import { AlertCircle, BellRing, Target, Check, HandCoins, ListOrdered, Receipt, Sprout, Wallet } from "lucide-react";
+import { BalanceChart } from "./BalanceChart";
+import { goalSentence } from "./GoalsPanel";
+import { balanceHistory, expensesByCategory, recentWithoutInterest } from "./statement";
+import { daysLabel, ecuadorToday, fmt, fmtBalance, formatDate, formatDayShort, formatRatePct, monthLabel } from "./format";
+
+const formatMonthShort = (date: string) => new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString("es-EC", { month: "long" });
 import { MovementRow } from "./MovementRow";
 import { Badge, btnGhost, btnPrimary, btnSecondary, btnTiny, Empty, Eyebrow, Panel, SparkBars, Stat } from "./ui";
 import type { Dashboard, PageActions } from "./types";
 
 // ------------------------------------------------------------------------- saldo total
+/**
+ * El saldo, con la gráfica de los últimos seis meses como protagonista. Si no hay grupos
+ * vinculados (lo normal para un socio) se habla solo de "tu saldo", sin "capital de grupos".
+ */
 function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions }) {
   const personal = data.summary.personal_balance;
   const capital = data.summary.linked_capital;
   const total = data.summary.balance;
+  const withGroups = data.linked_groups.length > 0;
+  const history = balanceHistory(data.balance_history);
+  const first = history[0];
+  const change = first ? personal - first.balance : 0;
   const positive = Math.max(personal, 0) + Math.max(capital, 0);
   const personalShare = positive > 0 ? (Math.max(personal, 0) / positive) * 100 : 100;
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-6 text-white shadow-lg shadow-emerald-950/20 sm:p-8">
-      <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-400/20 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-32 -left-16 h-64 w-64 rounded-full bg-emerald-400/10 blur-3xl" />
+    <div className="relative overflow-hidden rounded-3xl bg-[#1E4D2B] p-5 text-[#F6F5F0] shadow-lg shadow-[#13251A]/20 sm:p-7">
+      <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-[#C9A24A]/15 blur-3xl" />
       <div className="relative">
-        <Eyebrow className="!text-emerald-200/80">Total bajo gestión</Eyebrow>
-        <p className="mt-3 text-4xl font-semibold tabular-nums tracking-tight sm:text-5xl">{fmt(total)}</p>
-        <p className="mt-1.5 text-sm text-emerald-100/70">Tu dinero personal más el capital de los grupos que administras.</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C9A24A]">{withGroups ? "Total bajo gestión" : "Tu saldo"}</p>
+        <p className="mt-2 font-display text-4xl font-semibold tabular-nums tracking-tight sm:text-5xl">{fmtBalance(total)}</p>
+        <p className="mt-1 text-sm text-white/65">
+          {withGroups ? "Tu dinero personal más el capital de los grupos que administras." : "Lo que tienes hoy, según tus movimientos."}
+        </p>
 
-        <div className="mt-7" role="img" aria-label={`Dinero personal ${fmt(personal)} y capital de grupos ${fmt(capital)}`}>
-          <div className="flex h-2.5 overflow-hidden rounded-full bg-white/10">
-            <div className="bg-emerald-300" style={{ width: `${personalShare}%` }} />
-            <div className="bg-teal-200/70" style={{ width: `${100 - personalShare}%` }} />
+        {history.length > 1 && (
+          <div className="mt-5">
+            <div className="mb-1 flex items-baseline justify-between gap-3 text-xs text-white/65">
+              <span>{withGroups ? "Tu dinero personal" : "Tu saldo"} desde {formatMonthShort(first.date)}</span>
+              <span className={`font-semibold tabular-nums ${change >= 0 ? "text-[#9FD3AE]" : "text-[#F4B4BE]"}`}>{change >= 0 ? "+" : "−"}{fmt(Math.abs(change))}</span>
+            </div>
+            <BalanceChart
+              points={history}
+              until={ecuadorToday()}
+              height={150}
+              theme="dark"
+              ariaLabel={`Saldo personal desde ${formatMonthShort(first.date)}: pasó de ${fmtBalance(first.balance)} a ${fmtBalance(personal)}.`}
+            />
           </div>
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-4">
-          <div>
-            <dt className="flex items-center gap-2 text-xs text-emerald-100/70"><span className="h-2 w-2 rounded-full bg-emerald-300" />Dinero personal</dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums">{fmt(personal)}</dd>
+        )}
+
+        {withGroups && (
+          <div className="mt-4">
+            <div role="img" aria-label={`Dinero personal ${fmt(personal)} y capital de grupos ${fmt(capital)}`} className="flex h-2 overflow-hidden rounded-full bg-white/10">
+              <div className="bg-[#F6F5F0]" style={{ width: `${personalShare}%` }} />
+              <div className="bg-[#C9A24A]" style={{ width: `${100 - personalShare}%` }} />
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-4">
+              <div>
+                <dt className="flex items-center gap-2 text-xs text-white/65"><span className="h-2 w-2 rounded-full bg-[#F6F5F0]" />Dinero personal</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{fmtBalance(personal)}</dd>
+              </div>
+              <div>
+                <dt className="flex items-center gap-2 text-xs text-white/65"><span className="h-2 w-2 rounded-full bg-[#C9A24A]" />Capital de grupos</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{fmtBalance(capital)}</dd>
+              </div>
+            </dl>
           </div>
-          <div>
-            <dt className="flex items-center gap-2 text-xs text-emerald-100/70"><span className="h-2 w-2 rounded-full bg-teal-200/70" />Capital de grupos</dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums">{fmt(capital)}</dd>
-          </div>
-        </dl>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button type="button" onClick={actions.newMovement} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-50">
+        )}
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button type="button" onClick={actions.newMovement} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#C9A24A] px-4 text-sm font-bold text-[#13251A] transition hover:bg-[#D6B25C]">
             <Wallet className="h-4 w-4" /> Registrar movimiento
           </button>
-          <button type="button" onClick={actions.manageGroups} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/15">
-            <Layers className="h-4 w-4" /> Grupos vinculados ({data.linked_groups.length})
+          <button type="button" onClick={() => actions.goTo("movements")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/15">
+            <ListOrdered className="h-4 w-4" /> Estado de cuenta
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------- el mes: entró, salió y en qué
+/**
+ * El mes en una tarjeta: lo que entró contra lo que salió (dos barras en la misma escala) y en qué
+ * se fue el dinero, por categoría (barras de un solo tono: rosa = gastos, de mayor a menor).
+ */
+function MonthFlow({ data, actions, income, expense, interestMonth }: { data: Dashboard; actions: PageActions; income: number; expense: number; interestMonth: number }) {
+  const { slices } = expensesByCategory(data.transactions);
+  const top = slices[0]?.amount ?? 0;
+  const scale = Math.max(income, expense, 0.01);
+  const net = income - expense;
+  return (
+    <Panel title="¿Cómo va tu mes?" description={monthLabel(data.month)}>
+      <div className="space-y-3">
+        {[
+          { label: "Entró", value: income, bar: "bg-emerald-500", hint: interestMonth > 0 ? `con ${fmt(interestMonth)} de interés` : null },
+          { label: "Salió", value: expense, bar: "bg-rose-500", hint: null },
+        ].map((row) => (
+          <div key={row.label}>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="font-medium text-slate-700">{row.label} {row.hint && <span className="text-xs font-normal text-slate-500">{row.hint}</span>}</span>
+              <strong className="tabular-nums text-slate-900">{fmt(row.value)}</strong>
+            </div>
+            <div className="mt-1.5 h-3 rounded-full bg-slate-100">
+              <div className={`h-3 rounded-full ${row.bar}`} style={{ width: `${row.value > 0 ? Math.max(2, (row.value / scale) * 100) : 0}%` }} />
+            </div>
+          </div>
+        ))}
+        <p className={`rounded-2xl px-3.5 py-2.5 text-sm ${net >= 0 ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"}`}>
+          {net >= 0 ? "Te quedan " : "Gastaste más de lo que entró: "}<strong className="tabular-nums">{net >= 0 ? "+" : "−"}{fmt(Math.abs(net))}</strong>{net >= 0 ? " este mes." : "."}
+        </p>
+      </div>
+
+      <h3 className="mt-6 text-sm font-semibold text-slate-900">¿En qué se fue?</h3>
+      {slices.length ? (
+        <ul className="mt-3 space-y-3" aria-label="Gastos del mes por categoría">
+          {slices.map((slice) => (
+            <li key={slice.key}>
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate text-slate-700">{slice.name}</span>
+                <span className="shrink-0 tabular-nums text-slate-900"><strong className="font-semibold">{fmt(slice.amount)}</strong> <span className="text-xs text-slate-500">{Math.round(slice.share * 100)} %</span></span>
+              </div>
+              <div className="mt-1 h-2 rounded-full bg-slate-100">
+                <div className="h-2 rounded-full bg-rose-400" style={{ width: `${top > 0 ? Math.max(2, (slice.amount / top) * 100) : 0}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-200 px-4 py-3">
+          <p className="text-sm text-slate-500">Aún no hay gastos este mes.</p>
+          <button type="button" className={btnSecondary} onClick={actions.newMovement}>Registrar gasto</button>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------------------ metas
+/** Las metas en corto: avance de cada una (barra dorada) y el dinero libre. */
+function GoalsSnapshot({ data, actions }: { data: Dashboard; actions: PageActions }) {
+  const block = data.goals;
+  if (!block) return null;
+  if (!block.goals.length) {
+    return (
+      <button type="button" onClick={actions.newGoal} className="flex w-full items-center gap-4 rounded-3xl bg-[#F6F5F0] p-5 text-left ring-1 ring-[#1E4D2B]/10 transition hover:bg-[#EEF4EF]">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#C9A24A] text-[#13251A]"><Target className="h-5 w-5" /></span>
+        <span className="min-w-0">
+          <span className="block font-semibold text-[#13251A]">¿Ahorras para algo?</span>
+          <span className="block text-sm text-slate-600">Crea una meta y te decimos cuánto apartar cada mes.</span>
+        </span>
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06] sm:p-6">
+      <div className="flex items-baseline justify-between gap-3">
+        <Eyebrow>Tus metas</Eyebrow>
+        <button type="button" onClick={() => actions.goTo("goals")} className="-my-2 min-h-11 text-sm font-semibold text-[#1E4D2B] hover:underline">Ver metas</button>
+      </div>
+      <ul className="mt-3 space-y-3.5">
+        {block.goals.slice(0, 3).map((goal) => (
+          <li key={goal.id}>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate font-semibold text-[#13251A]">{goal.name}</span>
+              <span className="shrink-0 tabular-nums text-slate-600"><strong className="text-slate-900">{fmt(goal.plan.saved)}</strong> de {fmt(goal.target_amount)}</span>
+            </div>
+            <div className="mt-1.5 h-2.5 rounded-full bg-[#EFE7D2]">
+              <div className="h-2.5 rounded-full bg-[#C9A24A]" style={{ width: `${Math.max(goal.plan.progress > 0 ? 3 : 0, goal.plan.progress * 100)}%` }} />
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{goalSentence(goal)}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 border-t border-slate-100 pt-3 text-sm text-slate-600">
+        Libre para gastar: <strong className="tabular-nums text-[#1E4D2B]">{fmtBalance(block.free)}</strong>
+        <span className="text-slate-400"> · apartado {fmt(block.totalSaved)}</span>
+      </p>
     </div>
   );
 }
@@ -149,11 +283,11 @@ function Attention({ data, actions }: { data: Dashboard; actions: PageActions })
 // ---------------------------------------------------------------------------- resumen
 export function Overview({ data, actions }: { data: Dashboard; actions: PageActions }) {
   const summary = data.summary;
+  const recent = recentWithoutInterest(data.transactions);
   const interestMonth = data.interest?.summary.monthTotal ?? 0;
   // Ingresos propios: sin los abonos de préstamos que te devuelven (eso es capital, no ingreso).
   const income = Number(summary.income) - Number(summary.loan_recovered);
   const expense = Number(summary.expense);
-  const net = income - expense;
   // Por pagar: los pagos por realizar (vencimiento actual) y los gastos planificados.
   const plannedExpenses = (data.plans ?? []).filter((p) => p.status === "planned" && p.kind === "expense");
   const payablesTotal = data.obligations.filter((o) => o.kind === "expense").reduce((sum, o) => sum + Number(o.amount), 0)
@@ -163,33 +297,42 @@ export function Overview({ data, actions }: { data: Dashboard; actions: PageActi
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-5">
+      <div className="grid gap-6 lg:grid-cols-5 [&>*]:min-w-0">
         <div className="lg:col-span-3"><BalanceHero data={data} actions={actions} /></div>
-        <div className="lg:col-span-2"><InterestSnapshot data={data} actions={actions} /></div>
+        <div className="space-y-6 lg:col-span-2">
+          <GoalsSnapshot data={data} actions={actions} />
+          <InterestSnapshot data={data} actions={actions} />
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Ingresos del mes" tone="emerald" icon={<ArrowDownLeft className="h-4 w-4" />} value={fmt(income)}
-          hint={interestMonth > 0 ? `Incluye ${fmt(interestMonth)} de interés` : "Sin contar abonos de préstamos"} />
-        <Stat label="Gastos del mes" tone="rose" icon={<ArrowUpRight className="h-4 w-4" />} value={fmt(expense)}
-          hint={<span className={net >= 0 ? "text-emerald-700" : "text-rose-700"}>Neto {net >= 0 ? "+" : "−"}{fmt(Math.abs(net))}</span>} />
-        <button type="button" onClick={() => actions.goTo("planning")} className="text-left">
-          <Stat label="Por pagar" tone="amber" icon={<Receipt className="h-4 w-4" />} value={fmt(payablesTotal)}
-            hint={payablesCount ? `${payablesCount} ${payablesCount === 1 ? "pago pendiente" : "pagos pendientes"}` : "Sin pagos pendientes"} />
-        </button>
-        <button type="button" onClick={() => actions.goTo("receivables")} className="text-left">
-          <Stat label="Por cobrar" tone="violet" icon={<HandCoins className="h-4 w-4" />} value={fmt(receivablesTotal)}
-            hint={data.loans.length ? `${data.loans.length} ${data.loans.length === 1 ? "préstamo activo" : "préstamos activos"}` : "Sin préstamos activos"} />
-        </button>
+      <div className="grid gap-6 lg:grid-cols-5 [&>*]:min-w-0">
+        <div className="lg:col-span-3"><MonthFlow data={data} actions={actions} income={income} expense={expense} interestMonth={interestMonth} /></div>
+        <div className="grid grid-cols-2 content-start gap-4 lg:col-span-2 lg:grid-cols-1">
+          <button type="button" onClick={() => actions.goTo("planning")} className="min-w-0 text-left">
+            <Stat label="Por pagar" tone="amber" icon={<Receipt className="h-4 w-4" />} value={fmt(payablesTotal)}
+              hint={payablesCount ? `${payablesCount} ${payablesCount === 1 ? "pago pendiente" : "pagos pendientes"}` : "Sin pagos pendientes"} />
+          </button>
+          <button type="button" onClick={() => actions.goTo("receivables")} className="min-w-0 text-left">
+            <Stat label="Por cobrar" tone="violet" icon={<HandCoins className="h-4 w-4" />} value={fmt(receivablesTotal)}
+              hint={data.loans.length ? `${data.loans.length} ${data.loans.length === 1 ? "préstamo activo" : "préstamos activos"}` : "Sin préstamos activos"} />
+          </button>
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Attention data={data} actions={actions} />
-        <Panel title="Últimos movimientos" description="Lo más reciente del mes seleccionado." flush
+        <Panel title="Últimos movimientos" description="Con el saldo que dejó cada uno." flush
           action={<button type="button" className={btnGhost} onClick={() => actions.goTo("movements")}>Ver todos</button>}>
           {data.transactions.length ? (
             <ul className="divide-y divide-slate-100">
-              {data.transactions.slice(0, 6).map((t) => <MovementRow key={t.id} transaction={t} />)}
+              {recent.rows.map((t) => <MovementRow key={t.id} transaction={t} showBalance />)}
+              {recent.interest && (
+                <li className="flex items-center gap-3 px-5 py-3 sm:px-6">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700"><Sprout className="h-4 w-4" /></span>
+                  <p className="min-w-0 flex-1 text-sm text-slate-600">Interés del mes <span className="text-xs text-slate-500">· {recent.interest.count} {recent.interest.count === 1 ? "día" : "días"}</span></p>
+                  <p className="shrink-0 text-sm font-semibold tabular-nums text-teal-700">+{fmt(recent.interest.total)}</p>
+                </li>
+              )}
             </ul>
           ) : (
             <Empty icon={<Wallet className="h-6 w-6" />} title="Sin movimientos este mes" text="Registra un ingreso o un gasto para empezar." />

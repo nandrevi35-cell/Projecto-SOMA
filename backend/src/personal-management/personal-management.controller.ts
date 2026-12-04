@@ -2,10 +2,11 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CompletePersonalPlanDto, ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, DeactivateObligationDto, HolidayDto, LinkGroupDto, PersonalPlanDto, PostponeObligationDto, ReconcileInterestDto, SetPersonalCategoryBudgetDto, UpdateInterestSettingsDto } from './dto/personal.dto';
+import { CompletePersonalPlanDto, ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, DeactivateObligationDto, HolidayDto, LinkGroupDto, PersonalGoalDto, PersonalGoalMovementDto, PersonalPlanDto, PostponeObligationDto, ReconcileInterestDto, SetPersonalCategoryBudgetDto, UpdateInterestSettingsDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
 import { PersonalInterestService } from './personal-interest.service';
 import { PersonalPlansService } from './personal-plans.service';
+import { PersonalGoalsService } from './personal-goals.service';
 import { PersonalOwner } from './owner-id.decorator';
 
 // Por defecto solo el admin. Las rutas `:userId` marcadas admin+user las puede usar el propio
@@ -14,7 +15,7 @@ import { PersonalOwner } from './owner-id.decorator';
 @Controller('personal-management')
 @Roles('admin')
 export class PersonalManagementController {
-    constructor(private readonly service: PersonalManagementService, private readonly interest: PersonalInterestService, private readonly plans: PersonalPlansService) {}
+    constructor(private readonly service: PersonalManagementService, private readonly interest: PersonalInterestService, private readonly plans: PersonalPlansService, private readonly goals: PersonalGoalsService) {}
     @Get() list() { return this.service.listProfiles(); }
     // Feriados bancarios: globales. Declaradas antes de ':userId' para que ese parámetro no las capture.
     @Get('interest/holidays') @Roles('admin', 'user') holidays() { return this.interest.listHolidays(); }
@@ -39,6 +40,10 @@ export class PersonalManagementController {
     @Put(':userId/plans/:planId') @Roles('admin', 'user') updatePlan(@PersonalOwner() userId: string, @Param('planId') id: string, @Body() dto: PersonalPlanDto, @CurrentUser() actor: AuthUser) { return this.plans.update(userId, id, dto, actor.sub); }
     @Post(':userId/plans/:planId/complete') @Roles('admin', 'user') completePlan(@PersonalOwner() userId: string, @Param('planId') id: string, @Body() dto: CompletePersonalPlanDto, @CurrentUser() actor: AuthUser) { return this.plans.complete(userId, id, dto, actor.sub); }
     @Post(':userId/plans/:planId/cancel') @Roles('admin', 'user') cancelPlan(@PersonalOwner() userId: string, @Param('planId') id: string, @CurrentUser() actor: AuthUser) { return this.plans.cancel(userId, id, actor.sub); }
+    @Post(':userId/goals') @Roles('admin', 'user') createGoal(@PersonalOwner() userId: string, @Body() dto: PersonalGoalDto, @CurrentUser() actor: AuthUser) { return this.goals.create(userId, dto, actor.sub); }
+    @Put(':userId/goals/:goalId') @Roles('admin', 'user') updateGoal(@PersonalOwner() userId: string, @Param('goalId') id: string, @Body() dto: PersonalGoalDto, @CurrentUser() actor: AuthUser) { return this.goals.update(userId, id, dto, actor.sub); }
+    @Post(':userId/goals/:goalId/movements') @Roles('admin', 'user') moveGoal(@PersonalOwner() userId: string, @Param('goalId') id: string, @Body() dto: PersonalGoalMovementDto, @CurrentUser() actor: AuthUser) { return this.goals.move(userId, id, dto, actor.sub); }
+    @Post(':userId/goals/:goalId/archive') @Roles('admin', 'user') archiveGoal(@PersonalOwner() userId: string, @Param('goalId') id: string, @CurrentUser() actor: AuthUser) { return this.goals.archive(userId, id, actor.sub); }
     @Post(':userId/loans') @Roles('admin', 'user') loan(@PersonalOwner() userId: string, @Body() dto: CreatePersonalLoanDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoan(userId, dto, actor.sub); }
     @Post(':userId/loans/:loanId/payments') @Roles('admin', 'user') loanPayment(@PersonalOwner() userId: string, @Param('loanId') id: string, @Body() dto: CreatePersonalLoanPaymentDto, @CurrentUser() actor: AuthUser) { return this.service.createPersonalLoanPayment(userId, id, dto, actor.sub); }
     @Post(':userId/loans/:loanId/postpone') @Roles('admin', 'user') postponeLoan(@PersonalOwner() userId: string, @Param('loanId') id: string, @Body() dto: PostponeObligationDto) { return this.service.postponePersonalLoan(userId, id, dto.days); }

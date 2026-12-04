@@ -77,7 +77,7 @@ const planning = {
   ],
 };
 
-let current: typeof baseData & { plans?: unknown[] | null };
+let current: typeof baseData & { plans?: unknown[] | null; goals?: unknown };
 const posts = () => vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method && options.method !== "GET");
 
 beforeEach(() => {
@@ -242,8 +242,8 @@ describe("gestión personal: modelo predictivo y horario del interés", () => {
     goTo("Interés");
     expect(await screen.findByText("Proyección de interés")).toBeInTheDocument();
     expect(await screen.findByText("Un mes típico")).toBeInTheDocument();
-    expect(screen.getByText("Total en 12 meses")).toBeInTheDocument();
-    expect(screen.getByText("Saldo estimado al final")).toBeInTheDocument();
+    expect(screen.getByText("En 12 meses")).toBeInTheDocument();
+    expect(screen.getByText("Saldo al final")).toBeInTheDocument();
     expect(screen.getByText(/Supuestos de la estimación/)).toBeInTheDocument();
     expect(screen.getByText("Aproximado")).toBeInTheDocument();
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining("/interest/projection?months=12"), expect.anything());
@@ -274,7 +274,8 @@ describe("gestión personal: movimientos", () => {
     expect(screen.getByText("Luz pagada")).toBeInTheDocument();
     const interest = screen.getByText("Interés cuenta de interés flexible");
     expect(interest).toBeInTheDocument();
-    expect(within(interest.closest("li")!).getByText(/Interés · 1 día/)).toBeInTheDocument();
+    // En el estado de cuenta el interés va en una fila delgada, con su monto en el color del interés.
+    expect(within(interest.closest("li")!).getByText(/^\+\$0,62$/)).toHaveClass("text-teal-700");
 
     fireEvent.click(screen.getByRole("button", { name: "Interés", pressed: false }));
     expect(screen.queryByText("Luz pagada")).not.toBeInTheDocument();
@@ -322,10 +323,46 @@ describe("gestión personal: planificación", () => {
   });
 });
 
+describe("gestión personal: metas de ahorro", () => {
+  const goal = {
+    id: "g1", name: "Útiles escolares", target_amount: "600.00", target_on: "2027-03-15", movements: [],
+    plan: { saved: 150, remaining: 450, progress: 0.25, achieved: false, monthsLeft: 3, perMonth: 150, late: false },
+  };
+
+  it("muestra el avance, cuánto apartar al mes y cuánto queda libre", async () => {
+    current = { ...baseData, goals: { goals: [goal], totalSaved: 150, free: 2531.13, shortfall: 0 } };
+    await open();
+    goTo("Metas");
+    expect(screen.getByRole("img", { name: /Útiles escolares: 25 %/ })).toBeInTheDocument();
+    expect(screen.getByText(/Aparta \$150,00 al mes hasta marzo de 2027/)).toBeInTheDocument();
+    expect(screen.getByText("Libre para gastar")).toBeInTheDocument();
+  });
+
+  it("apartar envía solo el monto a la meta, sin mover el saldo", async () => {
+    current = { ...baseData, goals: { goals: [goal], totalSaved: 150, free: 2531.13, shortfall: 0 } };
+    await open();
+    goTo("Metas");
+    fireEvent.click(screen.getByRole("button", { name: "Apartar" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apartar" }));
+    await waitFor(() => expect(posts().some(([url, options]) => String(url).endsWith("/goals/g1/movements")
+      && options?.body === JSON.stringify({ kind: "deposit", amount: 150 }))).toBe(true));
+    expect(posts().some(([url]) => String(url).includes("/transactions"))).toBe(false);
+  });
+
+  it("sin metas invita a crear la primera", async () => {
+    current = { ...baseData, goals: { goals: [], totalSaved: 0, free: 2681.13, shortfall: 0 } };
+    await open();
+    goTo("Metas");
+    expect(screen.getByRole("button", { name: /Crear mi primera meta/ })).toBeInTheDocument();
+  });
+});
+
 describe("gestión personal del propio usuario", () => {
   const openMine = async () => {
     render(<MemberPage />);
-    await screen.findByText("Andrade Velez - Nixon José");
+    // El socio ve un saludo con su primer nombre, no su nombre completo como el admin.
+    await screen.findByText("Hola, Nixon");
   };
 
   it("usa solo sus rutas (/api/user/personal), nunca las del admin", async () => {

@@ -31,7 +31,7 @@ export const btnPrimary = `${btn} bg-emerald-600 text-white shadow-sm hover:bg-e
 export const btnSecondary = `${btn} bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50`;
 export const btnGhost = `${btn} text-slate-600 hover:bg-slate-100`;
 export const btnDanger = `${btn} bg-rose-600 text-white hover:bg-rose-700`;
-export const btnTiny = "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50";
+export const btnTiny = "inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50";
 
 export const inputClass = "w-full rounded-xl bg-white px-3.5 py-2.5 text-sm text-slate-900 ring-1 ring-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500";
 
@@ -133,7 +133,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
           type="button"
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
-          className={`min-h-8 rounded-lg px-3 text-xs font-semibold transition ${value === option.value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+          className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition sm:min-h-8 sm:text-xs ${value === option.value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
         >
           {option.label}
         </button>

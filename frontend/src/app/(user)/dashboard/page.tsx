@@ -23,7 +23,8 @@ export default function UserDashboard() {
     const [groups, setGroups] = useState<Group[]>([]);
     const [loading, setLoading] = useState(true);
     const [user, setUser] = useState<any>(null);
-    const [hasPersonal, setHasPersonal] = useState(false);
+    // Saldo de su gestión personal; `null` si no la tiene habilitada.
+    const [personalBalance, setPersonalBalance] = useState<number | null>(null);
 
     useEffect(() => {
         const load = async () => {
@@ -37,8 +38,12 @@ export default function UserDashboard() {
 
             try {
                 void fetch('/api/user/personal', { cache: 'no-store' })
-                    .then(response => setHasPersonal(response.ok))
-                    .catch(() => setHasPersonal(false));
+                    .then(async response => {
+                        if (!response.ok) return setPersonalBalance(null);
+                        const personal = await response.json();
+                        setPersonalBalance(Number(personal?.summary?.personal_balance ?? 0));
+                    })
+                    .catch(() => setPersonalBalance(null));
                 // Direct backend call or proxy? Let's use a new proxy route I'll create shortly
                 // /api/user/groups/user/[userId]
                 const res = await fetch(`/api/user/groups/user/${u.id}`);
@@ -75,11 +80,15 @@ export default function UserDashboard() {
             <InstallBanner />
 
             {/* El acceso al estado de los grupos también debe ser visible en móvil. */}
-            {hasPersonal && (
-                <Link href="/dashboard/personal" className="flex items-center gap-4 rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100 sm:p-6">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-emerald-700"><Wallet className="h-6 w-6" /></div>
-                    <div className="min-w-0 flex-1"><h2 className="font-bold">Mi gestión personal</h2><p className="text-sm text-emerald-800">Tu dinero, tus pagos pendientes, tu planificación y tu interés.</p></div>
-                    <ExternalLink className="h-5 w-5 shrink-0" />
+            {personalBalance !== null && (
+                <Link href="/dashboard/personal" className="flex items-center gap-4 rounded-3xl bg-[#1E4D2B] p-5 text-[#F6F5F0] shadow-sm transition hover:bg-[#245A33] sm:p-6">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#C9A24A] text-[#13251A]"><Wallet className="h-6 w-6" /></div>
+                    <div className="min-w-0 flex-1">
+                        <h2 className="text-sm font-semibold text-white/75">Mis finanzas</h2>
+                        <p className="font-display text-2xl font-semibold tabular-nums">{new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(personalBalance)}</p>
+                        <p className="text-sm text-white/65">Tu saldo, tus movimientos y tus metas</p>
+                    </div>
+                    <ExternalLink className="h-5 w-5 shrink-0 text-[#C9A24A]" />
                 </Link>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:gap-6">
