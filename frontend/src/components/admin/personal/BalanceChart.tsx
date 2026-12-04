@@ -27,7 +27,13 @@ function useWidth<T extends HTMLElement>(initial: number) {
 }
 
 const compactFormat = new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
-const compact = (n: number) => (n < 0 ? `−${compactFormat.format(-n)}` : compactFormat.format(n));
+const wholeFormat = new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+/** Etiqueta corta del eje; si dos marcas se leerían igual ("$2,4 K" y "$2,4 K"), usa el número entero. */
+const axisLabels = (ticks: number[]) => {
+  const pick = (format: Intl.NumberFormat) => ticks.map((n) => (n < 0 ? `−${format.format(-n)}` : format.format(n)));
+  const short = pick(compactFormat);
+  return new Set(short).size === short.length ? short : pick(wholeFormat);
+};
 
 function niceTicks(min: number, max: number, count = 3): number[] {
   const span = max - min || 1;
@@ -55,7 +61,7 @@ export function BalanceChart({ points, until, height = 180, theme = "light", ari
   const first = points[0]?.date ?? "";
   const last = until && until > (points.at(-1)?.date ?? "") ? until : points.at(-1)?.date ?? first;
   const totalDays = Math.max(1, dayDiff(first, last));
-  const pad = { top: 12, right: 10, bottom: 24, left: 46 };
+  const pad = { top: 12, right: 10, bottom: 24, left: 52 };
   const innerW = Math.max(10, width - pad.left - pad.right);
   const innerH = height - pad.top - pad.bottom;
 
@@ -69,6 +75,7 @@ export function BalanceChart({ points, until, height = 180, theme = "light", ari
     return { lo: Math.min(lo - margin, ticks[0]), hi: Math.max(hi + margin, ticks.at(-1)!), ticks };
   }, [points]);
 
+  const tickLabels = axisLabels(scale.ticks);
   if (points.length === 0) return null;
 
   const x = (date: string) => pad.left + (Math.min(totalDays, Math.max(0, dayDiff(first, date))) / totalDays) * innerW;
@@ -122,10 +129,10 @@ export function BalanceChart({ points, until, height = 180, theme = "light", ari
         onPointerMove={(e) => onMove(e.clientX, e.currentTarget.getBoundingClientRect())}
         onPointerLeave={() => setHover(null)}
       >
-        {scale.ticks.map((t) => (
+        {scale.ticks.map((t, i) => (
           <g key={t}>
             <line x1={pad.left} x2={endX} y1={y(t)} y2={y(t)} stroke={colors.grid} strokeWidth={1} />
-            <text x={pad.left - 8} y={y(t)} dy="0.32em" textAnchor="end" fill={colors.axis} className="text-[11px] tabular-nums">{compact(t)}</text>
+            <text x={pad.left - 8} y={y(t)} dy="0.32em" textAnchor="end" fill={colors.axis} className="text-[11px] tabular-nums">{tickLabels[i]}</text>
           </g>
         ))}
         {shownTicks.map((d) => (

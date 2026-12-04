@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CashStatementService } from './cash-statement.service';
 import { ChargesController } from './charges.controller';
 import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
@@ -16,7 +17,7 @@ import { CapitalModule } from '../capital/capital.module';
 @Module({
     imports: [NotificationsModule, HumanizationModule, CapitalModule],
     controllers: [ChargesController],
-    providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AnnualCloseoutService, AllocationService, OcrService, LedgerIntegrityService, FailedMonthsService],
+    providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AnnualCloseoutService, AllocationService, OcrService, LedgerIntegrityService, FailedMonthsService, CashStatementService],
     exports: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService, FailedMonthsService],
 })
 export class ChargesModule { }
