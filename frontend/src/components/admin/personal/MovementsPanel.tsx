@@ -1,79 +1,145 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, Search, Wallet } from "lucide-react";
-import { fmt, formatDayShort } from "./format";
+import { ArrowDownLeft, ArrowUpRight, Plus, Search, Wallet } from "lucide-react";
+import { BalanceChart } from "./BalanceChart";
+import { ecuadorToday, fmt, fmtBalance, formatDayShort, monthLabel } from "./format";
 import { MovementRow, movementMeta } from "./MovementRow";
-import { btnPrimary, Empty, inputClass, Panel, Segmented } from "./ui";
+import { monthBalanceSeries, monthFlows, statementDays } from "./statement";
+import { Empty, inputClass } from "./ui";
 import type { Dashboard, PageActions, Transaction } from "./types";
 
 type Filter = "all" | "income" | "expense" | "interest" | "loans";
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "Todos" },
+  { value: "income", label: "Ingresos" },
+  { value: "expense", label: "Gastos" },
+  { value: "interest", label: "Interés" },
+  { value: "loans", label: "Préstamos" },
+];
 
 const matches = (t: Transaction, filter: Filter) => {
   if (filter === "all") return true;
   if (filter === "interest") return Boolean(t.interest_accrual_id);
   if (filter === "loans") return Boolean(t.loan_id || t.repayment_loan_id);
-  const meta = movementMeta(t);
   // Ingresos/gastos "propios": sin interés (tiene su filtro) ni movimientos de préstamos.
   if (t.interest_accrual_id || t.loan_id || t.repayment_loan_id) return false;
-  return meta.signedKind === filter;
+  return movementMeta(t).signedKind === filter;
 };
 
+/**
+ * Estado de cuenta del mes, como la app del banco: el saldo con que empezó, cómo se movió día a
+ * día y, en cada movimiento, el saldo que dejó. Los saldos vienen calculados del backend.
+ */
 export function MovementsPanel({ data, actions }: { data: Dashboard; actions: PageActions }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const q = search.toLocaleLowerCase();
 
-  const days = useMemo(() => {
-    const rows = data.transactions.filter((t) => matches(t, filter) && t.description.toLocaleLowerCase().includes(q));
-    const groups = new Map<string, Transaction[]>();
-    for (const t of rows) {
-      const day = t.occurred_on.slice(0, 10);
-      groups.set(day, [...(groups.get(day) ?? []), t]);
-    }
-    return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  }, [data.transactions, filter, q]);
+  const today = ecuadorToday();
+  const currentMonth = data.month === today.slice(0, 7);
+  const monthStart = Number(data.statement?.month_start ?? NaN);
+  const monthEnd = Number(data.statement?.month_end ?? NaN);
+  const hasStatement = Number.isFinite(monthStart) && Number.isFinite(monthEnd);
+  const flows = useMemo(() => monthFlows(data.transactions), [data.transactions]);
+  const allDays = useMemo(() => statementDays(data.transactions), [data.transactions]);
+  const series = useMemo(() => (hasStatement ? monthBalanceSeries(data.transactions, data.month, monthStart) : []), [data.transactions, data.month, monthStart, hasStatement]);
+  const monthLast = new Date(Date.UTC(+data.month.slice(0, 4), +data.month.slice(5, 7), 0)).toISOString().slice(0, 10);
+  const chartUntil = currentMonth ? today : monthLast;
+  const netByDay = useMemo(() => new Map(allDays.map((d) => [d.day, d.net])), [allDays]);
 
-  const visible = days.flatMap(([, rows]) => rows);
-  const net = visible.reduce((sum, t) => sum + (movementMeta(t).signedKind === "income" ? 1 : -1) * Number(t.amount), 0);
+  const days = useMemo(() => {
+    const filtered = data.transactions.filter((t) => matches(t, filter) && t.description.toLocaleLowerCase().includes(q));
+    return statementDays(filtered);
+  }, [data.transactions, filter, q]);
+  const visibleCount = days.reduce((sum, d) => sum + d.rows.length, 0);
 
   return (
-    <Panel
-      title="Movimientos"
-      description="Ingresos, gastos, intereses, préstamos y abonos del mes."
-      flush
-      action={<button type="button" onClick={actions.newMovement} className={btnPrimary}><Plus className="h-4 w-4" /> Registrar movimiento</button>}
-    >
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-3 sm:px-6">
-        <div className="relative min-w-48 flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input aria-label="Buscar movimientos" placeholder="Buscar descripción" value={search} onChange={(e) => setSearch(e.target.value)} className={`${inputClass} pl-10`} />
+    <section className="min-w-0 overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06]">
+      {/* Cabecera: de cuánto a cuánto pasó el saldo este mes. */}
+      <div className="bg-[#1E4D2B] px-5 pb-4 pt-5 text-[#F6F5F0] sm:px-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C9A24A]">Estado de cuenta</p>
+            <h2 className="mt-1 font-display text-xl font-semibold tracking-tight">{monthLabel(data.month)}</h2>
+          </div>
+          <button type="button" onClick={actions.newMovement} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#C9A24A] px-4 text-sm font-bold text-[#13251A] transition hover:bg-[#D6B25C]">
+            <Plus className="h-4 w-4" /> Registrar
+          </button>
         </div>
-        <Segmented label="Tipo de movimiento" value={filter} onChange={setFilter} options={[
-          { value: "all", label: "Todos" },
-          { value: "income", label: "Ingresos" },
-          { value: "expense", label: "Gastos" },
-          { value: "interest", label: "Interés" },
-          { value: "loans", label: "Préstamos" },
-        ]} />
-        {visible.length > 0 && (
-          <p className="ml-auto text-sm text-slate-500">
-            {visible.length} {visible.length === 1 ? "movimiento" : "movimientos"} ·{" "}
-            <strong className={`tabular-nums ${net >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{net >= 0 ? "+" : "−"}{fmt(Math.abs(net))}</strong>
-          </p>
+        {hasStatement && (
+          <>
+            <dl className="mt-4 grid grid-cols-2 gap-3">
+              <div>
+                <dt className="text-xs text-white/65">Saldo al empezar</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{fmtBalance(monthStart)}</dd>
+              </div>
+              <div className="text-right">
+                <dt className="text-xs text-white/65">{currentMonth ? "Saldo hoy" : "Saldo al cerrar"}</dt>
+                <dd className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-white">{fmtBalance(monthEnd)}</dd>
+              </div>
+            </dl>
+            {series.length > 1 && (
+              <div className="mt-3">
+                <BalanceChart
+                  points={series}
+                  until={chartUntil}
+                  height={130}
+                  theme="dark"
+                  ariaLabel={`Saldo de ${monthLabel(data.month)}: empezó en ${fmtBalance(monthStart)} y ${currentMonth ? "hoy es" : "cerró en"} ${fmtBalance(monthEnd)}.`}
+                  describe={(date) => {
+                    const net = netByDay.get(date);
+                    return net == null ? null : `Ese día ${net >= 0 ? "entró" : "salió"} ${fmt(Math.abs(net))} neto`;
+                  }}
+                />
+              </div>
+            )}
+          </>
         )}
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <span className="inline-flex items-center gap-1.5"><ArrowDownLeft className="h-4 w-4 text-[#9FD3AE]" />Entró <strong className="tabular-nums">{fmt(flows.income)}</strong></span>
+          <span className="inline-flex items-center gap-1.5"><ArrowUpRight className="h-4 w-4 text-[#F4B4BE]" />Salió <strong className="tabular-nums">{fmt(flows.expense)}</strong></span>
+        </div>
+      </div>
+
+      {/* Buscar y filtrar. */}
+      <div className="space-y-3 border-b border-slate-100 px-5 py-3 sm:flex sm:items-center sm:gap-3 sm:space-y-0 sm:px-6">
+        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input aria-label="Buscar movimientos" placeholder="Buscar descripción" value={search} onChange={(e) => setSearch(e.target.value)} className={`${inputClass} pl-10 text-base sm:text-sm`} />
+        </div>
+        <div role="group" aria-label="Tipo de movimiento" className="-mx-5 flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
+          {FILTERS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={filter === option.value}
+              onClick={() => setFilter(option.value)}
+              className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold transition sm:min-h-9 ${filter === option.value ? "bg-[#1E4D2B] text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {days.length ? (
-        days.map(([day, rows]) => (
-          <div key={day}>
-            <p className="bg-slate-50/80 px-5 py-2 text-xs font-semibold capitalize text-slate-500 sm:px-6">{formatDayShort(day)}</p>
-            <ul className="divide-y divide-slate-100">{rows.map((t) => <MovementRow key={t.id} transaction={t} />)}</ul>
-          </div>
-        ))
+        <>
+          {days.map((d) => (
+            <div key={d.day}>
+              <p className="bg-[#F6F5F0] px-5 py-2 text-xs font-semibold capitalize text-[#13251A]/70 sm:px-6">{formatDayShort(d.day)}</p>
+              <ul className="divide-y divide-slate-100">{d.rows.map((t) => <MovementRow key={t.id} transaction={t} showBalance />)}</ul>
+            </div>
+          ))}
+          <p className="px-5 py-3 text-center text-xs text-slate-500 sm:px-6">
+            {visibleCount} {visibleCount === 1 ? "movimiento" : "movimientos"}
+            {hasStatement && filter === "all" && !q ? ` · el mes empezó con ${fmtBalance(monthStart)}` : ""}
+          </p>
+        </>
       ) : (
         <Empty icon={<Wallet className="h-6 w-6" />} title="Sin movimientos" text={data.transactions.length ? "Ningún movimiento coincide con el filtro." : "No hay movimientos en este mes."} />
       )}
-    </Panel>
+    </section>
   );
 }
