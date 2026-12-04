@@ -6,6 +6,7 @@ import { ChargesSuspensionService } from './charges-suspension.service';
 import { AnnualCloseoutService } from './annual-closeout.service';
 import { LedgerIntegrityService } from './ledger-integrity.service';
 import { FailedMonthsService } from './failed-months.service';
+import { CashStatementService } from './cash-statement.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -22,6 +23,7 @@ export class ChargesController {
         private readonly closeoutService: AnnualCloseoutService,
         private readonly ledgerIntegrity: LedgerIntegrityService,
         private readonly failedMonths: FailedMonthsService,
+        private readonly cashStatement: CashStatementService,
     ) { }
 
     @Public()
@@ -82,6 +84,13 @@ export class ChargesController {
     @Get('group/:groupId/collections/:month')
     getMonthlyCollections(@Param('groupId') groupId: string, @Param('month') month: string) {
         return this.reportsService.getMonthlyCollections(groupId, month);
+    }
+
+    /** Estado de cuenta de la caja del año: cada entrada y salida con el saldo que dejó. */
+    @Roles('admin')
+    @Get('group/:groupId/cash-statement/:year')
+    getCashStatement(@Param('groupId') groupId: string, @Param('year') year: string) {
+        return this.cashStatement.getYear(groupId, Number(year));
     }
 
     @Roles('admin')
