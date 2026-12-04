@@ -215,7 +215,7 @@ function Attention({ data, actions }: { data: Dashboard; actions: PageActions })
                 <p className="text-xs text-slate-500">Vence {formatDayShort(o.due_on)}</p>
               </div>
               <p className="text-sm font-semibold tabular-nums text-slate-900">{fmt(o.amount)}</p>
-              <button type="button" className={`${btnTiny} min-h-11 bg-emerald-600 text-white hover:bg-emerald-700 sm:min-h-8`} onClick={() => actions.confirmObligation(o)}>Confirmar pago</button>
+              <button type="button" className={`${btnTiny} bg-emerald-600 text-white hover:bg-emerald-700`} onClick={() => actions.confirmObligation(o)}>Confirmar pago</button>
             </li>
           ))}
           {loans.map((l) => (
@@ -226,7 +226,7 @@ function Attention({ data, actions }: { data: Dashboard; actions: PageActions })
                 <p className="text-xs text-slate-500">Recordar el cobro</p>
               </div>
               <p className="text-sm font-semibold tabular-nums text-violet-700">{fmt(l.outstanding_amount)}</p>
-              <button type="button" className={`${btnTiny} min-h-11 bg-violet-600 text-white hover:bg-violet-700 sm:min-h-8`} onClick={() => actions.loanPayment(l)}>Registrar abono</button>
+              <button type="button" className={`${btnTiny} bg-violet-600 text-white hover:bg-violet-700`} onClick={() => actions.loanPayment(l)}>Registrar abono</button>
             </li>
           ))}
         </ul>

@@ -102,3 +102,16 @@ export function recentWithoutInterest(transactions: Transaction[], limit = 6) {
     interest: interest.length ? { total: fromCents(interestCents), count: interest.length } : null,
   };
 }
+
+/** Historial de interés agrupado por mes (más reciente primero), con el total acreditado de cada mes. */
+export function accrualMonths<T extends { accrualOn: string; recordedAmount: number; computedAmount: number }>(accruals: T[]) {
+  const groups: { month: string; items: T[]; total: number }[] = [];
+  for (const a of accruals) {
+    const month = a.accrualOn.slice(0, 7);
+    let group = groups.find((g) => g.month === month);
+    if (!group) { group = { month, items: [], total: 0 }; groups.push(group); }
+    group.items.push(a);
+    group.total = fromCents(toCents(group.total) + toCents(a.recordedAmount || a.computedAmount));
+  }
+  return groups.sort((a, b) => b.month.localeCompare(a.month));
+}
