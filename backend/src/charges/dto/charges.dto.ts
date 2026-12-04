@@ -111,6 +111,11 @@ export class BatchPayDto {
     @IsOptional()
     @IsUUID()
     intakeId?: string;
+
+    // Pago registrado a mano: avisar al socio por WhatsApp (lo que pagó y lo que le falta).
+    @IsOptional()
+    @IsBoolean()
+    notifyMember?: boolean;
 }
 
 export class DeleteVoucherReasonDto {
