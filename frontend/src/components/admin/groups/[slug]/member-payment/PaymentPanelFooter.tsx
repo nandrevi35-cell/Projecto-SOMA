@@ -1,6 +1,7 @@
 "use client";
 
-import { DollarSign, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import { DollarSign, Loader2, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import { calculateFine } from '@/utils/financialUtils';
@@ -43,8 +44,26 @@ export function PaymentPanelFooter({
   setIsSubmitting: Dispatch<SetStateAction<boolean>>;
   totalAllocated: number;
 }) {
+  // Un pago a mano avisa al socio por WhatsApp salvo que se apague (un pago viejo o una
+  // corrección). Con comprobante de WhatsApp (intakeId) el aviso sale siempre.
+  const [notifyMember, setNotifyMember] = useState(true);
   return (
     <div className="p-6 border-t border-slate-100 bg-slate-50/50">
+        {!intakeId && (
+            <label className="mb-3 flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl bg-white px-4 py-2.5 ring-1 ring-slate-200">
+                <MessageCircle className={`h-5 w-5 shrink-0 ${notifyMember ? 'text-emerald-600' : 'text-slate-300'}`} aria-hidden="true" />
+                <span className="flex-1">
+                    <span className="block text-sm font-bold text-slate-700">Avisar al socio por WhatsApp</span>
+                    <span className="block text-xs text-slate-500">Lo que pagó y lo que todavía le falta.</span>
+                </span>
+                <input
+                    type="checkbox"
+                    checked={notifyMember}
+                    onChange={(e) => setNotifyMember(e.target.checked)}
+                    className="h-5 w-5 accent-emerald-600"
+                />
+            </label>
+        )}
         <button
             onClick={async () => {
                 if (!groupId) {
@@ -122,6 +141,7 @@ export function PaymentPanelFooter({
                         rawText: null,
                         groupId: groupId,
                         intakeId: intakeId ?? undefined,
+                        notifyMember: !intakeId && notifyMember ? true : undefined,
                         receiptDate: receiptData?.date || undefined
                     };
 
@@ -153,7 +173,7 @@ export function PaymentPanelFooter({
                         toast.success(`Pago registrado. Queda${remaining.length > 1 ? 'n' : ''} ${remaining.length} comprobante${remaining.length > 1 ? 's' : ''} más por revisar de este miembro.`);
                         if (onPaymentComplete) onPaymentComplete(true);
                     } else {
-                        toast.success('Pago registrado exitosamente');
+                        toast.success(!intakeId && notifyMember ? 'Pago registrado. Le avisamos al socio por WhatsApp.' : 'Pago registrado exitosamente');
                         if (onPaymentComplete) onPaymentComplete(false);
                         handleClose();
                     }

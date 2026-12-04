@@ -8,6 +8,7 @@ import {
   buildVoucherReversalMessage,
   ecDate,
   money,
+  suspendedMonthsLeft,
 } from './message-catalog';
 
 describe('catálogo de WhatsApp', () => {
@@ -38,6 +39,33 @@ describe('catálogo de WhatsApp', () => {
     expect(text).toContain('*SOMA · Pago registrado · queda saldo*');
     expect(text).toContain('De ese monto, $2.00 fueron para multas');
     expect(text).toContain('*Todavía te queda por pagar hasta este mes: $7.50.* Incluye $1.50 de multas por atraso.');
+  });
+
+  it('a un socio suspendido le dice todo lo que le falta y cuánto por mes hasta diciembre', () => {
+    const text = buildReceiptConfirmationMessage({
+      firstName: 'Ana', amount: 120, people: [{ name: 'Ana Vera', amount: 120 }],
+      pendingAmount: 246.65, suspendedMonthsLeft: 2,
+    });
+    expect(text).toContain('*SOMA · Pago registrado · queda saldo*');
+    expect(text).toContain('Registramos un pago de *$120.00*.');
+    expect(text).toContain('*Todavía te falta pagar $246.65 en total.*');
+    expect(text).toContain('son unos *$123.33* por mes en los 2 meses que quedan, contando este.');
+    expect(text).not.toContain('hasta este mes');
+  });
+
+  it('en diciembre o al terminar, el suspendido lee el cierre de su deuda', () => {
+    const last = buildReceiptConfirmationMessage({ firstName: 'Ana', amount: 50, people: [{ name: 'Ana Vera', amount: 50 }], pendingAmount: 70, suspendedMonthsLeft: 1 });
+    expect(last).toContain('Este mes es el último para terminar de pagarla.');
+    const done = buildReceiptConfirmationMessage({ firstName: 'Ana', amount: 70, people: [{ name: 'Ana Vera', amount: 70 }], pendingAmount: 0, suspendedMonthsLeft: 1 });
+    expect(done).toContain('*SOMA · Pago registrado · deuda pagada*');
+    expect(done).toContain('Terminaste de pagar la deuda con el grupo.');
+    expect(done).not.toContain('próximos meses');
+  });
+
+  it('cuenta los meses que quedan hasta diciembre incluyendo el actual', () => {
+    expect(suspendedMonthsLeft('2026-11')).toBe(2);
+    expect(suspendedMonthsLeft('2026-12')).toBe(1);
+    expect(suspendedMonthsLeft('2027-01')).toBe(12);
   });
 
   it('en un pago familiar lista a cada persona con su nombre natural', () => {
