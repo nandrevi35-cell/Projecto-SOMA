@@ -6,6 +6,7 @@ import { ChargesReportsService } from '../charges/charges-reports.service';
 import { ecuadorYMD } from '../notifications/fine-utils';
 import { PersonalInterestService } from './personal-interest.service';
 import { PersonalPlansService } from './personal-plans.service';
+import { PersonalGoalsService } from './personal-goals.service';
 import { nextPersonalObligationDueDate } from './personal-planning';
 
 const DEFAULT_CATEGORIES = [
@@ -28,7 +29,7 @@ function rejectFutureDate(value: string, label: string): void {
 
 @Injectable()
 export class PersonalManagementService {
-    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService, private readonly plans?: PersonalPlansService) {}
+    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService, private readonly plans?: PersonalPlansService, private readonly goals?: PersonalGoalsService) {}
 
     async listProfiles() {
         const result = await this.db.query(`
@@ -147,7 +148,13 @@ export class PersonalManagementService {
             try { plans = await this.plans.listForDashboard(userId); }
             catch (error) { console.error('[personal] No se pudo cargar la planificación:', (error as Error).message); }
         }
-        return { profile: profile.rows[0], month: period, interest, plans, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, statement: { month_start: statementTotals.rows[0]?.month_start ?? null, month_end: statementTotals.rows[0]?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        // Metas de ahorro: igual de opcionales (si la migración aún no se aplicó, llegan null).
+        let goals = null;
+        if (this.goals) {
+            try { goals = await this.goals.listForDashboard(userId, personalBalance); }
+            catch (error) { console.error('[personal] No se pudieron cargar las metas:', (error as Error).message); }
+        }
+        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, statement: { month_start: statementTotals.rows[0]?.month_start ?? null, month_end: statementTotals.rows[0]?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
