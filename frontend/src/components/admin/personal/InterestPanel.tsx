@@ -1,9 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { CalendarClock, Check, Info, Pencil, Plus, RefreshCw, Settings2, Sprout, Trash2 } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, Info, Pencil, Plus, RefreshCw, Settings2, Sprout, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { daysLabel, ecuadorToday, fmt, formatDate, formatDayShort, formatRatePct, nominalFromEffective } from "./format";
+import { daysLabel, ecuadorToday, fmt, formatDate, formatDayShort, formatRatePct, monthLabel, nominalFromEffective } from "./format";
+import { accrualMonths } from "./statement";
 import { api, personalApi } from "./usePersonal";
 import { ProjectionPanel } from "./ProjectionPanel";
 import { Badge, btnGhost, btnPrimary, btnSecondary, btnTiny, Empty, Eyebrow, Field, inputClass, Panel, Segmented, SparkBars, Stat, Switch } from "./ui";
@@ -275,10 +276,12 @@ export function InterestPanel({ userId, data, onChanged, canEditHolidays = true 
     } finally { setRunning(false); }
   };
   const bars = [...interest.accruals].reverse();
+  const projection = <ProjectionPanel userId={userId} refreshKey={`${settings.enabled}-${settings.effectiveRate}-${settings.dayBasis}-${settings.includeGroupCapital}-${settings.startOn}`} />;
 
   return (
     <div className="space-y-6">
-      <SettingsCard userId={userId} interest={interest} onChanged={onChanged} />
+      {!settings.enabled && <SettingsCard userId={userId} interest={interest} onChanged={onChanged} />}
+      {!settings.enabled && projection}
 
       {settings.enabled && (
         <>
@@ -291,9 +294,15 @@ export function InterestPanel({ userId, data, onChanged, canEditHolidays = true 
             <Stat label="Acumulado" value={fmt(summary.lifetimeTotal)} hint={`${summary.accrualCount} ${summary.accrualCount === 1 ? "devengo" : "devengos"}`} />
           </div>
 
+          {projection}
+
           {summary.next && (
-            <Panel>
-              <div className="grid gap-6 md:grid-cols-2">
+            <details className="group rounded-3xl bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06]">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 text-sm font-semibold text-slate-900 sm:px-6 [&::-webkit-details-marker]:hidden">
+                ¿Cómo se calcula el interés?
+                <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
+              </summary>
+              <div className="grid gap-6 border-t border-slate-100 p-5 sm:p-6 md:grid-cols-2">
                 <div>
                   <Eyebrow>Cómo se calculará el próximo</Eyebrow>
                   <p className="mt-3 text-sm leading-relaxed text-slate-600">
@@ -319,15 +328,23 @@ export function InterestPanel({ userId, data, onChanged, canEditHolidays = true 
                   </div>
                 </div>
               </div>
-            </Panel>
+            </details>
           )}
 
           <Panel title="Historial de interés" description="Cada devengo guarda el saldo, la tasa y los días con que se calculó. Si el banco acreditó otro monto, concíliarlo ajusta el movimiento." flush
             action={<button type="button" onClick={run} disabled={running} className={btnGhost} title="Registra los días vencidos que hubieran quedado pendientes"><RefreshCw className={`h-4 w-4 ${running ? "animate-spin" : ""}`} /> Revisar pendientes</button>}>
             {interest.accruals.length ? (
-              <ul className="divide-y divide-slate-100">
-                {interest.accruals.map((a) => <AccrualRow key={a.id} accrual={a} userId={userId} onChanged={onChanged} />)}
-              </ul>
+              accrualMonths(interest.accruals).map((group, index) => (
+                <details key={group.month} open={index === 0} className="group border-b border-slate-100 last:border-b-0">
+                  <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 bg-slate-50/80 px-5 text-sm sm:px-6 [&::-webkit-details-marker]:hidden">
+                    <span className="font-semibold text-slate-700">{monthLabel(group.month)} <span className="font-normal text-slate-500">· {group.items.length} {group.items.length === 1 ? "pago" : "pagos"}</span></span>
+                    <span className="flex items-center gap-2"><strong className="tabular-nums text-teal-700">+{fmt(group.total)}</strong><ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" /></span>
+                  </summary>
+                  <ul className="divide-y divide-slate-100">
+                    {group.items.map((a) => <AccrualRow key={a.id} accrual={a} userId={userId} onChanged={onChanged} />)}
+                  </ul>
+                </details>
+              ))
             ) : (
               <Empty icon={<Sprout className="h-6 w-6" />} title="Todavía no hay interés registrado"
                 text={summary.next ? `El primero se registrará el ${formatDate(summary.next.postsAt.slice(0, 10))} a las 00:30 (interés del ${formatDate(summary.next.accrualOn)}).` : "Aparecerá aquí cuando empiece el primer día hábil."} />
@@ -336,7 +353,7 @@ export function InterestPanel({ userId, data, onChanged, canEditHolidays = true 
         </>
       )}
 
-      <ProjectionPanel userId={userId} refreshKey={`${settings.enabled}-${settings.effectiveRate}-${settings.dayBasis}-${settings.includeGroupCapital}-${settings.startOn}`} />
+      {settings.enabled && <SettingsCard userId={userId} interest={interest} onChanged={onChanged} />}
 
       <Holidays interest={interest} onChanged={onChanged} canEdit={canEditHolidays} />
     </div>

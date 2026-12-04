@@ -6,6 +6,7 @@ import { PersonalManagementService } from './personal-management.service';
 import { PersonalInterestService } from './personal-interest.service';
 import { PersonalPlansService } from './personal-plans.service';
 import { resolvePersonalOwner } from './owner-id.decorator';
+import { PersonalGoalsService } from './personal-goals.service';
 
 describe('PersonalManagementController access', () => {
   const service = { getDashboard: jest.fn() };
@@ -13,6 +14,7 @@ describe('PersonalManagementController access', () => {
     service as unknown as PersonalManagementService,
     {} as unknown as PersonalInterestService,
     {} as unknown as PersonalPlansService,
+    {} as unknown as PersonalGoalsService,
   );
   const guard = new RolesGuard(new Reflector());
   const context = (handler: Function, role: string) =>

@@ -116,3 +116,17 @@ export class CompletePersonalPlanDto {
     @IsOptional() @IsDateString() occurredOn?: string;
     @IsOptional() @IsString() @MaxLength(2000) notes?: string;
 }
+
+/** Meta de ahorro: nombre, cuánto juntar y (opcional) para cuándo. */
+export class PersonalGoalDto {
+    @IsString() @IsNotEmpty() @MaxLength(80) name!: string;
+    @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(10_000_000) targetAmount!: number;
+    @IsOptional() @IsDateString() targetOn?: string;
+}
+
+/** Apartar (`deposit`) o sacar (`withdrawal`) dinero de una meta. No mueve el saldo real. */
+export class PersonalGoalMovementDto {
+    @IsIn(['deposit', 'withdrawal']) kind!: 'deposit' | 'withdrawal';
+    @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(10_000_000) amount!: number;
+    @IsOptional() @IsString() @MaxLength(255) note?: string;
+}

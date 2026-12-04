@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Info, TrendingUp } from "lucide-react";
+import { Info } from "lucide-react";
 import { fmt, formatDate, formatRatePct } from "./format";
 import { api, personalApi } from "./usePersonal";
-import { Badge, Eyebrow, Field, inputClass, Panel, Segmented, SparkBars, Stat } from "./ui";
+import { Badge, Eyebrow, Field, inputClass, Panel, Segmented, SparkBars } from "./ui";
 import type { Projection } from "./types";
 
 /** `oct 26`: corto, para la lista de meses. */
@@ -61,13 +61,19 @@ export function ProjectionPanel({ userId, refreshKey }: { userId: string; refres
         </div>
       ) : (
         <div className={`space-y-6 transition-opacity ${loading ? "opacity-60" : ""}`}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Stat tone="teal" icon={<TrendingUp className="h-4 w-4" />} label="Un mes típico"
-              value={typicalMonth ? `+${fmt(typicalMonth.interest)}` : "—"} valueClass="text-teal-700"
-              hint={typicalMonth ? `${typicalMonth.businessDays} días hábiles` : undefined} />
-            <Stat label={`Total en ${horizon} meses`} value={`+${fmt(data.totalInterest)}`} hint={`≈ ${fmt(data.totalInterest / Number(horizon))} por mes`} />
-            <Stat label="Saldo estimado al final" value={fmt(data.endBalance)} hint={`Hoy: ${fmt(data.baseBalance)}`} />
-          </div>
+          <dl className="grid grid-cols-3 divide-x divide-teal-100 rounded-2xl bg-teal-50/70 py-3 ring-1 ring-inset ring-teal-600/10">
+            {[
+              { label: "Un mes típico", value: typicalMonth ? `+${fmt(typicalMonth.interest)}` : "—", hint: typicalMonth ? `${typicalMonth.businessDays} días hábiles` : "", strong: true },
+              { label: `En ${horizon} meses`, value: `+${fmt(data.totalInterest)}`, hint: `≈ ${fmt(data.totalInterest / Number(horizon))}/mes`, strong: false },
+              { label: "Saldo al final", value: fmt(data.endBalance), hint: `Hoy ${fmt(data.baseBalance)}`, strong: false },
+            ].map((item) => (
+              <div key={item.label} className="min-w-0 px-3 sm:px-5">
+                <dt className="text-xs text-slate-500">{item.label}</dt>
+                <dd className={`mt-1 truncate font-semibold tabular-nums sm:text-2xl ${item.strong ? "text-teal-700" : "text-slate-900"}`}>{item.value}</dd>
+                {item.hint && <dd className="mt-0.5 truncate text-xs text-slate-500">{item.hint}</dd>}
+              </div>
+            ))}
+          </dl>
 
           <div className="grid gap-6 lg:grid-cols-5">
             <div className="lg:col-span-3">
@@ -75,14 +81,17 @@ export function ProjectionPanel({ userId, refreshKey }: { userId: string; refres
               <div className="mt-3">
                 <SparkBars values={data.months.map((m) => m.interest)} labels={data.months.map((m) => `${shortMonth(m.month)}: ${fmt(m.interest)}`)} height={96} ariaLabel="Interés proyectado por mes" />
               </div>
-              <ul className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
+              <details className="group mt-3">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-teal-700 [&::-webkit-details-marker]:hidden">Ver mes por mes</summary>
+              <ul className="mt-1 grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
                 {data.months.map((m) => (
                   <li key={m.month} className="flex items-baseline justify-between gap-2 border-b border-slate-100 py-1.5">
-                    <span className="capitalize text-slate-500">{shortMonth(m.month)}{m.partial && <span className="ml-1 text-[10px] text-slate-400">(resto)</span>}</span>
+                    <span className="capitalize text-slate-500">{shortMonth(m.month)}{m.partial && <span className="ml-1 text-xs text-slate-400">(resto)</span>}</span>
                     <span className="font-semibold tabular-nums text-slate-900">{fmt(m.interest)}</span>
                   </li>
                 ))}
               </ul>
+              </details>
             </div>
 
             <div className="space-y-4 lg:col-span-2">

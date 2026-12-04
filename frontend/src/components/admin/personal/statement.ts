@@ -1,0 +1,117 @@
+// Estado de cuenta de la gestión personal, como el del banco: cada movimiento con el saldo que
+// dejó. Los saldos los calcula el backend (suma exacta en NUMERIC sobre todo el historial); acá
+// solo se agrupan y se resumen. Todo en centavos enteros, con `money.ts`.
+
+import { fromCents, toCents } from "@/utils/money";
+import type { Transaction } from "./types";
+
+export interface BalancePoint {
+  date: string;
+  balance: number;
+}
+
+/** Movimiento que es "dinero propio" (sin interés, préstamos ni abonos, que tienen su lugar aparte). */
+export const isOwnMovement = (t: Transaction) => !t.interest_accrual_id && !t.loan_id && !t.repayment_loan_id;
+
+export const signedAmount = (t: Transaction) => (t.kind === "income" ? 1 : -1) * Number(t.amount);
+
+/**
+ * Días del estado de cuenta, del más reciente al más antiguo. `closing` es el saldo con el que
+ * terminó el día (el del primer movimiento listado, que es el último que ocurrió ese día).
+ */
+export function statementDays(transactions: Transaction[]) {
+  const days: { day: string; rows: Transaction[]; closing: number | null; net: number }[] = [];
+  for (const t of transactions) {
+    const day = t.occurred_on.slice(0, 10);
+    let entry = days.at(-1);
+    if (!entry || entry.day !== day) {
+      entry = { day, rows: [], closing: t.balance_after == null ? null : Number(t.balance_after), net: 0 };
+      days.push(entry);
+    }
+    entry.rows.push(t);
+    entry.net = fromCents(toCents(entry.net) + toCents(signedAmount(t)));
+  }
+  return days;
+}
+
+/** Entradas y salidas del mes, en positivo. */
+export function monthFlows(transactions: Transaction[]) {
+  let inCents = 0;
+  let outCents = 0;
+  for (const t of transactions) {
+    if (t.kind === "income") inCents += toCents(t.amount);
+    else outCents += toCents(t.amount);
+  }
+  return { income: fromCents(inCents), expense: fromCents(outCents) };
+}
+
+/**
+ * Saldo al cierre de cada día del mes, para la gráfica del estado de cuenta: arranca con el saldo
+ * del inicio del mes y cada día con movimientos queda en su saldo de cierre.
+ */
+export function monthBalanceSeries(transactions: Transaction[], month: string, monthStart: number): BalancePoint[] {
+  const points: BalancePoint[] = [{ date: `${month}-01`, balance: monthStart }];
+  const days = statementDays(transactions).reverse();
+  for (const d of days) if (d.closing != null) points.push({ date: d.day, balance: d.closing });
+  return points;
+}
+
+/** Normaliza la historia del saldo que manda el backend (strings de NUMERIC → número). */
+export function balanceHistory(rows: { date: string; balance: string | number }[] | undefined): BalancePoint[] {
+  return (rows ?? []).map((r) => ({ date: r.date.slice(0, 10), balance: Number(r.balance) }));
+}
+
+export interface CategorySlice {
+  key: string;
+  name: string;
+  color: string;
+  amount: number;
+  share: number;
+}
+
+/**
+ * En qué se fue el dinero del mes: gastos propios por categoría, de mayor a menor. Quedan fuera
+ * los préstamos entregados (no son gasto: es dinero que vuelve) y los movimientos sin categoría
+ * van a "Sin categoría".
+ */
+export function expensesByCategory(transactions: Transaction[]): { total: number; slices: CategorySlice[] } {
+  const map = new Map<string, { name: string; color: string; cents: number }>();
+  for (const t of transactions) {
+    if (t.kind !== "expense" || !isOwnMovement(t)) continue;
+    const key = t.category_id || "none";
+    const entry = map.get(key) ?? { name: t.category_name || "Sin categoría", color: t.category_color || "#94a3b8", cents: 0 };
+    entry.cents += toCents(t.amount);
+    map.set(key, entry);
+  }
+  const totalCents = [...map.values()].reduce((sum, e) => sum + e.cents, 0);
+  const slices = [...map.entries()]
+    .map(([key, e]) => ({ key, name: e.name, color: e.color, amount: fromCents(e.cents), share: totalCents ? e.cents / totalCents : 0 }))
+    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+  return { total: fromCents(totalCents), slices };
+}
+
+/**
+ * Movimientos recientes para el Resumen sin que el interés diario los tape: el interés se junta en
+ * una sola línea con su total y cuántos días suma.
+ */
+export function recentWithoutInterest(transactions: Transaction[], limit = 6) {
+  const interest = transactions.filter((t) => t.interest_accrual_id);
+  const interestCents = interest.reduce((sum, t) => sum + toCents(t.amount), 0);
+  return {
+    rows: transactions.filter((t) => !t.interest_accrual_id).slice(0, limit),
+    interest: interest.length ? { total: fromCents(interestCents), count: interest.length } : null,
+  };
+}
+
+/** Historial de interés agrupado por mes (más reciente primero), con el total acreditado de cada mes. */
+export function accrualMonths<T extends { accrualOn: string; recordedAmount: number; computedAmount: number }>(accruals: T[]) {
+  const groups: { month: string; items: T[]; total: number }[] = [];
+  for (const a of accruals) {
+    const month = a.accrualOn.slice(0, 7);
+    let group = groups.find((g) => g.month === month);
+    if (!group) { group = { month, items: [], total: 0 }; groups.push(group); }
+    group.items.push(a);
+    group.total = fromCents(toCents(group.total) + toCents(a.recordedAmount || a.computedAmount));
+  }
+  return groups.sort((a, b) => b.month.localeCompare(a.month));
+}
