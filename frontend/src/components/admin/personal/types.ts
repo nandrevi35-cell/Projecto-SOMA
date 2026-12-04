@@ -28,6 +28,8 @@ export interface Transaction {
   interest_days?: number;
   interest_base?: string;
   interest_bank_amount?: string | null;
+  /** Saldo personal que dejó este movimiento, como en el estado de cuenta del banco. */
+  balance_after?: string | null;
 }
 
 export interface LinkedGroup {
@@ -194,6 +196,10 @@ export interface Dashboard {
     personal_balance: number;
     linked_capital: number;
   };
+  /** Saldo personal al empezar y al cerrar el mes consultado. */
+  statement?: { month_start: string | null; month_end: string | null };
+  /** Saldo personal al cierre de cada día con movimientos, de los últimos seis meses. */
+  balance_history?: { date: string; balance: string }[];
   transactions: Transaction[];
   categories: Category[];
   linked_groups: LinkedGroup[];

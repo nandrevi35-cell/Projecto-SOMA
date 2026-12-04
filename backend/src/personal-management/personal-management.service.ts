@@ -69,9 +69,39 @@ export class PersonalManagementService {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : currentPeriod;
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const [summary, transactions, categories, linked, recurrences, recurrenceHistory, obligations, loans, descriptions, budgets] = await Promise.all([
+        const openingBalance = profile.rows[0].opening_balance ?? 0;
+        // Seis meses de historia del saldo (el mes actual y los cinco anteriores), sin ir antes del saldo inicial.
+        const historyStart = new Date(Date.UTC(ec.y, ec.m - 5, 1)).toISOString().slice(0, 10);
+        const openingRaw = profile.rows[0].opening_balance_date;
+        const openingDate = openingRaw instanceof Date ? openingRaw.toISOString().slice(0, 10) : String(openingRaw ?? '').slice(0, 10);
+        const historySince = /^\d{4}-\d{2}-\d{2}$/.test(openingDate) && openingDate > historyStart ? openingDate : historyStart;
+        const [summary, transactions, statementTotals, balanceHistory, categories, linked, recurrences, recurrenceHistory, obligations, loans, descriptions, budgets] = await Promise.all([
             this.db.query(`SELECT COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0) AS income, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND NOT EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS expense, COALESCE(SUM(CASE WHEN t.kind = 'expense' AND EXISTS (SELECT 1 FROM personal_loans l WHERE l.loan_transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loaned, COALESCE(SUM(CASE WHEN t.kind = 'income' AND EXISTS (SELECT 1 FROM personal_loan_payments lp WHERE lp.transaction_id = t.id) THEN t.amount ELSE 0 END), 0) AS loan_recovered, (SELECT COALESCE(SUM(o.amount), 0) FROM personal_obligations o WHERE o.user_id = $1 AND o.is_active AND to_char(o.due_on, 'YYYY-MM') = $2 AND o.kind = 'expense') AS pending_expenses FROM personal_transactions t WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2`, [userId, period]),
-            this.db.query(`SELECT t.*, c.name AS category_name, c.color AS category_color, l.id AS loan_id, lp.loan_id AS repayment_loan_id, op.obligation_id, ia.id AS interest_accrual_id, ia.days AS interest_days, ia.base_balance AS interest_base, ia.bank_amount AS interest_bank_amount FROM personal_transactions t LEFT JOIN personal_categories c ON c.id = t.category_id LEFT JOIN personal_loans l ON l.loan_transaction_id = t.id LEFT JOIN personal_loan_payments lp ON lp.transaction_id = t.id LEFT JOIN personal_obligation_payments op ON op.transaction_id = t.id LEFT JOIN personal_interest_accruals ia ON ia.transaction_id = t.id WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2 ORDER BY t.occurred_on DESC, t.created_at DESC`, [userId, period]),
+            // Como un estado de cuenta del banco: cada movimiento trae el saldo personal que dejó
+            // (`balance_after`). La suma acumulada se hace sobre TODO el historial (en NUMERIC, exacta)
+            // y recién después se filtra el mes; el orden es el mismo con el que se listan, invertido.
+            this.db.query(`WITH running AS (
+                    SELECT id, $3::numeric + SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END)
+                        OVER (ORDER BY occurred_on, created_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS balance_after
+                    FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL)
+                SELECT t.*, r.balance_after, c.name AS category_name, c.color AS category_color, l.id AS loan_id, lp.loan_id AS repayment_loan_id, op.obligation_id, ia.id AS interest_accrual_id, ia.days AS interest_days, ia.base_balance AS interest_base, ia.bank_amount AS interest_bank_amount
+                FROM personal_transactions t JOIN running r ON r.id = t.id LEFT JOIN personal_categories c ON c.id = t.category_id LEFT JOIN personal_loans l ON l.loan_transaction_id = t.id LEFT JOIN personal_loan_payments lp ON lp.transaction_id = t.id LEFT JOIN personal_obligation_payments op ON op.transaction_id = t.id LEFT JOIN personal_interest_accruals ia ON ia.transaction_id = t.id
+                WHERE t.user_id = $1 AND t.voided_at IS NULL AND to_char(t.occurred_on, 'YYYY-MM') = $2
+                ORDER BY t.occurred_on DESC, t.created_at DESC, t.id DESC`, [userId, period, openingBalance]),
+            // Saldo personal al empezar y al cerrar el mes consultado (cabecera del estado de cuenta).
+            this.db.query(`SELECT $3::numeric + COALESCE(SUM(CASE WHEN occurred_on < $2::date THEN signed END), 0) AS month_start,
+                    $3::numeric + COALESCE(SUM(CASE WHEN occurred_on < ($2::date + INTERVAL '1 month') THEN signed END), 0) AS month_end
+                FROM (SELECT occurred_on, CASE WHEN kind = 'income' THEN amount ELSE -amount END AS signed
+                      FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL) t`, [userId, `${period}-01`, openingBalance]),
+            // Saldo personal al cierre de cada día con movimientos, desde hace 6 meses: la gráfica del saldo.
+            this.db.query(`WITH days AS (
+                    SELECT occurred_on AS day, SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END) AS net
+                    FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL GROUP BY occurred_on),
+                cumulative AS (SELECT day, $3::numeric + SUM(net) OVER (ORDER BY day) AS balance FROM days)
+                SELECT to_char($2::date, 'YYYY-MM-DD') AS date, $3::numeric + COALESCE((SELECT SUM(net) FROM days WHERE day < $2::date), 0) AS balance, 0 AS ord
+                UNION ALL
+                SELECT to_char(day, 'YYYY-MM-DD'), balance, 1 FROM cumulative WHERE day >= $2::date
+                ORDER BY date, ord`, [userId, historySince, openingBalance]),
             this.db.query(`SELECT * FROM personal_categories WHERE user_id = $1 ORDER BY kind, name`, [userId]),
             this.db.query(`SELECT g.id, g.name, g.slug, l.created_at FROM personal_group_links l JOIN savings_groups g ON g.id = l.group_id WHERE l.user_id = $1 ORDER BY g.name`, [userId]),
             this.db.query(`SELECT r.*, c.name AS category_name FROM personal_recurrences r LEFT JOIN personal_categories c ON c.id = r.category_id WHERE r.user_id = $1 AND r.is_active ORDER BY r.description, r.start_on`, [userId]),
@@ -117,7 +147,7 @@ export class PersonalManagementService {
             try { plans = await this.plans.listForDashboard(userId); }
             catch (error) { console.error('[personal] No se pudo cargar la planificación:', (error as Error).message); }
         }
-        return { profile: profile.rows[0], month: period, interest, plans, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        return { profile: profile.rows[0], month: period, interest, plans, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, statement: { month_start: statementTotals.rows[0]?.month_start ?? null, month_end: statementTotals.rows[0]?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
