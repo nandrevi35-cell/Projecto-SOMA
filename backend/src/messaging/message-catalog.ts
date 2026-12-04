@@ -1,4 +1,5 @@
 /** Copy shared by WhatsApp flows. Financial facts are supplied by their owning service. */
+import { roundMoney } from '../common/money';
 
 // Formato ÚNICO de dinero en WhatsApp: punto decimal y coma de miles ($4,800.50), igual
 // que el panel del socio y los comprobantes bancarios. Antes el cierre anual usaba
@@ -161,6 +162,18 @@ export interface ReceiptConfirmationInput {
   pendingFineAmount?: number;
   /** Parte del total que fue depósito de ahorro extra (grupos 2027+, docs/ahorro-extra.md). */
   extraSavingsAmount?: number;
+  /**
+   * Solo para un socio suspendido: meses que quedan hasta diciembre, contando el actual
+   * (`suspendedMonthsLeft`). Entonces `pendingAmount` es TODO lo que le falta, no solo
+   * hasta este mes, y el cierre del mensaje habla de terminar de pagar la deuda.
+   */
+  suspendedMonthsLeft?: number;
+}
+
+/** Meses que quedan hasta diciembre contando el actual (mismo divisor que el recordatorio semanal). */
+export function suspendedMonthsLeft(periodKey: string): number {
+  const month = Number(periodKey.slice(5, 7));
+  return Math.max(1, 13 - (Number.isFinite(month) && month >= 1 ? month : 12));
 }
 
 /**
@@ -179,7 +192,7 @@ export function buildReceiptConfirmationMessage(
   const onlyExtra = extra > 0 && Math.abs(extra - input.amount) < 0.005;
   const reference = input.reference ? ` Número de comprobante: ${safeInline(input.reference)}.` : '';
   const lines: (string | null)[] = [
-    title(onlyExtra ? 'Ahorro extra registrado' : settled ? 'Pago registrado' : 'Pago registrado · queda saldo'),
+    title(onlyExtra ? 'Ahorro extra registrado' : settled ? (input.suspendedMonthsLeft !== undefined ? 'Pago registrado · deuda pagada' : 'Pago registrado') : 'Pago registrado · queda saldo'),
     input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
     hello(input.firstName),
     onlyExtra
@@ -194,6 +207,25 @@ export function buildReceiptConfirmationMessage(
   if (input.fineAmount && input.fineAmount > 0.004)
     lines.push(`De ese monto, ${money(input.fineAmount)} fueron para multas por pagos atrasados.`);
   const who = several ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : null;
+  if (input.suspendedMonthsLeft !== undefined) {
+    // Socio suspendido: su deuda no tiene cuotas por mes, así que se dice el total que le
+    // falta y cuánto por mes alcanza para terminar en diciembre (igual que el recordatorio
+    // de los lunes, buildSuspendedDebtReminderMessage).
+    const months = Math.max(1, input.suspendedMonthsLeft);
+    if (settled) lines.push(`✅ ${who ? `${who} terminaron` : 'Terminaste'} de pagar la deuda con el grupo. Gracias.`);
+    else
+      lines.push(
+        `*${who ? `Entre ${who} todavía falta` : 'Todavía te falta'} pagar ${money(input.pendingAmount)} en total.*` +
+          (input.pendingFineAmount && input.pendingFineAmount > 0.004
+            ? ` Incluye ${money(input.pendingFineAmount)} de multas por atraso.`
+            : ''),
+        months > 1
+          ? `Para terminar hasta diciembre, son unos *${money(roundMoney(input.pendingAmount / months))}* por mes en los ${months} meses que quedan, contando este.`
+          : 'Este mes es el último para terminar de pagarla.',
+        'Puedes ver el detalle en SOMA.',
+      );
+    return lines.filter(Boolean).join('\n\n');
+  }
   if (settled)
     lines.push(
       `✅ ${who ? `${who} quedan` : 'Quedas'} al día hasta este mes. Las cuotas de los próximos meses se cobran en su fecha.`,
