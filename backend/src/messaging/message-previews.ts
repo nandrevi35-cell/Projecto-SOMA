@@ -144,6 +144,24 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'receipt_suspended_partial',
+      category: 'Comprobantes',
+      label: 'Pago de socio suspendido (queda deuda)',
+      message: buildReceiptConfirmationMessage({
+        firstName, groupName, reference: null, amount: 120,
+        people: [{ name: 'Ana Pérez', amount: 120 }], pendingAmount: 246.64, suspendedMonthsLeft: 2,
+      }),
+    },
+    {
+      id: 'receipt_suspended_full',
+      category: 'Comprobantes',
+      label: 'Pago de socio suspendido (deuda pagada)',
+      message: buildReceiptConfirmationMessage({
+        firstName, groupName, reference: null, amount: 120,
+        people: [{ name: 'Ana Pérez', amount: 120 }], pendingAmount: 0, suspendedMonthsLeft: 1,
+      }),
+    },
+    {
       id: 'receipt_review',
       category: 'Comprobantes',
       label: 'En revisión',

@@ -8,7 +8,7 @@ import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
 import { CapitalBooksService } from '../capital/capital-books.service';
-import { buildReceiptConfirmationMessage, buildVoucherReversalMessage } from '../messaging/message-catalog';
+import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, suspendedMonthsLeft } from '../messaging/message-catalog';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -32,6 +32,9 @@ export interface BatchPaymentInput {
     groupId?: string,
     intakeId?: string,
     receiptDate?: string,
+    // Pago registrado a mano (sin comprobante de WhatsApp): avisar al socio por WhatsApp de
+    // lo que pagó y lo que le falta. Con intakeId el aviso sale siempre (ya existía).
+    notifyMember?: boolean,
     // Solo lo setea AutoApplyService (Fase 8B) -- distingue en vouchers.source un pago
     // que de verdad se aplicó sin intervención humana, de uno que el admin confirmó a
     // mano desde el panel aunque haya venido de un comprobante de WhatsApp
@@ -688,6 +691,9 @@ export class ChargesService implements OnApplicationBootstrap {
                 this.notifyReceiptStatus(dto.intakeId, dto.groupId || '', voucherId).catch((err) => {
                     this.logger.error('Fallo al notificar estado de comprobante', err);
                 });
+            } else if (dto.notifyMember) {
+                // Pago a mano: lo manda el outbox ya guardado, sin esperar al próximo minuto.
+                void this.dispatchReceiptNotifications();
             }
 
             return { success: true, voucherId, count };
@@ -852,9 +858,11 @@ export class ChargesService implements OnApplicationBootstrap {
             ]
         );
         const voucherId = vRes.rows[0].id;
-        if (dto.intakeId && dto.groupId) await client.query(
+        // Outbox en la misma transacción: el aviso se manda después del COMMIT y, si falla,
+        // se reintenta. Un pago a mano no tiene intake (intake_id NULL).
+        if (dto.groupId && (dto.intakeId || dto.notifyMember)) await client.query(
             `INSERT INTO receipt_notification_outbox(voucher_id,intake_id,group_id) VALUES ($1,$2,$3)`,
-            [voucherId,dto.intakeId,dto.groupId]);
+            [voucherId,dto.intakeId || null,dto.groupId]);
 
 
         for (const item of dto.charges) {
@@ -1007,21 +1015,34 @@ export class ChargesService implements OnApplicationBootstrap {
     // los errores los recupera el outbox sin revertir el registro financiero.
     // Público -- AutoApplyService (Fase 8B) lo reusa tal
     // cual tras aplicar un pago automático, mismo mensaje que un pago manual.
-    async notifyReceiptStatus(intakeId: string, groupId: string, voucherId: string): Promise<void> {
+    //
+    // Sin intake (`intakeId` null) es un pago que el admin registró a mano con "Avisar al
+    // socio": no hay remitente, así que avisa a cada dueño de los cargos según su
+    // notification_mode. A un socio SUSPENDIDO se le dice todo lo que le falta (no solo hasta
+    // este mes), porque su deuda ya no tiene calendario de cuotas.
+    async notifyReceiptStatus(intakeId: string | null, groupId: string, voucherId: string): Promise<void> {
         try {
-            const identityRes = await this.db.query(
-                `SELECT d.matched_user_id AS user_id, i.phone, u.first_name, g.name AS group_name
-                 FROM whatsapp_receipt_intakes i
-                 LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
-                 LEFT JOIN users u ON u.id = d.matched_user_id
-                 JOIN savings_groups g ON g.id = $2
-                 WHERE i.id = $1`,
-                [intakeId, groupId],
-            );
-            if (identityRes.rows.length === 0) throw new Error('Identidad de comprobante pendiente');
-
-            const { user_id: senderId, phone: senderPhone, first_name: senderFirstName, group_name: groupName } = identityRes.rows[0];
-            if (!senderId || !senderPhone) throw new Error('Destinatario de confirmación pendiente'); // sin identidad clara, no hay a quién avisar
+            let senderId: string | null = null;
+            let senderPhone: string | null = null;
+            let senderFirstName = 'socio';
+            let groupName = '';
+            if (intakeId) {
+                const identityRes = await this.db.query(
+                    `SELECT d.matched_user_id AS user_id, i.phone, u.first_name, g.name AS group_name
+                     FROM whatsapp_receipt_intakes i
+                     LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
+                     LEFT JOIN users u ON u.id = d.matched_user_id
+                     JOIN savings_groups g ON g.id = $2
+                     WHERE i.id = $1`,
+                    [intakeId, groupId],
+                );
+                if (identityRes.rows.length === 0) throw new Error('Identidad de comprobante pendiente');
+                ({ user_id: senderId, phone: senderPhone, first_name: senderFirstName, group_name: groupName } = identityRes.rows[0]);
+                if (!senderId || !senderPhone) throw new Error('Destinatario de confirmación pendiente'); // sin identidad clara, no hay a quién avisar
+            } else {
+                const groupRes = await this.db.query('SELECT name FROM savings_groups WHERE id = $1', [groupId]);
+                groupName = String((groupRes.rows[0] as { name?: string } | undefined)?.name || '');
+            }
 
             const perUserRes = await this.db.query(
                 `SELECT c.user_id,
@@ -1038,7 +1059,7 @@ export class ChargesService implements OnApplicationBootstrap {
 
             const currentPeriodKey = ecuadorPeriodKey();
 
-            const members = await this.db.query(`SELECT gm.user_id,gm.family_head_id,gm.notification_mode,u.first_name,u.second_name,u.telefono
+            const members = await this.db.query(`SELECT gm.user_id,gm.family_head_id,gm.notification_mode,gm.status,u.first_name,u.second_name,u.telefono
                 FROM group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.group_id=$1`, [groupId]);
             const memberById = new Map(members.rows.map(row => [row.user_id,row]));
             const recipients = new Map<string,{ userId:string; firstName:string; phone:string; contributions:Map<string,any> }>();
@@ -1053,25 +1074,32 @@ export class ChargesService implements OnApplicationBootstrap {
             for (const row of perUserRes.rows) {
                 const member=memberById.get(row.user_id);
                 const mode=member?.notification_mode||'own';
-                if (row.user_id===senderId) add(senderId,senderPhone,senderFirstName,row);
+                if (senderId && row.user_id===senderId) add(senderId,senderPhone!,senderFirstName,row);
                 else {
                     if (mode==='own'||mode==='both') add(row.user_id,member?.telefono,member?.first_name||'Socio',row);
                     const head=memberById.get(member?.family_head_id);
                     if ((mode==='head_only'||mode==='both') && head) add(head.user_id,head.telefono,head.first_name,row);
                 }
                 // The person who supplied the receipt always gets one complete acknowledgment.
-                add(senderId,senderPhone,senderFirstName,row);
+                if (senderId) add(senderId,senderPhone!,senderFirstName,row);
+            }
+            if (recipients.size === 0) {
+                // Pago a mano de socios sin teléfono: no hay a quién avisar, no es un error.
+                if (!intakeId) return;
+                throw new Error('Destinatario de confirmación pendiente');
             }
             const voucher = await this.db.query('SELECT transaction_id,receipt_date FROM vouchers WHERE id=$1',[voucherId]);
             for (const recipient of recipients.values()) {
                 const contributions=[...recipient.contributions.values()];
                 const paidAmount=roundCents(contributions.reduce((sum,row)=>sum+Number(row.amount),0));
-                // Saldo hasta el mes actual: base sin pagar + multa que sigue corriendo en
-                // los cargos vencidos (antes solo la base, así que el socio leía un saldo
-                // menor al que realmente debía).
+                // Un suspendido ya no tiene calendario: se le dice TODO lo que le falta.
+                const suspended=(contributions as Array<{ user_id: string }>).every(row=>(memberById.get(row.user_id) as { status?: string } | undefined)?.status==='suspended');
+                // Saldo hasta el mes actual (todo el saldo si está suspendido): base sin pagar
+                // + multa que sigue corriendo en los cargos vencidos (antes solo la base, así
+                // que el socio leía un saldo menor al que realmente debía).
                 const pending = await this.db.query(`SELECT * FROM charges WHERE group_id=$1 AND user_id=ANY($2::uuid[])
-                    AND status IN ('pending','partial') AND period<=$3`,
-                    [groupId,contributions.map(row=>row.user_id),currentPeriodKey]);
+                    AND status IN ('pending','partial') AND ($4::boolean OR period<=$3)`,
+                    [groupId,contributions.map(row=>row.user_id),currentPeriodKey,suspended]);
                 let pendingBase=0, pendingFine=0;
                 for (const charge of pending.rows as Array<{ amount: string; paid_amount: string | null; fine_amount: string | null }>) {
                     pendingBase=roundCents(pendingBase+Number(charge.amount)-(Number(charge.paid_amount||0)-Number(charge.fine_amount||0)));
@@ -1093,6 +1121,7 @@ export class ChargesService implements OnApplicationBootstrap {
                     pendingAmount,
                     pendingFineAmount: pendingFine,
                     extraSavingsAmount: roundCents((contributions as Array<{ extra_total?: string | null }>).reduce((sum, row) => sum + Number(row.extra_total || 0), 0)),
+                    suspendedMonthsLeft: suspended ? suspendedMonthsLeft(currentPeriodKey) : undefined,
                 });
                 const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,member_name,phone,category,message,status,subtype,period,receipt_key)
                     VALUES ($1,$2,$3,$4,'receipt_status',$5,'queued',$6,$7,$8)
@@ -1103,7 +1132,7 @@ export class ChargesService implements OnApplicationBootstrap {
                 if (saved===false) throw new Error('No se pudo persistir la confirmación de pago');
             }
 
-            await this.db.query('UPDATE whatsapp_receipt_intakes SET notified_at = NOW() WHERE id = $1', [intakeId]);
+            if (intakeId) await this.db.query('UPDATE whatsapp_receipt_intakes SET notified_at = NOW() WHERE id = $1', [intakeId]);
         } catch (error) {
             this.logger.error(`notifyReceiptStatus falló para intake ${intakeId}`, error as Error);
             throw error;
