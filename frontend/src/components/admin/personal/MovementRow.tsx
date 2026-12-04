@@ -44,7 +44,7 @@ export function MovementRow({ transaction: t, compact = false, showBalance = fal
       <li className="flex min-w-0 items-center gap-3 px-5 py-2 sm:px-6">
         <span className="flex h-6 w-9 shrink-0 items-center justify-center text-teal-600"><Sprout className="h-3.5 w-3.5" /></span>
         <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
-          Interés del día{t.interest_days && t.interest_days > 1 ? ` · cubre ${daysLabel(t.interest_days)}` : ""}
+          {t.description}{t.interest_days && t.interest_days > 1 ? ` · cubre ${daysLabel(t.interest_days)}` : ""}
         </p>
         <div className="shrink-0 text-right">
           <p className="text-xs font-semibold tabular-nums text-teal-700">+{fmt(t.amount)}</p>

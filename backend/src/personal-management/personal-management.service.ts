@@ -8,6 +8,7 @@ import { PersonalInterestService } from './personal-interest.service';
 import { PersonalPlansService } from './personal-plans.service';
 import { PersonalGoalsService } from './personal-goals.service';
 import { nextPersonalObligationDueDate } from './personal-planning';
+import { rowsOf } from '../capital/group-cash';
 
 const DEFAULT_CATEGORIES = [
     ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
@@ -70,10 +71,11 @@ export class PersonalManagementService {
         const period = month && /^\d{4}-\d{2}$/.test(month) ? month : currentPeriod;
         const profile = await this.db.query(`SELECT p.*, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name, u.telefono FROM personal_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1 AND p.is_active`, [userId]);
         if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
-        const openingBalance = profile.rows[0].opening_balance ?? 0;
+        const opening = rowsOf<{ opening_balance: string | null; opening_balance_date: string | Date | null }>(profile)[0];
+        const openingBalance = opening.opening_balance ?? 0;
         // Seis meses de historia del saldo (el mes actual y los cinco anteriores), sin ir antes del saldo inicial.
         const historyStart = new Date(Date.UTC(ec.y, ec.m - 5, 1)).toISOString().slice(0, 10);
-        const openingRaw = profile.rows[0].opening_balance_date;
+        const openingRaw = opening.opening_balance_date;
         const openingDate = openingRaw instanceof Date ? openingRaw.toISOString().slice(0, 10) : String(openingRaw ?? '').slice(0, 10);
         const historySince = /^\d{4}-\d{2}-\d{2}$/.test(openingDate) && openingDate > historyStart ? openingDate : historyStart;
         const [summary, transactions, statementTotals, balanceHistory, categories, linked, recurrences, recurrenceHistory, obligations, loans, descriptions, budgets] = await Promise.all([
@@ -148,13 +150,14 @@ export class PersonalManagementService {
             try { plans = await this.plans.listForDashboard(userId); }
             catch (error) { console.error('[personal] No se pudo cargar la planificación:', (error as Error).message); }
         }
+        const statementRow = rowsOf<{ month_start: string; month_end: string }>(statementTotals)[0];
         // Metas de ahorro: igual de opcionales (si la migración aún no se aplicó, llegan null).
         let goals = null;
         if (this.goals) {
             try { goals = await this.goals.listForDashboard(userId, personalBalance); }
             catch (error) { console.error('[personal] No se pudieron cargar las metas:', (error as Error).message); }
         }
-        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, statement: { month_start: statementTotals.rows[0]?.month_start ?? null, month_end: statementTotals.rows[0]?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, statement: { month_start: statementRow?.month_start ?? null, month_end: statementRow?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {

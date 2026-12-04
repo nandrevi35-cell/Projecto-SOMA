@@ -4,6 +4,10 @@ import { fromCents, toCents } from '../common/money';
 import { ecuadorYMD } from '../notifications/fine-utils';
 import { PersonalGoalDto, PersonalGoalMovementDto } from './dto/personal.dto';
 import { goalPlan } from './personal-goals';
+import { rowsOf } from '../capital/group-cash';
+
+interface GoalRow { id: string; name: string; target_amount: string; target_on: string | Date | null; saved: string; movements: unknown[] }
+type IdRow = { id: string };
 
 function ecuadorDateKey(now = new Date()): string {
     const ec = ecuadorYMD(now);
@@ -14,7 +18,7 @@ const usd = (cents: number) => new Intl.NumberFormat('es-EC', { style: 'currency
 
 const dateKey = (value: string | Date | null) => (value == null ? null : value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10));
 
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
+type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number | null }> };
 
 /**
  * Metas de ahorro. Apartar dinero para una meta no lo mueve de la cuenta: sigue en el saldo personal
@@ -36,14 +40,14 @@ export class PersonalGoalsService {
             WHERE g.user_id = $1 AND g.status = 'active'
             GROUP BY g.id ORDER BY g.target_on NULLS LAST, g.created_at`, [userId]);
         let savedCents = 0;
-        const rows = goals.rows.map((goal) => {
+        const rows = rowsOf<GoalRow>(goals).map((goal) => {
             savedCents += toCents(goal.saved);
             return {
                 id: goal.id,
                 name: goal.name,
                 target_amount: goal.target_amount,
                 target_on: dateKey(goal.target_on),
-                movements: (goal.movements as unknown[]).slice(0, 6),
+                movements: goal.movements.slice(0, 6),
                 plan: goalPlan({ target: goal.target_amount, saved: goal.saved, targetOn: dateKey(goal.target_on), today }),
             };
         });
@@ -56,7 +60,7 @@ export class PersonalGoalsService {
         this.assertTargetDate(dto.targetOn);
         const result = await this.db.query(`INSERT INTO personal_goals (user_id, name, target_amount, target_on, created_by, updated_by)
             VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`, [userId, dto.name.trim(), dto.targetAmount, dto.targetOn || null, actor]);
-        return result.rows[0];
+        return rowsOf<IdRow>(result)[0];
     }
 
     async update(userId: string, goalId: string, dto: PersonalGoalDto, actor: string) {
@@ -64,7 +68,7 @@ export class PersonalGoalsService {
         const result = await this.db.query(`UPDATE personal_goals SET name = $3, target_amount = $4, target_on = $5, updated_by = $6, updated_at = NOW()
             WHERE id = $1 AND user_id = $2 AND status = 'active' RETURNING id`, [goalId, userId, dto.name.trim(), dto.targetAmount, dto.targetOn || null, actor]);
         if (!result.rowCount) throw new NotFoundException('La meta no existe o ya fue archivada');
-        return result.rows[0];
+        return rowsOf<IdRow>(result)[0];
     }
 
     /**
@@ -85,14 +89,14 @@ export class PersonalGoalsService {
             if (dto.kind === 'withdrawal') {
                 if (amountCents > goalSaved) throw new BadRequestException(`Esta meta solo tiene ${usd(goalSaved)} apartados`);
             } else {
-                const balanceCents = await this.personalBalanceCents(client, userId, profile.rows[0].opening_balance);
+                const balanceCents = await this.personalBalanceCents(client, userId, rowsOf<{ opening_balance: string }>(profile)[0].opening_balance);
                 const freeCents = balanceCents - saved.total;
                 if (amountCents > freeCents) throw new BadRequestException(`No alcanza: tu dinero libre es ${usd(Math.max(0, freeCents))}. Lo apartado no puede ser más de lo que tienes.`);
             }
             const result = await client.query(`INSERT INTO personal_goal_movements (goal_id, user_id, kind, amount, moved_on, note, created_by)
                 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, [goalId, userId, dto.kind, fromCents(amountCents), ecuadorDateKey(), dto.note?.trim() || null, actor]);
             await client.query('COMMIT');
-            return result.rows[0];
+            return rowsOf<IdRow>(result)[0];
         } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     }
 
@@ -128,7 +132,7 @@ export class PersonalGoalsService {
     private async personalBalanceCents(db: Queryable, userId: string, opening: string | number) {
         const total = await db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions
             WHERE user_id = $1 AND voided_at IS NULL AND occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date`, [userId]);
-        return toCents(opening) + toCents(total.rows[0].net);
+        return toCents(opening) + toCents(rowsOf<{ net: string }>(total)[0].net);
     }
 
     /** Lo apartado por meta activa y el total, en centavos. */
@@ -136,7 +140,7 @@ export class PersonalGoalsService {
         const rows = await db.query(`SELECT m.goal_id, SUM(CASE WHEN m.kind = 'deposit' THEN m.amount ELSE -m.amount END) AS saved
             FROM personal_goal_movements m JOIN personal_goals g ON g.id = m.goal_id AND g.status = 'active'
             WHERE m.user_id = $1 GROUP BY m.goal_id`, [userId]);
-        const byGoal = new Map<string, number>(rows.rows.map((row) => [row.goal_id, toCents(row.saved)]));
+        const byGoal = new Map<string, number>(rowsOf<{ goal_id: string; saved: string }>(rows).map((row) => [row.goal_id, toCents(row.saved)]));
         return { byGoal, total: [...byGoal.values()].reduce((sum, cents) => sum + cents, 0) };
     }
 }

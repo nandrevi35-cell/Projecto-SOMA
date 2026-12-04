@@ -208,9 +208,39 @@ export interface Dashboard {
   descriptions: string[];
   /** `null` si la planificación no pudo cargarse (p. ej. la migración aún no se aplicó). */
   plans: Plan[] | null;
+  /** `null` si las metas no pudieron cargarse (igual que la planificación). */
+  goals?: GoalsBlock | null;
 }
 
-export type Tab = "summary" | "planning" | "interest" | "receivables" | "movements";
+/** Meta de ahorro: dinero APARTADO (sigue en la cuenta y ganando interés, solo queda reservado). */
+export interface Goal {
+  id: string;
+  name: string;
+  target_amount: string;
+  target_on: string | null;
+  movements: { id: string; kind: "deposit" | "withdrawal"; amount: string; moved_on: string; note: string | null }[];
+  /** Calculado en el backend (`personal-goals.ts`). */
+  plan: {
+    saved: number;
+    remaining: number;
+    progress: number;
+    achieved: boolean;
+    monthsLeft: number | null;
+    perMonth: number | null;
+    late: boolean;
+  };
+}
+
+export interface GoalsBlock {
+  goals: Goal[];
+  totalSaved: number;
+  /** Saldo personal menos lo apartado. */
+  free: number;
+  /** Si el saldo bajó de lo apartado, cuánto falta para cubrirlo. */
+  shortfall: number;
+}
+
+export type Tab = "summary" | "goals" | "planning" | "interest" | "receivables" | "movements";
 
 /** Acciones que la página orquesta (modales, confirmaciones, navegación). Los paneles solo las invocan. */
 export interface PageActions {
@@ -227,6 +257,10 @@ export interface PageActions {
   editPlan: (plan: Plan) => void;
   completePlan: (plan: Plan) => void;
   cancelPlan: (plan: Plan) => void;
+  newGoal: () => void;
+  editGoal: (goal: Goal) => void;
+  moveGoal: (goal: Goal, kind: "deposit" | "withdrawal") => void;
+  archiveGoal: (goal: Goal) => void;
 }
 
 export interface ProjectionMonth {
