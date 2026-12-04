@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertCircle, BellRing, Check, HandCoins, ListOrdered, Receipt, Sprout, Wallet } from "lucide-react";
+import { AlertCircle, BellRing, Target, Check, HandCoins, ListOrdered, Receipt, Sprout, Wallet } from "lucide-react";
 import { BalanceChart } from "./BalanceChart";
+import { goalSentence } from "./GoalsPanel";
 import { balanceHistory, expensesByCategory, recentWithoutInterest } from "./statement";
 import { daysLabel, ecuadorToday, fmt, fmtBalance, formatDate, formatDayShort, formatRatePct, monthLabel } from "./format";
 
@@ -140,6 +141,50 @@ function MonthFlow({ data, actions, income, expense, interestMonth }: { data: Da
   );
 }
 
+// ------------------------------------------------------------------------------ metas
+/** Las metas en corto: avance de cada una (barra dorada) y el dinero libre. */
+function GoalsSnapshot({ data, actions }: { data: Dashboard; actions: PageActions }) {
+  const block = data.goals;
+  if (!block) return null;
+  if (!block.goals.length) {
+    return (
+      <button type="button" onClick={actions.newGoal} className="flex w-full items-center gap-4 rounded-3xl bg-[#F6F5F0] p-5 text-left ring-1 ring-[#1E4D2B]/10 transition hover:bg-[#EEF4EF]">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#C9A24A] text-[#13251A]"><Target className="h-5 w-5" /></span>
+        <span className="min-w-0">
+          <span className="block font-semibold text-[#13251A]">¿Ahorras para algo?</span>
+          <span className="block text-sm text-slate-600">Crea una meta y te decimos cuánto apartar cada mes.</span>
+        </span>
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06] sm:p-6">
+      <div className="flex items-baseline justify-between gap-3">
+        <Eyebrow>Tus metas</Eyebrow>
+        <button type="button" onClick={() => actions.goTo("goals")} className="-my-2 min-h-11 text-sm font-semibold text-[#1E4D2B] hover:underline">Ver metas</button>
+      </div>
+      <ul className="mt-3 space-y-3.5">
+        {block.goals.slice(0, 3).map((goal) => (
+          <li key={goal.id}>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate font-semibold text-[#13251A]">{goal.name}</span>
+              <span className="shrink-0 tabular-nums text-slate-600"><strong className="text-slate-900">{fmt(goal.plan.saved)}</strong> de {fmt(goal.target_amount)}</span>
+            </div>
+            <div className="mt-1.5 h-2.5 rounded-full bg-[#EFE7D2]">
+              <div className="h-2.5 rounded-full bg-[#C9A24A]" style={{ width: `${Math.max(goal.plan.progress > 0 ? 3 : 0, goal.plan.progress * 100)}%` }} />
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{goalSentence(goal)}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 border-t border-slate-100 pt-3 text-sm text-slate-600">
+        Libre para gastar: <strong className="tabular-nums text-[#1E4D2B]">{fmtBalance(block.free)}</strong>
+        <span className="text-slate-400"> · apartado {fmt(block.totalSaved)}</span>
+      </p>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------- interés de hoy
 function InterestSnapshot({ data, actions }: { data: Dashboard; actions: PageActions }) {
   const interest = data.interest;
@@ -254,7 +299,10 @@ export function Overview({ data, actions }: { data: Dashboard; actions: PageActi
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-5 [&>*]:min-w-0">
         <div className="lg:col-span-3"><BalanceHero data={data} actions={actions} /></div>
-        <div className="lg:col-span-2"><InterestSnapshot data={data} actions={actions} /></div>
+        <div className="space-y-6 lg:col-span-2">
+          <GoalsSnapshot data={data} actions={actions} />
+          <InterestSnapshot data={data} actions={actions} />
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-5 [&>*]:min-w-0">

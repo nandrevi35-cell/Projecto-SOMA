@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ecuadorToday, fmt, FREQUENCY_LABEL } from "./format";
 import { api, personalApi } from "./usePersonal";
 import { btnGhost, btnPrimary, Field, inputClass, Modal, Segmented } from "./ui";
-import type { Dashboard, MovementKind, PersonalLoan, Plan } from "./types";
+import type { Dashboard, Goal, MovementKind, PersonalLoan, Plan } from "./types";
 
 interface FormProps {
   userId: string;
@@ -276,6 +276,68 @@ export function CompletePlanForm({ userId, plan, onClose, onSaved }: FormProps &
           Se registrará un {income ? "ingreso" : "gasto"} real de <strong className="tabular-nums text-slate-900">{valid ? fmt(value) : "—"}</strong> en tus movimientos y desde ahora {income ? "se suma a" : "se resta de"} tu saldo. Confírmalo solo si ya ocurrió.
         </p>
         <Footer saving={saving} error={localError || error} label={income ? "Sí, ya lo recibí" : "Sí, ya lo pagué"} onClose={onClose} />
+      </Form>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------- metas de ahorro
+const GOAL_IDEAS = ["Navidad", "Útiles escolares", "Emergencias", "Viaje", "Arreglo de la casa"];
+
+export function GoalForm({ userId, goal, onClose, onSaved }: FormProps & { goal?: Goal }) {
+  const [name, setName] = useState(goal?.name ?? "");
+  const [target, setTarget] = useState(goal ? String(Number(goal.target_amount)) : "");
+  const [targetOn, setTargetOn] = useState(goal?.target_on ?? "");
+  const { saving, error, run } = useSubmit(onSaved, onClose);
+  const submit = () => {
+    const body = { name: name.trim(), targetAmount: Number(target), targetOn: targetOn || undefined };
+    return goal ? api(`${personalApi(userId)}/goals/${goal.id}`, "PUT", body) : api(`${personalApi(userId)}/goals`, "POST", body);
+  };
+  return (
+    <Modal title={goal ? "Editar meta" : "Nueva meta de ahorro"} subtitle="Lo que apartes sigue en tu cuenta y ganando interés; solo queda reservado para esto." onClose={onClose} busy={saving}>
+      <Form onSubmit={(e) => { e.preventDefault(); void run(submit, goal ? "Meta actualizada." : "Meta creada."); }}>
+        <Field label="¿Para qué estás ahorrando?">
+          <input required value={name} onChange={(e) => setName(e.target.value)} className={`${inputClass} text-base sm:text-sm`} placeholder="Ej.: Útiles escolares" maxLength={80} />
+        </Field>
+        {!goal && !name && (
+          <div className="-mt-2 flex flex-wrap gap-1.5">
+            {GOAL_IDEAS.map((idea) => (
+              <button key={idea} type="button" onClick={() => setName(idea)} className="min-h-9 rounded-full bg-[#F6F5F0] px-3 text-xs font-semibold text-[#1E4D2B] ring-1 ring-[#1E4D2B]/10 hover:bg-[#EEF4EF]">{idea}</button>
+            ))}
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="¿Cuánto necesitas?"><input required inputMode="decimal" type="number" min="0.01" step="0.01" value={target} onChange={(e) => setTarget(e.target.value)} className={`${inputClass} text-base sm:text-sm`} placeholder="0,00" /></Field>
+          <Field label="¿Para cuándo? (opcional)"><input type="date" min={ecuadorToday()} value={targetOn} onChange={(e) => setTargetOn(e.target.value)} className={`${inputClass} text-base sm:text-sm`} /></Field>
+        </div>
+        <Footer saving={saving} error={error} label={goal ? "Guardar" : "Crear meta"} onClose={onClose} />
+      </Form>
+    </Modal>
+  );
+}
+
+export function GoalMoveForm({ userId, goal, kind, free, onClose, onSaved }: FormProps & { goal: Goal; kind: "deposit" | "withdrawal"; free: number }) {
+  const deposit = kind === "deposit";
+  const suggested = deposit ? Math.min(goal.plan.perMonth ?? goal.plan.remaining, Math.max(free, 0)) : goal.plan.saved;
+  const [amount, setAmount] = useState(suggested > 0 ? String(suggested) : "");
+  const [note, setNote] = useState("");
+  const { saving, error, run } = useSubmit(onSaved, onClose);
+  const submit = () => api(`${personalApi(userId)}/goals/${goal.id}/movements`, "POST", { kind, amount: Number(amount), note: note.trim() || undefined });
+  return (
+    <Modal
+      title={deposit ? `Apartar para ${goal.name}` : goal.plan.achieved ? `Usar el dinero de ${goal.name}` : `Sacar de ${goal.name}`}
+      subtitle={deposit
+        ? `Tienes ${fmt(Math.max(free, 0))} libres. El dinero no sale de tu cuenta: queda reservado.`
+        : `Tiene ${fmt(goal.plan.saved)} apartados. Lo que saques vuelve a quedar libre; cuando lo gastes, regístralo como un gasto.`}
+      onClose={onClose}
+      busy={saving}
+    >
+      <Form onSubmit={(e) => { e.preventDefault(); void run(submit, deposit ? "Dinero apartado." : "Dinero liberado."); }}>
+        <Field label="Monto (USD)" hint={deposit && goal.plan.perMonth ? `Para llegar a tiempo, aparta ${fmt(goal.plan.perMonth)} al mes.` : undefined}>
+          <input required autoFocus inputMode="decimal" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputClass} text-base sm:text-sm`} placeholder="0,00" />
+        </Field>
+        <Field label="Nota (opcional)"><input value={note} onChange={(e) => setNote(e.target.value)} className={`${inputClass} text-base sm:text-sm`} maxLength={255} placeholder={deposit ? "Ej.: De la quincena" : "Ej.: Compré los útiles"} /></Field>
+        <Footer saving={saving} error={error} label={deposit ? "Apartar" : "Sacar"} onClose={onClose} />
       </Form>
     </Modal>
   );

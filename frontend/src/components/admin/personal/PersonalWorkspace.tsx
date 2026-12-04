@@ -9,13 +9,14 @@ import { formatMemberName } from "@/lib/memberName";
 import { fmt } from "./format";
 import { GroupsDialog } from "./GroupsDialog";
 import { InterestPanel } from "./InterestPanel";
-import { CompletePlanForm, LoanForm, LoanPaymentForm, MovementForm, PlanForm, PostponeForm } from "./Forms";
+import { CompletePlanForm, GoalForm, GoalMoveForm, LoanForm, LoanPaymentForm, MovementForm, PlanForm, PostponeForm } from "./Forms";
+import { GoalsPanel } from "./GoalsPanel";
 import { MonthNav } from "./MonthNav";
 import { MovementsPanel } from "./MovementsPanel";
 import { Overview } from "./Overview";
 import { PlanningPanel } from "./PlanningPanel";
 import { ReceivablesPanel } from "./ReceivablesPanel";
-import type { LinkedGroup, MovementKind, Obligation, PageActions, PersonalLoan, Plan, Tab } from "./types";
+import type { Goal, LinkedGroup, MovementKind, Obligation, PageActions, PersonalLoan, Plan, Tab } from "./types";
 import { api, personalApi, usePersonalDashboard } from "./usePersonal";
 import { btnPrimary, Eyebrow } from "./ui";
 
@@ -28,7 +29,9 @@ type Dialog =
   | { type: "postponeLoan"; loan: PersonalLoan }
   | { type: "postponeObligation"; obligation: Obligation }
   | { type: "plan"; kind: MovementKind; plan?: Plan }
-  | { type: "completePlan"; plan: Plan };
+  | { type: "completePlan"; plan: Plan }
+  | { type: "goal"; goal?: Goal }
+  | { type: "goalMove"; goal: Goal; kind: "deposit" | "withdrawal" };
 
 type Confirm =
   | null
@@ -36,10 +39,18 @@ type Confirm =
   | { type: "deleteObligation"; obligation: Obligation }
   | { type: "unlink"; group: LinkedGroup }
   | { type: "cancelPlan"; plan: Plan }
+  | { type: "archiveGoal"; goal: Goal }
   | { type: "remove" };
+
+/** "rosa elena" → "Rosa": el saludo usa solo el primer nombre, con mayúscula inicial. */
+const firstName = (name?: string) => {
+  const first = (name ?? "").trim().split(/\s+/)[0] ?? "";
+  return first ? first.charAt(0).toLocaleUpperCase("es-EC") + first.slice(1).toLocaleLowerCase("es-EC") : "";
+};
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "summary", label: "Resumen" },
+  { id: "goals", label: "Metas" },
   { id: "planning", label: "Planificación" },
   { id: "interest", label: "Interés" },
   { id: "receivables", label: "Por cobrar" },
@@ -78,6 +89,10 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
       editPlan: (plan) => setDialog({ type: "plan", kind: plan.kind, plan }),
       completePlan: (plan) => setDialog({ type: "completePlan", plan }),
       cancelPlan: (plan) => setConfirm({ type: "cancelPlan", plan }),
+      newGoal: () => setDialog({ type: "goal" }),
+      editGoal: (goal) => setDialog({ type: "goal", goal }),
+      moveGoal: (goal, kind) => setDialog({ type: "goalMove", goal, kind }),
+      archiveGoal: (goal) => setConfirm({ type: "archiveGoal", goal }),
     }),
     [],
   );
@@ -98,6 +113,9 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
       } else if (confirm.type === "cancelPlan") {
         await api(`${personalApi(userId)}/plans/${confirm.plan.id}/cancel`, "POST");
         toast.success("Planificación cancelada.");
+      } else if (confirm.type === "archiveGoal") {
+        await api(`${personalApi(userId)}/goals/${confirm.goal.id}/archive`, "POST");
+        toast.success("Meta archivada.");
       } else if (confirm.type === "unlink") {
         await api(`${personalApi(userId)}/groups/${confirm.group.id}/unlink`, "POST");
         toast.success("Grupo desvinculado.");
@@ -127,6 +145,11 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
       case "cancelPlan":
         return { type: "danger" as const, title: "Cancelar planificación", text: "Cancelar planificación",
           message: `${confirm.plan.description} (${fmt(confirm.plan.amount)}) dejará de contarse en la planificación. No se registra ni se borra ningún movimiento real.` };
+      case "archiveGoal":
+        return { type: "danger" as const, title: "Archivar meta", text: "Archivar",
+          message: confirm.goal.plan.saved > 0
+            ? `${confirm.goal.name} se quitará de tus metas y sus ${fmt(confirm.goal.plan.saved)} apartados quedarán libres. Tu saldo no cambia.`
+            : `${confirm.goal.name} se quitará de tus metas. Tu saldo no cambia.` };
       case "unlink":
         return { type: "danger" as const, title: "Desvincular grupo", text: "Desvincular",
           message: `El capital de ${confirm.group.name} dejará de formar parte de los valores personales.` };
@@ -161,9 +184,9 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
           <>
             <header className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <Eyebrow className="!text-emerald-600">{member ? "Mi gestión personal" : "Economía personal"}</Eyebrow>
-                <h1 className="mt-1.5 text-3xl font-semibold tracking-tight text-slate-900">{formatMemberName(data.profile)}</h1>
-                <p className="mt-1.5 text-sm text-slate-500">Tu dinero, tus compromisos y tus cobros en un solo lugar.</p>
+                <Eyebrow className="!text-[#8A6A1F]">{member ? "Mis finanzas" : "Economía personal"}</Eyebrow>
+                <h1 className="mt-1.5 font-display text-3xl font-semibold tracking-tight text-[#13251A]">{member ? `Hola, ${firstName(data.profile.first_name)}` : formatMemberName(data.profile)}</h1>
+                <p className="mt-1.5 text-sm text-slate-500">{member ? "Cuánto tienes, en qué se va y para qué estás ahorrando." : "Tu dinero, tus compromisos y tus cobros en un solo lugar."}</p>
               </div>
               <div className="flex items-center gap-2">
                 {showMonth && <MonthNav month={month} onChange={setMonth} />}
@@ -172,7 +195,7 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
                     <MoreHorizontal className="h-5 w-5" />
                   </summary>
                   <div className="absolute right-0 z-20 mt-2 w-60 rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-slate-900/10">
-                    <button type="button" onClick={() => setDialog({ type: "groups" })} className="w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50">Administrar grupos vinculados</button>
+                    <button type="button" onClick={() => setDialog({ type: "groups" })} className="min-h-11 w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50">{member ? "Sumar un grupo que administro" : "Administrar grupos vinculados"}</button>
                     {!member && <button type="button" onClick={() => setConfirm({ type: "remove" })} className="w-full rounded-xl px-3 py-2.5 text-left text-sm text-rose-700 hover:bg-rose-50">Eliminar gestión personal</button>}
                   </div>
                 </details>
@@ -186,7 +209,7 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
                   type="button"
                   onClick={() => setTab(id)}
                   aria-current={tab === id ? "page" : undefined}
-                  className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition ${tab === id ? "bg-white text-emerald-700 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+                  className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition ${tab === id ? "bg-white text-[#1E4D2B] shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
                 >
                   {label}
                   {id === "interest" && data.interest?.settings.enabled && <span aria-hidden className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-teal-500 align-middle" />}
@@ -195,6 +218,7 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
             </nav>
 
             {tab === "summary" && <Overview data={data} actions={actions} />}
+            {tab === "goals" && <GoalsPanel data={data} actions={actions} />}
             {tab === "planning" && <PlanningPanel userId={userId} data={data} actions={actions} />}
             {tab === "interest" && <InterestPanel userId={userId} data={data} onChanged={load} canEditHolidays={!member} />}
             {tab === "receivables" && <ReceivablesPanel data={data} actions={actions} />}
@@ -213,6 +237,8 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
         <PostponeForm title="Posponer recordatorio de pago" subtitle={dialog.obligation.description} url={`${personalApi(userId)}/obligations/${dialog.obligation.id}/postpone`} onClose={closeDialog} onSaved={load} />
       )}
       {data && dialog?.type === "plan" && <PlanForm key={dialog.plan?.id ?? dialog.kind} userId={userId} data={data} plan={dialog.plan} initialKind={dialog.kind} onClose={closeDialog} onSaved={load} />}
+      {dialog?.type === "goal" && <GoalForm key={dialog.goal?.id ?? "new"} userId={userId} goal={dialog.goal} onClose={closeDialog} onSaved={load} />}
+      {data && dialog?.type === "goalMove" && <GoalMoveForm userId={userId} goal={dialog.goal} kind={dialog.kind} free={data.goals?.free ?? 0} onClose={closeDialog} onSaved={load} />}
       {dialog?.type === "completePlan" && <CompletePlanForm userId={userId} plan={dialog.plan} onClose={closeDialog} onSaved={load} />}
       {data && dialog?.type === "groups" && (
         <GroupsDialog userId={userId} data={data} onClose={closeDialog} onSaved={load} onUnlink={(group) => { closeDialog(); setConfirm({ type: "unlink", group }); }} />

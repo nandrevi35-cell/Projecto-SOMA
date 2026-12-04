@@ -33,9 +33,15 @@ describeDb('Gestión personal: estado de cuenta y metas (Postgres real)', () => 
     });
     afterAll(async () => { await db.getPool().end(); });
 
+    type Row = { description: string; balance_after: string };
+    const dashboardOf = async (month?: string) => (await service.getDashboard(userId, month)) as unknown as {
+        transactions: Row[]; statement: { month_start: string; month_end: string }; balance_history: { date: string; balance: string }[];
+        summary: { personal_balance: number }; goals: { totalSaved: number; free: number };
+    };
+
     it('cada movimiento del mes trae el saldo que dejó, y el mes su saldo al empezar y al cerrar', async () => {
-        const dashboard = await service.getDashboard(userId, '2026-01');
-        expect(dashboard.transactions.map((t: { description: string; balance_after: string }) => [t.description, Number(t.balance_after)])).toEqual([
+        const dashboard = await dashboardOf('2026-01');
+        expect(dashboard.transactions.map((t) => [t.description, Number(t.balance_after)])).toEqual([
             ['Internet', 119.95],
             ['Mercado', 129.9],
             ['Sueldo', 150],
@@ -43,16 +49,15 @@ describeDb('Gestión personal: estado de cuenta y metas (Postgres real)', () => 
         expect(Number(dashboard.statement.month_start)).toBe(100);
         expect(Number(dashboard.statement.month_end)).toBe(119.95);
 
-        const february = await service.getDashboard(userId, '2026-02');
+        const february = await dashboardOf('2026-02');
         expect(Number(february.statement.month_start)).toBe(119.95);
         expect(Number(february.transactions[0].balance_after)).toBe(124.95);
         expect(february.summary.personal_balance).toBe(124.95);
     });
 
     it('la historia del saldo cierra en el saldo de hoy', async () => {
-        const dashboard = await service.getDashboard(userId);
-        const history = dashboard.balance_history as { date: string; balance: string }[];
-        expect(Number(history.at(-1)!.balance)).toBe(124.95);
+        const dashboard = await dashboardOf();
+        expect(Number(dashboard.balance_history.at(-1)!.balance)).toBe(124.95);
     });
 
     it('no se puede apartar más que el dinero libre, ni sacar más de lo apartado', async () => {
@@ -81,7 +86,7 @@ describeDb('Gestión personal: estado de cuenta y metas (Postgres real)', () => 
     });
 
     it('apartar no cambia el saldo personal', async () => {
-        const dashboard = await service.getDashboard(userId);
+        const dashboard = await dashboardOf();
         expect(dashboard.summary.personal_balance).toBe(124.95);
         expect(dashboard.goals).toMatchObject({ totalSaved: 20, free: 104.95 });
     });
