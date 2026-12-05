@@ -13,7 +13,7 @@ Qué cubre (acordado con el usuario):
 «Cierre del ciclo» del grupo 2026 (`docs/cierre-anual-entregas-y-comunicacion.md`).
 
 Las fechas son tentativas. Lo único fijo es que todo esté listo **antes del primer vencimiento de enero**
-(día 15 de enero, según la configuración del grupo).
+(día 12 de enero, según la configuración del grupo).
 
 ## Cómo está hoy (revisado en producción el 2026-12-05, solo lectura)
 
@@ -27,29 +27,33 @@ Las fechas son tentativas. Lo único fijo es que todo esté listo **antes del pr
   - gestión de $0,50;
   - préstamos al 5 %, hasta $700;
   - actividades encendidas;
-  - todo vence el 15;
+  - todo vence el **12** (decisión administrativa del 5 dic; antes era el 15);
   - misma cuenta receptora que en 2026.
 - **Socios:** 2 activos, y los dos siguen también en el grupo 2026, que tiene 23 activos. No hay SOMA ni familias
   cargadas.
 - **Cuotas y préstamos:** ninguno todavía.
-- **Avisos:** encendidos en «Solo vista previa» (días 1 y 15, aviso de multa cada 2 días). Sin cuotas no hay
-  nada que avisar.
+- **Avisos:** encendidos en «Solo vista previa» (aviso de multa cada 2 días). ⚠️ Los días de recordatorio
+  siguen en **1 y 15**: hay que cambiarlos a **1 y 12** en la pestaña Avisos (quitar el 15, poner el 12).
+  Con el 15, el recordatorio llegaría cuando la cuota ya venció y el primer aviso de multa saldría el 14 en
+  vez del 13. Sin cuotas no hay nada que avisar.
 - **Hecho el 5 de diciembre** (decidido con el usuario):
-  - multa del agasajo igual que la cuota (12,5 % el día 16 y 2,5 % por día), como en 2026;
-  - multa de préstamos: 50 % del interés el día 16 y **5 %** por día, como dice el reglamento 2026
+  - multa del agasajo igual que la cuota (12,5 % el día 13 y 2,5 % por día), como en 2026;
+  - multa de préstamos: 50 % del interés el día 13 y **5 %** por día, como dice el reglamento 2026
     (en 2026 SOMA cobró 2,5 %);
   - actividades extra con multa (12,5 % + 2,5 %), aunque el reglamento 2026 decía que no;
   - ahorro extra encendido: mínimo $20, hasta noviembre;
   - premios: 5 % de los intereses, sujeto a cambios;
-  - el chat de WhatsApp del grupo ya está vinculado.
+  - el chat de WhatsApp del grupo ya está vinculado;
+  - **todos los pagos vencen el día 12** (cuota, gestión, agasajo y préstamos). Revisado en producción: los
+    cuatro tienen el día de pago en 12, y el corte de los retiros del ahorro extra lo toma de ahí.
 - **Después:** SOMA como socio.
-- **Bienvenida por WhatsApp** (código nuevo, falta desplegar): el **1 de enero desde las 8:30** cada socio
+- **Bienvenida por WhatsApp** (desplegada el 5 dic, PR #81; migración aplicada y PDF cargado, **falta encenderla**): el **1 de enero desde las 8:30** cada socio
   con cuotas recibe **2 mensajes**: la bienvenida con lo que tiene por pagar y, justo después, el PDF
   «SOMA - Ficha y reglamento del ciclo 2027» (ficha y reglamento en un solo archivo). Ese día **no** recibe
   además el recordatorio del día 1, porque la bienvenida ya trae sus valores (decidido el 5 dic, para no
-  pasar el tope de 100 mensajes diarios del número de SOMA). Quien entra del 1 al 15 de enero recibe los 2
+  pasar el tope de 100 mensajes diarios del número de SOMA). Quien entra después del 1 de enero recibe los 2
   mensajes apenas se le asignan sus cuotas.
-- **Socios que entran tarde** (código nuevo, falta desplegar): al agregar un socio a un grupo que ya
+- **Socios que entran tarde** (desplegado el 5 dic): al agregar un socio a un grupo que ya
   tiene cuotas, se abre «Cuotas del socio nuevo» con lo mismo que tienen los demás. Se puede quitar el
   agasajo o cualquier mes de gestión o de cuota antes de asignar.
 
@@ -74,7 +78,7 @@ Las fechas son tentativas. Lo único fijo es que todo esté listo **antes del pr
 | antes del 28 dic | **5.** Parche de n8n para el grupo de WhatsApp (`chatJid`) | Sesión técnica |
 | lun 28 – mar 29 dic | **6.** Sumar a los confirmados, armar las familias y SOMA, y generar las cuotas del año | Administración |
 | mar 29 dic | **7.** Probar los avisos en «Solo vista previa» | Administración |
-| antes del 31 dic | **8.** Desplegar, aplicar la migración del PDF, subir el PDF y encender «Bienvenida por WhatsApp» | Sesión técnica y Administración |
+| antes del 31 dic | **8.** ✅ Desplegado, migración aplicada y PDF cargado (5 dic). Falta encender «Bienvenida por WhatsApp» | Administración |
 | vie 1 ene, desde 8:30 | Bienvenida + PDF a cada socio, de a uno por la cola (≈ 1 h 30 con 40 socios) | SOMA |
 | 1 – 15 ene | Socios que entran tarde: «Cuotas del socio nuevo» al agregarlos, y su bienvenida | Administración |
 | sáb 2 – lun 4 ene | **9.** Vincular el chat de WhatsApp y encender comprobantes y avisos reales | Administración |
@@ -102,12 +106,12 @@ Casi todo está cargado en el grupo 2027. La tabla compara con 2026; lo marcado 
 
 | Tema | Grupo 2027 hoy | Grupo 2026 | Qué hacer |
 |---|---|---|---|
-| Cuota mensual | $20, vence el 15, sin cuota en diciembre | igual | — |
+| Cuota mensual | $20, vence el 12, sin cuota en diciembre | igual | — |
 | Multa de la cuota | 12,5 % y 2,5 % por día | igual | — |
-| Agasajo | $20 en 4 meses, vence el 15 | $20 en 5 meses | — |
+| Agasajo | $20 en 4 meses, vence el 12 de abril | $20 en 5 meses | — |
 | Multa del agasajo | 12,5 % y 2,5 % por día (corregida el 5 dic; antes daba $0) | 12,5 % y 2,5 % por día | — |
 | Gestión | $0,50 al mes (SOMA no la paga) | igual | — |
-| Préstamos | 5 %, hasta $700, vence el 15 | 5 %, hasta $600 | — |
+| Préstamos | 5 %, hasta $700, vence el 12 | 5 %, hasta $600 | — |
 | Multa de préstamos | 50 % y 5 % por día | 50 % y 2,5 % por día | Confirmado: 5 %, como el reglamento |
 | Actividades | Encendidas, misma multa que la cuota | igual | — |
 | Bolsas de capital | Encendidas. **Quedan fijas con el primer préstamo, actividad o depósito** | no tenía | — |
@@ -168,13 +172,15 @@ recibiría qué, en especial las familias y el responsable de SOMA. No se envía
 Reemplaza el mensaje 2 escrito a mano: la bienvenida la manda SOMA, a cada socio por separado y con sus
 propios valores.
 
-1. **Antes del 31 dic:** desplegar el código nuevo (rama de esta sesión) y aplicar la migración
-   `1789150000000_group-welcome-document` con `npm run migrate:up:prod`. En Configuración del grupo 2027,
-   encender «Bienvenida por WhatsApp» y **subir el PDF** «SOMA - Ficha y reglamento del ciclo 2027.pdf»
-   («Subir el PDF de ficha y reglamento»). El PDF lleva la cuenta del grupo, así que no se guarda en Git (el
-   repositorio es público): se genera en local con
-   `SOMA_TITULAR="…" SOMA_CUENTA="…" sh docs/socios/generar-pdf.sh` y queda en `docs/socios/`. La tarjeta muestra cuántos la recibirán, cuántos aún no tienen
-   cuotas, el PDF subido y el mensaje tal como le llega a un socio.
+1. **Antes del 31 dic:** ✅ código desplegado y migración `1789150000000_group-welcome-document` aplicada
+   (5 dic). ✅ El PDF «SOMA - Ficha y reglamento del ciclo 2027.pdf» está cargado en el grupo 2027: vive en la
+   base de datos del servidor (entra en el respaldo diario), nunca en Git, porque lleva la cuenta del grupo y
+   el repositorio es público. Se genera en local con
+   `SOMA_TITULAR="…" SOMA_CUENTA="…" sh docs/socios/generar-pdf.sh` y queda en `docs/socios/`. Si se corrige,
+   se vuelve a subir con «Cambiar» en la tarjeta. **Falta:** en Configuración del grupo 2027 → «Avisos y
+   atrasos» → «Bienvenida por WhatsApp», encender el interruptor. No sale nada antes del 1 de enero a las
+   8:30. La tarjeta muestra cuántos la recibirán, cuántos aún no tienen cuotas, el PDF y el mensaje tal como
+   le llega a un socio.
 2. **31 dic, a más tardar:** todas las cuotas asignadas. Quien no tenga cuotas no recibe nada todavía.
 3. **1 de enero, 8:30:** SOMA pone en la cola, socio por socio, la bienvenida y su PDF (reloj real de
    Ecuador, de 8:30 a 20:00, una sola vez por socio). La cola los envía **de a uno**, con 20 a 90 segundos
@@ -183,6 +189,8 @@ propios valores.
    ahí sale al día siguiente a las 9:00. A quien ya recibió la bienvenida no le sale el recordatorio de las 9:00.
 4. **Del 1 al 15 de enero:** al agregar a alguien, se abre «Cuotas del socio nuevo». Al asignarlas, su
    bienvenida sale en ese momento. Si se cierra el modal sin asignar, no recibe nada hasta tener cuotas.
+   Quien entra **después del 12 de enero** tendría la cuota de enero ya vencida desde el primer día y con
+   multa: en ese caso, quitar enero en el modal o darle otra fecha.
 
 Si el PDF se sube después de que alguien ya recibió la bienvenida, a esa persona le llega solo el PDF, una vez.
 
@@ -271,6 +279,8 @@ nunca con datos reales de socios.
 | **Avisos de meses con atraso sin interruptor** | El aviso de «mes con atraso» sale a las 8:45 aunque los recordatorios del grupo estén apagados, apenas una cuota se vence sin pagar | Encender los recordatorios (paso 9) antes del primer vencimiento. Si algo se atrasa, poner el límite en 0 hasta tenerlo listo |
 | **Premios en 0 %** | Si no se fija, no hay fondo de premios en diciembre | Decidirlo en el paso 2 |
 | **Bolsas de capital fijas** | Con el primer préstamo, actividad o depósito ya no se pueden apagar | Confirmar que estén encendidas antes del paso 9 |
+| **Días de aviso en 1 y 15** | Con el pago el 12, el recordatorio del 15 llega con la cuota ya vencida y el primer aviso de multa sale el 14 | Cambiarlos a 1 y 12 en la pestaña Avisos antes del paso 9 |
+| **Socio que entra después del 12 de enero** | Se le copia la cuota de enero con vencimiento el 12: nace atrasada y con multa | Quitar enero en «Cuotas del socio nuevo» |
 | **Socios sin confirmar el 18 dic** | La lista queda incompleta | Pueden entrar después: se agregan y se vuelven a generar las cuotas, sin tocar las de los demás |
 | **Número de celular cambiado** | Los avisos van a un número viejo y los comprobantes quedan sin socio | Preguntarlo en el mensaje 1 y actualizarlo antes del paso 6 |
 | **Parche de n8n sin aplicar** | `vincular 2027` no hace nada y el chat no ayuda a elegir el grupo | Paso 5 antes del 28 dic. Sin el parche funciona igual: SOMA pregunta por WhatsApp |
@@ -278,13 +288,16 @@ nunca con datos reales de socios.
 
 ## Lista de control
 
-- [x] Migraciones al día en producción (70/70, 5 dic)
+- [x] Migraciones al día en producción (72/72, 5 dic)
 - [x] Grupo 2027 creado y con su configuración base (3 dic)
+- [x] Día de pago 12 en cuota, gestión, agasajo y préstamos (5 dic)
+- [ ] Días de recordatorio en 1 y 12 (pestaña Avisos)
 - [ ] Mensaje 1 enviado; lista de quién sigue cerrada
 - [ ] Ahorro extra, premios, multa del agasajo y SOMA decididos y cargados
 - [ ] Parche de n8n aplicado
 - [ ] Socios, familias y SOMA cargados
 - [ ] Cuotas del año generadas y revisadas en la matriz
 - [ ] Avisos probados en «Solo vista previa»
-- [ ] Bienvenida desplegada, migración aplicada, PDF subido y bienvenida encendida antes del 31 dic
+- [x] Bienvenida desplegada, migración aplicada y PDF cargado (5 dic)
+- [ ] Bienvenida encendida antes del 31 dic
 - [ ] Chat vinculado; comprobantes y avisos reales encendidos antes del primer vencimiento
