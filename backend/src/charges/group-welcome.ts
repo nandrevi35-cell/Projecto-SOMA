@@ -1,0 +1,186 @@
+// Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md). Puro: resume lo que el socio
+// tiene por pagar en el grupo y arma el texto. Lo usan GroupWelcomeService para enviar y
+// message-previews.ts para la galería.
+import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
+import { fromCents, toCents } from '../common/money';
+import { ecuadorYMD } from '../notifications/fine-utils';
+
+/** Lo que guarda `modules_config.welcome`. Apagado salvo que la administración lo encienda. */
+export function welcomeConfig(modulesConfig: unknown): { enabled: boolean } {
+    const config = (modulesConfig ?? {}) as Record<string, Record<string, unknown> | undefined>;
+    return { enabled: config.welcome?.enabled === true };
+}
+
+/** La bienvenida sale desde el 1 de enero del ciclo, de 8:30 a 20:00 de Ecuador (reloj real). */
+export function welcomeWindowOpen(cycleYear: number, now: Date): boolean {
+    const { y } = ecuadorYMD(now);
+    if (y !== cycleYear) return false;
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Guayaquil', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(now);
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value);
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value);
+    const minutes = hour * 60 + minute;
+    return minutes >= 8 * 60 + 30 && minutes < 20 * 60;
+}
+
+export interface WelcomeCharge {
+    type: string;
+    period: string;
+    amount: number | string;
+    paid_amount?: number | string | null;
+    fine_amount?: number | string | null;
+    due_date: Date | string;
+    status: string;
+}
+
+export interface WelcomeConcept {
+    type: string;
+    label: string;
+    /** Lo que falta de cada cargo; si todos piden lo mismo, ese monto (si no, null). */
+    each: number | null;
+    count: number;
+    total: number;
+    firstDue: string;
+    lastDue: string;
+}
+
+export interface WelcomeSummary {
+    /** Lo que vence en el primer mes con algo por pagar. */
+    firstDue: string | null;
+    firstDueItems: { label: string; amount: number }[];
+    firstDueTotal: number;
+    concepts: WelcomeConcept[];
+    total: number;
+}
+
+const LABELS: Record<string, string> = {
+    fee: 'Cuota mensual',
+    adminFee: 'Cuota de gestión',
+    agasajo: 'Agasajo',
+    loan_capital: 'Cuota de préstamo (lo prestado)',
+    loan_interest: 'Cuota de préstamo (interés)',
+    loan_payment: 'Cuota de préstamo',
+    extra_activity: 'Actividad extra',
+    fine: 'Multa por atraso',
+};
+const ORDER = ['fee', 'adminFee', 'agasajo', 'loan_capital', 'loan_interest', 'loan_payment', 'extra_activity', 'fine'];
+const rank = (type: string) => (ORDER.includes(type) ? ORDER.indexOf(type) : ORDER.length);
+
+/** Lo que falta de un cargo, sin multa (la multa de un pendiente se calcula aparte). */
+const pendingCents = (c: WelcomeCharge) =>
+    Math.max(0, toCents(Number(c.amount)) - Math.max(0, toCents(Number(c.paid_amount || 0)) - toCents(Number(c.fine_amount || 0))));
+
+const monthKey = (due: Date | string) => {
+    const { y, m } = ecuadorYMD(new Date(due));
+    return y * 12 + m;
+};
+
+/** Agrupa los cargos pendientes por concepto y separa lo del primer vencimiento. */
+export function summarizeWelcomeCharges(charges: WelcomeCharge[]): WelcomeSummary {
+    const open = charges
+        .filter((c) => c.status !== 'paid' && pendingCents(c) > 0 && c.type !== 'extra_savings')
+        .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
+    if (!open.length) return { firstDue: null, firstDueItems: [], firstDueTotal: 0, concepts: [], total: 0 };
+
+    const firstMonth = monthKey(open[0].due_date);
+    const first = open.filter((c) => monthKey(c.due_date) === firstMonth);
+    const firstDue = new Date(Math.max(...first.map((c) => new Date(c.due_date).getTime()))).toISOString();
+
+    const byType = new Map<string, WelcomeCharge[]>();
+    for (const c of open) byType.set(c.type, [...(byType.get(c.type) || []), c]);
+    const concepts = [...byType.entries()]
+        .sort(([a], [b]) => rank(a) - rank(b))
+        .map(([type, list]) => {
+            const amounts = new Set(list.map(pendingCents));
+            const total = list.reduce((sum, c) => sum + pendingCents(c), 0);
+            return {
+                type,
+                label: LABELS[type] || 'Otro cargo',
+                each: amounts.size === 1 ? fromCents([...amounts][0]) : null,
+                count: list.length,
+                total: fromCents(total),
+                firstDue: new Date(list[0].due_date).toISOString(),
+                lastDue: new Date(list[list.length - 1].due_date).toISOString(),
+            };
+        });
+    return {
+        firstDue,
+        firstDueItems: first.map((c) => ({ label: LABELS[c.type] || 'Otro cargo', amount: fromCents(pendingCents(c)) })),
+        firstDueTotal: fromCents(first.reduce((sum, c) => sum + pendingCents(c), 0)),
+        concepts,
+        total: fromCents(open.reduce((sum, c) => sum + pendingCents(c), 0)),
+    };
+}
+
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const monthOf = (iso: string) => MONTHS[ecuadorYMD(new Date(iso)).m];
+const dayOf = (iso: string) => ecuadorYMD(new Date(iso)).day;
+
+const conceptLine = (c: WelcomeConcept): string => {
+    if (c.count === 1) return `• ${c.label}: ${money(c.total)}, hasta el ${ecDate(c.lastDue)}.`;
+    const range = `de ${monthOf(c.firstDue)} a ${monthOf(c.lastDue)}`;
+    const each = c.each !== null ? `${money(c.each)} al mes` : `${money(c.total)} en total`;
+    return `• ${c.label}: ${each}, ${c.count} pagos (${range}), el día ${dayOf(c.firstDue)}.`;
+};
+
+/** Bienvenida al ciclo, con lo que tiene por pagar. Sale una sola vez por socio y grupo. */
+export function buildGroupWelcomeMessage(input: {
+    firstName: string;
+    groupName: string;
+    summary: WelcomeSummary;
+    /** Quien recibe el mensaje no es el socio: su responsable (familia o SOMA). */
+    recipientName?: string | null;
+    isSoma?: boolean;
+    skipsDecember?: boolean;
+    extraSavingsMin?: number | null;
+}): string {
+    const { summary } = input;
+    const greeting = input.isSoma
+        ? `Hola, ${safeInline(input.recipientName || '', 'responsable')}. Te escribimos como responsable de SOMA, que ahorra en el grupo.`
+        : input.recipientName
+            ? `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${safeInline(input.firstName, 'tu familiar')}, que empieza el ciclo en el grupo.`
+            : `Hola, ${safeInline(input.firstName, 'socio')}. Te damos la bienvenida al nuevo ciclo de ahorro.`;
+    const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
+
+    if (summary.firstDue) {
+        parts.push([
+            `*Para el ${ecDate(summary.firstDue)}:* ${money(summary.firstDueTotal)}`,
+            ...summary.firstDueItems.map((item) => `• ${item.label}: ${money(item.amount)}`),
+        ].join('\n'));
+        parts.push(['*Lo que tienes por pagar en el ciclo:*', ...summary.concepts.map(conceptLine), `Total: ${money(summary.total)}`].join('\n'));
+    } else {
+        parts.push('Por ahora no tienes valores por pagar en el grupo.');
+    }
+    if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
+    parts.push('*Cómo pagar:* transfiere y envía la foto del comprobante a este número. SOMA lo registra y te confirma.');
+    if (input.extraSavingsMin) {
+        parts.push(`*Ahorro extra:* si quieres ahorrar más, desde ${money(input.extraSavingsMin)}, envía el comprobante y escribe «ahorro extra».`);
+    }
+    parts.push('En la app ves lo que debes y lo que llevas ahorrado: bancasoma.online');
+    return parts.join('\n\n');
+}
+
+/** Texto que acompaña al PDF del ciclo (ficha y reglamento), justo después de la bienvenida. */
+export function buildGroupWelcomeDocumentCaption(input: { groupName: string }): string {
+    return [
+        title('Ficha y reglamento del grupo'),
+        `Grupo: ${safeInline(input.groupName)}`,
+        'Aquí están los valores, las fechas, las multas con ejemplos y las reglas del grupo. Guárdalo para consultarlo cuando lo necesites.',
+    ].join('\n\n');
+}
+
+/** Valida el PDF que sube la administración: tipo real, tamaño y nombre seguro. */
+export function parseWelcomeDocument(input: { fileName: string; contentBase64: string }): { fileName: string; content: Buffer } {
+    const b64 = String(input.contentBase64 || '');
+    if (!b64 || b64.length > 7_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length % 4 !== 0) {
+        throw new Error('Archivo inválido o demasiado grande');
+    }
+    const content = Buffer.from(b64, 'base64');
+    if (!content.length || content.length > 5 * 1024 * 1024) throw new Error('El PDF debe pesar hasta 5 MB');
+    if (content.subarray(0, 5).toString() !== '%PDF-') throw new Error('El archivo no es un PDF');
+    // Los caracteres de control se quitan a propósito: el nombre viaja en una cabecera HTTP.
+    // eslint-disable-next-line no-control-regex
+    const base = String(input.fileName || '').trim().replace(/[\\/\r\n\x00-\x1f]/g, '_').slice(0, 180) || 'SOMA';
+    return { fileName: /\.pdf$/i.test(base) ? base : `${base}.pdf`, content };
+}

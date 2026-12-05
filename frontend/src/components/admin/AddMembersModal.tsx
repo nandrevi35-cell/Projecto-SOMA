@@ -13,7 +13,8 @@ interface User {
 interface AddMembersModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSuccess: () => void;
+    /** Recibe a quiénes se agregó, para asignarles cuotas. */
+    onSuccess: (addedIds: string[]) => void;
     groupSlug: string;
     existingMemberIds: Set<string>;
 }
@@ -62,7 +63,7 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
             });
 
             if (res.ok) {
-                onSuccess();
+                onSuccess(Array.from(selectedUsers));
                 onClose();
             }
         } catch (error) {

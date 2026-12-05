@@ -1,4 +1,5 @@
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min, Matches, MaxLength } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateGroupDto {
     @IsString()
@@ -152,4 +153,36 @@ export class ReceiptAutomationDto {
     @Min(1)
     @Max(500)
     dailyCap: number;
+}
+
+/** Un cargo copiado de los demás socios para uno que entra tarde (tipo + mes). */
+export class MemberChargeItemDto {
+    @IsIn(['fee', 'adminFee', 'agasajo'])
+    type: string;
+
+    @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+    period: string;
+}
+
+export class AssignMemberChargesDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @ValidateNested({ each: true })
+    @Type(() => MemberChargeItemDto)
+    items: MemberChargeItemDto[];
+}
+
+export class SetGroupWelcomeDto {
+    @IsBoolean()
+    enabled: boolean;
+}
+
+export class SetWelcomeDocumentDto {
+    @IsString()
+    @MaxLength(180)
+    fileName: string;
+
+    @IsString()
+    @MaxLength(7000000)
+    contentBase64: string;
 }
