@@ -3,8 +3,9 @@
 // Piezas de la pestaña Configuración con la estética de marca (verde bosque, dorado y
 // Bricolage), las mismas de "Bolsas de capital" y "Meses con atraso": un bloque oscuro con el
 // estado de cada ajuste, un panel blanco con el detalle y una nota al pie.
-import type { ReactNode } from 'react';
-import { ChevronDown, Info, Lock } from 'lucide-react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Info, Lock, X } from 'lucide-react';
 import { DotTexture, heroClass, panelClass } from '@/components/capital/visuals';
 
 
@@ -45,16 +46,6 @@ export function GoldSwitch({ checked, onClick, disabled, labelledBy }: { checked
     );
 }
 
-/** Botón dorado sobre el bloque oscuro. */
-export function GoldButton({ children, onClick, disabled, type = 'button' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; type?: 'button' | 'submit' }) {
-    return (
-        <button type={type} onClick={onClick} disabled={disabled}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#C9A24A] px-4 text-sm font-extrabold text-[#1E2A12] transition hover:bg-[#D6B25C] disabled:opacity-60">
-            {children}
-        </button>
-    );
-}
-
 /** Panel blanco con un rótulo en versalitas. */
 export function SettingPanel({ label, children, className = '' }: { label?: string; children: ReactNode; className?: string }) {
     return (
@@ -89,22 +80,6 @@ export function SettingNote({ children, tone = 'info' }: { children: ReactNode; 
     );
 }
 
-/** Panel que se abre y se cierra (historiales). */
-export function DisclosurePanel({ title, subtitle, open, onToggle, children }: { title: string; subtitle?: string; open: boolean; onToggle: () => void; children: ReactNode }) {
-    return (
-        <section className={`${panelClass} overflow-hidden`}>
-            <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left sm:px-5">
-                <span className="min-w-0 flex-1">
-                    <span className="block font-display text-base font-extrabold text-[#13251A]">{title}</span>
-                    {subtitle && <span className="block text-[13px] text-[#4B5A50]">{subtitle}</span>}
-                </span>
-                <ChevronDown aria-hidden="true" className={`h-5 w-5 shrink-0 text-[#1E4D2B] transition-transform ${open ? 'rotate-180' : ''}`} />
-            </button>
-            {open && <div className="border-t border-[#E7ECE8] p-4 sm:p-5">{children}</div>}
-        </section>
-    );
-}
-
 /** Rótulo de cada grupo de ajustes en la pestaña. */
 export function SectionLabel({ title, text }: { title: string; text?: string }) {
     return (
@@ -118,3 +93,38 @@ export function SectionLabel({ title, text }: { title: string; text?: string }) 
 /** Campo de formulario con la tipografía del panel. */
 export const fieldClass = 'mt-1 block min-h-11 w-full rounded-xl border border-[#D5DED8] bg-white px-3 text-base text-[#13251A] outline-none focus:border-[#1E4D2B] focus:ring-4 focus:ring-[#1E4D2B]/10 sm:text-sm';
 export const primaryButtonClass = 'min-h-11 rounded-xl bg-[#1E4D2B] px-5 text-sm font-extrabold text-[#F6F5F0] transition hover:bg-[#163a20] disabled:opacity-50';
+
+/**
+ * Ventana de un ajuste: se abre desde su tarjeta en Configuración y muestra el bloque oscuro,
+ * los paneles y las notas del ajuste. En el celular sube como hoja desde abajo (soma-sheet).
+ * Se renderiza en <body> para que ningún contenedor con transform la recorte.
+ */
+export function SettingDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+    const panel = useRef<HTMLDivElement>(null);
+    const close = useRef(onClose);
+    useEffect(() => { close.current = onClose; }, [onClose]);
+    useEffect(() => {
+        const previousFocus = document.activeElement as HTMLElement | null;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        panel.current?.focus();
+        const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') close.current(); };
+        document.addEventListener('keydown', onKeyDown);
+        return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', onKeyDown); previousFocus?.focus(); };
+    }, []);
+    return createPortal(
+        <div className="soma-sheet fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={label}>
+            <div className="absolute inset-0 bg-[#13251A]/55 backdrop-blur-sm" onClick={onClose} />
+            <div ref={panel} tabIndex={-1} className="relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-hidden rounded-[30px] bg-[#F6F7F4] shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]">
+                <div className="flex shrink-0 items-center justify-between gap-3 px-5 pb-1 pt-4">
+                    <p className="text-xs font-extrabold uppercase tracking-[0.06em] text-[#4B5A50]">{label}</p>
+                    <button type="button" onClick={onClose} aria-label="Cerrar" className="flex h-10 w-10 items-center justify-center rounded-full text-[#4B5A50] hover:bg-[#E7ECE8]">
+                        <X size={20} />
+                    </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 sm:px-5">{children}</div>
+            </div>
+        </div>,
+        document.body,
+    );
+}
