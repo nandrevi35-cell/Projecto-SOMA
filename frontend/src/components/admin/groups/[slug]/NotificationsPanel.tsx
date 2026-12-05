@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Clock, Loader2, Search, Shield, UserCheck, Users, X, Zap } from 'lucide-react';
+import { EffectRow, GoldButton, SettingHero, SettingPanel } from './config/brand';
+import { ChevronLeft, ChevronRight, Clock, Loader2, Search, Shield, UserCheck, Users, X, Zap, BellRing, CalendarClock, TriangleAlert, Eye } from 'lucide-react';
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 import { formatMemberName } from '@/lib/memberName';
@@ -90,16 +91,18 @@ export default function NotificationsPanel({ groupId, cycleYear }: { groupId?: s
     };
 
     return <>
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-xl font-black text-slate-900">Avisos automáticos</h2>
-                {automation && <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${automation.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{automation.enabled ? (automation.dry_run ? 'Vista previa' : 'Activos') : 'Desactivados'}</span>}
-            </div>
-            <button type="button" onClick={() => setShowAutomation(true)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800">
-                <Zap className="h-4 w-4" /> Configurar automatización
-            </button>
-        </div>
-        <NotificationDeliveryHistory groupId={groupId} />
+        <section aria-labelledby="automation-title" className="flex w-full flex-col gap-3 text-[#13251A]">
+            <SettingHero id="automation-title" icon={<BellRing size={24} />} title="Avisos automáticos"
+                active={!!automation?.enabled && !automation.dry_run}
+                status={!automation ? 'Consultando…' : !automation.enabled ? 'Desactivados' : automation.dry_run ? 'Vista previa · todavía no se envían' : 'Activos · se envían por WhatsApp'}
+                action={<GoldButton onClick={() => setShowAutomation(true)}><Zap className="h-4 w-4" aria-hidden="true" /> Configurar automatización</GoldButton>} />
+            <SettingPanel label="Qué se avisa">
+                <EffectRow glyph={<CalendarClock size={18} />} title="Valores pendientes" text="Antes del vencimiento, a cada socio (o a su responsable) con todo lo que debe." />
+                <EffectRow glyph={<TriangleAlert size={18} />} title="Multas" text="Después del vencimiento, cada cierto número de días mientras siga debiendo." bg="#F6DCD5" fg="#7A2A18" />
+                <EffectRow glyph={<Eye size={18} />} title="Vista previa" text="Arma los mensajes sin enviarlos, para revisarlos antes de encender los avisos." bg="#D6E1F2" fg="#1B3B6E" />
+            </SettingPanel>
+            <NotificationDeliveryHistory groupId={groupId} />
+        </section>
         {showAutomation && <AutomationModal
             cycleYear={cycleYear}
             automation={automation}
