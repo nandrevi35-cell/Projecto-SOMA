@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, Length, Matches, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, Length, Matches, MinLength } from 'class-validator';
 
 export class RegisterDto {
     @IsString()
@@ -22,6 +22,11 @@ export class RegisterDto {
     @IsOptional()
     @IsString()
     fechaNacimiento?: string;
+
+    /** F o M (docs/familias-y-avales.md). */
+    @IsOptional()
+    @IsIn(['F', 'M'])
+    sexo?: 'F' | 'M';
 
     // Mismo formato que exige el formulario. De este número depende reconocer de quién es
     // cada comprobante de WhatsApp (phone-resolution), así que no se acepta cualquier texto.

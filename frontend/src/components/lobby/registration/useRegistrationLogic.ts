@@ -13,6 +13,7 @@ export const useRegistrationLogic = () => {
         second_last_name: '',
         cedula: '',
         fechaNacimiento: '',
+        sexo: '',
         telefono: '',
         email: '',
         password: '',
@@ -27,6 +28,7 @@ export const useRegistrationLogic = () => {
         second_last_name: '',
         cedula: '',
         fechaNacimiento: '',
+        sexo: '',
         telefono: '',
         email: '',
         password: '',
@@ -67,6 +69,9 @@ export const useRegistrationLogic = () => {
                 break;
             case 'fechaNacimiento':
                 if (!value) error = 'Fecha requerida.';
+                break;
+            case 'sexo':
+                if (value !== 'F' && value !== 'M') error = 'Elige una opción.';
                 break;
         }
         return error;
@@ -111,6 +116,11 @@ export const useRegistrationLogic = () => {
         }
     };
 
+    const handleSexoChange = (value: 'F' | 'M') => {
+        setFormData(prev => ({ ...prev, sexo: value }));
+        setErrors(prev => ({ ...prev, sexo: '' }));
+    };
+
     const isFormValid = () => {
         const newErrors = {
             first_name: validateField('first_name', formData.first_name),
@@ -119,6 +129,7 @@ export const useRegistrationLogic = () => {
             second_last_name: validateField('second_last_name', formData.second_last_name),
             cedula: validateField('cedula', formData.cedula),
             fechaNacimiento: validateField('fechaNacimiento', formData.fechaNacimiento),
+            sexo: validateField('sexo', formData.sexo),
             telefono: validateField('telefono', formData.telefono),
             email: validateField('email', formData.email),
             password: validateField('password', formData.password),
@@ -215,6 +226,7 @@ export const useRegistrationLogic = () => {
         handleChange,
         handleBlur,
         handleDateChange,
+        handleSexoChange,
         handleSubmit,
         setIsSuccess // Exposed in case we need to manually trigger for testing,
     };

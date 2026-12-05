@@ -23,6 +23,7 @@ interface UserData {
     email: string;
     telefono: string;
     fecha_nacimiento?: string;
+    sexo?: 'F' | 'M' | null;
     whatsapp_verified: boolean;
     is_active: boolean;
     created_at: string;
@@ -510,6 +511,14 @@ function AdminPageContent() {
                                         <div className="space-y-1">
                                             <label className="text-xs font-semibold text-slate-700">Fecha Nacimiento</label>
                                             <input type="date" className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all" value={editForm.fecha_nacimiento ? editForm.fecha_nacimiento.split('T')[0] : ''} onChange={e => setEditForm({ ...editForm, fecha_nacimiento: e.target.value })} />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className="text-xs font-semibold text-slate-700" htmlFor="edit-sexo">Sexo</label>
+                                            <select id="edit-sexo" className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all" value={editForm.sexo || ''} onChange={e => setEditForm({ ...editForm, sexo: (e.target.value || null) as 'F' | 'M' | null })}>
+                                                <option value="">Sin registrar</option>
+                                                <option value="F">Mujer</option>
+                                                <option value="M">Hombre</option>
+                                            </select>
                                         </div>
                                     </div>
                                 </div>

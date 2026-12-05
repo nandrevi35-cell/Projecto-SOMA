@@ -1,6 +1,6 @@
 // Familias y avales (docs/familias-y-avales.md): reglas puras, sin base de datos.
 
-export type RelationKind = 'parent' | 'partner' | 'sibling' | 'grandparent' | 'uncle' | 'cousin' | 'in_law' | 'sibling_in_law' | 'other';
+export type RelationKind = 'parent' | 'step_parent' | 'partner' | 'sibling' | 'half_sibling' | 'grandparent' | 'uncle' | 'cousin' | 'in_law' | 'sibling_in_law' | 'other';
 
 /**
  * Catálogo de parentescos. `a` es lo que user_a es de user_b; `b`, lo inverso. En los
@@ -8,8 +8,10 @@ export type RelationKind = 'parent' | 'partner' | 'sibling' | 'grandparent' | 'u
  */
 export const RELATION_KINDS: Record<RelationKind, { label: string; a: string[]; b: string[] }> = {
     parent: { label: 'Padres e hijos', a: ['madre', 'padre'], b: ['hijo', 'hija'] },
+    step_parent: { label: 'Padrastros e hijastros', a: ['madrastra', 'padrastro'], b: ['hijastro', 'hijastra'] },
     partner: { label: 'Pareja', a: ['esposa', 'esposo', 'pareja'], b: ['esposa', 'esposo', 'pareja'] },
     sibling: { label: 'Hermanos', a: ['hermana', 'hermano'], b: ['hermana', 'hermano'] },
+    half_sibling: { label: 'Medio hermanos', a: ['media hermana', 'medio hermano'], b: ['media hermana', 'medio hermano'] },
     grandparent: { label: 'Abuelos y nietos', a: ['abuela', 'abuelo'], b: ['nieta', 'nieto'] },
     uncle: { label: 'Tíos y sobrinos', a: ['tía', 'tío'], b: ['sobrina', 'sobrino'] },
     cousin: { label: 'Primos', a: ['prima', 'primo'], b: ['prima', 'primo'] },
@@ -62,7 +64,7 @@ export interface FamilyPerson { id: string; lastName?: string | null }
  * Familias = personas unidas por parentescos (componentes conexos). Se nombran por el
  * apellido más repetido; quien no tiene parientes no forma familia.
  */
-export function buildFamilies(relationships: Array<Pick<Relationship, 'userA' | 'userB'>>, people: FamilyPerson[]) {
+export function buildFamilies(relationships: Array<Pick<Relationship, 'userA' | 'userB'> & Partial<Pick<Relationship, 'kind' | 'aRole' | 'bRole'>>>, people: FamilyPerson[]) {
     const parent = new Map<string, string>();
     const find = (x: string): string => {
         let root = x;
@@ -90,8 +92,32 @@ export function buildFamilies(relationships: Array<Pick<Relationship, 'userA' | 
         }
         const top = [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0];
         const sorted = [...memberIds].sort();
-        return { id: sorted[0], name: top ? `Familia ${capitalize(top)}` : 'Familia', memberIds: sorted };
+        const couple = coupleName(relationships, new Set(memberIds), lastNameOf);
+        return { id: sorted[0], name: couple ? `Familia ${capitalize(couple)}` : top ? `Familia ${capitalize(top)}` : 'Familia', memberIds: sorted };
     }).sort((x, y) => x.name.localeCompare(y.name) || x.id.localeCompare(y.id));
+}
+
+/**
+ * La pareja con más hijos registrados da el nombre a la familia: apellido del esposo y luego
+ * el de la esposa («Andrade Vélez»), como se nombra en Ecuador.
+ */
+function coupleName(
+    relationships: Array<Pick<Relationship, 'userA' | 'userB'> & Partial<Pick<Relationship, 'kind' | 'aRole' | 'bRole'>>>,
+    members: Set<string>,
+    lastNameOf: Map<string, string>,
+): string | null {
+    const children = (id: string) => relationships.filter((r) => r.kind === 'parent' && r.userA === id).length;
+    let best: { name: string; kids: number } | null = null;
+    for (const r of relationships) {
+        if (r.kind !== 'partner' || !members.has(r.userA) || !members.has(r.userB)) continue;
+        const kids = children(r.userA) + children(r.userB);
+        if (kids === 0) continue;
+        const [first, second] = r.aRole === 'esposa' && r.bRole !== 'esposa' ? [r.userB, r.userA] : [r.userA, r.userB];
+        const names = [lastNameOf.get(first), lastNameOf.get(second)].filter((n): n is string => !!n);
+        const name = [...new Set(names)].join(' ');
+        if (name && (!best || kids > best.kids)) best = { name, kids };
+    }
+    return best?.name ?? null;
 }
 
 const capitalize = (text: string) => text.replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
