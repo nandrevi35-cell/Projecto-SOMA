@@ -9,6 +9,7 @@ import { ReceiptsTextWebhookController } from './receipts-text-webhook.controlle
 import { ReceiptsTextWebhookService } from './receipts-text-webhook.service';
 import { ShadowModeService } from './shadow-mode.service';
 import { AutoApplyService } from './auto-apply.service';
+import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HumanizationModule } from '../humanization/humanization.module';
 import { GroupsModule } from '../groups/groups.module';
@@ -17,7 +18,7 @@ import { ExtraSavingsModule } from '../capital/extra-savings.module';
 @Module({
     imports: [ChargesModule, NotificationsModule, HumanizationModule, GroupsModule, ExtraSavingsModule],
     controllers: [ReceiptsWebhookController, ReceiptsTextWebhookController, ReceiptReviewController],
-    providers: [ReceiptsWebhookService, ReceiptsTextWebhookService, PhoneResolutionService, ShadowModeService, AutoApplyService, ReceiptReviewService],
+    providers: [ReceiptsWebhookService, ReceiptsTextWebhookService, PhoneResolutionService, ShadowModeService, AutoApplyService, ReceiptReviewService, ReceiptGroupChoiceService],
     exports: [PhoneResolutionService, ShadowModeService],
 })
 export class ReceiptsModule { }

@@ -114,6 +114,20 @@ export class ReceiptsWebhookService {
     }
 
     private async insertIntake(dto: WhatsappReceiptWebhookDto, imagePath: string, imageSha256: string): Promise<{ rows: IntakeIdRow[] }> {
+        if (dto.chatJid) {
+            try {
+                return await this.db.query(
+                    `INSERT INTO whatsapp_receipt_intakes (message_id, phone, caption, image_path, mimetype, image_sha256, chat_jid)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     ON CONFLICT DO NOTHING
+                     RETURNING id`,
+                    [dto.messageId, dto.phone, dto.caption || null, imagePath, dto.mimetype, imageSha256, dto.chatJid],
+                );
+            } catch (error) {
+                // Columna aún sin migrar: se guarda sin el chat.
+                if ((error as { code?: string }).code !== '42703') throw error;
+            }
+        }
         try {
             return await this.db.query(
                 `INSERT INTO whatsapp_receipt_intakes (message_id, phone, caption, image_path, mimetype, image_sha256)

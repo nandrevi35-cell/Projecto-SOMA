@@ -133,6 +133,18 @@ export class GroupsController {
     }
 
     @Roles('admin')
+    @Get(':id/whatsapp-chat')
+    getWhatsappChat(@Param('id') groupId: string) {
+        return this.groupsService.getWhatsappChat(groupId);
+    }
+
+    @Roles('admin')
+    @Delete(':id/whatsapp-chat')
+    unlinkWhatsappChat(@Param('id') groupId: string) {
+        return this.groupsService.unlinkWhatsappChat(groupId);
+    }
+
+    @Roles('admin')
     @Post(':id/members/:userId/notification-mode')
     setNotificationMode(
         @Param('id') groupId: string,

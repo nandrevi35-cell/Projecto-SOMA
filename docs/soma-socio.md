@@ -37,8 +37,9 @@ igual que un familiar.
 - **Comprobantes.** `PhoneResolutionService.findByPhone` toma el teléfono del responsable
   como si fuera de SOMA en ese grupo. Si el responsable no es socio del grupo, el comprobante
   es de SOMA; si lo es, SOMA aparece como su dependiente (igual que un familiar). Si el
-  responsable es socio de *otro* grupo, el mismo teléfono queda en dos grupos y el
-  comprobante va a Revisar Pagos, como cualquier persona en dos grupos.
+  responsable es socio de *otro* grupo, el mismo teléfono queda en dos grupos: el grupo lo
+  decide su respuesta, el grupo de WhatsApp vinculado o lo que escribió, y si no, SOMA le
+  pregunta (docs/comprobantes-varios-grupos.md).
 - **Pantalla.** Pestaña de miembros del grupo: tarjeta «SOMA ahorra con el grupo»
   (`SomaMemberCard.tsx`) con el responsable, su WhatsApp y «Cambiar responsable»; sin SOMA,
   una invitación «Sumar a SOMA». En la lista, SOMA no tiene Editar, Familia ni Avisos.

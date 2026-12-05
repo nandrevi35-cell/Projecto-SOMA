@@ -3,6 +3,8 @@ import { DatabaseService } from '../database.service';
 import { WhatsappTextWebhookDto } from './dto/whatsapp-text-webhook.dto';
 import { ReceiptReviewService } from './receipt-review.service';
 import { AdminCommandsService } from '../notifications/admin-commands.service';
+import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
+import { ShadowModeService } from './shadow-mode.service';
 
 // Ventana de correlación entre un mensaje de texto suelto y un comprobante del mismo
 // teléfono -- cubre tanto "mando la foto y después aclaro" como "aclaro antes y mando
@@ -25,7 +27,37 @@ export class ReceiptsTextWebhookService {
         private readonly db: DatabaseService,
         private readonly receiptReview: ReceiptReviewService,
         private readonly adminCommands: AdminCommandsService,
+        private readonly groupChoice: ReceiptGroupChoiceService,
+        private readonly shadowMode: ShadowModeService,
     ) { }
+
+    // chat_jid llega con la migración 1789130000000; hasta aplicarla se guarda sin él.
+    private async insertText(dto: WhatsappTextWebhookDto, linkedIntakeId: string | null): Promise<{ rows: Array<{ id: string }> }> {
+        if (dto.chatJid) {
+            try {
+                return await this.db.query(
+                    `INSERT INTO whatsapp_text_messages (message_id, phone, text, linked_intake_id, chat_jid)
+                     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (message_id) DO NOTHING RETURNING id`,
+                    [dto.messageId, dto.phone, dto.text, linkedIntakeId, dto.chatJid],
+                );
+            } catch (error) {
+                if ((error as { code?: string }).code !== '42703') throw error;
+            }
+        }
+        return this.db.query(
+            `INSERT INTO whatsapp_text_messages (message_id, phone, text, linked_intake_id)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (message_id) DO NOTHING
+             RETURNING id`,
+            [dto.messageId, dto.phone, dto.text, linkedIntakeId],
+        );
+    }
+
+    /** Reprocesa el comprobante entero (vuelve a elegir grupo, socio y cargos). */
+    private reprocess(intakeId: string): void {
+        this.shadowMode.processIntake(intakeId, true).catch((error) =>
+            this.logger.error(`No se pudo reprocesar el intake ${intakeId} tras un texto`, error as Error));
+    }
 
     async ingest(dto: WhatsappTextWebhookDto): Promise<TextIngestResult> {
         const existing = await this.db.query(
@@ -42,40 +74,38 @@ export class ReceiptsTextWebhookService {
         // porque no tiene nada que ver con un pago de un socio; si lo maneja, se registra
         // el mensaje igual (para que un reenvío de WhatsApp no dispare el reporte dos
         // veces) y se corta acá, sin entrar a la lógica de abajo.
-        if (await this.adminCommands.tryHandle(dto.phone, dto.text)) {
-            const inserted = await this.db.query(
-                `INSERT INTO whatsapp_text_messages (message_id, phone, text, linked_intake_id)
-                 VALUES ($1, $2, $3, NULL)
-                 ON CONFLICT (message_id) DO NOTHING
-                 RETURNING id`,
-                [dto.messageId, dto.phone, dto.text],
-            );
+        if (await this.groupChoice.tryLinkCommand(dto.phone, dto.text, dto.chatJid)
+            || await this.adminCommands.tryHandle(dto.phone, dto.text)) {
+            const inserted = await this.insertText(dto, null);
             const textMessageId = inserted.rows[0]?.id
                 ?? (await this.db.query('SELECT id FROM whatsapp_text_messages WHERE message_id = $1', [dto.messageId])).rows[0].id;
             return { textMessageId, deduped: false, linkedIntakeId: null };
         }
 
+        // Respuesta a «¿Para qué grupo es este pago?» (puede llegar horas después, fuera de la
+        // ventana de correlación): reprocesa ese comprobante con el grupo elegido.
+        const answeredIntakeId = await this.groupChoice.tryAnswer(dto.phone, dto.text);
+
         // Comprobante del mismo teléfono, sin resolver todavía (ni aplicado ni
         // descartado), recibido dentro de la ventana de correlación -- el más cercano
         // en el tiempo si hubiera más de uno.
-        const linkedRes = await this.db.query(
-            `SELECT id FROM whatsapp_receipt_intakes
-             WHERE phone = $1 AND voucher_id IS NULL AND dismissed_at IS NULL
-               AND received_at BETWEEN NOW() - ($2 || ' minutes')::interval AND NOW() + ($2 || ' minutes')::interval
-             ORDER BY received_at DESC LIMIT 1`,
+        const linkedRes = answeredIntakeId ? null : await this.db.query(
+            `SELECT i.id, d.phone_match_count FROM whatsapp_receipt_intakes i
+             LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
+             WHERE i.phone = $1 AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
+               AND i.received_at BETWEEN NOW() - ($2 || ' minutes')::interval AND NOW() + ($2 || ' minutes')::interval
+             ORDER BY i.received_at DESC LIMIT 1`,
             [dto.phone, String(CORRELATION_WINDOW_MINUTES)],
         );
-        const linkedIntakeId: string | null = linkedRes.rows[0]?.id || null;
+        const linkedRow = linkedRes?.rows[0] as { id: string; phone_match_count?: number | null } | undefined;
+        const linkedIntakeId: string | null = answeredIntakeId ?? linkedRow?.id ?? null;
+        // Un comprobante cuyo teléfono está en varios grupos no tiene socio todavía: el texto
+        // puede decir a qué grupo va, así que se reprocesa entero en vez de solo reintentar.
+        const needsFullReprocess = !!answeredIntakeId || Number(linkedRow?.phone_match_count ?? 0) > 1;
 
         // ON CONFLICT como red de seguridad ante una carrera, mismo patrón que
         // ReceiptsWebhookService.ingest.
-        const inserted = await this.db.query(
-            `INSERT INTO whatsapp_text_messages (message_id, phone, text, linked_intake_id)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (message_id) DO NOTHING
-             RETURNING id`,
-            [dto.messageId, dto.phone, dto.text, linkedIntakeId],
-        );
+        const inserted = await this.insertText(dto, linkedIntakeId);
 
         if (inserted.rows.length === 0) {
             const raceWinner = await this.db.query(
@@ -91,7 +121,9 @@ export class ReceiptsTextWebhookService {
             (linkedIntakeId ? ` -> vinculado a intake ${linkedIntakeId}` : ' -> sin comprobante cercano para vincular'),
         );
 
-        if (linkedIntakeId) {
+        if (linkedIntakeId && needsFullReprocess) {
+            this.reprocess(linkedIntakeId);
+        } else if (linkedIntakeId) {
             // Fire-and-forget: si el intake ya se resolvió o se descartó justo entre que
             // lo encontramos y acá, retryAutoApply lanza NotFoundException -- se ignora,
             // no es un error real, solo que ya no hacía falta reintentar.
