@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { Wallet, Plus, Trash2, CalendarClock, Settings } from 'lucide-react';
+import { Wallet, CalendarPlus, Trash2, CalendarClock, Settings } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import ConceptModalShell from './annual/ConceptModalShell';
 import AnnualMatrix from './annual/AnnualMatrix';
-import GenerateFeesModal from '@/components/admin/GenerateFeesModal';
 import DeleteFeesModal from '@/components/admin/DeleteFeesModal';
 import EditDueDateModal from './EditDueDateModal';
 
@@ -12,7 +11,6 @@ interface AportesAnnualModalProps {
     isOpen: boolean;
     onClose: () => void;
     members: any[];
-    rosterMembers: any[];
     fees: Fee[];
     groupConfig: any;
     groupName: string;
@@ -20,7 +18,8 @@ interface AportesAnnualModalProps {
     getAvatarColor: (first: string, last: string) => string;
     onSelectMember: (memberId: string) => void;
     // Acciones (handlers del hook)
-    handleGenerateFees: (data: any) => void;
+    // Abre «Crear valores del año» (cuota, gestión y agasajo en un solo panel, en Caja).
+    onCreateValues?: () => void;
     handleDeleteMonthlyCharges: (months: string[], types: string[]) => Promise<void>;
     setShowUnifiedConfig: (show: boolean) => void;
     // Estado de "editar vencimiento" (del hook)
@@ -37,28 +36,27 @@ interface AportesAnnualModalProps {
 // Incluye 'fine' para que las multas congeladas como cargo aparte (ej. cuota omitida
 // saldada vía Suspensión) no queden invisibles -- se muestran como multa, no como base.
 const APORTES_TYPES = ['fee', 'Cuota', 'agasajo', 'Agasajo', 'fine'];
+// El agasajo se paga de enero a su vencimiento: va como franja, no en la celda de enero.
+const AGASAJO_TYPES = ['agasajo', 'Agasajo'];
 
 export default function AportesAnnualModal(props: AportesAnnualModalProps) {
     const {
-        isOpen, onClose, members, rosterMembers, fees, groupConfig, groupName, currentTime, cycleYear,
-        getAvatarColor, onSelectMember, handleGenerateFees, handleDeleteMonthlyCharges, setShowUnifiedConfig,
+        isOpen, onClose, members, fees, groupConfig, groupName, currentTime, cycleYear,
+        getAvatarColor, onSelectMember, onCreateValues, handleDeleteMonthlyCharges, setShowUnifiedConfig,
         newDueDate, setNewDueDate, selectedDueDateTypes, setSelectedDueDateTypes, updatingDueDate,
         handleUpdateDueDate, showEditDueDateModal, setShowEditDueDateModal,
     } = props;
 
-    const [showGenerate, setShowGenerate] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
-
-    const feesEnabled = groupConfig?.fees?.enabled;
 
     const actions = (
         <>
-            {feesEnabled && (
+            {onCreateValues && (
                 <button
-                    onClick={() => setShowGenerate(true)}
-                    className="flex items-center gap-2 bg-slate-900 hover:bg-black text-white px-4 py-2 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95"
+                    onClick={onCreateValues}
+                    className="flex items-center gap-2 bg-[#1E4D2B] hover:bg-[#173C21] text-[#F6F5F0] px-4 py-2 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95"
                 >
-                    <Plus className="w-4 h-4" /> Generar cuotas
+                    <CalendarPlus className="w-4 h-4 text-[#C9A24A]" /> Crear valores del año
                 </button>
             )}
             <button
@@ -98,6 +96,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
                     fees={fees}
                     chargeTypes={APORTES_TYPES}
                     conceptLabel="Aportes"
+                    spanTypes={AGASAJO_TYPES}
                     groupConfig={groupConfig}
                     currentTime={currentTime}
                     getAvatarColor={getAvatarColor}
@@ -105,22 +104,6 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
                 />
             </ConceptModalShell>
 
-            {showGenerate && (
-                <GenerateFeesModal
-                    cycleYear={cycleYear}
-                    key="generate-fees-aportes-modal"
-                    isOpen={showGenerate}
-                    onClose={() => setShowGenerate(false)}
-                    onGenerate={(selectedMembers, selectedMonths) => {
-                        handleGenerateFees({ memberIds: selectedMembers, months: selectedMonths });
-                        setShowGenerate(false);
-                    }}
-                    members={rosterMembers}
-                    frequency="monthly"
-                    existingCharges={fees}
-                    currentDate={currentTime}
-                />
-            )}
 
             {showDelete && (
                 <DeleteFeesModal

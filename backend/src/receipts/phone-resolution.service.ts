@@ -136,8 +136,9 @@ export class PhoneResolutionService {
             // Parientes (family_relationships) y avales/avalados del mismo grupo: candidatos
             // SOLO por mención («pago de mi hija Ana») — no entran a formalDependentUserIds, así
             // que sin nombrarlos nunca se les asigna dinero (docs/familias-y-avales.md).
-            for (const extra of await this.relatedCandidates(groupOf, primaryRow.user_id)) {
-                if (extra.userId === primaryRow.user_id || dependents.some((d) => d.userId === extra.userId)) continue;
+            const primaryId = (primaryRow as { user_id: string }).user_id;
+            for (const extra of await this.relatedCandidates(groupOf, primaryId)) {
+                if (extra.userId === primaryId || dependents.some((d) => d.userId === extra.userId)) continue;
                 dependents.push(extra);
             }
 

@@ -1,19 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '@/lib/backendFetch';
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
-    const { slug } = await params;
-    try {
-        const { memberIds, months } = await req.json();
-        const res = await backendFetch(`/groups/${slug}/configured-fees`, {
-            method: 'POST', body: JSON.stringify({ memberIds, months }),
-        });
-        return NextResponse.json(await res.json(), { status: res.status });
-    } catch {
-        return NextResponse.json({ error: 'No se pudieron generar las cuotas' }, { status: 500 });
-    }
-}
-
+// La creación de cuotas va por «Crear valores del año» (`cycle-charges/route.ts`).
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
 

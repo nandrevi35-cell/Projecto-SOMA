@@ -283,25 +283,10 @@ export const useGroupPageLogic = () => {
         }
     };
 
-    const handleGenerateFees = async (data: any) => {
-        try {
-            const response = await fetch(`/api/admin/groups/${params.slug}/fees`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(data),
-            });
-            if (!response.ok) {
-                const error = await response.json();
-                throw new Error(error.message || error.error || 'No se pudieron generar las cuotas');
-            }
-            const result = await response.json();
-            toast.success(result.message || 'Cuotas generadas exitosamente');
-            fetchGroupDetails();
-            fetchFees();
-        } catch (error) {
-            console.error('Error generating fees:', error);
-            toast.error(error instanceof Error ? error.message : 'Error al generar cuotas');
-        }
+    // «Crear valores del año» crea los cargos por su cuenta (CycleChargesPanel); aquí solo se recarga.
+    const handleChargesCreated = () => {
+        fetchGroupDetails();
+        fetchFees();
     };
 
     const handleDeleteMonthlyCharges = async (periods: string[], types?: string[]) => {
@@ -794,7 +779,7 @@ export const useGroupPageLogic = () => {
         getAvatarColor,
         calculateAge,
         handleUpdateDueDate,
-        handleGenerateFees,
+        handleChargesCreated,
         handleDeleteMonthlyCharges,
         handleAssignFamilyHead,
         handleSetNotificationMode,

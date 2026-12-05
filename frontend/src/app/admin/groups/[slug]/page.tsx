@@ -65,7 +65,7 @@ export default function GroupDetailPage() {
         getAvatarColor,
         calculateAge,
         handleUpdateDueDate,
-        handleGenerateFees,
+        handleChargesCreated,
         handleDeleteMonthlyCharges,
         handleAssignFamilyHead,
         handleSetNotificationMode,
@@ -251,7 +251,7 @@ export default function GroupDetailPage() {
                             navigateMonth={navigateMonth}
                             getAvatarColor={getAvatarColor}
                             setFineExplanation={setFineExplanation}
-                            handleGenerateFees={handleGenerateFees}
+                            onChargesCreated={handleChargesCreated}
                             handleDeleteMonthlyCharges={handleDeleteMonthlyCharges}
                             setShowUnifiedConfig={setShowUnifiedConfig}
                             newDueDate={newDueDate}
