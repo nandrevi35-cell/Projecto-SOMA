@@ -19,4 +19,19 @@ describe('recordatorios de gestión personal', () => {
     expect(text).toContain('no cobros del grupo');
     expect(text).not.toContain('$380.00');
   });
+
+  it('un gasto planificado dice para cuándo se planificó y suma al total', () => {
+    const text = buildPersonalReminderMessage({
+      ownerName: 'Ana',
+      monthly: false,
+      receivables: [],
+      payables: [
+        { description: 'Spotify', amount: 4.79, dueDate: '4/10/2026' },
+        { description: 'Zapatos', amount: 35.21, dueDate: '4/10/2026', planned: true },
+      ],
+    });
+    expect(text).toContain('• Spotify: $4.79 · vence 4/10/2026');
+    expect(text).toContain('• Zapatos: $35.21 · planificado para el 4/10/2026');
+    expect(text).toContain('Total de pagos incluidos: $40.00');
+  });
 });

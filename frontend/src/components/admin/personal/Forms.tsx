@@ -240,6 +240,7 @@ export function PlanForm({ userId, data, plan, initialKind = "expense", onClose,
           </Field>
         )}
         {!recurring && <Field label="Nota (opcional)"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} className={inputClass} /></Field>}
+        {!income && <p className="text-sm text-slate-500">Te avisamos por WhatsApp a las 9 de la mañana, el día 1 de ese mes y el mismo día del pago.</p>}
         <Footer saving={saving} error={error} label={plan ? "Guardar cambios" : "Agregar a la planificación"} onClose={onClose} />
       </Form>
     </Modal>
