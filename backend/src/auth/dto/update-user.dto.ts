@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, Length } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, Length } from 'class-validator';
 
 export class UpdateUserDto {
     @IsString()
@@ -28,4 +28,9 @@ export class UpdateUserDto {
     @IsOptional()
     @IsString()
     fecha_nacimiento?: string;
+
+    /** F o M (docs/familias-y-avales.md). */
+    @IsOptional()
+    @IsIn(['F', 'M'])
+    sexo?: 'F' | 'M';
 }

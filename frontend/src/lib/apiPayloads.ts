@@ -13,6 +13,7 @@ export interface RegistrationForm {
     second_last_name: string;
     cedula: string;
     fechaNacimiento: string;
+    sexo?: string;
     telefono: string;
     email: string;
     password: string;
@@ -27,6 +28,7 @@ export function registrationPayload(form: RegistrationForm) {
         second_last_name: form.second_last_name,
         cedula: form.cedula,
         fechaNacimiento: form.fechaNacimiento,
+        ...(form.sexo === 'F' || form.sexo === 'M' ? { sexo: form.sexo } : {}),
         telefono: form.telefono,
         email: form.email,
         password: form.password,
@@ -42,6 +44,7 @@ export interface EditableUser {
     email?: string;
     telefono?: string;
     fecha_nacimiento?: string;
+    sexo?: string | null;
 }
 
 /** Campos de UpdateUserDto (backend/src/auth/dto/update-user.dto.ts). */
@@ -55,6 +58,7 @@ export function userUpdatePayload(user: EditableUser) {
         email: user.email ?? '',
         telefono: user.telefono ?? '',
         ...(user.fecha_nacimiento ? { fecha_nacimiento: user.fecha_nacimiento.split('T')[0] } : {}),
+        ...(user.sexo === 'F' || user.sexo === 'M' ? { sexo: user.sexo } : {}),
     };
 }
 

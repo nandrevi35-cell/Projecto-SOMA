@@ -126,6 +126,7 @@ Migrations are **not** run automatically on deploy — after adding a migration 
 - **Who can guarantee:** an adult (≥18 by `fecha_nacimiento`) who was a member in an EARLIER `cycle_year`, active, not SOMA (`guarantorEligibility`). The DB trigger `guard_guarantor` only enforces same-group, not self and not SOMA.
 - **Charging the guarantor** (`POST .../members/:userId/guarantor-charge`, `{preview}`) reuses `settleMemberSavings` with `targetUserIds = [debtor]`, `sourceUserOrder = [debtor, guarantor]` and `dryRun` for the preview. Only the debtor's debts are paid, own savings go first, and the guarantor's savings cap it. It is undone like any `settle_savings` (snapshot `kind: 'guarantor_charge'`).
 - **WhatsApp:** the guarantor is texted when assigned and when charged.
+- **Family tree:** `users.sexo` (F/M) picks the exact role, so the relationship form only asks for the TYPE; kinds include `half_sibling` and `step_parent`. Layout, derived half-siblings and link suggestions are pure in `frontend/src/lib/familyTree.ts`; suggestions are never saved automatically.
 - **Receipts:** relatives and guarantor/guaranteed members of the sender's group are added to `PhoneMatch.dependents` ONLY as mention candidates, never to `formalDependentUserIds`, so money is never spread to them without a name in the text.
 
 ## Suspension panel (`admin/groups/[slug]?tab=suspension`)
