@@ -62,7 +62,7 @@ export class FailedMonthsService {
 
   private async members(groupId: string, userId?: string): Promise<MemberRow[]> {
     const res = await this.db.query(
-      `SELECT gm.user_id, u.first_name, u.second_name AS last_name, u.second_last_name, u.telefono,
+      `SELECT gm.user_id, u.first_name, u.second_name AS last_name, u.second_last_name, soma_contact_phone(gm.group_id, gm.user_id) AS telefono,
               gm.status, gm.family_head_id, gm.notification_mode
        FROM group_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.group_id = $1 ${userId ? 'AND gm.user_id = $2' : ''}`,

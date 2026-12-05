@@ -7,6 +7,7 @@ import MemberEditModal from './MemberEditModal';
 import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { RecipientsModal } from './NotificationsPanel';
+import SomaMemberCard from './SomaMemberCard';
 
 interface OverviewTabProps {
     group: GroupDetails;
@@ -21,6 +22,7 @@ interface OverviewTabProps {
     onSetNotificationMode: (memberId: string, mode: 'own' | 'head_only' | 'both') => Promise<any>;
     onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     notificationsEnabled: boolean;
+    onRefresh?: () => void;
 }
 
 export default function OverviewTab({
@@ -36,6 +38,7 @@ export default function OverviewTab({
     onSetNotificationMode,
     onSetGroupAdmin,
     notificationsEnabled,
+    onRefresh,
 }: OverviewTabProps) {
     const IconComponent = ICON_MAP[group.icon || 'PiggyBank'] || PiggyBank;
     const [assigningMember, setAssigningMember] = useState<Member | null>(null);
@@ -110,6 +113,7 @@ export default function OverviewTab({
                 <h2 className="text-2xl font-black text-slate-800 tracking-tighter">Participantes</h2>
                 {suspendedCount > 0 && <button type="button" onClick={() => setShowSuspendedOnly(value => !value)} aria-pressed={showSuspendedOnly} className={`rounded-xl px-3 py-2 text-sm font-bold ${showSuspendedOnly ? 'bg-rose-100 text-rose-800' : 'bg-white text-slate-600 hover:bg-rose-50'}`}>{showSuspendedOnly ? 'Mostrar todos' : 'Ver suspendidos'}</button>}
             </div>
+            <SomaMemberCard groupId={group.id} members={group.members} onChanged={() => onRefresh?.()} />
             <label className="mb-4 flex min-h-12 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 text-slate-500">
                 <Search className="h-5 w-5 shrink-0" aria-hidden="true" /><input aria-label="Buscar miembro" placeholder="Nombre, cédula o teléfono" value={search} onChange={event => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent py-3 text-base text-slate-900 outline-none" />
             </label>
@@ -120,18 +124,20 @@ export default function OverviewTab({
                         <article key={member.id} className={`border-l-4 px-4 py-3 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
                             <div className="flex min-w-0 items-center gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
-                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">Cédula {member.cedula}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && <p className="mt-1 truncate text-xs text-slate-500">Familia: {member.family_head_name}</p>}</div>
+                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && <p className="mt-1 truncate text-xs text-slate-500">{member.is_soma ? 'Responsable' : 'Familia'}: {member.family_head_name}</p>}</div>
                                 <button type="button" onClick={() => setOpenMemberId(id => id === member.id ? null : member.id)} aria-expanded={openMemberId === member.id} aria-controls={`member-tools-${member.id}`} aria-label={`Gestionar a ${formatMemberName(member)}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${openMemberId === member.id ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500'}`}>
                                     <ChevronDown className={`h-5 w-5 transition-transform ${openMemberId === member.id ? 'rotate-180' : ''}`} aria-hidden="true" />
                                 </button>
                             </div>
                             {openMemberId === member.id && <div id={`member-tools-${member.id}`} className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
-                            <div className="grid gap-1 text-sm text-slate-600"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p></div>
+                            {member.is_soma
+                                ? <p className="text-sm text-slate-600">Sus avisos le llegan a {member.family_head_name} ({member.family_head_phone || 'sin WhatsApp'}). El responsable se cambia en la tarjeta de SOMA.</p>
+                                : <div className="grid gap-1 text-sm text-slate-600"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p></div>}
                             <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200 pt-3">
-                                <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>
-                                <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>
+                                {!member.is_soma && <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>}
+                                {!member.is_soma && <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>}
                                 <button onClick={() => onManageMemberStatus(member.id)} className="col-span-2 min-h-11 rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-700">Estado y suspensión</button>
-                                {notificationsEnabled && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
+                                {notificationsEnabled && !member.is_soma && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
                                 <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200">Quitar</button>
                             </div>
                             </div>}
@@ -211,14 +217,14 @@ export default function OverviewTab({
                                                         {member.family_head_id && (
                                                             <div className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded w-fit flex items-center gap-1 border border-slate-200 mt-0.5">
                                                                 <Users className="w-2.5 h-2.5" />
-                                                                Fam: {member.family_head_name}
+                                                                {member.is_soma ? 'Responsable' : 'Fam'}: {member.family_head_name}
                                                             </div>
                                                         )}
                                                     </div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="py-6 px-6 text-slate-400 font-mono text-sm font-bold">{member.cedula}</td>
+                                        <td className="py-6 px-6 text-slate-400 font-mono text-sm font-bold">{member.is_soma ? <span className="rounded-full bg-[#FBF7EC] px-2.5 py-1 font-sans text-xs text-[#8a6a22] ring-1 ring-[#C9A24A]/40">Socio ahorrador</span> : member.cedula}</td>
                                         <td className="py-6 px-8 text-center">
                                             {age !== null ? (
                                                 <div className="inline-flex flex-col items-center">
@@ -230,15 +236,20 @@ export default function OverviewTab({
                                             )}
                                         </td>
                                         <td className="py-6 px-6 text-center">
-                                            <div className="text-sm font-bold text-slate-900">{member.email}</div>
-                                            <div className="text-[10px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">{member.telefono || 'Sin teléfono'}</div>
+                                            {member.is_soma ? <>
+                                                <div className="text-sm font-bold text-slate-900">Avisos a {member.family_head_name}</div>
+                                                <div className="text-xs font-bold text-slate-400 mt-1">{member.family_head_phone || 'Sin WhatsApp'}</div>
+                                            </> : <>
+                                                <div className="text-sm font-bold text-slate-900">{member.email}</div>
+                                                <div className="text-[10px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">{member.telefono || 'Sin teléfono'}</div>
+                                            </>}
                                         </td>
                                         <td className="py-6 px-6 text-center">
                                             <MemberStatusBadge status={member.status} isActive={member.is_active} />
                                         </td>
                                         <td className="py-6 px-8 text-right">
                                             <div className="flex items-center justify-end gap-3">
-                                                <button
+                                                {!member.is_soma && <><button
                                                     onClick={() => setEditingMember(member)}
                                                     className="p-2.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Editar Miembro"
@@ -251,7 +262,7 @@ export default function OverviewTab({
                                                     title="Asignar Familia"
                                                 >
                                                     <UserCog className="w-4.5 h-4.5" />
-                                                </button>
+                                                </button></>}
                                                 <button
                                                     onClick={() => onManageMemberStatus(member.id)}
                                                     className="p-2.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-all hover:scale-110 active:scale-90"
@@ -260,7 +271,7 @@ export default function OverviewTab({
                                                 >
                                                     <UserMinus className="w-4.5 h-4.5" />
                                                 </button>
-                                                {notificationsEnabled && <button
+                                                {notificationsEnabled && !member.is_soma && <button
                                                     onClick={() => setNotificationMember(member)}
                                                     className="p-2.5 text-slate-400 hover:text-violet-700 hover:bg-violet-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Preferencias de avisos"

@@ -457,7 +457,7 @@ describe('ChargesService.deleteVoucherById', () => {
         return {
             getClient: jest.fn().mockResolvedValue(client),
             query: jest.fn().mockImplementation((sql: string) => {
-                if (sql.includes('SELECT first_name, telefono FROM users')) {
+                if (sql.includes('SELECT first_name, soma_contact_phone')) {
                     return Promise.resolve({ rows: [{ first_name: 'Nixon', telefono: '593999999999' }] });
                 }
                 if (sql.includes('SELECT name FROM savings_groups')) {

@@ -198,7 +198,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         totalPending: number;
     }>> {
         const res = await this.db.query(
-            `SELECT gm.group_id, gm.user_id, u.first_name, u.telefono,
+            `SELECT gm.group_id, gm.user_id, u.first_name, soma_contact_phone(gm.group_id, gm.user_id) AS telefono,
                     c.id AS charge_id, c.amount, c.paid_amount
              FROM group_members gm
              JOIN users u ON u.id = gm.user_id
@@ -542,6 +542,15 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                 mode: row.notification_mode || 'own',
             });
             if (row.status !== 'active') suspendedIds.add(row.user_id);
+        }
+        // El responsable de SOMA (socio ahorrador) puede no ser socio del grupo: igual recibe
+        // los avisos de SOMA, así que se carga aparte. No es candidato (no tiene cargos acá).
+        const outsideHeads = [...new Set([...memberInfo.values()].map(m => m.familyHeadId).filter((id): id is string => !!id && !memberInfo.has(id)))];
+        if (outsideHeads.length > 0) {
+            const headsRes = await runner.query(`SELECT id, first_name, telefono FROM users WHERE id = ANY($1::uuid[])`, [outsideHeads]);
+            for (const row of headsRes.rows as Array<{ id: string; first_name: string | null; telefono: string | null }>) {
+                memberInfo.set(row.id, { firstName: (row.first_name || '').trim() || 'Socio', phone: row.telefono || '', familyHeadId: null, mode: 'own' });
+            }
         }
 
         interface Candidate { userId: string; firstName: string; items: DebtLine[]; noticeKind: string; }

@@ -175,6 +175,7 @@ export default function GroupDetailPage() {
                             onSetNotificationMode={handleSetNotificationMode}
                             onSetGroupAdmin={handleSetGroupAdmin}
                             notificationsEnabled={notificationsEnabled}
+                            onRefresh={fetchGroupDetails}
                         />
                     ) : activeTab === 'config' ? (
                         <div className="space-y-8">

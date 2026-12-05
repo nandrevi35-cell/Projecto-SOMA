@@ -43,7 +43,7 @@ describe('AnnualCloseoutService preview', () => {
       query: jest.fn<Promise<{ rows: unknown[] }>, [string]>((sql: string) => {
         if (sql.includes('AS outstanding'))
           return Promise.resolve({ rows: [] });
-        if (sql.includes('SELECT id, telefono FROM users'))
+        if (sql.includes('AS telefono FROM users WHERE id = ANY'))
           return Promise.resolve({ rows: [] });
         if (sql.includes('FROM annual_closeouts'))
           return Promise.resolve({
