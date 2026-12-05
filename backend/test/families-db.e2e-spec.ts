@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../src/database.service';
 import { ChargesSuspensionService } from '../src/charges/charges-suspension.service';
+import { ChargesService } from '../src/charges/charges.service';
+import type { HumanizationService } from '../src/humanization/humanization.service';
 import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
 import { FamiliesService } from '../src/families/families.service';
 import { PhoneResolutionService } from '../src/receipts/phone-resolution.service';
@@ -15,6 +17,7 @@ describeDb('familias y avales (Postgres real)', () => {
     const enqueue = jest.fn<Promise<boolean>, [string, string, ...unknown[]]>().mockResolvedValue(true);
     const queue = { enqueue, enqueueMedia: jest.fn().mockResolvedValue(true) } as unknown as NotificationQueueService;
     const suspension = new ChargesSuspensionService(db);
+    const charges = new ChargesService(db, queue, {} as unknown as HumanizationService);
     const families = new FamiliesService(db, queue, suspension);
     const phones = new PhoneResolutionService(db);
     const tag = randomUUID().slice(0, 8);
@@ -36,12 +39,17 @@ describeDb('familias y avales (Postgres real)', () => {
         `INSERT INTO savings_groups (name, slug, cycle_year, modules_config, capital_books) VALUES ($1, $1, $2, '{}', false) RETURNING id`,
         [name, year],
     ))[0].id;
+    // Las cuotas pagadas se pagan por el flujo real (comprobante + asignación): el chequeo de
+    // integridad del libro corre sobre toda la base y lo comparten las demás suites.
     const charge = async (userId: string, type: string, amount: number, status: 'paid' | 'pending', period: string) => {
-        await db.query(
+        const [row] = rowsOf<{ id: string }>(await db.query(
             `INSERT INTO charges (group_id, user_id, type, amount, paid_amount, due_date, period, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [group, userId, type, amount, status === 'paid' ? amount : 0, `${period}-28T04:59:59.999Z`, period, status],
-        );
+             VALUES ($1, $2, $3, $4, 0, $5, $6, 'pending') RETURNING id`,
+            [group, userId, type, amount, `${period}-28T04:59:59.999Z`, period],
+        ));
+        if (status === 'paid') {
+            await charges.processBatchPayment({ charges: [{ id: row.id, amount }], notes: '', paidAt: `${period}-10T15:00:00.000Z`, groupId: group });
+        }
     };
 
     beforeAll(async () => {
@@ -112,7 +120,7 @@ describeDb('familias y avales (Postgres real)', () => {
             `SELECT user_id, status FROM charges WHERE group_id = $1 AND period = '2026-02' ORDER BY user_id`, [group]));
         expect(debts.find((d) => d.user_id === pablo)?.status).toBe('paid');
         expect(debts.find((d) => d.user_id === marta)?.status).toBe('pending');
-        expect(rowsOf(await db.query(LEDGER_INTEGRITY_SQL)).filter((row) => JSON.stringify(row).includes(group))).toEqual([]);
+        expect(rowsOf(await db.query(LEDGER_INTEGRITY_SQL))).toEqual([]);
         for (let i = 0; i < 30 && enqueue.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
         expect(String(enqueue.mock.calls[0]?.[1])).toContain('$20.00');
 
