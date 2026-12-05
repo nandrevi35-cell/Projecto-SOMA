@@ -133,6 +133,15 @@ export class PhoneResolutionService {
                 }
             }
 
+            // Parientes (family_relationships) y avales/avalados del mismo grupo: candidatos
+            // SOLO por mención («pago de mi hija Ana») — no entran a formalDependentUserIds, así
+            // que sin nombrarlos nunca se les asigna dinero (docs/familias-y-avales.md).
+            const primaryId = (primaryRow as { user_id: string }).user_id;
+            for (const extra of await this.relatedCandidates(groupOf, primaryId)) {
+                if (extra.userId === primaryId || dependents.some((d) => d.userId === extra.userId)) continue;
+                dependents.push(extra);
+            }
+
             matches.push({
                 userId: primaryRow.user_id,
                 groupId: primaryRow.group_id,
@@ -146,5 +155,26 @@ export class PhoneResolutionService {
         }
 
         return matches;
+    }
+
+    private async relatedCandidates(groupId: string, userId: string): Promise<DependentMatch[]> {
+        try {
+            const res = await this.db.query(
+                `SELECT u.id AS user_id, u.first_name
+                 FROM group_members gm
+                 JOIN users u ON u.id = gm.user_id
+                 WHERE gm.group_id = $1 AND gm.user_id <> $2 AND NOT u.is_soma AND (
+                       gm.guarantor_id = $2
+                    OR gm.user_id = (SELECT me.guarantor_id FROM group_members me WHERE me.group_id = $1 AND me.user_id = $2)
+                    OR EXISTS (SELECT 1 FROM family_relationships fr
+                               WHERE (fr.user_a = $2 AND fr.user_b = gm.user_id) OR (fr.user_b = $2 AND fr.user_a = gm.user_id)))
+                 ORDER BY u.first_name`,
+                [groupId, userId],
+            );
+            return ((res?.rows ?? []) as Array<{ user_id: string; first_name: string }>).map((row) => ({ userId: row.user_id, firstName: row.first_name }));
+        } catch {
+            // Antes de aplicar la migración de familias (o en pruebas sin esas tablas).
+            return [];
+        }
     }
 }

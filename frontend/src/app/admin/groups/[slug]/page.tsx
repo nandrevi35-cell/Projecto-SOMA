@@ -17,6 +17,7 @@ import ReportsTab from '@/components/admin/groups/[slug]/ReportsTab';
 import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
 import NotificationsPanel from '@/components/admin/groups/[slug]/NotificationsPanel';
 import SuspensionTab from '@/components/admin/groups/[slug]/SuspensionTab';
+import ResponsibilitiesTab from '@/components/admin/groups/[slug]/responsibilities/ResponsibilitiesTab';
 import GroupHeader from '@/components/admin/groups/[slug]/GroupHeader';
 import CapitalTab from '@/components/admin/groups/[slug]/capital/CapitalTab';
 import CapitalBooksSetting from '@/components/admin/groups/[slug]/CapitalBooksSetting';
@@ -145,6 +146,7 @@ export default function GroupDetailPage() {
             handleSettleMemberSavings={handleSettleMemberSavings}
             handleUndoMemberAction={handleUndoMemberAction}
             handleSendClosureReport={handleSendClosureReport}
+            onRefresh={() => { void fetchFees(); void fetchGroupDetails(); }}
         />
     );
 
@@ -184,6 +186,8 @@ export default function GroupDetailPage() {
                             notificationsEnabled={notificationsEnabled}
                             onRefresh={fetchGroupDetails}
                         />
+                    ) : activeTab === 'responsables' ? (
+                        <ResponsibilitiesTab groupSlug={group.slug} onChanged={fetchGroupDetails} />
                     ) : activeTab === 'config' ? (
                         <ConfigTab
                             groupId={group.id}

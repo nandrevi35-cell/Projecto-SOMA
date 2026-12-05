@@ -11,6 +11,7 @@ import {
   buildExtraSavingsWithdrawalRejectedMessage,
 } from '../capital/extra-savings-message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
+import { buildGuarantorAssignedMessage, buildGuarantorChargedMessage } from '../families/guarantor-message-builder';
 import {
   buildLoanRequestAdjustedMessage,
   buildLoanRequestAdminAlertMessage,
@@ -169,6 +170,18 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         firstName, groupName, reference: null, amount: 120,
         people: [{ name: 'Ana Pérez', amount: 120 }], pendingAmount: 0, suspendedMonthsLeft: 1,
       }),
+    },
+    {
+      id: 'guarantor_assigned',
+      category: 'Familias y avales',
+      label: 'Al aval: quedó registrado',
+      message: buildGuarantorAssignedMessage({ firstName, memberName: 'Luis Mora', groupName }),
+    },
+    {
+      id: 'guarantor_charged',
+      category: 'Familias y avales',
+      label: 'Al aval: se usó su ahorro',
+      message: buildGuarantorChargedMessage({ firstName, memberName: 'Luis Mora', groupName, fromMember: 40, fromGuarantor: 35.5, stillOwed: 0 }),
     },
     {
       id: 'receipt_group_question',
