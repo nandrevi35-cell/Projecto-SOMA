@@ -1,4 +1,5 @@
-import { IsBoolean, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsOptional, IsString, IsUUID, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class SaveRelationshipDto {
     @IsUUID()
@@ -16,6 +17,16 @@ export class SaveRelationshipDto {
     @IsString()
     @MaxLength(30)
     inverseRole: string;
+}
+
+/** Varios parentescos que se guardan juntos (p. ej. un hijo con sus dos padres). */
+export class SaveRelationshipsBatchDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @ArrayMaxSize(10)
+    @ValidateNested({ each: true })
+    @Type(() => SaveRelationshipDto)
+    items: SaveRelationshipDto[];
 }
 
 export class SetGuarantorDto {
