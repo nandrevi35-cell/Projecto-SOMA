@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Info, Minus, Plus } from 'lucide-react';
+import { Info, Minus, Plus, CalendarX2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 import { DotTexture, heroClass, panelClass } from '@/components/capital/visuals';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { SettingDialog } from './config/brand';
 
 const MAX = 12;
 const RULES = [
@@ -42,6 +44,7 @@ export default function FailedMonthsSetting({ groupId, limit, onChanged }: {
 }) {
     const [value, setValue] = useState(limit);
     const [busy, setBusy] = useState(false);
+    const [open, setOpen] = useState(false);
     useEffect(() => setValue(limit), [limit]);
     const dirty = value !== limit;
 
@@ -66,7 +69,7 @@ export default function FailedMonthsSetting({ groupId, limit, onChanged }: {
     }
 
     const stepClass = 'flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-[#F6F5F0] transition hover:bg-white/25 disabled:opacity-40';
-    return (
+    const content = (
         <section aria-labelledby="failed-months-title" className="flex w-full flex-col gap-3 text-[#13251A]">
             <div className={`${heroClass} bg-[#1E4D2B] p-5`}>
                 <DotTexture opacity={0.16} />
@@ -114,5 +117,14 @@ export default function FailedMonthsSetting({ groupId, limit, onChanged }: {
                 <span>Cuentan la cuota mensual y las cuotas de préstamo; no la gestión, el agasajo ni las actividades. Cambiar el límite no borra nada: los atrasos se recalculan con las fechas de pago.</span>
             </p>
         </section>
+    );
+    return (
+        <>
+            <ModuleCard title="Meses con atraso" icon={CalendarX2} enabled={limit > 0}
+                description="Cuántos meses atrasados en el año dejan a un socio para suspender."
+                statusLabel={limit > 0 ? `Límite: ${limit} ${limit === 1 ? 'mes' : 'meses'}` : 'Apagado'}
+                onClick={() => setOpen(true)} />
+            {open && <SettingDialog label="Avisos y atrasos" onClose={() => setOpen(false)}>{content}</SettingDialog>}
+        </>
     );
 }

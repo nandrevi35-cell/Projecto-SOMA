@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { ReceiptText } from 'lucide-react';
 import { toast } from 'sonner';
-import { EffectRow, GoldSwitch, SettingHero, SettingNote, SettingPanel, fieldClass, primaryButtonClass } from './config/brand';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { EffectRow, GoldSwitch, SettingDialog, SettingHero, SettingNote, SettingPanel, fieldClass, primaryButtonClass } from './config/brand';
 
 type Config = { enabled: boolean; dailyCap: number; destinationAccount: string; destinationName: string };
 
@@ -16,6 +17,7 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
   const [saved, setSaved] = useState<Config | null>(null);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setConfig(null);
@@ -61,7 +63,7 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
     : !config ? 'Consultando…'
     : saved?.enabled ? 'Se registran solos cuando calzan exacto' : 'Solo se registran a mano';
 
-  return <section aria-labelledby="receipts-title" className="flex w-full flex-col gap-3 text-[#13251A]">
+  const content = <section aria-labelledby="receipts-title" className="flex w-full flex-col gap-3 text-[#13251A]">
     <SettingHero id="receipts-title" icon={<ReceiptText size={24} />} title="Comprobantes por WhatsApp" status={status} active={!!saved?.enabled}
       action={saved && <GoldSwitch checked={saved.enabled} disabled={saving} labelledBy="receipts-title" onClick={() => void toggle()} />} />
 
@@ -91,4 +93,11 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
 
     {loadError && <SettingNote tone="lock">No se pudo consultar la configuración de comprobantes. Recarga la página.</SettingNote>}
   </section>;
+  return <>
+    <ModuleCard title="Comprobantes por WhatsApp" icon={ReceiptText} enabled={!!saved?.enabled}
+      description="Registra solo los pagos que calzan exacto, a la cuenta del grupo."
+      statusLabel={loadError ? 'Sin datos' : !saved ? 'Consultando…' : saved.enabled ? 'Automático' : 'Solo a mano'}
+      onClick={() => setOpen(true)} />
+    {open && <SettingDialog label="Pagos por WhatsApp" onClose={() => setOpen(false)}>{content}</SettingDialog>}
+  </>;
 }
