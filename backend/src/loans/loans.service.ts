@@ -232,7 +232,7 @@ export class LoansService {
             const loanRes = await this.db.query(
                 `SELECT l.id, l.group_id, l.user_id, l.original_amount, l.amount,
                         l.interest_rate, l.term_months, l.notified_at,
-                        u.first_name, u.telefono, g.slug AS group_slug
+                        u.first_name, soma_contact_phone(l.group_id, l.user_id) AS telefono, g.slug AS group_slug
                  FROM loans l
                  JOIN users u ON u.id = l.user_id
                  JOIN savings_groups g ON g.id = l.group_id
@@ -347,7 +347,7 @@ export class LoansService {
         if (groupId) { params.push(groupId); groupFilter = 'AND l.group_id = $3'; }
 
         const res = await this.db.query(
-            `SELECT l.id, l.user_id, u.first_name, u.telefono
+            `SELECT l.id, l.user_id, u.first_name, soma_contact_phone(l.group_id, l.user_id) AS telefono
              FROM loans l
              JOIN users u ON u.id = l.user_id
              WHERE l.created_at >= $1 AND l.created_at < $2

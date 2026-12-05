@@ -45,11 +45,14 @@ export class PhoneResolutionService {
         if (!localPhone) return [];
 
         const members = await this.db.query(
+            // SOMA (socio ahorrador) no tiene teléfono: el de su responsable en ese grupo cuenta
+            // como suyo, igual que una familia que comparte celular.
             `SELECT gm.group_id, gm.user_id, gm.family_head_id, u.first_name, u.second_name
              FROM group_members gm
              JOIN users u ON u.id = gm.user_id
              JOIN savings_groups g ON g.id = gm.group_id
-             WHERE u.telefono = $1 AND ($2::text IS NULL OR g.slug = $2)`,
+             LEFT JOIN users head ON head.id = gm.family_head_id AND u.is_soma
+             WHERE (u.telefono = $1 OR head.telefono = $1) AND ($2::text IS NULL OR g.slug = $2)`,
             [localPhone, groupSlug || null],
         );
 
@@ -89,12 +92,13 @@ export class PhoneResolutionService {
             const candidates = roots.length > 0 ? roots : rows;
             const primaryRow = [...candidates].sort((a, b) => a.user_id.localeCompare(b.user_id))[0];
 
+            const groupOf = (primaryRow as { group_id: string }).group_id;
             const dependentsRes = await this.db.query(
                 `SELECT gm.user_id, u.first_name
                  FROM group_members gm
                  JOIN users u ON u.id = gm.user_id
                  WHERE gm.group_id = $1 AND gm.family_head_id = $2`,
-                [primaryRow.group_id, primaryRow.user_id],
+                [groupOf, primaryRow.user_id],
             );
             const dependents: DependentMatch[] = dependentsRes.rows.map((d: any) => ({ userId: d.user_id, firstName: d.first_name }));
             const formalDependentUserIds = dependents.map((d) => d.userId);
@@ -118,9 +122,11 @@ export class PhoneResolutionService {
             // mismo mecanismo de detección por nombre en dependent-mention.ts).
             if (primaryRow.family_head_id && !rowIds.has(primaryRow.family_head_id)
                 && !dependents.some((d) => d.userId === primaryRow.family_head_id)) {
+                // Solo si el jefe es socio de este grupo (el responsable de SOMA puede no serlo).
                 const headRes = await this.db.query(
-                    `SELECT first_name FROM users WHERE id = $1`,
-                    [primaryRow.family_head_id],
+                    `SELECT u.first_name FROM group_members gm JOIN users u ON u.id = gm.user_id
+                     WHERE gm.group_id = $1 AND gm.user_id = $2`,
+                    [groupOf, primaryRow.family_head_id],
                 );
                 if (headRes.rows.length > 0) {
                     dependents.push({ userId: primaryRow.family_head_id, firstName: headRes.rows[0].first_name });

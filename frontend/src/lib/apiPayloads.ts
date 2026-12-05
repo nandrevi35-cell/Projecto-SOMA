@@ -174,3 +174,8 @@ export function externalSalePayload(form: { amount?: unknown; soldAt?: unknown; 
         ...optional('idempotencyKey', form.idempotencyKey),
     };
 }
+
+/** SOMA como socio ahorrador: solo el responsable (cualquier persona registrada). */
+export function somaMemberPayload(form: { responsibleId?: unknown }) {
+    return { responsibleId: String(form.responsibleId ?? '') };
+}

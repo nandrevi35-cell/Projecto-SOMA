@@ -395,7 +395,7 @@ export class LoanRequestsService {
 
     private async member(userId: string, groupId: string) {
         const res = await this.db.query(
-            `SELECT u.first_name, u.telefono, g.name AS group_name
+            `SELECT u.first_name, soma_contact_phone(g.id, u.id) AS telefono, g.name AS group_name
              FROM users u, savings_groups g WHERE u.id = $1 AND g.id = $2`,
             [userId, groupId],
         );
