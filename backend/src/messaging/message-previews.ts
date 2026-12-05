@@ -2,6 +2,7 @@ import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from
 import type { CloseoutMember } from '../charges/annual-closeout-calculator';
 import { buildClosureReportMessage } from '../charges/closure-report';
 import { buildFailedMonthMessage, buildFailedMonthsAdminMessage } from '../charges/failed-months-message';
+import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeMessage, summarizeWelcomeCharges, type WelcomeCharge } from '../charges/group-welcome';
 import {
   buildExtraSavingsDeliveryMessage,
   buildExtraSavingsDepositMessage,
@@ -49,6 +50,13 @@ const stepFine = { fineType: 'step_cumulative' as const, fineInitialPercentage: 
  * reales, con datos ficticios; message-previews.spec.ts comprueba que cada mensaje que el
  * sistema envía tenga su ejemplo aquí.
  */
+// Un socio con todo el ciclo asignado: cuota de enero a noviembre, gestión todo el año y agasajo.
+const welcomeExample: WelcomeCharge[] = [
+  ...Array.from({ length: 11 }, (_, m) => ({ type: 'fee', period: `2027-${String(m + 1).padStart(2, '0')}`, amount: 20, due_date: new Date(Date.UTC(2027, m, 16, 4, 59, 59)).toISOString(), status: 'pending' })),
+  ...Array.from({ length: 12 }, (_, m) => ({ type: 'adminFee', period: `2027-${String(m + 1).padStart(2, '0')}`, amount: 0.5, due_date: new Date(Date.UTC(2027, m, 16, 4, 59, 59)).toISOString(), status: 'pending' })),
+  { type: 'agasajo', period: '2027-01', amount: 20, due_date: '2027-04-16T04:59:59.000Z', status: 'pending' },
+];
+
 export function getMessageCatalogPreviews(): MessagePreview[] {
   const firstName = 'Ana';
   const groupName = 'Grupo de ejemplo';
@@ -244,6 +252,24 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
           { period: '2026-11', capital: 50, interest: 5, dueDate: '2026-11-16T04:59:59.999Z' },
         ],
       }),
+    },
+    {
+      id: 'group_welcome',
+      category: 'Normativa',
+      label: 'Bienvenida al ciclo',
+      message: buildGroupWelcomeMessage({ firstName, groupName, summary: summarizeWelcomeCharges(welcomeExample), skipsDecember: true, extraSavingsMin: 20 }),
+    },
+    {
+      id: 'group_welcome_document',
+      category: 'Normativa',
+      label: 'Bienvenida: PDF de ficha y reglamento',
+      message: buildGroupWelcomeDocumentCaption({ groupName }),
+    },
+    {
+      id: 'group_welcome_family',
+      category: 'Normativa',
+      label: 'Bienvenida al ciclo (al responsable de la familia)',
+      message: buildGroupWelcomeMessage({ firstName: 'Mateo', recipientName: firstName, groupName, summary: summarizeWelcomeCharges(welcomeExample), skipsDecember: true }),
     },
     {
       id: 'failed_month',
