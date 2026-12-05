@@ -1,15 +1,19 @@
 import { AnnualPolicyDto } from './dto/annual-policy.dto';
 import { SetCapitalBooksDto } from './dto/capital-books.dto';
-import { Controller, Get, Post, Body, Param, Query, Delete, Put, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Query, Delete, Put, ForbiddenException, Header, StreamableFile } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, SetSomaMemberDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto } from './dto/groups.dto';
+import { GroupWelcomeService } from '../charges/group-welcome.service';
 
 @Controller('groups')
 export class GroupsController {
-    constructor(private readonly groupsService: GroupsService) { }
+    constructor(
+        private readonly groupsService: GroupsService,
+        private readonly groupWelcome: GroupWelcomeService,
+    ) { }
 
     @Roles('admin')
     @Get()
@@ -130,6 +134,60 @@ export class GroupsController {
     @Post(':id/soma-member')
     setSomaMember(@Param('id') groupId: string, @Body() body: SetSomaMemberDto) {
         return this.groupsService.setSomaMember(groupId, body.responsibleId);
+    }
+
+    // Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md).
+    @Roles('admin')
+    @Get(':id/welcome')
+    getWelcome(@Param('id') groupId: string) {
+        return this.groupWelcome.getStatus(groupId);
+    }
+
+    @Roles('admin')
+    @Put(':id/welcome')
+    setWelcome(@Param('id') groupId: string, @Body() body: SetGroupWelcomeDto, @CurrentUser() user: AuthUser) {
+        return this.groupWelcome.setEnabled(groupId, body.enabled, user?.sub);
+    }
+
+    // El PDF del ciclo (ficha y reglamento) que sale con la bienvenida, justo después del texto.
+    @Roles('admin')
+    @Put(':id/welcome/document')
+    setWelcomeDocument(@Param('id') groupId: string, @Body() body: SetWelcomeDocumentDto, @CurrentUser() user: AuthUser) {
+        return this.groupWelcome.setDocument(groupId, body, user?.sub);
+    }
+
+    @Roles('admin')
+    @Delete(':id/welcome/document')
+    removeWelcomeDocument(@Param('id') groupId: string) {
+        return this.groupWelcome.removeDocument(groupId);
+    }
+
+    @Roles('admin')
+    @Header('Cache-Control', 'private, no-store')
+    @Get(':id/welcome/document')
+    async getWelcomeDocument(@Param('id') groupId: string) {
+        const document = await this.groupWelcome.getDocument(groupId);
+        return new StreamableFile(document.content, {
+            type: 'application/pdf',
+            disposition: `inline; filename="${document.fileName.replace(/[^\x20-\x7E]|["\\]/g, '_')}"`,
+        });
+    }
+
+    // Cuotas para un socio que entra con el ciclo en marcha: se copian de los demás socios.
+    @Roles('admin')
+    @Get(':id/members/:userId/charges')
+    getMemberChargeTemplate(@Param('id') groupId: string, @Param('userId') userId: string) {
+        return this.groupsService.getMemberChargeTemplate(groupId, userId);
+    }
+
+    @Roles('admin')
+    @Post(':id/members/:userId/charges')
+    async assignMemberCharges(@Param('id') groupId: string, @Param('userId') userId: string, @Body() body: AssignMemberChargesDto) {
+        const result = await this.groupsService.assignMemberCharges(groupId, userId, body.items);
+        // Si la bienvenida ya está saliendo, el socio nuevo la recibe ahora (después del COMMIT).
+        const welcome = await this.groupWelcome.sendForGroup(groupId, new Date(), userId)
+            .catch(() => ({ sent: 0 }));
+        return { ...result, welcomeSent: welcome.sent > 0 };
     }
 
     @Roles('admin')

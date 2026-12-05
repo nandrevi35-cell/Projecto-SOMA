@@ -24,12 +24,16 @@ import FailedMonthsSetting from '@/components/admin/groups/[slug]/FailedMonthsSe
 import WhatsappGroupSetting from '@/components/admin/groups/[slug]/WhatsappGroupSetting';
 import ReceiptAutomationSettings from '@/components/admin/groups/[slug]/ReceiptAutomationSettings';
 import { SectionLabel } from '@/components/admin/groups/[slug]/config/brand';
+import WelcomeMessageSetting from '@/components/admin/groups/[slug]/WelcomeMessageSetting';
+import MemberChargesModal from '@/components/admin/groups/[slug]/MemberChargesModal';
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
 
 export default function GroupDetailPage() {
     const [initialConfigModule, setInitialConfigModule] = useState('fees');
+    // Socios recién agregados a los que se les ofrecen las cuotas de los demás.
+    const [newMemberIds, setNewMemberIds] = useState<string[]>([]);
     const {
         // State
         group, loading, collapsed, setCollapsed,
@@ -203,6 +207,7 @@ export default function GroupDetailPage() {
                                 <div className={cardGridClass}>
                                     {notificationsEnabled && renderNotificationSettings()}
                                     <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
+                                    <WelcomeMessageSetting groupId={group.id} />
                                 </div>
                             </section>
                         </ConfigTab>
@@ -316,13 +321,24 @@ export default function GroupDetailPage() {
             <AddMembersModal
                 isOpen={showAddModal}
                 onClose={() => setShowAddModal(false)}
-                onSuccess={() => {
+                onSuccess={(addedIds) => {
                     setShowAddModal(false);
                     fetchGroupDetails();
+                    // Si el grupo ya tiene cuotas, se ofrecen las mismas a quien entra.
+                    if (fees.length > 0 && addedIds.length > 0) setNewMemberIds(addedIds);
                 }}
                 groupSlug={group.slug}
                 existingMemberIds={new Set(group.members.map(m => m.id))}
             />
+
+            {newMemberIds.length > 0 && (
+                <MemberChargesModal
+                    groupSlug={group.slug}
+                    memberIds={newMemberIds}
+                    onClose={() => setNewMemberIds([])}
+                    onAssigned={fetchGroupDetails}
+                />
+            )}
 
             <FineExplanationModal
                 fineExplanation={fineExplanation}

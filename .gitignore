@@ -32,3 +32,7 @@ Vital/
 
 # Resultados de la simulación del año (backend/sim)
 backend/sim-output/
+
+# PDF para socios: llevan la cuenta del grupo; se generan con docs/socios/generar-pdf.sh
+docs/socios/*.pdf
+docs/socios/*.local.html
