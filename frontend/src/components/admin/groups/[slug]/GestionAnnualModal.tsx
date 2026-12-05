@@ -1,5 +1,5 @@
 import React from 'react';
-import { Briefcase, Settings } from 'lucide-react';
+import { Briefcase, CalendarPlus, Settings } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import ConceptModalShell from './annual/ConceptModalShell';
 import AnnualMatrix from './annual/AnnualMatrix';
@@ -15,21 +15,33 @@ interface GestionAnnualModalProps {
     getAvatarColor: (first: string, last: string) => string;
     onSelectMember: (memberId: string) => void;
     setShowUnifiedConfig: (show: boolean) => void;
+    // Abre «Crear valores del año» (la gestión se crea junto con la cuota y el agasajo).
+    onCreateValues?: () => void;
 }
 
 const GESTION_TYPES = ['adminFee', 'admin_fee', 'Gestión'];
 
-// Gestión (adminFee) se genera junto con las cuotas -> aquí solo lectura anual + config.
+// Gestión (adminFee) se crea en «Crear valores del año», junto con cuota y agasajo.
 export default function GestionAnnualModal({
-    isOpen, onClose, members, fees, groupConfig, currentTime, cycleYear, getAvatarColor, onSelectMember, setShowUnifiedConfig,
+    isOpen, onClose, members, fees, groupConfig, currentTime, cycleYear, getAvatarColor, onSelectMember, setShowUnifiedConfig, onCreateValues,
 }: GestionAnnualModalProps) {
     const actions = (
+        <>
+        {onCreateValues && (
+            <button
+                onClick={onCreateValues}
+                className="flex items-center gap-2 bg-[#1E4D2B] hover:bg-[#173C21] text-[#F6F5F0] px-4 py-2 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95"
+            >
+                <CalendarPlus className="w-4 h-4 text-[#C9A24A]" /> Crear valores del año
+            </button>
+        )}
         <button
             onClick={() => setShowUnifiedConfig(true)}
             className="flex items-center gap-2 bg-white text-slate-700 border border-slate-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-slate-50 transition-all active:scale-95"
         >
             <Settings className="w-4 h-4 text-slate-400" /> Configurar
         </button>
+        </>
     );
 
     return (

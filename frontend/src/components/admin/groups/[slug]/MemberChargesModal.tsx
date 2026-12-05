@@ -136,7 +136,7 @@ export default function MemberChargesModal({ groupSlug, memberIds, onClose, onAs
                     {loading ? (
                         <p className="py-8 text-center text-sm text-[#4B5A50]">Buscando las cuotas del grupo…</p>
                     ) : !template || template.items.length === 0 ? (
-                        <p className="py-8 text-center text-sm text-[#4B5A50]">Los demás socios todavía no tienen cuotas. Genéralas para todos desde Caja → Aportes.</p>
+                        <p className="py-8 text-center text-sm text-[#4B5A50]">Los demás socios todavía no tienen cuotas. Créalas para todos desde Caja → «Crear valores del año».</p>
                     ) : nothingToCopy ? (
                         <p className="py-8 text-center text-sm text-[#4B5A50]">Ya tiene todas las cuotas que tienen los demás.</p>
                     ) : (

@@ -99,7 +99,7 @@ export default function DeleteFeesModal({ isOpen, onClose, onDelete, groupName, 
                         onClick={onClose}
                     />
 
-                    {/* Modal - Widened to match GenerateFeesModal */}
+                    {/* Modal */}
                     <motion.div
                         key="modal"
                         initial={{ scale: 0.95, opacity: 0 }}

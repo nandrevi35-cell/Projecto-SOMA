@@ -172,6 +172,35 @@ export class AssignMemberChargesDto {
     items: MemberChargeItemDto[];
 }
 
+/** Un socio y los conceptos que le tocan en «Crear valores del año». */
+export class CycleChargeMemberDto {
+    @IsUUID()
+    userId: string;
+
+    @IsArray()
+    @IsIn(['fee', 'adminFee', 'agasajo'], { each: true })
+    types: ('fee' | 'adminFee' | 'agasajo')[];
+}
+
+export class CreateCycleChargesDto {
+    @IsArray()
+    @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { each: true })
+    feeMonths: string[];
+
+    @IsArray()
+    @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { each: true })
+    adminFeeMonths: string[];
+
+    @IsBoolean()
+    agasajo: boolean;
+
+    @IsArray()
+    @ArrayMinSize(1)
+    @ValidateNested({ each: true })
+    @Type(() => CycleChargeMemberDto)
+    members: CycleChargeMemberDto[];
+}
+
 export class SetGroupWelcomeDto {
     @IsBoolean()
     enabled: boolean;
