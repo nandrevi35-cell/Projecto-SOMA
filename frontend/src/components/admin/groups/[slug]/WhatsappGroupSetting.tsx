@@ -5,17 +5,20 @@ import { Info, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 import { DotTexture, heroClass, panelClass } from '@/components/capital/visuals';
+import GroupCodeChip from '@/components/admin/GroupCodeChip';
 
-interface ChatStatus { linked: boolean; receipts: number; lastReceiptAt: string | null }
+interface ChatStatus { linked: boolean; linkCode: string | null; receipts: number; lastReceiptAt: string | null }
 
 const shortDate = (d: string) => new Date(d).toLocaleDateString('es-EC', { day: 'numeric', month: 'short', timeZone: 'America/Guayaquil' });
 
 /**
  * «Grupo de WhatsApp» en Ajustes del grupo (docs/comprobantes-varios-grupos.md): los
  * comprobantes que llegan por el grupo de WhatsApp vinculado se registran en este grupo de
- * ahorro aunque quien los manda esté en otro también. Se vincula desde el propio WhatsApp.
+ * ahorro aunque quien los manda esté en otro también. Se vincula enviando el código del grupo
+ * dentro del grupo de WhatsApp desde el número de SOMA; mientras no esté vinculado, la tarjeta
+ * vuelve a consultar cada pocos segundos para mostrar el cambio sin recargar.
  */
-export default function WhatsappGroupSetting({ groupId, cycleYear }: { groupId: string; cycleYear: number }) {
+export default function WhatsappGroupSetting({ groupId }: { groupId: string }) {
     const [status, setStatus] = useState<ChatStatus | null>(null);
     const [busy, setBusy] = useState(false);
     const load = useCallback(async () => {
@@ -23,6 +26,11 @@ export default function WhatsappGroupSetting({ groupId, cycleYear }: { groupId: 
         if (res.ok) setStatus(await res.json() as ChatStatus);
     }, [groupId]);
     useEffect(() => { void load(); }, [load]);
+    useEffect(() => {
+        if (!status || status.linked) return;
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 5000);
+        return () => clearInterval(timer);
+    }, [status, load]);
 
     async function unlink() {
         setBusy(true);
@@ -39,21 +47,22 @@ export default function WhatsappGroupSetting({ groupId, cycleYear }: { groupId: 
         }
     }
 
+    const code = status?.linkCode || 'el código';
     const steps = [
-        { glyph: '1', title: 'Abre el grupo de WhatsApp', text: 'El grupo donde los socios de este ciclo mandan sus comprobantes, con el número de SOMA dentro.' },
-        { glyph: '2', title: `Escribe «vincular ${cycleYear}»`, text: 'Desde tu número de administrador. SOMA te confirma por privado.' },
-        { glyph: '3', title: 'Listo', text: 'Lo que llegue por ese chat se registra en este grupo, aunque quien lo mande esté también en otro.' },
+        { glyph: '1', title: 'Copia el código de este grupo', text: 'Es único: ningún otro grupo tiene el mismo. También está en la tarjeta del grupo, en Grupos.' },
+        { glyph: '2', title: 'Envíalo en el grupo de WhatsApp', text: `Desde el WhatsApp de SOMA, dentro del grupo de WhatsApp de este ciclo, envía solo ${code} (sin más texto).` },
+        { glyph: '3', title: 'Listo', text: 'Esta tarjeta cambia sola a «Vinculado» y te llega la confirmación por privado. Puedes borrar el mensaje del grupo después.' },
     ];
 
     return (
         <section aria-labelledby="whatsapp-group-title" className="mx-auto flex w-full max-w-xl flex-col gap-3 text-[#13251A]">
             <div className={`${heroClass} bg-[#1E4D2B] p-5`}>
                 <DotTexture opacity={0.16} />
-                <div className="relative flex items-center gap-4">
+                <div className="relative flex flex-wrap items-center gap-4">
                     <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${status?.linked ? 'bg-[#C9A24A] text-[#1E2A12]' : 'bg-white/15 text-[#F6F5F0]'}`} aria-hidden="true">
                         <MessageCircle size={24} />
                     </span>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-[13rem] flex-1">
                         <h2 id="whatsapp-group-title" className="font-display text-xl font-extrabold text-[#F6F5F0]">Grupo de WhatsApp</h2>
                         <p className="text-sm text-[#D9E5DC]">
                             {status === null ? 'Consultando…'
@@ -62,11 +71,14 @@ export default function WhatsappGroupSetting({ groupId, cycleYear }: { groupId: 
                                 : 'Vinculado · todavía no llega ningún comprobante por ahí'}
                         </p>
                     </div>
-                    {status?.linked && (
-                        <button type="button" onClick={unlink} disabled={busy} className="min-h-11 shrink-0 rounded-xl bg-white/10 px-4 text-sm font-bold text-[#F6F5F0] hover:bg-white/15 disabled:opacity-60">
-                            {busy ? 'Quitando…' : 'Desvincular'}
-                        </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                        {status?.linkCode && <GroupCodeChip code={status.linkCode} tone="dark" />}
+                        {status?.linked && (
+                            <button type="button" onClick={unlink} disabled={busy} className="min-h-11 shrink-0 rounded-xl bg-white/10 px-4 text-sm font-bold text-[#F6F5F0] hover:bg-white/15 disabled:opacity-60">
+                                {busy ? 'Quitando…' : 'Desvincular'}
+                            </button>
+                        )}
+                    </div>
                 </div>
             </div>
 
