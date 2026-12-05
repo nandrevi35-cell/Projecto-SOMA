@@ -1,4 +1,5 @@
 import { normalize } from './dependent-mention';
+import { detectExtraSavingsIntent } from './extra-savings-intent';
 
 /** Un grupo posible para un comprobante cuyo teléfono está en más de un grupo. */
 export interface GroupOption {
@@ -10,7 +11,7 @@ export interface GroupOption {
     asSoma: boolean;
 }
 
-export type GroupChoiceSource = 'answer' | 'whatsapp_group' | 'text';
+export type GroupChoiceSource = 'answer' | 'whatsapp_group' | 'text' | 'pending';
 
 const words = (value: string) => normalize(value).replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -58,21 +59,38 @@ export function groupOptionLabel(option: GroupOption): string {
 }
 
 /**
- * Elige el grupo de un comprobante entre los del remitente, en este orden: lo que contestó
- * a la pregunta de SOMA, el grupo de WhatsApp de donde llegó (si está vinculado a uno de
- * sus grupos) y lo que escribió junto al comprobante. Null = sigue sin saberse.
+ * Elige el grupo de un comprobante entre los del remitente, en este orden:
+ *
+ * 1. Lo que contestó a la pregunta de SOMA.
+ * 2. El grupo de WhatsApp de donde llegó, si está vinculado a uno de sus grupos y ese grupo
+ *    tiene algo por cobrarle (o ninguno lo tiene).
+ * 3. Lo que escribió junto al comprobante.
+ * 4. El único grupo donde tiene algo por pagar: un pago de cuotas no puede ir a un grupo
+ *    donde no debe nada (en diciembre el grupo nuevo aún no tiene cargos).
+ *
+ * `pendingGroupIds` son los grupos donde el remitente o sus dependientes tienen cargos
+ * pendientes o parciales. Un depósito de ahorro extra no paga cargos, así que para él no
+ * cuenta. Null = sigue sin saberse.
  */
 export function chooseGroup(input: {
     options: GroupOption[];
     answeredGroupId?: string | null;
     chatGroupId?: string | null;
     text?: string | null;
+    pendingGroupIds?: string[] | null;
 }): { groupId: string; source: GroupChoiceSource } | null {
     const has = (id?: string | null) => !!id && input.options.some((o) => o.groupId === id);
     if (has(input.answeredGroupId)) return { groupId: input.answeredGroupId!, source: 'answer' };
-    if (has(input.chatGroupId)) return { groupId: input.chatGroupId!, source: 'whatsapp_group' };
+
+    const deposit = detectExtraSavingsIntent(input.text) !== 'none';
+    const pending = deposit ? [] : input.options.filter((o) => (input.pendingGroupIds ?? []).includes(o.groupId));
+    const owesThere = (id: string) => pending.length === 0 || pending.some((o) => o.groupId === id);
+
+    if (has(input.chatGroupId) && owesThere(input.chatGroupId!)) return { groupId: input.chatGroupId!, source: 'whatsapp_group' };
     const fromText = input.text ? groupFromText(input.text, input.options) : null;
-    return fromText ? { groupId: fromText, source: 'text' } : null;
+    if (fromText) return { groupId: fromText, source: 'text' };
+    if (pending.length === 1) return { groupId: pending[0].groupId, source: 'pending' };
+    return null;
 }
 
 /**
