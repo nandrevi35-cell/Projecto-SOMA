@@ -18,6 +18,9 @@ export interface Member {
     is_admin?: boolean;
     family_head_id?: string;
     family_head_name?: string;
+    // SOMA como socio ahorrador: su family_head_* es su responsable (puede no ser socio).
+    is_soma?: boolean;
+    family_head_phone?: string | null;
     notification_mode?: 'own' | 'head_only' | 'both';
     // Recibe por WhatsApp las alertas de casos dudosos que el sistema automático de
     // pagos no puede resolver solo (Fase 8C) -- distinto del admin global de la app.

@@ -457,7 +457,7 @@ export class ChargesService implements OnApplicationBootstrap {
 
     private async notifyVoucherDeleted(userId: string, groupId: string | null, amount: number, reason?: string): Promise<void> {
         try {
-            const userRes = await this.db.query('SELECT first_name, telefono FROM users WHERE id = $1', [userId]);
+            const userRes = await this.db.query('SELECT first_name, soma_contact_phone($2::uuid, id) AS telefono FROM users WHERE id = $1', [userId, groupId]);
             if (userRes.rows.length === 0) return;
             const { first_name: firstName, telefono: phone } = userRes.rows[0];
             if (!phone) return;
@@ -508,7 +508,7 @@ export class ChargesService implements OnApplicationBootstrap {
     // buildClosureReportMessage (puro, ver closure-report.ts).
     private async buildClosureReportText(groupId: string, userId: string): Promise<{ text: string; phone: string; firstName: string } | null> {
         const userRes = await this.db.query(
-            `SELECT u.first_name AS "firstName", u.telefono AS phone, g.name AS "groupName"
+            `SELECT u.first_name AS "firstName", soma_contact_phone(g.id, u.id) AS phone, g.name AS "groupName"
              FROM users u, savings_groups g
              WHERE u.id = $1 AND g.id = $2`,
             [userId, groupId]
@@ -1028,11 +1028,16 @@ export class ChargesService implements OnApplicationBootstrap {
             let groupName = '';
             if (intakeId) {
                 const identityRes = await this.db.query(
-                    `SELECT d.matched_user_id AS user_id, i.phone, u.first_name, g.name AS group_name
+                    `SELECT d.matched_user_id AS user_id, i.phone,
+                            -- Si el comprobante lo mandó el responsable de SOMA, se le saluda a él.
+                            CASE WHEN u.is_soma THEN COALESCE(head.first_name, u.first_name) ELSE u.first_name END AS first_name,
+                            g.name AS group_name
                      FROM whatsapp_receipt_intakes i
                      LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
                      LEFT JOIN users u ON u.id = d.matched_user_id
                      JOIN savings_groups g ON g.id = $2
+                     LEFT JOIN group_members sgm ON sgm.group_id = g.id AND sgm.user_id = u.id
+                     LEFT JOIN users head ON head.id = sgm.family_head_id
                      WHERE i.id = $1`,
                     [intakeId, groupId],
                 );
@@ -1062,6 +1067,13 @@ export class ChargesService implements OnApplicationBootstrap {
             const members = await this.db.query(`SELECT gm.user_id,gm.family_head_id,gm.notification_mode,gm.status,u.first_name,u.second_name,u.telefono
                 FROM group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.group_id=$1`, [groupId]);
             const memberById = new Map(members.rows.map(row => [row.user_id,row]));
+            // El responsable de SOMA puede no ser socio del grupo: se carga aparte para avisarle.
+            const outsideHeads=[...new Set((members.rows as Array<{ family_head_id: string | null }>).map(row=>row.family_head_id).filter((id): id is string=>!!id&&!memberById.has(id)))];
+            const outsideHeadById=new Map<string,{ user_id:string; first_name:string; telefono:string|null }>();
+            if (outsideHeads.length>0) {
+                const heads=await this.db.query('SELECT id AS user_id, first_name, telefono FROM users WHERE id = ANY($1::uuid[])',[outsideHeads]);
+                for (const head of heads.rows as Array<{ user_id:string; first_name:string; telefono:string|null }>) outsideHeadById.set(head.user_id,head);
+            }
             const recipients = new Map<string,{ userId:string; firstName:string; phone:string; contributions:Map<string,any> }>();
             const add = (userId:string,phone:string|undefined,firstName:string,contribution:any) => {
                 if (!phone) return;
@@ -1077,7 +1089,8 @@ export class ChargesService implements OnApplicationBootstrap {
                 if (senderId && row.user_id===senderId) add(senderId,senderPhone!,senderFirstName,row);
                 else {
                     if (mode==='own'||mode==='both') add(row.user_id,member?.telefono,member?.first_name||'Socio',row);
-                    const head=memberById.get(member?.family_head_id);
+                    const headId=(member as { family_head_id?: string | null } | undefined)?.family_head_id;
+                    const head=headId ? (memberById.get(headId) ?? outsideHeadById.get(headId)) : undefined;
                     if ((mode==='head_only'||mode==='both') && head) add(head.user_id,head.telefono,head.first_name,row);
                 }
                 // The person who supplied the receipt always gets one complete acknowledgment.

@@ -4,7 +4,7 @@ import { Injectable, BadRequestException, ConflictException, Logger, NotFoundExc
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { ChargesService } from '../charges/charges.service';
-import { configuredGroupCharges, validateGroupConfig } from './group-config';
+import { configuredGroupCharges, validateGroupConfig, type GroupConfig } from './group-config';
 import { auditActorId } from '../common/audit-actor';
 import { roundMoney } from '../common/money';
 import { distributeLiquidityPayment, type PendingMovement } from './liquidity-payment';
@@ -170,6 +170,8 @@ export class GroupsService {
                             'telefono', u.telefono,
                             'whatsapp_verified', u.whatsapp_verified,
                             'is_active', u.is_active,
+                            'is_soma', u.is_soma,
+                            'family_head_phone', u_head.telefono,
                             'fecha_nacimiento', u.fecha_nacimiento,
                             'created_at', u.created_at,
                             'joined_at', gm.joined_at,
@@ -498,6 +500,12 @@ export class GroupsService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
+            const somaRes = await client.query('SELECT id, is_soma FROM users WHERE id = ANY($1::uuid[])', [[userId, headId].filter(Boolean)]);
+            const soma = ((somaRes?.rows ?? []) as Array<{ id: string; is_soma?: boolean }>).filter((row) => row.is_soma === true);
+            if (soma.some((row) => row.id === userId)) {
+                throw new BadRequestException('El responsable de SOMA se cambia desde «SOMA como socio».');
+            }
+            if (soma.length > 0) throw new BadRequestException('SOMA no puede ser responsable de otro socio.');
             const result = await client.query('SELECT user_id, family_head_id FROM group_members WHERE group_id = $1 FOR UPDATE', [groupId]);
             const members = new Map<string, string | null>(result.rows.map(row => [row.user_id, row.family_head_id]));
             if (!members.has(userId) || (headId && !members.has(headId))) {
@@ -521,6 +529,55 @@ export class GroupsService {
         }
     }
 
+    /**
+     * SOMA como socio ahorrador (docs/soma-socio.md): lo agrega al grupo con su responsable, o
+     * cambia de responsable si ya es socio. El responsable puede ser cualquier persona
+     * registrada (socia o no de este grupo) con WhatsApp: recibe los avisos de SOMA y sus
+     * comprobantes se reconocen como pagos de SOMA. Los avisos de SOMA van solo a él.
+     */
+    async setSomaMember(slugOrId: string, responsibleId: string) {
+        const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
+        const group = groupRes.rows[0] as { id: string } | undefined;
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        const somaRes = await this.db.query('SELECT id FROM users WHERE is_soma');
+        const soma = somaRes.rows[0] as { id: string } | undefined;
+        if (!soma) throw new BadRequestException('La cuenta de SOMA todavía no existe');
+        const personRes = await this.db.query('SELECT id, is_soma, is_active, telefono FROM users WHERE id = $1', [responsibleId]);
+        const person = personRes.rows[0] as { id: string; is_soma: boolean; is_active: boolean; telefono: string | null } | undefined;
+        if (!person) throw new BadRequestException('Esa persona no está registrada');
+        if (person.is_soma) throw new BadRequestException('SOMA no puede ser su propio responsable');
+        if (!person.is_active) throw new BadRequestException('Esa persona todavía no está aprobada');
+        if (!(person.telefono || '').trim()) throw new BadRequestException('El responsable necesita un WhatsApp registrado para recibir los avisos');
+        await this.db.query(
+            `INSERT INTO group_members (group_id, user_id, family_head_id, notification_mode)
+             VALUES ($1, $2, $3, 'head_only')
+             ON CONFLICT (group_id, user_id) DO UPDATE SET family_head_id = EXCLUDED.family_head_id, notification_mode = 'head_only'`,
+            [group.id, soma.id, person.id],
+        );
+        return { success: true, somaId: soma.id };
+    }
+
+    /**
+     * Grupo de WhatsApp vinculado (docs/comprobantes-varios-grupos.md): se vincula escribiendo
+     * «vincular <grupo>» en el grupo de WhatsApp desde el número del administrador; aquí solo
+     * se consulta y se quita.
+     */
+    async getWhatsappChat(slugOrId: string) {
+        const res = await this.db.query(
+            `SELECT g.whatsapp_chat_jid,
+                    (SELECT count(*)::int FROM whatsapp_receipt_intakes i WHERE g.whatsapp_chat_jid IS NOT NULL AND i.chat_jid = g.whatsapp_chat_jid) AS receipts,
+                    (SELECT max(i.received_at) FROM whatsapp_receipt_intakes i WHERE g.whatsapp_chat_jid IS NOT NULL AND i.chat_jid = g.whatsapp_chat_jid) AS last_receipt_at
+             FROM savings_groups g WHERE g.id::text = $1 OR g.slug = $1`, [slugOrId]);
+        const row = res.rows[0] as { whatsapp_chat_jid: string | null; receipts: number; last_receipt_at: Date | null } | undefined;
+        if (!row) throw new BadRequestException('Grupo no encontrado');
+        return { linked: !!row.whatsapp_chat_jid, receipts: row.receipts, lastReceiptAt: row.last_receipt_at };
+    }
+
+    async unlinkWhatsappChat(slugOrId: string) {
+        await this.db.query('UPDATE savings_groups SET whatsapp_chat_jid = NULL WHERE id::text = $1 OR slug = $1', [slugOrId]);
+        return { success: true };
+    }
+
     // 'head_only'/'both' solo tienen sentido si ya hay un jefe de familia asignado -- si no,
     // no hay a dónde enrutar y se trataría igual que 'own'.
     async setNotificationMode(slugOrId: string, userId: string, mode: 'own' | 'head_only' | 'both') {
@@ -533,6 +590,9 @@ export class GroupsService {
             if (groupRes.rows.length === 0) throw new BadRequestException('Grupo no encontrado');
             groupId = groupRes.rows[0].id;
         }
+
+        const somaRes = await this.db.query('SELECT 1 FROM users WHERE id = $1 AND is_soma', [userId]);
+        if (somaRes.rows.length > 0) throw new BadRequestException('Los avisos de SOMA siempre van a su responsable.');
 
         if (mode !== 'own') {
             const memberRes = await this.db.query(
@@ -649,14 +709,19 @@ export class GroupsService {
         try {
             await client.query('BEGIN');
             const result = await client.query('SELECT id, cycle_year, modules_config FROM savings_groups WHERE id::text = $1 OR slug = $1 FOR UPDATE', [slugOrId]);
-            const group = result.rows[0];
+            const group = result.rows[0] as { id: string; cycle_year: number; modules_config: GroupConfig | null } | undefined;
             if (!group) throw new BadRequestException('Grupo no encontrado');
-            const members = await client.query('SELECT user_id, status FROM group_members WHERE group_id = $1 AND user_id = ANY($2::uuid[]) FOR UPDATE', [group.id, data.memberIds]);
+            const members = await client.query<{ user_id: string; status: string; is_soma: boolean }>(
+                `SELECT gm.user_id, gm.status, u.is_soma FROM group_members gm JOIN users u ON u.id = gm.user_id
+                 WHERE gm.group_id = $1 AND gm.user_id = ANY($2::uuid[]) FOR UPDATE OF gm`, [group.id, data.memberIds]);
             const requestedIds = new Set(data.memberIds);
             if (members.rows.length !== requestedIds.size) throw new BadRequestException('Todos los socios deben pertenecer al grupo');
             const activeIds = members.rows.filter(member => !['suspended', 'settled'].includes(member.status)).map(member => member.user_id);
             if (!activeIds.length) throw new BadRequestException('Selecciona socios activos');
-            const charges = configuredGroupCharges(group.modules_config || {}, group.cycle_year, activeIds, data.months);
+            // SOMA paga cuota y agasajo, pero no gestión: sería pagarse a sí mismo.
+            const somaIds = new Set(members.rows.filter(member => member.is_soma).map(member => member.user_id));
+            const charges = configuredGroupCharges(group.modules_config || {}, group.cycle_year, activeIds, data.months)
+                .filter(charge => !(charge.type === 'adminFee' && somaIds.has(charge.userId)));
             let created = 0;
             for (const charge of charges) {
                 const inserted = await client.query(

@@ -5,7 +5,7 @@ import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, SetSomaMemberDto } from './dto/groups.dto';
 
 @Controller('groups')
 export class GroupsController {
@@ -122,6 +122,26 @@ export class GroupsController {
         @Body() body: AssignFamilyHeadDto
     ) {
         return this.groupsService.assignFamilyHead(groupId, userId, body.headId);
+    }
+
+    // SOMA como socio ahorrador: lo agrega al grupo con su responsable, o cambia de
+    // responsable si ya está (docs/soma-socio.md).
+    @Roles('admin')
+    @Post(':id/soma-member')
+    setSomaMember(@Param('id') groupId: string, @Body() body: SetSomaMemberDto) {
+        return this.groupsService.setSomaMember(groupId, body.responsibleId);
+    }
+
+    @Roles('admin')
+    @Get(':id/whatsapp-chat')
+    getWhatsappChat(@Param('id') groupId: string) {
+        return this.groupsService.getWhatsappChat(groupId);
+    }
+
+    @Roles('admin')
+    @Delete(':id/whatsapp-chat')
+    unlinkWhatsappChat(@Param('id') groupId: string) {
+        return this.groupsService.unlinkWhatsappChat(groupId);
     }
 
     @Roles('admin')

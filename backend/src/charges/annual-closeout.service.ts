@@ -654,8 +654,8 @@ export class AnnualCloseoutService {
       this.cashState(groupId),
       this.outstandingDebts(groupId, year),
       this.db.query(
-        'SELECT id, telefono FROM users WHERE id = ANY($1::uuid[])',
-        [members.map((member) => member.userId)],
+        'SELECT id, soma_contact_phone($2, id) AS telefono FROM users WHERE id = ANY($1::uuid[])',
+        [members.map((member) => member.userId), groupId],
       ),
     ]);
     const phones = new Map<string, string>(
@@ -1210,7 +1210,7 @@ export class AnnualCloseoutService {
           phone: string | null;
           group_name: string;
         }>(
-          `SELECT u.telefono AS phone, g.name AS group_name FROM users u
+          `SELECT soma_contact_phone(g.id, u.id) AS phone, g.name AS group_name FROM users u
            JOIN savings_groups g ON g.id = $2 WHERE u.id = $1`,
           [body.userId, groupId],
         );
@@ -1596,7 +1596,7 @@ export class AnnualCloseoutService {
         mime_type: 'image/jpeg' | 'image/png' | 'application/pdf';
         file_name: string;
       }>(
-        `SELECT notice.id, notice.phone, users.telefono AS current_phone, notice.message, proof.content, proof.mime_type, proof.file_name
+        `SELECT notice.id, notice.phone, soma_contact_phone(payout.group_id, users.id) AS current_phone, notice.message, proof.content, proof.mime_type, proof.file_name
          FROM notification_logs notice
          JOIN annual_closeout_payouts payout ON payout.id = notice.closeout_payout_id
          JOIN users ON users.id = payout.user_id

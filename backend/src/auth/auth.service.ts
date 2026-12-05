@@ -205,6 +205,8 @@ export class AuthService {
         if (!user) {
             throw new BadRequestException('Usuario no encontrado');
         }
+        // SOMA como socio no tiene sesión: lo maneja su responsable.
+        if ((user as { is_soma?: boolean }).is_soma) throw new BadRequestException('Usuario no encontrado');
 
         // Cuenta pendiente de activar (password_set_at NULL): ninguna contraseña sirve; el
         // frontend usa `code` para llevar al socio a "Activar mi cuenta" (código por WhatsApp).
@@ -242,7 +244,7 @@ export class AuthService {
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
             LEFT JOIN savings_groups sg ON gm.group_id = sg.id
-            WHERE u.is_active = false
+            WHERE u.is_active = false AND NOT u.is_soma
             GROUP BY u.id
             ORDER BY u.created_at DESC
         `);
@@ -256,6 +258,7 @@ export class AuthService {
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
             LEFT JOIN savings_groups sg ON gm.group_id = sg.id
+            WHERE NOT u.is_soma
             GROUP BY u.id
             ORDER BY u.second_name ASC, u.second_last_name ASC, u.first_name ASC
         `);
@@ -342,7 +345,7 @@ export class AuthService {
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
         const user = result.rows[0] as RecoveryUser | undefined;
 
-        if (!user) {
+        if (!user || (user as { is_soma?: boolean }).is_soma) {
             // Security: Don't reveal if user exists or not, but for UX we might want to say "Check your info"
             throw new BadRequestException('No encontramos un usuario con esa cédula.');
         }
@@ -397,7 +400,7 @@ export class AuthService {
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
         const user = result.rows[0] as RecoveryUser | undefined;
 
-        if (!user) {
+        if (!user || (user as { is_soma?: boolean }).is_soma) {
             throw new BadRequestException('Usuario no encontrado.');
         }
 
@@ -445,6 +448,15 @@ export class AuthService {
     // comprobante quedaba huérfano. Para dar de baja a alguien así está el panel de
     // Suspensión, que conserva el historial.
     private async assertNoFinancialHistory(client: PoolClient, ids: string[]) {
+        // La cuenta de SOMA (socio ahorrador) y quien es su responsable en algún grupo no se
+        // borran: el responsable se cambia antes en «SOMA como socio».
+        const soma = await client.query(
+            `SELECT u.is_soma FROM users u WHERE u.id = ANY($1::uuid[]) AND (u.is_soma OR EXISTS (
+                SELECT 1 FROM group_members gm JOIN users s ON s.id = gm.user_id AND s.is_soma WHERE gm.family_head_id = u.id))`,
+            [ids],
+        );
+        if ((soma.rows as Array<{ is_soma: boolean }>).some((row) => row.is_soma)) throw new ConflictException('La cuenta de SOMA no se puede eliminar.');
+        if (soma.rows.length > 0) throw new ConflictException('Esa persona es responsable de SOMA en un grupo: cambia primero el responsable.');
         const res = await client.query(
             `SELECT u.id, trim(concat_ws(' ', u.first_name, u.second_name)) AS name
              FROM users u
