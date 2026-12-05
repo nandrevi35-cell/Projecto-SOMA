@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { Info, Lock } from 'lucide-react';
+import { Info, Lock, PieChart } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 import { BUCKET_STYLE } from '@/lib/capitalBooks';
 import { DotTexture, heroClass, panelClass } from '@/components/capital/visuals';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { SettingDialog } from './config/brand';
 
 const ON_EFFECTS = [
     { glyph: '3', title: 'Tres bolsas por socio', text: 'Cuota, agasajo y ahorro extra, cada una con lo que está en caja, lo prestado y lo ganado.', bg: '#D3E8DA', fg: '#174A2D' },
@@ -30,6 +32,7 @@ export default function CapitalBooksSetting({ groupSlug, enabled, lockedSince, o
     onChanged: () => void;
 }) {
     const [busy, setBusy] = useState(false);
+    const [open, setOpen] = useState(false);
     const locked = Boolean(lockedSince);
     const effects = enabled ? ON_EFFECTS : OFF_EFFECTS;
 
@@ -53,7 +56,7 @@ export default function CapitalBooksSetting({ groupSlug, enabled, lockedSince, o
         }
     }
 
-    return (
+    const content = (
         <section aria-labelledby="capital-books-title" className="flex w-full flex-col gap-3 text-[#13251A]">
             <div className={`${heroClass} bg-[#1E4D2B] p-5`}>
                 <DotTexture opacity={0.16} />
@@ -100,5 +103,14 @@ export default function CapitalBooksSetting({ groupSlug, enabled, lockedSince, o
                 </p>
             )}
         </section>
+    );
+    return (
+        <>
+            <ModuleCard title="Bolsas de capital" icon={PieChart} enabled={enabled}
+                description="Cuota, agasajo y ahorro extra financian los préstamos; el interés vuelve a quien lo puso."
+                statusLabel={`${enabled ? 'Activadas' : 'Desactivadas'}${locked ? ' · fijas' : ''}`}
+                actionLabel={locked ? 'Ver detalle' : 'Configurar'} onClick={() => setOpen(true)} />
+            {open && <SettingDialog label="Capital del año" onClose={() => setOpen(false)}>{content}</SettingDialog>}
+        </>
     );
 }

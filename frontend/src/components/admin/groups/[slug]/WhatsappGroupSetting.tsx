@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 import { DotTexture, heroClass, panelClass } from '@/components/capital/visuals';
 import GroupCodeChip from '@/components/admin/GroupCodeChip';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { SettingDialog } from './config/brand';
 
 interface ChatStatus { linked: boolean; linkCode: string | null; receipts: number; lastReceiptAt: string | null }
 
@@ -21,16 +23,17 @@ const shortDate = (d: string) => new Date(d).toLocaleDateString('es-EC', { day: 
 export default function WhatsappGroupSetting({ groupId }: { groupId: string }) {
     const [status, setStatus] = useState<ChatStatus | null>(null);
     const [busy, setBusy] = useState(false);
+    const [open, setOpen] = useState(false);
     const load = useCallback(async () => {
         const res = await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}/whatsapp-chat`, { cache: 'no-store' });
         if (res.ok) setStatus(await res.json() as ChatStatus);
     }, [groupId]);
     useEffect(() => { void load(); }, [load]);
     useEffect(() => {
-        if (!status || status.linked) return;
+        if (!open || !status || status.linked) return;
         const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 5000);
         return () => clearInterval(timer);
-    }, [status, load]);
+    }, [open, status, load]);
 
     async function unlink() {
         setBusy(true);
@@ -54,7 +57,7 @@ export default function WhatsappGroupSetting({ groupId }: { groupId: string }) {
         { glyph: '3', title: 'Listo', text: 'Esta tarjeta cambia sola a «Vinculado» y te llega la confirmación por privado. Puedes borrar el mensaje del grupo después.' },
     ];
 
-    return (
+    const content = (
         <section aria-labelledby="whatsapp-group-title" className="flex w-full flex-col gap-3 text-[#13251A]">
             <div className={`${heroClass} bg-[#1E4D2B] p-5`}>
                 <DotTexture opacity={0.16} />
@@ -102,5 +105,14 @@ export default function WhatsappGroupSetting({ groupId }: { groupId: string }) {
                 <span>Si alguien está en dos grupos y su comprobante llega por privado, SOMA busca el año o el nombre del grupo en lo que escribió; si no lo dice, le pregunta a qué grupo va y registra el pago con su respuesta.</span>
             </p>
         </section>
+    );
+    return (
+        <>
+            <ModuleCard title="Grupo de WhatsApp" icon={MessageCircle} enabled={!!status?.linked}
+                description="Lo que llega por el grupo de WhatsApp vinculado se registra en este grupo."
+                statusLabel={!status ? 'Consultando…' : `${status.linked ? 'Vinculado' : 'Sin vincular'}${status.linkCode ? ` · ${status.linkCode}` : ''}`}
+                actionLabel={status?.linked ? 'Ver detalle' : 'Vincular'} onClick={() => setOpen(true)} />
+            {open && <SettingDialog label="Pagos por WhatsApp" onClose={() => setOpen(false)}>{content}</SettingDialog>}
+        </>
     );
 }

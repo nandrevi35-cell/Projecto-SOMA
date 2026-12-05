@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { DisclosurePanel } from './config/brand';
+import { MessagesSquare } from 'lucide-react';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { SettingDialog } from './config/brand';
 
 type Notice = { id:string; member_name?:string; message:string; status:string; delivery_id?:string; delivery_state?:string; delivered_at?:string; read_at?:string; created_at:string; error?:string; };
 const labels:Record<string,string>={ queued:'En cola',processing:'En proceso',retry:'Reintentando',accepted:'Aceptado por WhatsApp',delivered:'Entregado',read:'Leído',review:'Requiere revisión',cancelled:'Cancelado' };
@@ -18,7 +20,11 @@ export default function NotificationDeliveryHistory({groupId}:{groupId?:string})
     return()=>{active=false;clearInterval(timer);};
   },[groupId,open]);
   const physical=rows.filter((row,index)=>!row.delivery_id||rows.findIndex(other=>other.delivery_id===row.delivery_id)===index);
-  return <DisclosurePanel title="Historial de mensajes y entrega" subtitle="Lo que se envió por WhatsApp y si llegó" open={open} onToggle={()=>setOpen(!open)}>
+  return <>
+    <ModuleCard title="Historial de mensajes" icon={MessagesSquare} enabled
+      description="Lo que se envió por WhatsApp y si llegó, leyó o falló."
+      statusLabel="Últimos 40" actionLabel="Ver mensajes" onClick={()=>setOpen(true)} />
+    {open&&<SettingDialog label="Historial de mensajes y entrega" onClose={()=>setOpen(false)}>
     <div className="space-y-3">
       <p className="text-[13px] leading-snug text-[#4B5A50]">«Aceptado» indica que WhatsApp recibió el envío. «Entregado» y «Leído» requieren confirmación del proveedor. Los registros anteriores pueden no tener acuses.</p>
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
@@ -33,5 +39,6 @@ export default function NotificationDeliveryHistory({groupId}:{groupId?:string})
         </article>;
       })}
     </div>
-  </DisclosurePanel>;
+    </SettingDialog>}
+  </>;
 }

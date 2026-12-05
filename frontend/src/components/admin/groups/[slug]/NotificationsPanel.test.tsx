@@ -27,7 +27,7 @@ describe('group notices', () => {
     render(<NotificationsPanel groupId="group-1" cycleYear={2026} />);
 
     expect(screen.getByText('Avisos automáticos')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Configurar automatización' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Avisos automáticos.*Configurar automatización/ })).toBeInTheDocument();
     expect(screen.queryByText('Avisos de pago')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /enviar \(/i })).not.toBeInTheDocument();
   });

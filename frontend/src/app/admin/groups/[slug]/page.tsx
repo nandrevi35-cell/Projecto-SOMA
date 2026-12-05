@@ -10,7 +10,7 @@ import { useState } from 'react';
 import UnifiedConfigModal from '@/components/admin/UnifiedConfigModal'; // New Import
 import OverviewTab from '@/components/admin/groups/[slug]/OverviewTab';
 import MemberReportPanel from '@/components/admin/groups/[slug]/MemberReportPanel';
-import ConfigTab from '@/components/admin/groups/[slug]/ConfigTab';
+import ConfigTab, { cardGridClass } from '@/components/admin/groups/[slug]/ConfigTab';
 import GeneralSummaryTab from '@/components/admin/groups/[slug]/GeneralSummaryTab';
 import InterestDistributionTab from '@/components/admin/groups/[slug]/InterestDistributionTab';
 import ReportsTab from '@/components/admin/groups/[slug]/ReportsTab';
@@ -188,26 +188,21 @@ export default function GroupDetailPage() {
                             groupConfig={groupConfig}
                             setSelectedModuleKey={setInitialConfigModule}
                             setShowUnifiedConfig={setShowUnifiedConfig}
+                            capitalCard={<CapitalBooksSetting groupSlug={group.slug} enabled={group.capital_books === true}
+                                lockedSince={group.capital_books_locked_since} onChanged={fetchGroupDetails} />}
                         >
                             <section className="flex flex-col gap-3">
                                 <SectionLabel title="Pagos por WhatsApp" text="Cómo se registran los comprobantes y por qué grupo de WhatsApp llegan." />
-                                <div className="grid items-start gap-6 lg:grid-cols-2">
+                                <div className={cardGridClass}>
                                     <ReceiptAutomationSettings groupId={group.id} groupSlug={group.slug} onSaved={fetchGroupDetails} />
                                     <WhatsappGroupSetting groupId={group.id} />
                                 </div>
                             </section>
                             <section className="flex flex-col gap-3">
                                 <SectionLabel title="Avisos y atrasos" text="Qué le escribe SOMA a cada socio y cuándo queda para suspender." />
-                                <div className="grid items-start gap-6 lg:grid-cols-2">
+                                <div className={cardGridClass}>
                                     {notificationsEnabled && renderNotificationSettings()}
                                     <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
-                                </div>
-                            </section>
-                            <section className="flex flex-col gap-3">
-                                <SectionLabel title="Capital del año" text="Cómo se financian los préstamos y se reparte al cierre." />
-                                <div className="grid items-start gap-6 lg:grid-cols-2">
-                                    <CapitalBooksSetting groupSlug={group.slug} enabled={group.capital_books === true}
-                                        lockedSince={group.capital_books_locked_since} onChanged={fetchGroupDetails} />
                                 </div>
                             </section>
                         </ConfigTab>

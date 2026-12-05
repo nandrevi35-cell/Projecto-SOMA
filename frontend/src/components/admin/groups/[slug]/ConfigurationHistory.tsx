@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { DisclosurePanel } from './config/brand';
+import { History } from 'lucide-react';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { SettingDialog } from './config/brand';
 
 type Entry = { id: string; section: string; actor_name: string | null; changed_at: string; previous_config: Record<string, unknown>; applied_config: Record<string, unknown> };
 const labels: Record<string, string> = {
@@ -41,7 +43,11 @@ export default function ConfigurationHistory({ groupSlug, revision }: { groupSlu
       .catch(error => { if (error.name !== 'AbortError') setError(true); });
     return () => controller.abort();
   }, [groupSlug, revision, open]);
-  return <DisclosurePanel title="Historial de configuración" subtitle="Quién cambió cada regla y cuándo" open={open} onToggle={() => setOpen(!open)}>
+  return <>
+    <ModuleCard title="Historial de configuración" icon={History} enabled
+      description="Quién cambió cada regla del grupo y cuándo, con el antes y el después."
+      statusLabel="Registro" actionLabel="Ver cambios" onClick={() => setOpen(true)} />
+    {open && <SettingDialog label="Historial de configuración" onClose={() => setOpen(false)}>
     <div className="space-y-2">
       {error ? <p role="alert" className="text-sm text-rose-700">No se pudo cargar el historial.</p> : entries.length === 0 ? <p className="text-sm text-[#4B5A50]">Sin cambios registrados.</p> : entries.map(entry => <details key={entry.id} className="group rounded-2xl bg-[#F6F7F4] p-3.5">
         <summary className="cursor-pointer list-none text-sm text-[#13251A]">
@@ -51,5 +57,6 @@ export default function ConfigurationHistory({ groupSlug, revision }: { groupSlu
         <dl className="mt-3 space-y-2 text-sm">{configurationChanges(entry.previous_config, entry.applied_config).map(change => <div key={change.label} className="flex flex-wrap justify-between gap-2 border-t border-[#E7ECE8] pt-2"><dt className="text-[#4B5A50]">{change.label}</dt><dd><span className="text-[#8A8F87] line-through decoration-1">{change.before}</span> → <span className="font-bold text-[#1E4D2B]">{change.after}</span></dd></div>)}</dl>
       </details>)}
     </div>
-  </DisclosurePanel>;
+    </SettingDialog>}
+  </>;
 }
