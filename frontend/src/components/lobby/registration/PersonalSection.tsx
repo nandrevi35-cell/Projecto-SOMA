@@ -7,9 +7,10 @@ interface PersonalSectionProps {
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onBlur: (e: React.FocusEvent<HTMLInputElement>) => void;
     onDateChange: (val: string, part: 'year' | 'month' | 'day') => void;
+    onSexoChange: (value: 'F' | 'M') => void;
 }
 
-export default function PersonalSection({ formData, errors, onChange, onBlur, onDateChange }: PersonalSectionProps) {
+export default function PersonalSection({ formData, errors, onChange, onBlur, onDateChange, onSexoChange }: PersonalSectionProps) {
     return (
         <>
             {/* Nombres y Apellidos */}
@@ -120,6 +121,19 @@ export default function PersonalSection({ formData, errors, onChange, onBlur, on
                 </div>
                 {errors.fechaNacimiento && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.fechaNacimiento}</p>}
             </div>
+
+            <fieldset className="mb-4 space-y-1.5">
+                <legend className="mb-1.5 ml-1 block text-xs font-bold uppercase tracking-wider text-slate-700">Sexo</legend>
+                <div className="grid grid-cols-2 gap-2">
+                    {([['F', 'Mujer'], ['M', 'Hombre']] as const).map(([value, label]) => (
+                        <button key={value} type="button" aria-pressed={formData.sexo === value} onClick={() => onSexoChange(value)}
+                            className={`min-h-12 rounded-2xl border text-sm font-bold transition-colors ${formData.sexo === value ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300'}`}>
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                {errors.sexo && <p className="ml-1 text-xs font-bold text-red-500">{errors.sexo}</p>}
+            </fieldset>
         </>
     );
 }

@@ -10,7 +10,7 @@ const validate = (metatype: new () => object, body: object) => pipe.transform(bo
 
 const registration = {
     first_name: 'Ana', middle_name: '', last_name: 'Vera', second_last_name: '', cedula: '0912345678',
-    fechaNacimiento: '1990-01-01', telefono: '0999999999', email: 'ana@example.com', password: 'abcdefgh',
+    fechaNacimiento: '1990-01-01', sexo: 'F', telefono: '0999999999', email: 'ana@example.com', password: 'abcdefgh',
 };
 
 describe('DTOs de usuario frente a los formularios', () => {
@@ -25,7 +25,7 @@ describe('DTOs de usuario frente a los formularios', () => {
     it('acepta el cuerpo de edición de usuario del panel', async () => {
         await expect(validate(UpdateUserDto, {
             first_name: 'Ana', middle_name: '', last_name: 'Vera', second_last_name: '', cedula: '0912345678',
-            email: 'ana@example.com', telefono: '0999999999', fecha_nacimiento: '1990-01-01',
+            email: 'ana@example.com', telefono: '0999999999', fecha_nacimiento: '1990-01-01', sexo: 'M',
         })).resolves.toBeDefined();
     });
 });

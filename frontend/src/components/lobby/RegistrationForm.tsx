@@ -18,6 +18,7 @@ export const RegistrationForm = () => {
         handleChange,
         handleBlur,
         handleDateChange,
+        handleSexoChange,
         handleSubmit
     } = useRegistrationLogic();
 
@@ -33,6 +34,7 @@ export const RegistrationForm = () => {
                     onChange={handleChange}
                     onBlur={handleBlur}
                     onDateChange={handleDateChange}
+                    onSexoChange={handleSexoChange}
                 />
 
                 <AuthSection
