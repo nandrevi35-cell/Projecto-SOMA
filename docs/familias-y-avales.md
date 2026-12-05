@@ -1,6 +1,15 @@
 # Familias, avisos y avales (diseño, dic 2026)
 
-Estado: **diseño acordado, implementación por empezar** (rama `claude/familias-y-avales`).
+Estado: **implementado** (dic 2026). Dónde está:
+- Migración `1789160000000_family-and-guarantors`.
+- Backend: `backend/src/families/` (reglas puras en `family-relations.ts`, servicio, rutas y mensajes al aval).
+- Frontend:
+  - `components/admin/families/FamiliesPanel.tsx` (Miembros);
+  - pestaña `responsables` (`components/admin/groups/[slug]/responsibilities/`);
+  - `suspension/GuarantorChargeCard.tsx`;
+  - aval al agregar en `AddMembersModal`;
+  - reglas puras en `lib/families.ts`.
+- Pruebas: `family-relations.spec.ts`, `test/families-db.e2e-spec.ts` y `lib/families.test.ts`.
 
 ## Decisiones del usuario (2026-12-05)
 
@@ -38,7 +47,7 @@ El snapshot lleva `guarantorId`, así que el undo actual (`undoSettleSavings`) s
 - al aval cuando queda asignado;
 - al aval cuando se le descuenta.
 
-Queda pendiente un aviso al aval cuando su avalado falla un mes (`FailedMonthsService`).
+Pendiente (no hecho): avisar al aval cuando su avalado falla un mes (`FailedMonthsService`).
 
 ## Pagos por otros (índice)
 
