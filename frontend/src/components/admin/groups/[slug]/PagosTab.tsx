@@ -13,7 +13,8 @@ import AportesAnnualModal from './AportesAnnualModal';
 import GestionAnnualModal from './GestionAnnualModal';
 import PrestamosAnnualModal from './PrestamosAnnualModal';
 import ActividadAnnualModal from './ActividadAnnualModal';
-import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper, ChevronRight } from 'lucide-react';
+import CycleChargesPanel from './CycleChargesPanel';
+import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, DollarSign, Landmark, Gift, Briefcase, Percent, AlertTriangle, CheckCircle2, MessageCircle, X, Activity, RefreshCw, PartyPopper, ChevronRight, CalendarPlus } from 'lucide-react';
 import { roundMoney } from '@/utils/money';
 import { toast } from 'sonner';
 import type { AdminLoanRequest } from '@/lib/loanRequests';
@@ -45,7 +46,8 @@ interface PagosTabProps {
     // Roster crudo (group.members) para el modal de generar cuotas -- mismo shape que usa AportesTab.
     rosterMembers?: any[];
     onOpenSuspensionDetails?: (memberId: string) => void;
-    handleGenerateFees?: (data: any) => void;
+    // Después de «Crear valores del año»: recarga cargos y socios.
+    onChargesCreated?: () => void;
     // Handlers/estado migrados desde AportesTab/LoansTab para los modales anuales.
     handleDeleteMonthlyCharges?: (months: string[], types: string[]) => Promise<void>;
     setShowUnifiedConfig?: (show: boolean) => void;
@@ -85,7 +87,7 @@ export default function PagosTab({
     setFineExplanation,
     rosterMembers,
     onOpenSuspensionDetails,
-    handleGenerateFees,
+    onChargesCreated,
     handleDeleteMonthlyCharges,
     setShowUnifiedConfig,
     newDueDate,
@@ -111,6 +113,10 @@ export default function PagosTab({
     const [conceptFilter, setConceptFilter] = useState<'all' | 'aportes' | 'prestamos' | 'actividad'>('all');
     // Modales anuales por concepto (reemplazan la navegación a las páginas completas).
     const [showAportesModal, setShowAportesModal] = useState(false);
+    // «Crear valores del año»: cuota, gestión y agasajo en un solo panel.
+    const [showCycleCharges, setShowCycleCharges] = useState(false);
+    const canCreateValues = !!slug && !!cycleYear && !!rosterMembers && !!onChargesCreated
+        && !!(groupConfig?.fees?.enabled || groupConfig?.adminFee?.enabled || groupConfig?.agasajo?.enabled);
     const [showGestionModal, setShowGestionModal] = useState(false);
     const [showPrestamosModal, setShowPrestamosModal] = useState(false);
     const [prestamosView, setPrestamosView] = useState<'summary' | 'requests'>('summary');
@@ -488,6 +494,7 @@ export default function PagosTab({
                         en vez de un desplegable + dos botones grandes encima de la lista. */}
                     <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:hidden" role="toolbar" aria-label="Herramientas de Caja">
                         {([
+                            { on: canCreateValues, label: 'Crear valores', icon: CalendarPlus, onClick: () => setShowCycleCharges(true) },
                             { on: groupConfig?.fees?.enabled, label: 'Aportes', icon: Wallet, onClick: () => setShowAportesModal(true) },
                             { on: groupConfig?.loans?.enabled, label: 'Préstamos', icon: Landmark, badge: pendingLoanRequests, onClick: () => { setPrestamosView(pendingLoanRequests > 0 ? 'requests' : 'summary'); setShowPrestamosModal(true); } },
                             { on: groupConfig?.adminFee?.enabled, label: 'Gestión', icon: Briefcase, onClick: () => setShowGestionModal(true) },
@@ -524,7 +531,15 @@ export default function PagosTab({
                     )}
 
                     <div className="hidden sm:contents"><MobileDisclosure title="Gestión anual"><div className="flex flex-col gap-1.5 w-full">
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Vista anual por concepto</span>
+                        <div className="flex items-center justify-between gap-3">
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Vista anual por concepto</span>
+                            {canCreateValues && (
+                                <button type="button" onClick={() => setShowCycleCharges(true)}
+                                    className="flex items-center gap-2 rounded-xl bg-[#1E4D2B] px-4 py-2 text-sm font-bold text-[#F6F5F0] shadow-sm transition hover:bg-[#173C21] active:scale-95">
+                                    <CalendarPlus className="h-4 w-4 text-[#C9A24A]" aria-hidden="true" /> Crear valores del año
+                                </button>
+                            )}
+                        </div>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 w-full">
                             {([
                                 { on: groupConfig?.fees?.enabled, label: 'Aportes', icon: Wallet, onClick: () => setShowAportesModal(true) },
@@ -958,20 +973,31 @@ export default function PagosTab({
             />
 
             {/* ─── Modales anuales por concepto ─── */}
-            {handleGenerateFees && handleDeleteMonthlyCharges && setShowUnifiedConfig && rosterMembers && (
+            {showCycleCharges && canCreateValues && (
+                <CycleChargesPanel
+                    groupSlug={slug!}
+                    cycleYear={cycleYear!}
+                    groupConfig={groupConfig}
+                    roster={rosterMembers!}
+                    fees={fees}
+                    onClose={() => setShowCycleCharges(false)}
+                    onCreated={() => onChargesCreated?.()}
+                />
+            )}
+
+            {handleDeleteMonthlyCharges && setShowUnifiedConfig && rosterMembers && (
                 <AportesAnnualModal
                     cycleYear={cycleYear}
                     isOpen={showAportesModal}
                     onClose={() => setShowAportesModal(false)}
                     members={members}
-                    rosterMembers={rosterMembers}
                     fees={fees}
                     groupConfig={groupConfig}
                     groupName={groupName || ''}
                     currentTime={currentTime}
                     getAvatarColor={getAvatarColor}
                     onSelectMember={(id) => setSelectedMemberId(id)}
-                    handleGenerateFees={handleGenerateFees}
+                    onCreateValues={canCreateValues ? () => setShowCycleCharges(true) : undefined}
                     handleDeleteMonthlyCharges={handleDeleteMonthlyCharges}
                     setShowUnifiedConfig={setShowUnifiedConfig}
                     newDueDate={newDueDate || ''}
@@ -997,6 +1023,7 @@ export default function PagosTab({
                     getAvatarColor={getAvatarColor}
                     onSelectMember={(id) => setSelectedMemberId(id)}
                     setShowUnifiedConfig={setShowUnifiedConfig}
+                    onCreateValues={canCreateValues ? () => setShowCycleCharges(true) : undefined}
                 />
             )}
 

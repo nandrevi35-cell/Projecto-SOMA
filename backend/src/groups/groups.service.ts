@@ -4,7 +4,7 @@ import { Injectable, BadRequestException, ConflictException, Logger, NotFoundExc
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { ChargesService } from '../charges/charges.service';
-import { configuredGroupCharges, validateGroupConfig, type GroupConfig } from './group-config';
+import { configuredGroupCharges, plannedCycleCharges, validateGroupConfig, type CycleChargePlan, type GroupConfig } from './group-config';
 import { auditActorId } from '../common/audit-actor';
 import { roundMoney } from '../common/money';
 import { distributeLiquidityPayment, type PendingMovement } from './liquidity-payment';
@@ -737,6 +737,50 @@ export class GroupsService {
             }
             await client.query('COMMIT');
             return { success: true, count: created, message: `${created} cargos nuevos generados` };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * «Crear valores del año»: cuota, gestión y agasajo en un solo paso, cada concepto con sus
+     * meses y cada socio con sus conceptos (`plannedCycleCharges`). Lo que ya existe se salta
+     * (mismo `ON CONFLICT` que la generación de siempre) y los socios suspendidos o liquidados
+     * no reciben nada.
+     */
+    async createCycleCharges(slugOrId: string, plan: CycleChargePlan) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const result = await client.query('SELECT id, cycle_year, modules_config FROM savings_groups WHERE id::text = $1 OR slug = $1 FOR UPDATE', [slugOrId]);
+            const group = result.rows[0] as { id: string; cycle_year: number; modules_config: GroupConfig | null } | undefined;
+            if (!group) throw new BadRequestException('Grupo no encontrado');
+            const requestedIds = [...new Set(plan.members.map((member) => member.userId))];
+            const members = await client.query<{ user_id: string; status: string; is_soma: boolean }>(
+                `SELECT gm.user_id, gm.status, u.is_soma FROM group_members gm JOIN users u ON u.id = gm.user_id
+                 WHERE gm.group_id = $1 AND gm.user_id = ANY($2::uuid[]) FOR UPDATE OF gm`, [group.id, requestedIds]);
+            if (members.rows.length !== requestedIds.length) throw new BadRequestException('Todos los socios deben pertenecer al grupo');
+            const inactive = new Set(members.rows.filter((member) => ['suspended', 'settled'].includes(member.status)).map((member) => member.user_id));
+            const somaIds = new Set(members.rows.filter((member) => member.is_soma).map((member) => member.user_id));
+            const activePlan = { ...plan, members: plan.members.filter((member) => !inactive.has(member.userId)) };
+            if (!activePlan.members.length) throw new BadRequestException('Selecciona socios activos');
+            const charges = plannedCycleCharges(group.modules_config || {}, group.cycle_year, activePlan, somaIds);
+            const created: Record<string, number> = { fee: 0, adminFee: 0, agasajo: 0 };
+            for (const charge of charges) {
+                const inserted = await client.query(
+                    `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+                     VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+                     ON CONFLICT (group_id, user_id, period, type) DO NOTHING RETURNING id`,
+                    [group.id, charge.userId, charge.type, charge.amount, charge.dueDate, charge.period],
+                );
+                created[charge.type] += inserted.rows.length;
+            }
+            await client.query('COMMIT');
+            const total = created.fee + created.adminFee + created.agasajo;
+            return { success: true, created: total, byType: created, existing: charges.length - total, inactive: inactive.size };
         } catch (error) {
             await client.query('ROLLBACK');
             throw error;

@@ -9,24 +9,28 @@ vi.mock('./annual/ConceptModalShell', () => ({ default: ({ children, actions }: 
 vi.mock('./annual/AnnualMatrix', () => ({ default: () => null }));
 vi.mock('./EditDueDateModal', () => ({ default: () => null }));
 vi.mock('@/components/admin/DeleteFeesModal', () => ({ default: () => null }));
-vi.mock('@/components/admin/GenerateFeesModal', () => ({ default: ({ onGenerate }: { onGenerate: (members: string[], months: string[]) => void }) => <button onClick={() => onGenerate(['member'], ['2027-02'])}>Generar selección</button> }));
 
-describe('annual contributions generation', () => {
-  it('submits the selected months under the API contract', async () => {
-    const handleGenerateFees = vi.fn();
-    const props: ComponentProps<typeof AportesAnnualModal> = {
-      isOpen: true, onClose: vi.fn(), members: [], rosterMembers: [], fees: [],
-      groupConfig: { fees: { enabled: true } }, groupName: 'Nuevo grupo',
-      currentTime: new Date('2027-01-01'), cycleYear: 2027, getAvatarColor: () => '',
-      onSelectMember: vi.fn(), handleGenerateFees, handleDeleteMonthlyCharges: vi.fn(),
-      setShowUnifiedConfig: vi.fn(), newDueDate: '', setNewDueDate: vi.fn(),
-      selectedDueDateTypes: [], setSelectedDueDateTypes: vi.fn(), updatingDueDate: false,
-      handleUpdateDueDate: vi.fn(), showEditDueDateModal: false, setShowEditDueDateModal: vi.fn(),
-    };
-    const user = userEvent.setup();
-    render(<AportesAnnualModal {...props} />);
-    await user.click(screen.getByRole('button', { name: 'Generar cuotas' }));
-    await user.click(screen.getByRole('button', { name: 'Generar selección' }));
-    expect(handleGenerateFees).toHaveBeenCalledWith({ memberIds: ['member'], months: ['2027-02'] });
+const props = (over: Partial<ComponentProps<typeof AportesAnnualModal>> = {}): ComponentProps<typeof AportesAnnualModal> => ({
+  isOpen: true, onClose: vi.fn(), members: [], fees: [],
+  groupConfig: { fees: { enabled: true } }, groupName: 'Nuevo grupo',
+  currentTime: new Date('2027-01-01'), cycleYear: 2027, getAvatarColor: () => '',
+  onSelectMember: vi.fn(), handleDeleteMonthlyCharges: vi.fn(),
+  setShowUnifiedConfig: vi.fn(), newDueDate: '', setNewDueDate: vi.fn(),
+  selectedDueDateTypes: [], setSelectedDueDateTypes: vi.fn(), updatingDueDate: false,
+  handleUpdateDueDate: vi.fn(), showEditDueDateModal: false, setShowEditDueDateModal: vi.fn(),
+  ...over,
+});
+
+describe('Aportes: crear valores', () => {
+  it('abre «Crear valores del año», el panel único de cuota, gestión y agasajo', async () => {
+    const onCreateValues = vi.fn();
+    render(<AportesAnnualModal {...props({ onCreateValues })} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Crear valores del año' }));
+    expect(onCreateValues).toHaveBeenCalledOnce();
+  });
+
+  it('sin panel disponible no muestra el botón', () => {
+    render(<AportesAnnualModal {...props()} />);
+    expect(screen.queryByRole('button', { name: 'Crear valores del año' })).toBeNull();
   });
 });
