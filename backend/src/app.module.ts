@@ -20,6 +20,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ReceiptsModule } from './receipts/receipts.module';
 import { EventsModule } from './events/events.module';
 import { PersonalManagementModule } from './personal-management/personal-management.module';
+import { FamiliesModule } from './families/families.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { MobileReleaseModule } from './mobile-release/mobile-release.module';
@@ -40,7 +41,7 @@ import { MobileReleaseModule } from './mobile-release/mobile-release.module';
     }),
     DatabaseModule,
     MobileReleaseModule,
-    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, ExtraSavingsModule, NotificationsModule, ReceiptsModule, EventsModule, PersonalManagementModule,
+    TimeModule, AuthModule, GroupsModule, ChargesModule, HumanizationModule, LoansModule, ExtraActivitiesModule, ExtraSavingsModule, NotificationsModule, ReceiptsModule, EventsModule, PersonalManagementModule, FamiliesModule,
   ],
   controllers: [AppController, HealthController],
   providers: [
