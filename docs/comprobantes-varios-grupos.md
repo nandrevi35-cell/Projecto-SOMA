@@ -9,12 +9,19 @@ solo se resolvía a mano en Revisar Pagos. Ahora SOMA elige el grupo así, en es
 1. **`#grupo:<código>` en el texto de la foto**, si está (lo que ya existía).
 2. **La respuesta del socio a la pregunta de SOMA** (ver abajo).
 3. **El grupo de WhatsApp por donde llegó**, si está vinculado a uno de sus grupos (con el
-   código del grupo, ver abajo).
+   código del grupo, ver abajo; salvo lo del punto 5).
 4. **Lo que escribió** junto al comprobante o en un mensaje cercano (±20 min): el año del
    ciclo («cuota de enero 2027»), el código o el nombre completo del grupo, o «a nombre de
    SOMA» / «de parte de SOMA». Solo cuenta si coincide con UN grupo; «el pago de soma» no
    cuenta (SOMA suele ser la caja).
-5. Si nada alcanza: **SOMA le pregunta por WhatsApp**, una sola vez por comprobante,
+5. **El único grupo donde tiene algo por pagar.** Un pago de cuotas no puede ir a un grupo donde no
+   debe nada: en diciembre el grupo nuevo todavía no tiene cargos, así que el comprobante va al grupo
+   que sí los tiene, sin preguntar (`group_choice_source = 'pending'`). Cuentan los cargos pendientes
+   o parciales del remitente y de quienes pagan con su teléfono. Por lo mismo, el chat vinculado no
+   manda un pago a un grupo donde no debe nada si en el otro sí debe. Lo que escribió sigue mandando:
+   «cuota de enero 2027» va al grupo 2027 aunque ahí no deba nada todavía (y queda en revisión). Un
+   depósito de «ahorro extra» no paga cargos, así que para él esta regla no cuenta.
+6. Si nada alcanza: **SOMA le pregunta por WhatsApp**, una sola vez por comprobante,
    «¿Para qué grupo es este pago?» con las opciones numeradas (la de SOMA dice «a nombre de
    SOMA»). Se responde con el número, el año o «SOMA». La respuesta vale 3 días y reprocesa el
    comprobante entero: elige el socio, los cargos e intenta registrarlo solo como cualquier
