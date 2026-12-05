@@ -13,6 +13,17 @@ import { usesCapitalBooks } from '../capital/capital-funding';
 // se queda en ChargesService porque lo llama GroupsService al suspender.
 const roundCents = roundMoney;
 
+export interface SettleOptions {
+    /** Solo estas personas pueden recibir el ahorro (sus deudas son el destino). */
+    targetUserIds?: string[];
+    /** Orden en que se usa el ahorro de cada persona; las no listadas, al final. */
+    sourceUserOrder?: string[];
+    /** Calcula todo dentro de la transacción y la deshace: no mueve dinero. */
+    dryRun?: boolean;
+    /** Datos extra para el registro de la acción (p. ej. guarantorId). */
+    snapshotExtra?: Record<string, unknown>;
+}
+
 @Injectable()
 export class ChargesSuspensionService {
     constructor(private db: DatabaseService, @Optional() private capital?: CapitalBooksService) { }
@@ -70,6 +81,7 @@ export class ChargesSuspensionService {
         settledBy?: string,
         chargeIds?: string[],
         linkedUserIds?: string[],
+        options: SettleOptions = {},
     ) {
         const client = await this.db.getClient();
         try {
@@ -116,9 +128,15 @@ export class ChargesSuspensionService {
                 transferredRes.rows.map((r: any) => [r.from_charge_id, roundCents(parseFloat(r.total))])
             );
 
+            // Cobro al aval (docs/familias-y-avales.md): primero el ahorro del avalado, luego el
+            // del aval — sourceUserOrder fija ese orden; dentro de cada persona, más antiguo primero.
+            const sourceRank = (userId: string) => {
+                const index = options.sourceUserOrder?.indexOf(userId) ?? -1;
+                return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+            };
             const sources = chargesRes.rows
                 .filter((c: any) => ['fee', 'agasajo'].includes(c.type) && c.status === 'paid')
-                .sort((a: any, b: any) => String(a.period || '').localeCompare(String(b.period || '')))
+                .sort((a: any, b: any) => sourceRank((a as { user_id: string }).user_id) - sourceRank((b as { user_id: string }).user_id) || String(a.period || '').localeCompare(String(b.period || '')))
                 .map((c: any) => ({
                     charge: c,
                     // Ahorro reclamable = monto total de la cuota (ya pagada) menos lo que
@@ -157,6 +175,7 @@ export class ChargesSuspensionService {
             const targets = chargesRes.rows
                 .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
+                .filter((c: { user_id: string }) => !options.targetUserIds || options.targetUserIds.includes(c.user_id))
                 // Sin chargeIds (liquidación automática de todo lo pendiente): más antigua
                 // primero. Con chargeIds (el admin eligió puntualmente qué pagar desde el
                 // modal): respetar el orden exacto en que las seleccionó -- el ahorro se
@@ -188,7 +207,7 @@ export class ChargesSuspensionService {
 
             if (offsetBudget <= 0) {
                 await client.query('ROLLBACK');
-                return { applied: 0, favorBefore, debtBefore, netAfter, lentSavings, touchedSources: [], touchedTargets: [], linkedUserIds: familyIds };
+                return { applied: 0, favorBefore, debtBefore, netAfter, lentSavings, touchedSources: [], touchedTargets: [], linkedUserIds: familyIds, bySourceUser: {} as Record<string, number>, actionId: null as string | null };
             }
 
             let sIdx = 0, tIdx = 0;
@@ -204,6 +223,8 @@ export class ChargesSuspensionService {
             const touchedSources: any[] = [];
             const touchedTargets: any[] = [];
             const transferIds: string[] = [];
+            // Cuánto salió del ahorro de cada persona (para el cobro al aval y su aviso).
+            const bySourceUser: Record<string, number> = {};
             // Snapshot para deshacer (undoSettleSavings): solo hace falta registrar los
             // cambios del lado destino -- el lado fuente nunca se modifica, así que no hay
             // nada que restaurar ahí. Deshacer un traspaso es simplemente borrar sus filas
@@ -244,6 +265,8 @@ export class ChargesSuspensionService {
                     [groupId, src.id, tgt.id, src.user_id, tgt.user_id, src.type, tgt.type, chunk.toFixed(2), fineChunk.toFixed(2), now]
                 );
                 transferIds.push(insertRes.rows[0].id);
+                const sourceUser = (src as { user_id: string }).user_id;
+                bySourceUser[sourceUser] = roundCents((bySourceUser[sourceUser] || 0) + chunk);
 
                 sourceLeft = roundCents(sourceLeft - chunk);
                 targetLeft = roundCents(targetLeft - chunk);
@@ -302,7 +325,7 @@ export class ChargesSuspensionService {
             const logRes = await client.query(
                 `INSERT INTO member_action_log (group_id, user_id, action_type, snapshot, performed_by)
                  VALUES ($1, $2, 'settle_savings', $3, $4) RETURNING id`,
-                [groupId, anchorUserId, JSON.stringify({ linkedUserIds: familyIds, transferIds, chargeChanges }), settledBy || null]
+                [groupId, anchorUserId, JSON.stringify({ linkedUserIds: familyIds, transferIds, chargeChanges, ...(options.snapshotExtra || {}) }), settledBy || null]
             );
             if (transferIds.length > 0) {
                 await client.query(
@@ -317,8 +340,10 @@ export class ChargesSuspensionService {
                 [groupId, anchorUserId, offsetBudget, favorBefore, debtBefore, netAfter, settledBy || null]
             );
 
-            await client.query('COMMIT');
-            return { applied: offsetBudget, favorBefore, debtBefore, netAfter, lentSavings, touchedSources, touchedTargets, linkedUserIds: familyIds };
+            // Vista previa: el mismo cálculo exacto, deshecho al final.
+            await client.query(options.dryRun ? 'ROLLBACK' : 'COMMIT');
+            const actionId = options.dryRun ? null : (logRes.rows[0] as { id: string }).id;
+            return { applied: offsetBudget, favorBefore, debtBefore, netAfter, lentSavings, touchedSources, touchedTargets, linkedUserIds: familyIds, bySourceUser, actionId };
         } catch (e) {
             await client.query('ROLLBACK');
             throw e;
