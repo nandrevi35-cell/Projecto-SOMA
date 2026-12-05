@@ -23,4 +23,9 @@ export class WhatsappReceiptWebhookDto {
     @IsOptional()
     @IsString()
     caption?: string;
+
+    // Chat de WhatsApp de donde vino (remoteJid): termina en @g.us si llegó por un grupo.
+    @IsOptional()
+    @IsString()
+    chatJid?: string;
 }

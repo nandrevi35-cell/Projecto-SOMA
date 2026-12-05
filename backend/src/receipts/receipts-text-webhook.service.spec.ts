@@ -1,3 +1,5 @@
+import type { ReceiptGroupChoiceService } from './receipt-group-choice.service';
+import type { ShadowModeService } from './shadow-mode.service';
 import { NotFoundException } from '@nestjs/common';
 import { ReceiptsTextWebhookService } from './receipts-text-webhook.service';
 
@@ -22,6 +24,14 @@ function makeDb(overrides: Partial<{ existingRows: any[]; linkedRows: any[]; ins
         throw new Error(`Unexpected query: ${sql}`);
     });
     return { query } as any;
+}
+
+function makeGroupChoice(answeredIntakeId: string | null = null) {
+    return { tryLinkCommand: jest.fn().mockResolvedValue(false), tryAnswer: jest.fn().mockResolvedValue(answeredIntakeId) } as unknown as ReceiptGroupChoiceService;
+}
+
+function makeShadowMode() {
+    return { processIntake: jest.fn().mockResolvedValue(undefined) } as unknown as ShadowModeService;
 }
 
 function makeAdminCommands(handled = false) {
@@ -50,7 +60,7 @@ describe('ReceiptsTextWebhookService', () => {
     it('guarda el mensaje sin vincular nada si no hay ningún comprobante sin resolver cerca en el tiempo', async () => {
         const db = makeDb({ linkedRows: [] });
         const receiptReview = makeReceiptReview();
-        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands(), makeGroupChoice(), makeShadowMode());
 
         const result = await service.ingest(baseDto());
 
@@ -61,7 +71,7 @@ describe('ReceiptsTextWebhookService', () => {
     it('vincula al comprobante sin resolver más reciente del mismo teléfono y dispara el reintento', async () => {
         const db = makeDb({ linkedRows: [{ id: 'intake-1' }] });
         const receiptReview = makeReceiptReview();
-        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands(), makeGroupChoice(), makeShadowMode());
 
         const result = await service.ingest(baseDto());
         await flushMicrotasks();
@@ -73,7 +83,7 @@ describe('ReceiptsTextWebhookService', () => {
     it('no rompe nada si al momento de reintentar el intake ya se había resuelto (NotFoundException se ignora)', async () => {
         const db = makeDb({ linkedRows: [{ id: 'intake-1' }] });
         const receiptReview = makeReceiptReview('reject-not-found');
-        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands(), makeGroupChoice(), makeShadowMode());
 
         const result = await service.ingest(baseDto());
         await flushMicrotasks();
@@ -85,7 +95,7 @@ describe('ReceiptsTextWebhookService', () => {
     it('no vuelve a insertar ni a vincular si el message_id ya fue ingerido (dedupe)', async () => {
         const db = makeDb({ existingRows: [{ id: 'text-existing', linked_intake_id: 'intake-viejo' }] });
         const receiptReview = makeReceiptReview();
-        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands());
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands(), makeGroupChoice(), makeShadowMode());
 
         const result = await service.ingest(baseDto());
 
@@ -97,12 +107,41 @@ describe('ReceiptsTextWebhookService', () => {
         const db = makeDb({ linkedRows: [{ id: 'intake-1' }] }); // hay un comprobante cerca -- no debe importar
         const receiptReview = makeReceiptReview();
         const adminCommands = makeAdminCommands(true);
-        const service = new ReceiptsTextWebhookService(db, receiptReview, adminCommands);
+        const service = new ReceiptsTextWebhookService(db, receiptReview, adminCommands, makeGroupChoice(), makeShadowMode());
 
         const result = await service.ingest({ messageId: 'txt-admin', phone: '593968880017', text: 'Pendientes' });
 
         expect(adminCommands.tryHandle).toHaveBeenCalledWith('593968880017', 'Pendientes');
         expect(result).toEqual({ textMessageId: 'text-1', deduped: false, linkedIntakeId: null });
         expect(receiptReview.retryAutoApply).not.toHaveBeenCalled(); // nunca se metió a buscar comprobante
+    });
+
+    it('una respuesta a «¿Para qué grupo es este pago?» reprocesa ese comprobante entero', async () => {
+        const db = makeDb({ linkedRows: [] });
+        const receiptReview = makeReceiptReview();
+        const processIntake = jest.fn().mockResolvedValue(undefined);
+        const shadowMode = { processIntake } as unknown as ShadowModeService;
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands(), makeGroupChoice('intake-viejo'), shadowMode);
+
+        const result = await service.ingest({ ...baseDto(), text: '2' });
+        await flushMicrotasks();
+
+        expect(result.linkedIntakeId).toBe('intake-viejo');
+        expect(processIntake).toHaveBeenCalledWith('intake-viejo', true);
+        expect(receiptReview.retryAutoApply).not.toHaveBeenCalled();
+    });
+
+    it('un texto junto a un comprobante de un teléfono en varios grupos lo reprocesa entero', async () => {
+        const db = makeDb({ linkedRows: [{ id: 'intake-1', phone_match_count: 2 }] });
+        const receiptReview = makeReceiptReview();
+        const processIntake = jest.fn().mockResolvedValue(undefined);
+        const shadowMode = { processIntake } as unknown as ShadowModeService;
+        const service = new ReceiptsTextWebhookService(db, receiptReview, makeAdminCommands(), makeGroupChoice(), shadowMode);
+
+        await service.ingest({ ...baseDto(), text: 'es para el grupo 2027' });
+        await flushMicrotasks();
+
+        expect(processIntake).toHaveBeenCalledWith('intake-1', true);
+        expect(receiptReview.retryAutoApply).not.toHaveBeenCalled();
     });
 });

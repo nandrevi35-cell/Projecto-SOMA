@@ -266,6 +266,43 @@ export function buildReceiptTechnicalIssueMessage(): string {
   ].join('\n\n');
 }
 
+/**
+ * El teléfono está en más de un grupo y nada indicó a cuál va el pago: se pregunta. La
+ * respuesta (el número, el año o «SOMA») la lee ReceiptGroupChoiceService.
+ */
+export function buildReceiptGroupQuestionMessage(input: {
+  firstName: string;
+  amount: number;
+  reference?: string | null;
+  options: string[];
+}): string {
+  return [
+    title('¿Para qué grupo es este pago?'),
+    hello(input.firstName),
+    `Recibimos tu comprobante por *${money(input.amount)}*` +
+      (input.reference ? ` (número ${safeInline(input.reference)})` : '') +
+      '. Como estás en más de un grupo, necesitamos saber a cuál va:',
+    input.options.map((option, index) => `*${index + 1}* · ${safeInline(option)}`).join('\n'),
+    'Responde solo con el número. Si es para más de un grupo, escríbelo y lo revisa la administración.',
+  ].join('\n\n');
+}
+
+/** Respuesta al administrador cuando escribe «vincular <grupo>» en un grupo de WhatsApp. */
+export function buildWhatsappGroupLinkMessage(input: { groupName?: string; target?: string; ambiguous?: boolean }): string {
+  if (input.groupName) {
+    return [
+      title('Grupo de WhatsApp vinculado'),
+      `Los comprobantes que lleguen por ese grupo de WhatsApp se registrarán en *${safeInline(input.groupName)}*, aunque quien los mande esté también en otro grupo.`,
+    ].join('\n\n');
+  }
+  return [
+    title('No se vinculó el grupo'),
+    input.ambiguous
+      ? `Hay más de un grupo que coincide con «${safeInline(input.target || '')}». Escribe *vincular* y el código del grupo.`
+      : `No encontré un grupo «${safeInline(input.target || '')}». Escribe *vincular* y el año o el código del grupo, por ejemplo: vincular 2027.`,
+  ].join('\n\n');
+}
+
 /** Cierra la promesa del aviso de revisión cuando la administración descarta el comprobante. */
 export function buildReceiptDismissedMessage(input: {
   firstName: string;
