@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { DisclosurePanel } from './config/brand';
 
 type Entry = { id: string; section: string; actor_name: string | null; changed_at: string; previous_config: Record<string, unknown>; applied_config: Record<string, unknown> };
 const labels: Record<string, string> = {
@@ -40,13 +41,15 @@ export default function ConfigurationHistory({ groupSlug, revision }: { groupSlu
       .catch(error => { if (error.name !== 'AbortError') setError(true); });
     return () => controller.abort();
   }, [groupSlug, revision, open]);
-  return <section className="rounded-2xl border border-slate-200 bg-white p-6">
-    <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="min-h-11 font-bold text-slate-900">Historial de configuración {open ? '−' : '+'}</button>
-    {open && <div className="mt-4 space-y-3">
-      {error ? <p role="alert" className="text-sm text-rose-700">No se pudo cargar el historial.</p> : entries.length === 0 ? <p className="text-sm text-slate-500">Sin cambios registrados.</p> : entries.map(entry => <details key={entry.id} className="rounded-xl border border-slate-200 p-4">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-800">{labels[entry.section]} · {new Intl.DateTimeFormat('es-EC', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Guayaquil' }).format(new Date(entry.changed_at))} · {entry.actor_name?.trim() && entry.actor_name.trim() !== '-' ? entry.actor_name : 'Sistema'}</summary>
-        <dl className="mt-3 space-y-2 text-sm">{configurationChanges(entry.previous_config, entry.applied_config).map(change => <div key={change.label} className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-2"><dt className="text-slate-600">{change.label}</dt><dd><span className="text-slate-400">{change.before}</span> → <span className="font-semibold text-emerald-800">{change.after}</span></dd></div>)}</dl>
+  return <DisclosurePanel title="Historial de configuración" subtitle="Quién cambió cada regla y cuándo" open={open} onToggle={() => setOpen(!open)}>
+    <div className="space-y-2">
+      {error ? <p role="alert" className="text-sm text-rose-700">No se pudo cargar el historial.</p> : entries.length === 0 ? <p className="text-sm text-[#4B5A50]">Sin cambios registrados.</p> : entries.map(entry => <details key={entry.id} className="group rounded-2xl bg-[#F6F7F4] p-3.5">
+        <summary className="cursor-pointer list-none text-sm text-[#13251A]">
+          <span className="font-bold">{labels[entry.section]}</span>
+          <span className="block text-xs text-[#4B5A50]">{new Intl.DateTimeFormat('es-EC', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Guayaquil' }).format(new Date(entry.changed_at))} · {entry.actor_name?.trim() && entry.actor_name.trim() !== '-' ? entry.actor_name : 'Sistema'}</span>
+        </summary>
+        <dl className="mt-3 space-y-2 text-sm">{configurationChanges(entry.previous_config, entry.applied_config).map(change => <div key={change.label} className="flex flex-wrap justify-between gap-2 border-t border-[#E7ECE8] pt-2"><dt className="text-[#4B5A50]">{change.label}</dt><dd><span className="text-[#8A8F87] line-through decoration-1">{change.before}</span> → <span className="font-bold text-[#1E4D2B]">{change.after}</span></dd></div>)}</dl>
       </details>)}
-    </div>}
-  </section>;
+    </div>
+  </DisclosurePanel>;
 }

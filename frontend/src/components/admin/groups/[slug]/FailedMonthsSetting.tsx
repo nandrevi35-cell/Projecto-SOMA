@@ -67,7 +67,7 @@ export default function FailedMonthsSetting({ groupId, limit, onChanged }: {
 
     const stepClass = 'flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-[#F6F5F0] transition hover:bg-white/25 disabled:opacity-40';
     return (
-        <section aria-labelledby="failed-months-title" className="mx-auto flex w-full max-w-xl flex-col gap-3 text-[#13251A]">
+        <section aria-labelledby="failed-months-title" className="flex w-full flex-col gap-3 text-[#13251A]">
             <div className={`${heroClass} bg-[#1E4D2B] p-5`}>
                 <DotTexture opacity={0.16} />
                 <div className="relative flex flex-col gap-4">
