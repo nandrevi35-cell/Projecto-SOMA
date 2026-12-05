@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CalendarRange, Check, CheckCircle2, Clock, Pencil, Repeat, Sprout, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, BellRing, ArrowUpRight, CalendarRange, Check, CheckCircle2, Clock, Pencil, Repeat, Sprout, Trash2, X } from "lucide-react";
 import { ecuadorToday, fmtBalance, FREQUENCY_LABEL, formatDate, formatDayShort, formatRatePct, monthLabel } from "./format";
 import { PlanningChart } from "./PlanningChart";
 import { api, personalApi } from "./usePersonal";
@@ -246,6 +246,10 @@ export function PlanningPanel({ userId, data, actions }: { userId: string; data:
           <h2 className="text-xl font-semibold tracking-tight text-slate-900">Planificación</h2>
           <p className="mt-1 text-sm text-slate-500">
             Reserva dinero para lo que vas a pagar y anota lo que esperas recibir. Nada de esto mueve tu saldo real: cuando ocurra, márcalo como cumplido y recién ahí se registra el movimiento.
+          </p>
+          <p className="mt-2 flex items-start gap-2 text-sm text-slate-600">
+            <BellRing aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[#C9A24A]" />
+            <span>Los gastos y pagos te llegan por WhatsApp a las 9 de la mañana: el día 1 de cada mes, lo que toca pagar ese mes, y el mismo día de cada uno.</span>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">{newButtons}</div>

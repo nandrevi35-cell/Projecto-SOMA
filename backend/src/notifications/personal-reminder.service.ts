@@ -10,7 +10,7 @@ type ReminderCandidate = {
   second_name: string | null;
   second_last_name: string | null;
   phone: string;
-  source_type: 'obligation' | 'loan';
+  source_type: 'obligation' | 'loan' | 'plan';
   source_id: string;
   description: string;
   borrower_name?: string;
@@ -36,7 +36,9 @@ export class PersonalReminderService {
 
   constructor(private readonly db: DatabaseService, private readonly queue: NotificationQueueService) {}
 
-  @Cron('0 * * * *', { name: 'personal-whatsapp-reminders', timeZone: 'America/Guayaquil' })
+  // Cada hora desde las 9:00 hasta las 23:00 (Ecuador): nunca de madrugada. El primer intento del
+  // día es a las 9; lo que se agrega más tarde para ese mismo día sale en la hora siguiente.
+  @Cron('0 9-23 * * *', { name: 'personal-whatsapp-reminders', timeZone: 'America/Guayaquil' })
   async handleHourlyCron(): Promise<void> {
     try {
       await this.sendDueReminders();
@@ -74,6 +76,20 @@ export class PersonalReminderService {
           OR o.due_on = $1::date
           OR (o.due_on < $1::date AND o.remind_after IS NOT NULL AND o.remind_after <= NOW()))
         AND (o.remind_after IS NULL OR o.remind_after <= NOW()) AND NULLIF(TRIM(u.telefono), '') IS NOT NULL
+      UNION ALL
+      -- Gastos planificados: mismo calendario que un pago (el día 1, los del mes y los atrasados;
+      -- y el mismo día planificado). Al marcarlo cumplido o cancelarlo deja de avisar.
+      SELECT p.user_id, u.first_name, u.second_name, u.second_last_name, u.telefono AS phone,
+             'plan' AS source_type, pl.id AS source_id, pl.description, NULL::text AS borrower_name,
+             pl.amount, pl.planned_on::text AS due_on
+      FROM personal_plans pl
+      JOIN personal_profiles p ON p.user_id = pl.user_id AND p.is_active
+      JOIN users u ON u.id = p.user_id
+      WHERE pl.status = 'planned' AND pl.kind = 'expense'
+        AND ((EXTRACT(DAY FROM $1::date) = 1
+          AND pl.planned_on < (date_trunc('month', $1::date) + INTERVAL '1 month')::date)
+          OR pl.planned_on = $1::date)
+        AND NULLIF(TRIM(u.telefono), '') IS NOT NULL
       UNION ALL
       SELECT p.user_id, u.first_name, u.second_name, u.second_last_name, u.telefono AS phone,
              'loan' AS source_type, l.id AS source_id,
@@ -116,6 +132,7 @@ export class PersonalReminderService {
         const ownerName = [first.first_name, first.second_name, first.second_last_name].filter(Boolean).join(' ');
         const loanItems = items.filter(item => item.row.source_type === 'loan');
         const obligationItems = items.filter(item => item.row.source_type === 'obligation');
+        const payableItems = items.filter(item => item.row.source_type !== 'loan');
         const monthly = today.endsWith('-01');
         const message = buildPersonalReminderMessage({
           ownerName,
@@ -125,17 +142,18 @@ export class PersonalReminderService {
             description: row.description,
             amount: Number(row.amount),
           })),
-          payables: obligationItems.map(({ row }) => ({
+          payables: payableItems.map(({ row }) => ({
             description: row.description,
             amount: Number(row.amount),
             dueDate: formatEcuadorDateOnly(row.due_on),
+            planned: row.source_type === 'plan',
           })),
         });
 
         const log = await this.db.query(`
           INSERT INTO notification_logs (user_id, member_name, phone, category, subtype, message, status)
           VALUES ($1, $2, $3, 'personal_reminder', $4, $5, 'queued') RETURNING id
-        `, [first.user_id, ownerName, first.phone, loanItems.length && obligationItems.length ? 'combined_summary' : loanItems.length ? 'receivables_summary' : monthly ? 'payables_monthly' : 'payables_due', message]);
+        `, [first.user_id, ownerName, first.phone, loanItems.length && payableItems.length ? 'combined_summary' : loanItems.length ? 'receivables_summary' : monthly ? 'payables_monthly' : 'payables_due', message]);
         const logId = log.rows[0]?.id;
         if (!logId) throw new Error('No se pudo crear el registro de notificación personal');
         createdLogId = logId;
