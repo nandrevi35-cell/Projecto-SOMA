@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 // Payload esperado del nodo de n8n que reenvía un mensaje de WhatsApp de puro texto
 // (sin imagen) -- rama nueva y paralela a la que ya reenvía comprobantes, ver
@@ -22,4 +22,10 @@ export class WhatsappTextWebhookDto {
     @IsOptional()
     @IsString()
     chatJid?: string;
+
+    // Mensaje enviado desde el propio número de SOMA. n8n solo deja pasar estos cuando son el
+    // código de un grupo (vincular un grupo de WhatsApp); el resto se descarta allá.
+    @IsOptional()
+    @IsBoolean()
+    fromMe?: boolean;
 }

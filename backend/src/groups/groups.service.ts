@@ -112,6 +112,7 @@ export class GroupsService {
                 g.slug,
                 g.created_at,
                 g.cycle_year,
+                g.link_code,
                 COALESCE(
                     json_agg(
                         json_build_object(
@@ -150,6 +151,7 @@ export class GroupsService {
                 g.cycle_year,
                 g.capital_books,
                 g.failed_months_limit,
+                g.link_code,
                 -- Desde cuándo la opción quedó fija: el primer préstamo, actividad o depósito extra.
                 LEAST(
                     (SELECT MIN(l.created_at) FROM loans l WHERE l.group_id = g.id),
@@ -558,19 +560,19 @@ export class GroupsService {
     }
 
     /**
-     * Grupo de WhatsApp vinculado (docs/comprobantes-varios-grupos.md): se vincula escribiendo
-     * «vincular <grupo>» en el grupo de WhatsApp desde el número del administrador; aquí solo
-     * se consulta y se quita.
+     * Grupo de WhatsApp vinculado (docs/comprobantes-varios-grupos.md): se vincula enviando el
+     * código del grupo (link_code) dentro del grupo de WhatsApp desde el número de SOMA o del
+     * administrador; aquí solo se consulta y se quita.
      */
     async getWhatsappChat(slugOrId: string) {
         const res = await this.db.query(
-            `SELECT g.whatsapp_chat_jid,
+            `SELECT g.whatsapp_chat_jid, g.link_code,
                     (SELECT count(*)::int FROM whatsapp_receipt_intakes i WHERE g.whatsapp_chat_jid IS NOT NULL AND i.chat_jid = g.whatsapp_chat_jid) AS receipts,
                     (SELECT max(i.received_at) FROM whatsapp_receipt_intakes i WHERE g.whatsapp_chat_jid IS NOT NULL AND i.chat_jid = g.whatsapp_chat_jid) AS last_receipt_at
              FROM savings_groups g WHERE g.id::text = $1 OR g.slug = $1`, [slugOrId]);
-        const row = res.rows[0] as { whatsapp_chat_jid: string | null; receipts: number; last_receipt_at: Date | null } | undefined;
+        const row = res.rows[0] as { whatsapp_chat_jid: string | null; link_code: string | null; receipts: number; last_receipt_at: Date | null } | undefined;
         if (!row) throw new BadRequestException('Grupo no encontrado');
-        return { linked: !!row.whatsapp_chat_jid, receipts: row.receipts, lastReceiptAt: row.last_receipt_at };
+        return { linked: !!row.whatsapp_chat_jid, linkCode: row.link_code, receipts: row.receipts, lastReceiptAt: row.last_receipt_at };
     }
 
     async unlinkWhatsappChat(slugOrId: string) {

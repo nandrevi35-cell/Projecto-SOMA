@@ -287,8 +287,8 @@ export function buildReceiptGroupQuestionMessage(input: {
   ].join('\n\n');
 }
 
-/** Respuesta al administrador cuando escribe «vincular <grupo>» en un grupo de WhatsApp. */
-export function buildWhatsappGroupLinkMessage(input: { groupName?: string; target?: string; ambiguous?: boolean }): string {
+/** Confirmación al administrador cuando se envía el código de un grupo en un grupo de WhatsApp. */
+export function buildWhatsappGroupLinkMessage(input: { groupName?: string; code?: string }): string {
   if (input.groupName) {
     return [
       title('Grupo de WhatsApp vinculado'),
@@ -297,9 +297,7 @@ export function buildWhatsappGroupLinkMessage(input: { groupName?: string; targe
   }
   return [
     title('No se vinculó el grupo'),
-    input.ambiguous
-      ? `Hay más de un grupo que coincide con «${safeInline(input.target || '')}». Escribe *vincular* y el código del grupo.`
-      : `No encontré un grupo «${safeInline(input.target || '')}». Escribe *vincular* y el año o el código del grupo, por ejemplo: vincular 2027.`,
+    `El código ${safeInline(input.code || '')} no corresponde a ningún grupo. Revísalo en la tarjeta del grupo en SOMA (Grupos) o en Configuración → Grupo de WhatsApp.`,
   ].join('\n\n');
 }
 

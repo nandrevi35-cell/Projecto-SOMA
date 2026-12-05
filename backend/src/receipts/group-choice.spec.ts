@@ -59,10 +59,16 @@ describe('chooseGroup', () => {
 });
 
 describe('parseLinkCommand', () => {
-    it('lee «vincular <grupo>»', () => {
-        expect(parseLinkCommand('Vincular 2027')).toBe('2027');
-        expect(parseLinkCommand('vincular grupo-2027')).toBe('grupo-2027');
-        expect(parseLinkCommand('vincular al grupo 2026')).toBe('2026');
+    it('lee el código del grupo, solo o con «vincular»', () => {
+        expect(parseLinkCommand('SOMA-7K3Q')).toBe('SOMA-7K3Q');
+        expect(parseLinkCommand('  soma-7k3q ')).toBe('SOMA-7K3Q');
+        expect(parseLinkCommand('vincular SOMA-7K3Q')).toBe('SOMA-7K3Q');
+    });
+
+    it('ignora cualquier otro mensaje, aunque mencione el código', () => {
+        expect(parseLinkCommand('vincular 2027')).toBeNull();
+        expect(parseLinkCommand('el código es SOMA-7K3Q')).toBeNull();
+        expect(parseLinkCommand('SOMA-7K3QX')).toBeNull();
         expect(parseLinkCommand('pendientes')).toBeNull();
     });
 });

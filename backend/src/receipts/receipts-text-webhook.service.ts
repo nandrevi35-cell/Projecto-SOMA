@@ -74,8 +74,11 @@ export class ReceiptsTextWebhookService {
         // porque no tiene nada que ver con un pago de un socio; si lo maneja, se registra
         // el mensaje igual (para que un reenvío de WhatsApp no dispare el reporte dos
         // veces) y se corta acá, sin entrar a la lógica de abajo.
-        if (await this.groupChoice.tryLinkCommand(dto.phone, dto.text, dto.chatJid)
-            || await this.adminCommands.tryHandle(dto.phone, dto.text)) {
+        const linked = await this.groupChoice.tryLinkCommand(dto.phone, dto.text, dto.chatJid, dto.fromMe === true);
+        // Un mensaje del propio número de SOMA nunca es de un socio: si no era un código de
+        // grupo, no se guarda ni se cruza con comprobantes.
+        if (!linked && dto.fromMe) return { textMessageId: '', deduped: false, linkedIntakeId: null };
+        if (linked || await this.adminCommands.tryHandle(dto.phone, dto.text)) {
             const inserted = await this.insertText(dto, null);
             const textMessageId = inserted.rows[0]?.id
                 ?? (await this.db.query('SELECT id FROM whatsapp_text_messages WHERE message_id = $1', [dto.messageId])).rows[0].id;
