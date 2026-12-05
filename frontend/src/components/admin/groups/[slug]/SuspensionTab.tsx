@@ -8,6 +8,7 @@ import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { ItemDetailModal } from './suspension/ItemDetailModal';
 import { LoanInterestModal } from './suspension/LoanInterestModal';
 import { PaySavingsModal } from './suspension/PaySavingsModal';
+import GuarantorChargeCard from './suspension/GuarantorChargeCard';
 import { FailedMonthsDetail, FailedMonthsOverview, useGroupFailures } from './suspension/FailedMonthsPanel';
 import { displayName, fmt, getFamilyMembers, useFamilySuspensionSummary, useMemberSuspensionSummary } from './suspension/suspensionModel';
 
@@ -25,6 +26,8 @@ interface SuspensionTabProps {
     handleWaiveLoanInterest: (loanId: string, chargeIds?: string[]) => Promise<{ success: boolean }>;
     handleConsolidateLoanCapital: (loanId: string, asOfDate?: string) => Promise<{ success: boolean }>;
     handleSettleMemberSavings: (memberId: string, chargeIds?: string[], linkedUserIds?: string[], asOfDate?: string) => Promise<{ success: boolean; applied?: number }>;
+    /** Recarga cargos y grupo después de un cobro al aval. */
+    onRefresh?: () => void;
     handleUndoMemberAction: (memberId: string, actionId: string) => Promise<{ success: boolean }>;
     handleSendClosureReport: (memberId: string) => Promise<{ success: boolean }>;
 }
@@ -35,6 +38,7 @@ interface MemberAction {
     performed_by: string | null;
     performed_at: string;
     undone_at: string | null;
+    snapshot?: { kind?: string } | null;
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -44,7 +48,7 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 export default function SuspensionTab({
-    focusedMemberId, groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction, handleSendClosureReport
+    focusedMemberId, groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction, handleSendClosureReport, onRefresh
 }: SuspensionTabProps) {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(focusedMemberId || null);
@@ -546,6 +550,9 @@ export default function SuspensionTab({
                             )}
                         </div>
 
+                        <GuarantorChargeCard groupId={groupId} memberId={selectedMember.id} refreshKey={fees}
+                            onDone={() => { onRefresh?.(); fetchActions(historyScopeIds); }} />
+
                         <div>
                             <div className="flex items-center justify-between gap-3 mb-3">
                                 <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
@@ -571,7 +578,7 @@ export default function SuspensionTab({
                                     {actions.map(a => (
                                         <div key={a.id} className="p-3.5 flex items-center justify-between gap-3">
                                             <div className="min-w-0">
-                                                <p className="text-sm font-bold text-slate-700">{ACTION_LABELS[a.action_type] || a.action_type}</p>
+                                                <p className="text-sm font-bold text-slate-700">{a.snapshot?.kind === 'guarantor_charge' ? 'Cobró al aval' : ACTION_LABELS[a.action_type] || a.action_type}</p>
                                                 <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
                                                     {new Date(a.performed_at).toLocaleString('es-ES')}
                                                 </p>

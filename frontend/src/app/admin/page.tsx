@@ -5,6 +5,7 @@ import { Shield, RefreshCw, LogOut, CheckCircle, Clock, Calendar, RotateCcw, X, 
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import UserTable from '@/components/admin/UserTable';
+import FamiliesPanel from '@/components/admin/families/FamiliesPanel';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import Toast, { ToastType } from '@/components/ui/Toast';
 import { useTime } from '@/context/TimeContext';
@@ -427,6 +428,8 @@ function AdminPageContent() {
                             </div>
                         </div>
                     </div>
+
+                    <FamiliesPanel people={users} />
 
                     {/* Table */}
                     <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">

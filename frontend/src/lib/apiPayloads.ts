@@ -179,3 +179,22 @@ export function externalSalePayload(form: { amount?: unknown; soldAt?: unknown; 
 export function somaMemberPayload(form: { responsibleId?: unknown }) {
     return { responsibleId: String(form.responsibleId ?? '') };
 }
+
+/** Parentesco entre dos personas (docs/familias-y-avales.md). */
+export function relationshipPayload(form: { personId?: unknown; relativeId?: unknown; role?: unknown; inverseRole?: unknown }) {
+    return {
+        personId: String(form.personId ?? ''),
+        relativeId: String(form.relativeId ?? ''),
+        role: String(form.role ?? ''),
+        inverseRole: String(form.inverseRole ?? ''),
+    };
+}
+
+/** Aval de un socio; null lo quita. */
+export function guarantorPayload(form: { guarantorId?: unknown }) {
+    return { guarantorId: form.guarantorId ? String(form.guarantorId) : null };
+}
+
+export function guarantorChargePayload(form: { preview?: unknown }) {
+    return { preview: form.preview === true };
+}

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Users, Check, Search, Loader2 } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
+import type { ResponsibilitiesResponse } from '@/lib/families';
 
 interface User {
     id: string;
@@ -25,11 +26,21 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
     const [loading, setLoading] = useState(false);
     const [search, setSearch] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    // Aval de quienes entran (docs/familias-y-avales.md): solo socios que pueden avalar.
+    const [guarantors, setGuarantors] = useState<Array<{ id: string; name: string }>>([]);
+    const [guarantorId, setGuarantorId] = useState('');
 
     useEffect(() => {
         if (isOpen) {
             setSelectedUsers(new Set());
+            setGuarantorId('');
             fetchUsers();
+            fetch(`/api/admin/groups/${groupSlug}/responsibilities`)
+                .then(res => res.ok ? res.json() as Promise<ResponsibilitiesResponse> : null)
+                .then(data => setGuarantors((data?.members ?? []).filter(m => m.canGuarantee.eligible)
+                    .map(m => ({ id: m.id, name: `${m.firstName} ${m.lastName}`.toLowerCase().replace(/(^|\s)\p{L}/gu, c => c.toUpperCase()) }))
+                    .sort((a, b) => a.name.localeCompare(b.name))))
+                .catch(() => setGuarantors([]));
         }
     }, [isOpen]);
 
@@ -63,6 +74,12 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
             });
 
             if (res.ok) {
+                if (guarantorId) {
+                    const results = await Promise.all(Array.from(selectedUsers).map(id => fetch(`/api/admin/groups/${groupSlug}/members/${id}/guarantor`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guarantorId }),
+                    }).then(r => r.ok).catch(() => false)));
+                    if (results.some(ok => !ok)) window.alert('Se agregaron, pero no se pudo registrar el aval de todos. Revísalo en la pestaña Responsables.');
+                }
                 onSuccess(Array.from(selectedUsers));
                 onClose();
             }
@@ -180,6 +197,20 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
                                 )}
                             </div>
                         </div>
+
+                        {selectedUsers.size > 0 && guarantors.length > 0 && (
+                            <div className="shrink-0 border-t border-slate-100 bg-white px-4 py-3 sm:px-6">
+                                <label className="block text-sm font-bold text-slate-700">
+                                    ¿Quién {selectedUsers.size === 1 ? 'la' : 'los'} avala? <span className="font-normal text-slate-500">(opcional)</span>
+                                    <select value={guarantorId} onChange={(e) => setGuarantorId(e.target.value)}
+                                        className="mt-1 block min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm">
+                                        <option value="">Sin aval por ahora</option>
+                                        {guarantors.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                                    </select>
+                                </label>
+                                <p className="mt-1 text-xs text-slate-500">Responde con su ahorro si quien entra deja deudas. Recibe un WhatsApp.</p>
+                            </div>
+                        )}
 
                         {/* Footer */}
                         <div className="flex shrink-0 gap-3 border-t border-slate-100 bg-slate-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
