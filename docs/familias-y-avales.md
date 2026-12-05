@@ -68,6 +68,17 @@ Pendiente (no hecho): avisar al aval cuando su avalado falla un mes (`FailedMont
   Nada se guarda solo. «No» se recuerda en ese navegador.
 - **Nombre de la familia:** sale de la pareja con más hijos registrados («Familia Andrade Vélez»).
 
+## Asistente «Agregar familiar» (dic 2026)
+
+Se parte de una persona, desde el botón o tocándola en el árbol, y se elige qué se le agrega: pareja, hijo o hija, hermano o hermana, madre o padre, u otro familiar (`lib/familyWizard.ts`, puro y probado; `AddRelativeDialog.tsx`). Cada acción guarda parentescos en lote (`POST /families/relationships/batch`, en una transacción):
+
+- **Hijo:** pregunta «¿con quién lo tuvo?» entre las parejas registradas, o «con otra persona», y registra a los dos padres.
+- **Hermano:** si la persona tiene padres registrados, pregunta cuáles comparten y lo conecta a ellos. Ser hermanos o medio hermanos se deduce de los padres; sin padres registrados, se guarda como hermano o medio hermano.
+- **Madre o padre:** si el nuevo padre tiene pareja, pregunta si esa pareja es también su madre/padre, su madrastra/padrastro o nada.
+- **Varias parejas:** una persona puede tener varias, y se dibuja en el centro con una a cada lado; los hijos de cada pareja bajan desde su centro.
+- **Hermanastros:** se deducen (hijos de dos personas que son pareja, cada uno de solo una).
+- **Sugerencias:** ya no proponen un tercer padre o madre a quien tiene los dos registrados.
+
 ## Pagos por otros (índice)
 
 En `phone-resolution.service.ts`, los parientes en el mismo grupo y los avalados o el aval se agregan a `dependents` **solo como candidatos por mención** (no a `formalDependentUserIds`). Nunca se reparte dinero sin una mención en el texto; el residual familiar sigue usando solo los vínculos formales.

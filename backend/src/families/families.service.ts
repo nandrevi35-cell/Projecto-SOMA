@@ -25,6 +25,8 @@ const toRelationship = (row: RelationshipRow) => ({
 
 interface GroupRow { id: string; name: string; cycle_year: number }
 
+type RelationshipInput = { personId: string; relativeId: string; role: string; inverseRole: string };
+
 interface MemberRow {
     id: string;
     first_name: string;
@@ -77,28 +79,52 @@ export class FamiliesService {
         return { kinds: this.catalog(), relationships, families };
     }
 
-    async saveRelationship(input: { personId: string; relativeId: string; role: string; inverseRole: string }, actor: string) {
-        let rel: Relationship;
+    async saveRelationship(input: RelationshipInput, actor: string) {
+        const [saved] = await this.saveRelationships([input], actor);
+        return saved;
+    }
+
+    /**
+     * Guarda varios parentescos en una sola transacción (el asistente «Agregar familiar»
+     * registra, por ejemplo, un hijo con sus dos padres): o se guardan todos o ninguno.
+     */
+    async saveRelationships(inputs: RelationshipInput[], actor: string) {
+        let rels: Relationship[];
         try {
-            rel = normalizeRelationship(input.personId, input.relativeId, input.role, input.inverseRole);
+            rels = inputs.map((input) => normalizeRelationship(input.personId, input.relativeId, input.role, input.inverseRole));
         } catch (error) {
             throw new BadRequestException((error as Error).message);
         }
-        const peopleRes = await this.db.query('SELECT id, is_soma FROM users WHERE id = ANY($1::uuid[])', [[rel.userA, rel.userB]]);
+        const ids = [...new Set(rels.flatMap((rel) => [rel.userA, rel.userB]))];
+        const peopleRes = await this.db.query('SELECT id, is_soma FROM users WHERE id = ANY($1::uuid[])', [ids]);
         const people = peopleRes.rows as Array<{ id: string; is_soma: boolean }>;
-        if (people.length !== 2) throw new BadRequestException('Alguna de las dos personas no está registrada.');
+        if (people.length !== ids.length) throw new BadRequestException('Alguna de las personas no está registrada.');
         if (people.some((p) => p.is_soma)) throw new BadRequestException('SOMA no tiene parientes.');
-        // Un parentesco por par: guardar otra vez el mismo par lo corrige.
-        const res = await this.db.query(
-            `INSERT INTO family_relationships (user_a, user_b, kind, a_role, b_role, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (LEAST(user_a, user_b), GREATEST(user_a, user_b))
-             DO UPDATE SET user_a = EXCLUDED.user_a, user_b = EXCLUDED.user_b, kind = EXCLUDED.kind,
-                           a_role = EXCLUDED.a_role, b_role = EXCLUDED.b_role, created_by = EXCLUDED.created_by
-             RETURNING id, user_a, user_b, kind, a_role, b_role, created_at`,
-            [rel.userA, rel.userB, rel.kind, rel.aRole, rel.bRole, actor],
-        );
-        return toRelationship(res.rows[0] as RelationshipRow);
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const saved: ReturnType<typeof toRelationship>[] = [];
+            // Un parentesco por par: guardar otra vez el mismo par lo corrige.
+            for (const rel of rels) {
+                const res = await client.query(
+                    `INSERT INTO family_relationships (user_a, user_b, kind, a_role, b_role, created_by)
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (LEAST(user_a, user_b), GREATEST(user_a, user_b))
+                     DO UPDATE SET user_a = EXCLUDED.user_a, user_b = EXCLUDED.user_b, kind = EXCLUDED.kind,
+                                   a_role = EXCLUDED.a_role, b_role = EXCLUDED.b_role, created_by = EXCLUDED.created_by
+                     RETURNING id, user_a, user_b, kind, a_role, b_role, created_at`,
+                    [rel.userA, rel.userB, rel.kind, rel.aRole, rel.bRole, actor],
+                );
+                saved.push(toRelationship(res.rows[0] as RelationshipRow));
+            }
+            await client.query('COMMIT');
+            return saved;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     async deleteRelationship(id: string) {

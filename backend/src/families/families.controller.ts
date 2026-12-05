@@ -3,7 +3,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { FamiliesService } from './families.service';
-import { GuarantorChargeDto, SaveRelationshipDto, SetGuarantorDto } from './dto/families.dto';
+import { GuarantorChargeDto, SaveRelationshipDto, SaveRelationshipsBatchDto, SetGuarantorDto } from './dto/families.dto';
 
 /** Familias, avisos y avales (docs/familias-y-avales.md). Todo es del administrador. */
 @Controller()
@@ -20,6 +20,12 @@ export class FamiliesController {
     @Post('families/relationships')
     save(@Body() dto: SaveRelationshipDto, @CurrentUser() user: AuthUser) {
         return this.families.saveRelationship(dto, user.sub);
+    }
+
+    @Roles('admin')
+    @Post('families/relationships/batch')
+    saveMany(@Body() dto: SaveRelationshipsBatchDto, @CurrentUser() user: AuthUser) {
+        return this.families.saveRelationships(dto.items, user.sub);
     }
 
     @Roles('admin')

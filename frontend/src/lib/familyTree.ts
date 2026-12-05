@@ -87,14 +87,12 @@ export function layoutFamilyTree(memberIds: string[], allRels: Relationship[], p
     for (const [id, g] of gen) gen.set(id, g - minGen);
     const gens = [...new Set(gen.values())].sort((a, b) => a - b);
 
-    const partnerOf = new Map<string, string>();
-    const partners: Array<[string, string]> = [];
-    for (const r of rels) {
-        if (r.kind !== 'partner' || gen.get(r.userA) !== gen.get(r.userB)) continue;
-        if (partnerOf.has(r.userA) || partnerOf.has(r.userB)) continue;
-        partnerOf.set(r.userA, r.userB); partnerOf.set(r.userB, r.userA);
-        partners.push([r.userA, r.userB]);
-    }
+    // Parejas de la misma generación. Una persona puede tener varias (hijos con distintas
+    // parejas): se dibuja en el centro con una pareja a cada lado.
+    const partners: Array<[string, string]> = rels
+        .filter((r) => r.kind === 'partner' && gen.get(r.userA) === gen.get(r.userB))
+        .map((r) => [r.userA, r.userB]);
+    const partnersOf = (id: string) => partners.filter(([a, b]) => a === id || b === id).map(([a, b]) => (a === id ? b : a));
     const name = (id: string) => `${people.get(id)?.firstName ?? ''} ${people.get(id)?.lastName ?? ''}`.toLowerCase();
     const siblingsOf = (id: string) => rels.filter((r) => (r.kind === 'sibling' || r.kind === 'half_sibling') && (r.userA === id || r.userB === id))
         .map((r) => (r.userA === id ? r.userB : r.userA));
@@ -117,18 +115,17 @@ export function layoutFamilyTree(memberIds: string[], allRels: Relationship[], p
         for (let pass = 0; pass < 2; pass++) {
             for (const id of row) {
                 if (anchor.has(id)) continue;
-                const near = [...siblingsOf(id), partnerOf.get(id)].find((o) => o && anchor.has(o));
+                const near = [...siblingsOf(id), ...partnersOf(id)].find((o) => anchor.has(o));
                 if (near) anchor.set(id, anchor.get(near)! + 0.01);
             }
         }
-        // Unidades: parejas juntas (quien tiene padres en el árbol, primero).
+        // Unidades: cada grupo de parejas junto (quien tiene padres en el árbol, primero).
         const used = new Set<string>();
         const units: Array<{ ids: string[]; key: number; tie: string }> = [];
         const sortedRow = [...row].sort((a, b) => (anchor.get(a) ?? Infinity) - (anchor.get(b) ?? Infinity) || name(a).localeCompare(name(b)));
         for (const id of sortedRow) {
             if (used.has(id)) continue;
-            const p = partnerOf.get(id);
-            const ids = p && row.includes(p) && !used.has(p) ? [id, p] : [id];
+            const ids = arrangeCouples(id, partnersOf, (o) => row.includes(o) && !used.has(o), anchor, name);
             ids.forEach((i) => used.add(i));
             const keys = ids.map((i) => anchor.get(i)).filter((k): k is number => k !== undefined);
             units.push({ ids, key: keys.length ? Math.min(...keys) : Infinity, tie: name(ids[0]) });
@@ -157,7 +154,7 @@ export function layoutFamilyTree(memberIds: string[], allRels: Relationship[], p
         const units: string[][] = [];
         for (const id of row) {
             const last = units[units.length - 1];
-            if (last && partnerOf.get(id) === last[0] && last.length === 1) last.push(id); else units.push([id]);
+            if (last && last.some((m) => partnersOf(m).includes(id))) last.push(id); else units.push([id]);
         }
         units.forEach((unit, index) => {
             const kids = [...new Set(unit.flatMap(kidsOf))];
@@ -202,6 +199,59 @@ export function layoutFamilyTree(memberIds: string[], allRels: Relationship[], p
         siblingLinks,
         others: rels.filter((r) => !drawn.has(r.kind) || (r.kind === 'partner' && !partners.some(([a, b]) => (a === r.userA && b === r.userB) || (a === r.userB && b === r.userA)))),
     };
+}
+
+/**
+ * Ordena a una persona con sus parejas (y las parejas de sus parejas) en una fila: con una
+ * persona con varias parejas en el centro, mitad a cada lado; si es una cadena, en orden.
+ */
+function arrangeCouples(
+    start: string,
+    partnersOf: (id: string) => string[],
+    available: (id: string) => boolean,
+    anchor: Map<string, number>,
+    name: (id: string) => string,
+): string[] {
+    const group = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+        for (const o of partnersOf(queue.shift()!)) if (!group.has(o) && available(o)) { group.add(o); queue.push(o); }
+    }
+    const ids = [...group];
+    if (ids.length <= 2) return ids.sort((a, b) => (anchor.get(a) ?? Infinity) - (anchor.get(b) ?? Infinity) || name(a).localeCompare(name(b)));
+    const degree = (id: string) => partnersOf(id).filter((o) => group.has(o)).length;
+    const hub = [...ids].sort((a, b) => degree(b) - degree(a) || name(a).localeCompare(name(b)))[0];
+    if (ids.every((id) => id === hub || degree(id) === 1)) {
+        const others = ids.filter((id) => id !== hub).sort((a, b) => name(a).localeCompare(name(b)));
+        const half = Math.ceil(others.length / 2);
+        return [...others.slice(0, half), hub, ...others.slice(half)];
+    }
+    // Cadena: desde un extremo, siguiendo las parejas.
+    const startAt = ids.find((id) => degree(id) === 1) ?? hub;
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const walk = (id: string) => {
+        seen.add(id); out.push(id);
+        for (const o of partnersOf(id)) if (group.has(o) && !seen.has(o)) walk(o);
+    };
+    walk(startAt);
+    return out;
+}
+
+/**
+ * Hermanastros: hijos de dos personas que son pareja, cada uno hijo de solo una de ellas.
+ */
+export function derivedStepSiblings(memberIds: string[], rels: Relationship[]): Array<{ a: string[]; b: string[]; viaA: string; viaB: string }> {
+    const members = new Set(memberIds);
+    const kids = (id: string) => rels.filter((r) => r.kind === 'parent' && r.userA === id && members.has(r.userB)).map((r) => r.userB);
+    const out: Array<{ a: string[]; b: string[]; viaA: string; viaB: string }> = [];
+    for (const r of rels) {
+        if (r.kind !== 'partner' || !members.has(r.userA) || !members.has(r.userB)) continue;
+        const ka = kids(r.userA), kb = kids(r.userB);
+        const onlyA = ka.filter((k) => !kb.includes(k)), onlyB = kb.filter((k) => !ka.includes(k));
+        if (onlyA.length && onlyB.length) out.push({ a: onlyA, b: onlyB, viaA: r.userA, viaB: r.userB });
+    }
+    return out;
 }
 
 /**
@@ -250,7 +300,8 @@ export function suggestFamilyLinks(rels: Relationship[], people: Map<string, Tre
     const out = new Map<string, LinkSuggestion>();
     const add = (parentId: string, childId: string, reason: string) => {
         const id = `parent:${parentId}:${childId}`;
-        if (out.has(id) || related(parentId, childId) || parentId === childId) return;
+        // Ya tiene a sus dos padres registrados: no se sugiere un tercero.
+        if (out.has(id) || related(parentId, childId) || parentId === childId || parentsOf(childId, rels).length >= 2) return;
         const pg = genderOf(parentId, rels, people), cg = genderOf(childId, rels, people);
         out.set(id, {
             id, parentId, childId, reason,
