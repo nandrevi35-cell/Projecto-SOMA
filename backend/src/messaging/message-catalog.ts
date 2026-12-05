@@ -35,7 +35,7 @@ export const safeInline = (
 
 export const title = (label: string): string => `*SOMA · ${label}*`;
 
-const hello = (firstName: string): string =>
+export const hello = (firstName: string): string =>
   `Hola, ${safeInline(firstName, 'socio')}.`;
 
 export type AccessMessageType =
