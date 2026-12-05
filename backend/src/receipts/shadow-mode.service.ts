@@ -20,6 +20,7 @@ import { looksLikeOwnDestination } from './payment-direction';
 import { resolveOwnTypeHint } from './single-user-intent';
 import { detectExtraSavingsIntent, ExtraSavingsIntent } from './extra-savings-intent';
 import { usesCapitalBooks } from '../capital/capital-funding';
+import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
 
 // Procesa OCR, identidad y asignación. Conserva la propuesta antes de intentar la
 // autoaplicación real; los casos que no califican permanecen para revisión humana.
@@ -46,6 +47,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         private readonly humanization: HumanizationService,
         private readonly autoApply: AutoApplyService,
         private readonly groups: GroupsService,
+        private readonly groupChoice: ReceiptGroupChoiceService,
     ) { }
 
     // El webhook dispara processIntake fire-and-forget (no bloquea la respuesta a n8n) y
@@ -172,12 +174,19 @@ export class ShadowModeService implements OnApplicationBootstrap {
     private async processClaimedIntake(intakeId: string): Promise<void> {
 
         const intakeRes = await this.db.query(
-            `SELECT id, phone, image_path, caption, received_at FROM whatsapp_receipt_intakes WHERE id = $1 AND processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL`,
+            // chat_jid/chosen_group_id vía to_jsonb: así no falla en los minutos entre el
+            // deploy y la migración que los agrega.
+            `SELECT i.id, i.phone, i.image_path, i.caption, i.received_at,
+                    to_jsonb(i) ->> 'chat_jid' AS chat_jid, to_jsonb(i) ->> 'chosen_group_id' AS chosen_group_id
+             FROM whatsapp_receipt_intakes i WHERE i.id = $1 AND i.processed_at IS NULL AND i.voucher_id IS NULL AND i.dismissed_at IS NULL`,
             [intakeId],
         );
         if (intakeRes.rows.length === 0) return; // ya procesado, o no existe -- no hay nada que hacer
 
-        const intake = intakeRes.rows[0] as { id: string; phone: string; image_path: string; caption: string | null; received_at: Date };
+        const intake = intakeRes.rows[0] as {
+            id: string; phone: string; image_path: string; caption: string | null; received_at: Date;
+            chat_jid: string | null; chosen_group_id: string | null;
+        };
 
         let text: string;
         try {
@@ -199,9 +208,19 @@ export class ShadowModeService implements OnApplicationBootstrap {
         const explicitGroups = [...String(intake.caption || '').matchAll(/#grupo:([a-z0-9-]+)/gi)].map(match => match[1].toLowerCase());
         const uniqueGroups = [...new Set(explicitGroups)];
         // A group must be explicit on this receipt and belong to the sender. Never guess between groups.
-        const matches = uniqueGroups.length > 1 ? [] : uniqueGroups.length === 1
+        let matches = uniqueGroups.length > 1 ? [] : uniqueGroups.length === 1
             ? await this.phoneResolution.findByPhone(intake.phone, uniqueGroups[0])
             : await this.phoneResolution.findByPhone(intake.phone);
+        // El teléfono está en más de un grupo: la respuesta del socio, el grupo de WhatsApp
+        // vinculado o lo que escribió deciden a cuál va (docs/comprobantes-varios-grupos.md).
+        if (uniqueGroups.length === 0 && ReceiptGroupChoiceService.spansGroups(matches)) {
+            try {
+                const choice = await this.groupChoice.resolve(intake, matches);
+                if (choice) matches = matches.filter((match) => match.groupId === choice.groupId);
+            } catch (error) {
+                this.logger.error(`No se pudo elegir el grupo del intake ${intake.id}`, error as Error);
+            }
+        }
 
         let matchedUserId: string | null = null;
         let matchedGroupId: string | null = null;
@@ -424,6 +443,13 @@ export class ShadowModeService implements OnApplicationBootstrap {
             );
             this.logger.log(`Intake ${intake.id} descartado como reenvío del intake ${duplicateOfIntakeId}`);
             return;
+        }
+
+        // Sigue sin saberse el grupo: se le pregunta al socio (una vez por comprobante). Su
+        // respuesta reprocesa este mismo comprobante (ReceiptsTextWebhookService).
+        if (ReceiptGroupChoiceService.spansGroups(matches) && !unverifiedDocument) {
+            await this.groupChoice.ask(intake, matches, parsed).catch((error) =>
+                this.logger.error(`No se pudo preguntar el grupo del intake ${intake.id}`, error as Error));
         }
 
         await this.db.query('UPDATE whatsapp_receipt_intakes SET processed_at = NOW() WHERE id = $1', [intake.id]);

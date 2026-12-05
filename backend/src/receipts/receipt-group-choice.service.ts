@@ -1,0 +1,175 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { buildReceiptGroupQuestionMessage, buildWhatsappGroupLinkMessage } from '../messaging/message-catalog';
+import { getContextText } from './context-text';
+import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGroupAnswer, parseLinkCommand } from './group-choice';
+import { PhoneMatch, toLocalEcuadorPhone } from './phone-resolution.service';
+import { normalize } from './dependent-mention';
+
+/** Lo que hace falta de un comprobante para decidir su grupo. */
+export interface GroupChoiceIntake {
+    id: string;
+    phone: string;
+    caption: string | null;
+    received_at: Date;
+    chat_jid?: string | null;
+    chosen_group_id?: string | null;
+}
+
+// Una pregunta sin respuesta deja de esperar a los 3 días: el comprobante ya está en
+// Revisar Pagos y un «1» mucho después probablemente responde otra cosa.
+const QUESTION_TTL = '3 days';
+
+/**
+ * A qué grupo va un comprobante cuando el teléfono está en más de un grupo
+ * (docs/comprobantes-varios-grupos.md): la respuesta del socio a la pregunta de SOMA, el
+ * grupo de WhatsApp de donde llegó (vinculado con «vincular <grupo>») o lo que escribió.
+ * Si nada alcanza, le pregunta por WhatsApp una sola vez por comprobante.
+ */
+@Injectable()
+export class ReceiptGroupChoiceService {
+    private readonly logger = new Logger(ReceiptGroupChoiceService.name);
+
+    constructor(
+        private readonly db: DatabaseService,
+        private readonly notificationQueue: NotificationQueueService,
+    ) { }
+
+    static spansGroups(matches: PhoneMatch[]): boolean {
+        return new Set(matches.map((m) => m.groupId)).size > 1;
+    }
+
+    async options(matches: PhoneMatch[]): Promise<GroupOption[]> {
+        const ids = [...new Set(matches.map((m) => m.groupId))];
+        const somaRes = await this.db.query('SELECT id FROM users WHERE is_soma');
+        const somaId = (somaRes.rows[0] as { id: string } | undefined)?.id;
+        const groupsRes = await this.db.query(
+            'SELECT id, name, slug, cycle_year FROM savings_groups WHERE id = ANY($1::uuid[]) ORDER BY cycle_year, name', [ids]);
+        return (groupsRes.rows as Array<{ id: string; name: string; slug: string | null; cycle_year: number }>).map((g) => ({
+            groupId: g.id,
+            name: g.name,
+            slug: g.slug || '',
+            cycleYear: Number(g.cycle_year),
+            asSoma: !!somaId && matches.some((m) => m.groupId === g.id && (m.userId === somaId || m.dependentUserIds.includes(somaId))),
+        }));
+    }
+
+    /** Elige el grupo si hay cómo saberlo, y deja anotado de dónde salió. */
+    async resolve(intake: GroupChoiceIntake, matches: PhoneMatch[]): Promise<{ groupId: string; source: GroupChoiceSource } | null> {
+        if (!ReceiptGroupChoiceService.spansGroups(matches)) return null;
+        const options = await this.options(matches);
+        const chatRes = intake.chat_jid
+            ? await this.db.query('SELECT id FROM savings_groups WHERE whatsapp_chat_jid = $1', [intake.chat_jid])
+            : null;
+        const chatGroupId = (chatRes?.rows[0] as { id: string } | undefined)?.id ?? null;
+        const text = await getContextText(this.db, intake.phone, intake.received_at, intake.caption);
+        const choice = chooseGroup({ options, answeredGroupId: intake.chosen_group_id, chatGroupId, text });
+        if (choice) {
+            await this.db.query(
+                'UPDATE whatsapp_receipt_intakes SET chosen_group_id = $2, group_choice_source = $3 WHERE id = $1',
+                [intake.id, choice.groupId, choice.source]);
+        }
+        return choice;
+    }
+
+    /** Le pregunta al socio a qué grupo va el pago. Una sola vez por comprobante. */
+    async ask(intake: GroupChoiceIntake, matches: PhoneMatch[], parsed: { amount?: number; transactionId?: string }): Promise<boolean> {
+        if (parsed.amount === undefined || !ReceiptGroupChoiceService.spansGroups(matches)) return false;
+        const options = await this.options(matches);
+        const phone = toLocalEcuadorPhone(intake.phone);
+        const inserted = await this.db.query(
+            `INSERT INTO receipt_group_questions (intake_id, phone, options) VALUES ($1, $2, $3)
+             ON CONFLICT (intake_id) DO NOTHING RETURNING intake_id`,
+            [intake.id, phone, JSON.stringify(options)]);
+        if (!inserted.rows.length) return false;
+
+        // Se saluda a la persona dueña del teléfono, nunca a «SOMA».
+        const personRes = await this.db.query(
+            'SELECT first_name FROM users WHERE telefono = $1 AND NOT is_soma ORDER BY created_at LIMIT 1', [phone]);
+        const firstName = (personRes.rows[0] as { first_name?: string } | undefined)?.first_name || 'socio';
+        const message = buildReceiptGroupQuestionMessage({
+            firstName, amount: parsed.amount, reference: parsed.transactionId || null, options: options.map(groupOptionLabel),
+        });
+        const owner = matches.find((m) => !options.find((o) => o.groupId === m.groupId)?.asSoma) ?? matches[0];
+        const log = await this.db.query(
+            `INSERT INTO notification_logs (group_id, user_id, phone, category, subtype, message, status, receipt_key)
+             VALUES ($1, $2, $3, 'receipt_status', 'group_question', $4, 'queued', $5)
+             ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+            [owner.groupId, owner.userId, intake.phone, message, `group-question:${intake.id}`]);
+        if (!log.rows.length) return false;
+        await this.notificationQueue.enqueue(intake.phone, message, async () => {}, { priority: 'high', logIds: [(log.rows[0] as { id: string }).id] });
+        return true;
+    }
+
+    /**
+     * Si el texto responde a una pregunta abierta de este teléfono, anota el grupo elegido y
+     * devuelve el comprobante a reprocesar. Un texto que no se entiende como respuesta sigue
+     * su camino normal (puede ser otra cosa).
+     */
+    async tryAnswer(rawPhone: string, text: string): Promise<string | null> {
+        const res = await this.db.query(
+            `SELECT q.intake_id, q.options FROM receipt_group_questions q
+             JOIN whatsapp_receipt_intakes i ON i.id = q.intake_id
+             WHERE q.phone = $1 AND q.answered_at IS NULL AND q.asked_at > NOW() - $2::interval
+               AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
+             ORDER BY q.asked_at DESC LIMIT 1`,
+            [toLocalEcuadorPhone(rawPhone), QUESTION_TTL]);
+        const open = res.rows[0] as { intake_id: string; options: GroupOption[] } | undefined;
+        if (!open) return null;
+        const groupId = parseGroupAnswer(text, open.options);
+        if (!groupId) return null;
+        const answered = await this.db.query(
+            `UPDATE receipt_group_questions SET answered_at = NOW(), answer_text = $2, chosen_group_id = $3
+             WHERE intake_id = $1 AND answered_at IS NULL RETURNING intake_id`,
+            [open.intake_id, text.slice(0, 500), groupId]);
+        if (!answered.rows.length) return null;
+        await this.db.query(
+            `UPDATE whatsapp_receipt_intakes SET chosen_group_id = $2, group_choice_source = 'answer' WHERE id = $1`,
+            [open.intake_id, groupId]);
+        return open.intake_id;
+    }
+
+    /**
+     * «vincular <grupo>» escrito por el administrador dentro de un grupo de WhatsApp: desde
+     * entonces los comprobantes que lleguen por ese chat van a ese grupo de ahorro. La
+     * respuesta le llega al administrador por privado.
+     */
+    async tryLinkCommand(rawPhone: string, text: string, chatJid?: string | null): Promise<boolean> {
+        if (!chatJid || !chatJid.endsWith('@g.us')) return false;
+        const target = parseLinkCommand(text);
+        const adminPhone = process.env.ADMIN_WHATSAPP_PHONE;
+        if (!target || !adminPhone || toLocalEcuadorPhone(rawPhone) !== toLocalEcuadorPhone(adminPhone)) return false;
+
+        const groupsRes = await this.db.query('SELECT id, name, slug, cycle_year FROM savings_groups');
+        const wanted = normalize(target).replace(/[^a-z0-9]+/g, ' ').trim();
+        const hits = (groupsRes.rows as Array<{ id: string; name: string; slug: string | null; cycle_year: number }>).filter((g) =>
+            normalize(g.slug || '').replace(/[^a-z0-9]+/g, ' ').trim() === wanted
+            || normalize(g.name).replace(/[^a-z0-9]+/g, ' ').trim() === wanted
+            || String(g.cycle_year) === wanted);
+        let message: string;
+        if (hits.length === 1) {
+            const client = await this.db.getClient();
+            try {
+                await client.query('BEGIN');
+                await client.query('UPDATE savings_groups SET whatsapp_chat_jid = NULL WHERE whatsapp_chat_jid = $1', [chatJid]);
+                await client.query('UPDATE savings_groups SET whatsapp_chat_jid = $1 WHERE id = $2', [chatJid, hits[0].id]);
+                await client.query('COMMIT');
+            } catch (error) {
+                await client.query('ROLLBACK');
+                throw error;
+            } finally {
+                client.release();
+            }
+            message = buildWhatsappGroupLinkMessage({ groupName: hits[0].name });
+        } else {
+            message = buildWhatsappGroupLinkMessage({ target, ambiguous: hits.length > 1 });
+        }
+        const log = await this.db.query(
+            `INSERT INTO notification_logs (phone, category, subtype, message, status) VALUES ($1, 'custom', 'whatsapp_group_link', $2, 'queued') RETURNING id`,
+            [rawPhone, message]);
+        await this.notificationQueue.enqueue(rawPhone, message, async () => {}, { priority: 'high', logIds: [(log.rows[0] as { id: string }).id] });
+        this.logger.log(`Comando vincular (${target}) desde un grupo de WhatsApp: ${hits.length === 1 ? `vinculado a ${hits[0].id}` : 'sin vincular'}`);
+        return true;
+    }
+}

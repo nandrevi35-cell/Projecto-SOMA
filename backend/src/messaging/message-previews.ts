@@ -30,6 +30,7 @@ import {
   buildReceiptDismissedMessage,
   buildReceiptMessage,
   buildReceiptPendingReviewMessage,
+  buildReceiptGroupQuestionMessage,
   buildReceiptTechnicalIssueMessage,
   buildVoucherReversalMessage,
 } from './message-catalog';
@@ -159,6 +160,15 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       message: buildReceiptConfirmationMessage({
         firstName, groupName, reference: null, amount: 120,
         people: [{ name: 'Ana Pérez', amount: 120 }], pendingAmount: 0, suspendedMonthsLeft: 1,
+      }),
+    },
+    {
+      id: 'receipt_group_question',
+      category: 'Comprobantes',
+      label: 'Pregunta: ¿para qué grupo es el pago?',
+      message: buildReceiptGroupQuestionMessage({
+        firstName, amount: 20, reference: '0045821736',
+        options: ['Grupo de ahorro y crédito 2026', 'Grupo de Ahorro y Crédito 2027 (a nombre de SOMA)'],
       }),
     },
     {
