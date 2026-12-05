@@ -8,7 +8,8 @@ export interface PersonalReminderInput {
     description: string;
     amount: number;
   }>;
-  payables: Array<{ description: string; amount: number; dueDate: string }>;
+  /** `planned`: un gasto planificado (se dice "planificado para" en vez de "vence"). */
+  payables: Array<{ description: string; amount: number; dueDate: string; planned?: boolean }>;
 }
 
 export function buildPersonalReminderMessage(
@@ -38,7 +39,7 @@ export function buildPersonalReminderMessage(
         input.monthly ? '*Por pagar este mes*' : '*Pagos para revisar hoy*',
         ...input.payables.map(
           (item) =>
-            `• ${safeInline(item.description)}: ${money(item.amount)} · vence ${safeInline(item.dueDate)}`,
+            `• ${safeInline(item.description)}: ${money(item.amount)} · ${item.planned ? 'planificado para el' : 'vence'} ${safeInline(item.dueDate)}`,
         ),
         `*Total de pagos incluidos: ${money(total)}*`,
       ].join('\n'),
