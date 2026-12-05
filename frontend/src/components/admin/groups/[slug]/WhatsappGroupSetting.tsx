@@ -55,7 +55,7 @@ export default function WhatsappGroupSetting({ groupId }: { groupId: string }) {
     ];
 
     return (
-        <section aria-labelledby="whatsapp-group-title" className="mx-auto flex w-full max-w-xl flex-col gap-3 text-[#13251A]">
+        <section aria-labelledby="whatsapp-group-title" className="flex w-full flex-col gap-3 text-[#13251A]">
             <div className={`${heroClass} bg-[#1E4D2B] p-5`}>
                 <DotTexture opacity={0.16} />
                 <div className="relative flex flex-wrap items-center gap-4">

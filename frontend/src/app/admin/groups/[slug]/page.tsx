@@ -22,6 +22,8 @@ import CapitalTab from '@/components/admin/groups/[slug]/capital/CapitalTab';
 import CapitalBooksSetting from '@/components/admin/groups/[slug]/CapitalBooksSetting';
 import FailedMonthsSetting from '@/components/admin/groups/[slug]/FailedMonthsSetting';
 import WhatsappGroupSetting from '@/components/admin/groups/[slug]/WhatsappGroupSetting';
+import ReceiptAutomationSettings from '@/components/admin/groups/[slug]/ReceiptAutomationSettings';
+import { SectionLabel } from '@/components/admin/groups/[slug]/config/brand';
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
@@ -179,7 +181,6 @@ export default function GroupDetailPage() {
                             onRefresh={fetchGroupDetails}
                         />
                     ) : activeTab === 'config' ? (
-                        <div className="space-y-8">
                         <ConfigTab
                             groupId={group.id}
                             groupSlug={group.slug}
@@ -187,13 +188,29 @@ export default function GroupDetailPage() {
                             groupConfig={groupConfig}
                             setSelectedModuleKey={setInitialConfigModule}
                             setShowUnifiedConfig={setShowUnifiedConfig}
-                        />
-                        {notificationsEnabled && renderNotificationSettings()}
-                        <CapitalBooksSetting groupSlug={group.slug} enabled={group.capital_books === true}
-                            lockedSince={group.capital_books_locked_since} onChanged={fetchGroupDetails} />
-                        <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
-                        <WhatsappGroupSetting groupId={group.id} />
-                        </div>
+                        >
+                            <section className="flex flex-col gap-3">
+                                <SectionLabel title="Pagos por WhatsApp" text="Cómo se registran los comprobantes y por qué grupo de WhatsApp llegan." />
+                                <div className="grid items-start gap-6 lg:grid-cols-2">
+                                    <ReceiptAutomationSettings groupId={group.id} groupSlug={group.slug} onSaved={fetchGroupDetails} />
+                                    <WhatsappGroupSetting groupId={group.id} />
+                                </div>
+                            </section>
+                            <section className="flex flex-col gap-3">
+                                <SectionLabel title="Avisos y atrasos" text="Qué le escribe SOMA a cada socio y cuándo queda para suspender." />
+                                <div className="grid items-start gap-6 lg:grid-cols-2">
+                                    {notificationsEnabled && renderNotificationSettings()}
+                                    <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
+                                </div>
+                            </section>
+                            <section className="flex flex-col gap-3">
+                                <SectionLabel title="Capital del año" text="Cómo se financian los préstamos y se reparte al cierre." />
+                                <div className="grid items-start gap-6 lg:grid-cols-2">
+                                    <CapitalBooksSetting groupSlug={group.slug} enabled={group.capital_books === true}
+                                        lockedSince={group.capital_books_locked_since} onChanged={fetchGroupDetails} />
+                                </div>
+                            </section>
+                        </ConfigTab>
 
                     ) : activeTab === 'capital' ? (
                         <CapitalTab groupId={group.id} />
