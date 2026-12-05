@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { derivedHalfSiblings, genderOf, layoutFamilyTree, suggestFamilyLinks, type TreePerson } from './familyTree';
+import { derivedHalfSiblings, derivedStepSiblings, genderOf, layoutFamilyTree, suggestFamilyLinks, type TreePerson } from './familyTree';
 import type { Relationship } from './families';
 
 // El caso real: Nilson y Edith son pareja; Jonathan y Nixon son de Nilson, Jeniffer de los dos y
@@ -64,8 +64,27 @@ describe('árbol familiar', () => {
             ['nilson', 'nixon', 'padre', 'hijo', 'padrastro'],
         ]);
         expect(out[0].reason).toBe('Edith es pareja de Nilson, que es padre de Jonathan');
+        // Con sus dos padres ya registrados, no se sugiere otro.
+        const full = [...rels, rel('rosa', 'jonathan', 'parent', 'madre', 'hijo')];
+        expect(suggestFamilyLinks(full, people).map((s) => s.childId)).not.toContain('jonathan');
         // Ya registrado como padrastro: no se vuelve a sugerir.
         expect(suggestFamilyLinks([...rels, rel('edith', 'jonathan', 'step_parent', 'madrastra', 'hijastro')], people).map((s) => s.childId)).toEqual(['nixon']);
+    });
+
+    it('una persona con dos parejas queda en el centro y los hijos bajan de cada pareja', () => {
+        const all = new Map(people);
+        all.set('rosa', { id: 'rosa', firstName: 'Rosa', lastName: 'Paz', sexo: 'F' });
+        all.set('pedro', { id: 'pedro', firstName: 'Pedro', lastName: 'Andrade', sexo: 'M' });
+        const rels = [...family, rel('nilson', 'rosa', 'partner', 'esposo', 'esposa'), rel('nilson', 'pedro', 'parent', 'padre', 'hijo'), rel('rosa', 'pedro', 'parent', 'madre', 'hijo')];
+        const tree = layoutFamilyTree([...all.keys()], rels, all);
+        const xOf = (id: string) => tree.nodes.get(id)!.x;
+        const [left, right] = [xOf('edith'), xOf('rosa')].sort((a, b) => a - b);
+        expect(xOf('nilson')).toBeGreaterThan(left);
+        expect(xOf('nilson')).toBeLessThan(right);
+        expect(tree.childGroups.map((g) => g.parents.join('+'))).toEqual(expect.arrayContaining(['edith+nilson', 'nilson+rosa']));
+        // Hermanastros: hijos solo de Nilson y solo de Edith.
+        const steps = derivedStepSiblings([...all.keys()], rels);
+        expect(steps).toEqual([{ a: ['jonathan', 'nixon', 'pedro'], b: ['luis'], viaA: 'nilson', viaB: 'edith' }]);
     });
 
     it('deduce si es hombre o mujer por sus roles', () => {

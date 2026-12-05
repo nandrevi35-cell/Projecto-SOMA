@@ -75,6 +75,21 @@ describeDb('familias y avales (Postgres real)', () => {
         expect(list.find((f) => f.memberIds.includes(lucia))?.memberIds.sort()).toEqual([lucia, marta].sort());
     });
 
+    it('guarda varios parentescos juntos, o ninguno si uno no es válido', async () => {
+        const before = rowsOf(await db.query('SELECT 1 FROM family_relationships WHERE user_a = $1 OR user_b = $1', [pablo])).length;
+        await expect(families.saveRelationships([
+            { personId: marta, relativeId: pablo, role: 'tía', inverseRole: 'sobrino' },
+            { personId: lucia, relativeId: pablo, role: 'madre', inverseRole: 'tía' },
+        ], 'admin')).rejects.toThrow('no forman un parentesco');
+        expect(rowsOf(await db.query('SELECT 1 FROM family_relationships WHERE user_a = $1 OR user_b = $1', [pablo]))).toHaveLength(before);
+        const saved = await families.saveRelationships([
+            { personId: marta, relativeId: pablo, role: 'tía', inverseRole: 'sobrino' },
+            { personId: lucia, relativeId: pablo, role: 'prima', inverseRole: 'primo' },
+        ], 'admin');
+        expect(saved.map((r) => r.kind)).toEqual(['uncle', 'cousin']);
+        await db.query('DELETE FROM family_relationships WHERE user_a = $1 OR user_b = $1', [pablo]);
+    });
+
     it('en el grupo sugiere mandar los avisos de la hija a la madre y sabe quién puede avalar', async () => {
         const view = await families.getGroupResponsibilities(slug);
         expect(view.suggestions).toEqual([{ userId: lucia, headId: marta, role: 'madre', reason: 'no tiene WhatsApp propio' }]);
