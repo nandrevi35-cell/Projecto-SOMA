@@ -8,6 +8,7 @@ import { configuredGroupCharges, validateGroupConfig, type GroupConfig } from '.
 import { auditActorId } from '../common/audit-actor';
 import { roundMoney } from '../common/money';
 import { distributeLiquidityPayment, type PendingMovement } from './liquidity-payment';
+import { buildChargeTemplate, COPYABLE_TYPES, type TemplateSourceRow } from './member-charges';
 
 @Injectable()
 export class GroupsService {
@@ -742,6 +743,85 @@ export class GroupsService {
         } finally {
             client.release();
         }
+    }
+
+    /**
+     * Cuotas para un socio que entra con el ciclo ya en marcha: lo que tienen los demás socios
+     * (cuota, gestión y agasajo por mes), marcando lo que este socio ya tiene.
+     */
+    async getMemberChargeTemplate(slugOrId: string, userId: string) {
+        const group = await this.groupForMemberCharges(this.db, slugOrId, userId);
+        const template = await this.memberChargeTemplate(this.db, group.id, userId, group.isSoma);
+        const own = await this.db.query(
+            'SELECT type, period FROM charges WHERE group_id = $1 AND user_id = $2', [group.id, userId]);
+        const has = new Set((own.rows as { type: string; period: string }[]).map((r) => `${r.type}|${r.period}`));
+        return {
+            member: { id: userId, firstName: group.firstName, lastName: group.lastName, isSoma: group.isSoma },
+            items: template.map((item) => ({ ...item, alreadyHas: has.has(`${item.type}|${item.period}`) })),
+        };
+    }
+
+    /** Crea para el socio los cargos elegidos, con el monto y vencimiento de los demás. */
+    async assignMemberCharges(slugOrId: string, userId: string, items: { type: string; period: string }[]) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const group = await this.groupForMemberCharges(client, slugOrId, userId, true);
+            const template = new Map((await this.memberChargeTemplate(client, group.id, userId, group.isSoma))
+                .map((item) => [`${item.type}|${item.period}`, item]));
+            let created = 0;
+            for (const wanted of items) {
+                const item = template.get(`${wanted.type}|${wanted.period}`);
+                if (!item) throw new BadRequestException('Ese cargo no lo tiene ningún otro socio del grupo');
+                const inserted = await client.query(
+                    `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+                     VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+                     ON CONFLICT (group_id, user_id, period, type) DO NOTHING RETURNING id`,
+                    // Como Date (igual que generateConfiguredFees): due_date es timestamp sin zona y
+                    // node-pg lo escribe y lo lee en la hora local del proceso; un texto con «Z» se
+                    // guardaría corrido según la zona del servidor.
+                    [group.id, userId, item.type, item.amount, new Date(item.dueDate), item.period]);
+                created += inserted.rows.length;
+            }
+            await client.query('COMMIT');
+            return { success: true, created, skipped: items.length - created };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    private async groupForMemberCharges(
+        db: { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> },
+        slugOrId: string, userId: string, lock = false,
+    ) {
+        const groupRes = await db.query(
+            `SELECT id FROM savings_groups WHERE id::text = $1 OR slug = $1 ${lock ? 'FOR UPDATE' : ''}`, [slugOrId]);
+        const group = groupRes.rows[0] as { id: string } | undefined;
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        const memberRes = await db.query(
+            `SELECT gm.status, u.first_name, u.second_name AS last_name, u.is_soma
+               FROM group_members gm JOIN users u ON u.id = gm.user_id
+              WHERE gm.group_id = $1 AND gm.user_id::text = $2 ${lock ? 'FOR UPDATE OF gm' : ''}`, [group.id, userId]);
+        const member = memberRes.rows[0] as { status: string; first_name: string; last_name: string; is_soma: boolean } | undefined;
+        if (!member) throw new BadRequestException('La persona no es socia de este grupo');
+        if (['suspended', 'settled'].includes(member.status)) throw new BadRequestException('El socio está suspendido o liquidado');
+        return { id: group.id, firstName: member.first_name, lastName: member.last_name, isSoma: !!member.is_soma };
+    }
+
+    private async memberChargeTemplate(
+        db: { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> },
+        groupId: string, userId: string, isSoma: boolean,
+    ) {
+        const rows = await db.query(
+            `SELECT c.user_id, c.type, c.period, c.amount, c.due_date
+               FROM charges c JOIN users u ON u.id = c.user_id
+              WHERE c.group_id = $1 AND c.user_id::text <> $2 AND NOT u.is_soma
+                AND c.type = ANY($3::text[])`, [groupId, userId, [...COPYABLE_TYPES]]);
+        // SOMA paga cuota y agasajo, pero no gestión (docs/soma-socio.md).
+        return buildChargeTemplate(rows.rows as TemplateSourceRow[]).filter((item) => !(isSoma && item.type === 'adminFee'));
     }
 
     async generateFees(slugOrId: string, data: { year: number, months: string[], members: string[], baseAmount: number, adminFee: number, agasajoAmount: number, dueDateDay: number }) {

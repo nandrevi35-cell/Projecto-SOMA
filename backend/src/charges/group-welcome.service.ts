@@ -1,0 +1,260 @@
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { Cron } from '@nestjs/schedule';
+import { DatabaseService } from '../database.service';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { auditActorId } from '../common/audit-actor';
+import { skipsDecemberFee, type GroupConfig } from '../groups/group-config';
+import { extraSavingsConfig } from '../capital/extra-savings.service';
+import { usesCapitalBooks } from '../capital/capital-funding';
+import {
+    buildGroupWelcomeDocumentCaption,
+    buildGroupWelcomeMessage,
+    parseWelcomeDocument,
+    summarizeWelcomeCharges,
+    welcomeConfig,
+    welcomeWindowOpen,
+    type WelcomeCharge,
+} from './group-welcome';
+
+interface GroupRow { id: string; name: string; cycle_year: number; modules_config: GroupConfig | null; capital_books: boolean }
+interface MemberRow {
+    user_id: string;
+    first_name: string;
+    is_soma: boolean;
+    phone: string | null;
+    notification_mode: string | null;
+    head_first_name: string | null;
+    head_phone: string | null;
+}
+interface Outgoing { key: string; phone: string; text: string; userId: string; memberName: string; withDocument?: boolean }
+interface WelcomeDocument { file_name: string; content: Buffer; file_size: number; uploaded_at: Date }
+
+/**
+ * Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md). Con la bienvenida encendida
+ * en el grupo, desde el 1 de enero de su ciclo (8:30 a 20:00 de Ecuador, reloj real, nunca
+ * TimeService) cada socio activo que ya tiene cargos recibe una sola vez lo que tiene por
+ * pagar. Un socio que entra después la recibe apenas se le asignan sus cuotas.
+ */
+@Injectable()
+export class GroupWelcomeService {
+    private readonly logger = new Logger(GroupWelcomeService.name);
+
+    constructor(
+        private readonly db: DatabaseService,
+        @Optional() private readonly queue?: NotificationQueueService,
+    ) { }
+
+    @Cron('*/10 8-19 * * *', { name: 'group-welcome', timeZone: 'America/Guayaquil' })
+    async runScheduled(): Promise<void> {
+        try {
+            const groups = await this.db.query(
+                `SELECT id FROM savings_groups WHERE modules_config->'welcome'->>'enabled' = 'true'`);
+            for (const row of groups.rows as { id: string }[]) await this.sendForGroup(row.id);
+        } catch (error) {
+            this.logger.error(`Bienvenida: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    /** Envía la bienvenida a quien todavía no la recibió (o solo a `onlyUserId`). */
+    async sendForGroup(groupId: string, now = new Date(), onlyUserId?: string): Promise<{ sent: number }> {
+        const group = await this.group(groupId);
+        if (!welcomeConfig(group.modules_config).enabled || !welcomeWindowOpen(group.cycle_year, now)) return { sent: 0 };
+        const document = await this.document(group.id, true);
+        let sent = 0;
+        for (const message of await this.compose(group, onlyUserId)) {
+            if (await this.send(group.id, message)) sent++;
+            // El PDF va justo después, como otro mensaje de la misma cola (20–90 s de espacio).
+            if (document && message.withDocument !== false) await this.sendDocument(group, message, document);
+        }
+        if (sent) this.logger.log(`Bienvenida ${group.name}: ${sent} mensajes`);
+        return { sent };
+    }
+
+    /** Estado para la tarjeta de Configuración, con el mensaje de un socio real como muestra. */
+    async getStatus(groupId: string) {
+        const group = await this.group(groupId);
+        const messages = await this.compose(group);
+        const sentRes = await this.db.query(
+            `SELECT count(DISTINCT user_id)::int AS n FROM notification_logs WHERE receipt_key LIKE $1`, [`welcome:${group.id}:%`]);
+        const withoutCharges = await this.db.query(
+            `SELECT count(*)::int AS n FROM group_members gm
+              WHERE gm.group_id = $1 AND gm.status NOT IN ('suspended', 'settled')
+                AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.group_id = gm.group_id AND c.user_id = gm.user_id)`, [group.id]);
+        const pending = await this.pendingKeys(group.id, messages.map((m) => m.key));
+        return {
+            enabled: welcomeConfig(group.modules_config).enabled,
+            cycleYear: group.cycle_year,
+            sent: (sentRes.rows[0] as { n: number }).n,
+            waiting: new Set(messages.filter((m) => pending.has(m.key)).map((m) => m.userId)).size,
+            withoutCharges: (withoutCharges.rows[0] as { n: number }).n,
+            preview: messages[0]?.text ?? null,
+            document: await this.document(group.id, false).then((d) => d
+                ? { fileName: d.file_name, size: Number(d.file_size), uploadedAt: d.uploaded_at }
+                : null),
+            documentCaption: buildGroupWelcomeDocumentCaption({ groupName: group.name }),
+        };
+    }
+
+    async setEnabled(groupId: string, enabled: boolean, actor?: string) {
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actor)]);
+            const res = await client.query(
+                `UPDATE savings_groups
+                    SET modules_config = jsonb_set(COALESCE(modules_config, '{}'::jsonb), '{welcome}', $2::jsonb)
+                  WHERE id::text = $1 OR slug = $1 RETURNING id`,
+                [groupId, JSON.stringify({ enabled })]);
+            if (!res.rows.length) throw new NotFoundException('Grupo no encontrado');
+            await client.query('COMMIT');
+            return { success: true, enabled };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /** Sube (o reemplaza) el PDF del ciclo que acompaña la bienvenida. */
+    async setDocument(groupId: string, body: { fileName: string; contentBase64: string }, actor?: string) {
+        const group = await this.group(groupId);
+        let parsed: { fileName: string; content: Buffer };
+        try {
+            parsed = parseWelcomeDocument(body);
+        } catch (error) {
+            throw new BadRequestException(error instanceof Error ? error.message : 'Archivo inválido');
+        }
+        await this.db.query(
+            `INSERT INTO group_welcome_documents (group_id, file_name, mime_type, file_size, sha256, content, uploaded_by)
+             VALUES ($1, $2, 'application/pdf', $3, $4, $5, $6)
+             ON CONFLICT (group_id) DO UPDATE SET file_name = EXCLUDED.file_name, file_size = EXCLUDED.file_size,
+               sha256 = EXCLUDED.sha256, content = EXCLUDED.content, uploaded_by = EXCLUDED.uploaded_by, uploaded_at = NOW()`,
+            [group.id, parsed.fileName, parsed.content.length, createHash('sha256').update(parsed.content).digest('hex'),
+                parsed.content, actor ?? null]);
+        return { success: true, fileName: parsed.fileName, size: parsed.content.length };
+    }
+
+    async removeDocument(groupId: string) {
+        const group = await this.group(groupId);
+        await this.db.query('DELETE FROM group_welcome_documents WHERE group_id = $1', [group.id]);
+        return { success: true };
+    }
+
+    async getDocument(groupId: string): Promise<{ fileName: string; content: Buffer }> {
+        const group = await this.group(groupId);
+        const document = await this.document(group.id, true);
+        if (!document) throw new NotFoundException('El grupo no tiene PDF de bienvenida');
+        return { fileName: document.file_name, content: document.content };
+    }
+
+    private async document(groupId: string, withContent: boolean): Promise<WelcomeDocument | null> {
+        const res = await this.db.query(
+            `SELECT file_name, file_size, uploaded_at${withContent ? ', content' : ''} FROM group_welcome_documents WHERE group_id = $1`,
+            [groupId]);
+        return (res.rows[0] as WelcomeDocument | undefined) ?? null;
+    }
+
+    private async group(groupId: string): Promise<GroupRow> {
+        const res = await this.db.query(
+            'SELECT id, name, cycle_year, modules_config, capital_books FROM savings_groups WHERE id::text = $1 OR slug = $1', [groupId]);
+        const group = res.rows[0] as GroupRow | undefined;
+        if (!group) throw new NotFoundException('Grupo no encontrado');
+        return group;
+    }
+
+    /** Un mensaje por destinatario (own / head_only / both, como los recordatorios). */
+    private async compose(group: GroupRow, onlyUserId?: string): Promise<Outgoing[]> {
+        const params: unknown[] = [group.id];
+        if (onlyUserId) params.push(onlyUserId);
+        const membersRes = await this.db.query(
+            `SELECT gm.user_id, u.first_name, u.is_soma, soma_contact_phone(gm.group_id, gm.user_id) AS phone,
+                    gm.notification_mode, h.first_name AS head_first_name, h.telefono AS head_phone
+               FROM group_members gm
+               JOIN users u ON u.id = gm.user_id
+               LEFT JOIN users h ON h.id = gm.family_head_id
+              WHERE gm.group_id = $1 AND gm.status NOT IN ('suspended', 'settled')
+                ${onlyUserId ? 'AND gm.user_id = $2' : ''}
+              ORDER BY u.first_name`, params);
+        const chargesRes = await this.db.query(
+            `SELECT user_id, type, period, amount, paid_amount, fine_amount, due_date, status
+               FROM charges WHERE group_id = $1 ${onlyUserId ? 'AND user_id = $2' : ''}`, params);
+        const byUser = new Map<string, WelcomeCharge[]>();
+        for (const row of chargesRes.rows as Array<WelcomeCharge & { user_id: string }>) {
+            byUser.set(row.user_id, [...(byUser.get(row.user_id) || []), row]);
+        }
+        const config = group.modules_config || {};
+        const extra = extraSavingsConfig(config);
+        const common = {
+            groupName: group.name,
+            skipsDecember: skipsDecemberFee(config),
+            extraSavingsMin: usesCapitalBooks(group.capital_books) && extra.enabled && !extra.depositsPaused ? extra.minDeposit : null,
+        };
+        const out: Outgoing[] = [];
+        for (const member of membersRes.rows as MemberRow[]) {
+            const charges = byUser.get(member.user_id);
+            if (!charges?.length) continue; // sin cuotas asignadas todavía: espera
+            const summary = summarizeWelcomeCharges(charges);
+            const base = `welcome:${group.id}:${member.user_id}`;
+            const own = (member.phone || '').trim();
+            if (member.is_soma) {
+                if (own) out.push({
+                    key: base, phone: own, userId: member.user_id, memberName: 'SOMA',
+                    text: buildGroupWelcomeMessage({ ...common, firstName: 'SOMA', summary, isSoma: true, recipientName: member.head_first_name }),
+                });
+                continue;
+            }
+            const head = (member.head_phone || '').trim();
+            const mode = member.notification_mode || 'own';
+            if ((mode !== 'head_only' || !head) && own) out.push({
+                key: base, phone: own, userId: member.user_id, memberName: member.first_name,
+                text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary }),
+            });
+            if ((mode === 'head_only' || mode === 'both') && head && head !== own) out.push({
+                key: `${base}:head`, phone: head, userId: member.user_id, memberName: member.first_name,
+                text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary, recipientName: member.head_first_name }),
+            });
+        }
+        return out;
+    }
+
+    private async pendingKeys(groupId: string, keys: string[]): Promise<Set<string>> {
+        if (!keys.length) return new Set();
+        const res = await this.db.query('SELECT receipt_key FROM notification_logs WHERE receipt_key = ANY($1::text[])', [keys]);
+        const done = new Set((res.rows as { receipt_key: string }[]).map((r) => r.receipt_key));
+        return new Set(keys.filter((k) => !done.has(k)));
+    }
+
+    // notification_logs primero, con clave única: repetir la corrida nunca duplica una bienvenida.
+    private async send(groupId: string, message: Outgoing): Promise<boolean> {
+        if (!this.queue) return false;
+        const log = await this.db.query(
+            `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
+             VALUES ($1, $2, $3, $4, 'custom', 'group_welcome', $5, 'queued', $6)
+             ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING
+             RETURNING id`,
+            [groupId, message.userId, message.memberName, message.phone, message.text, message.key]);
+        if (!log.rows.length) return false;
+        await this.queue.enqueue(message.phone, message.text, async () => { }, { logIds: [(log.rows[0] as { id: string }).id] });
+        return true;
+    }
+
+    // Clave propia (…:doc): si el PDF se sube después, lo recibe también quien ya tuvo la
+    // bienvenida, una sola vez.
+    private async sendDocument(group: GroupRow, message: Outgoing, document: WelcomeDocument): Promise<boolean> {
+        if (!this.queue) return false;
+        const caption = buildGroupWelcomeDocumentCaption({ groupName: group.name });
+        const log = await this.db.query(
+            `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
+             VALUES ($1, $2, $3, $4, 'custom', 'group_welcome_document', $5, 'queued', $6)
+             ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING
+             RETURNING id`,
+            [group.id, message.userId, message.memberName, message.phone, caption, `${message.key}:doc`]);
+        if (!log.rows.length) return false;
+        await this.queue.enqueueMedia(message.phone, caption,
+            { content: document.content, mimeType: 'application/pdf', fileName: document.file_name },
+            async () => { }, { logIds: [(log.rows[0] as { id: string }).id] });
+        return true;
+    }
+}

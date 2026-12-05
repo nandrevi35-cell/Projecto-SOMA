@@ -56,6 +56,33 @@ describe('chooseGroup', () => {
     it('ignora un grupo de WhatsApp vinculado a un grupo que no es del remitente', () => {
         expect(chooseGroup({ options, chatGroupId: 'otro', text: '' })).toBeNull();
     });
+
+    it('si solo un grupo tiene algo por pagar, va ahí sin preguntar', () => {
+        // Diciembre: el grupo nuevo todavía no tiene cargos.
+        expect(chooseGroup({ options, text: '', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g26', source: 'pending' });
+        expect(chooseGroup({ options, text: null, pendingGroupIds: ['g27', 'otro'] })).toEqual({ groupId: 'g27', source: 'pending' });
+    });
+
+    it('el chat vinculado no manda a un grupo donde no debe nada si en otro sí debe', () => {
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g26', source: 'pending' });
+        // Si en los dos debe algo, decide el chat.
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingGroupIds: ['g26', 'g27'] })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
+        // Si en ninguno debe, también decide el chat.
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingGroupIds: [] })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
+    });
+
+    it('lo que escribió manda sobre los pendientes (un pago adelantado del grupo nuevo va a revisión, no al viejo)', () => {
+        expect(chooseGroup({ options, text: 'cuota de enero 2027', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g27', source: 'text' });
+    });
+
+    it('con pendientes en los dos grupos y nada más, sigue sin saberse', () => {
+        expect(chooseGroup({ options, text: '', pendingGroupIds: ['g26', 'g27'] })).toBeNull();
+    });
+
+    it('un depósito de ahorro extra no se decide por los pendientes', () => {
+        expect(chooseGroup({ options, text: 'ahorro extra', pendingGroupIds: ['g26'] })).toBeNull();
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: 'ahorro extra', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
+    });
 });
 
 describe('parseLinkCommand', () => {

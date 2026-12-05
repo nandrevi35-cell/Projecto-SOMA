@@ -23,7 +23,8 @@ const QUESTION_TTL = '3 days';
 /**
  * A qué grupo va un comprobante cuando el teléfono está en más de un grupo
  * (docs/comprobantes-varios-grupos.md): la respuesta del socio a la pregunta de SOMA, el
- * grupo de WhatsApp de donde llegó (vinculado con «vincular <grupo>») o lo que escribió.
+ * grupo de WhatsApp de donde llegó (vinculado con «vincular <grupo>»), lo que escribió o
+ * el único grupo donde tiene algo por pagar.
  * Si nada alcanza, le pregunta por WhatsApp una sola vez por comprobante.
  */
 @Injectable()
@@ -63,13 +64,28 @@ export class ReceiptGroupChoiceService {
             : null;
         const chatGroupId = (chatRes?.rows[0] as { id: string } | undefined)?.id ?? null;
         const text = await getContextText(this.db, intake.phone, intake.received_at, intake.caption);
-        const choice = chooseGroup({ options, answeredGroupId: intake.chosen_group_id, chatGroupId, text });
+        const pendingGroupIds = await this.groupsWithPending(matches);
+        const choice = chooseGroup({ options, answeredGroupId: intake.chosen_group_id, chatGroupId, text, pendingGroupIds });
         if (choice) {
             await this.db.query(
                 'UPDATE whatsapp_receipt_intakes SET chosen_group_id = $2, group_choice_source = $3 WHERE id = $1',
                 [intake.id, choice.groupId, choice.source]);
         }
         return choice;
+    }
+
+    /** Grupos donde el remitente (o alguien que paga con su teléfono) tiene cargos por pagar. */
+    async groupsWithPending(matches: PhoneMatch[]): Promise<string[]> {
+        const pairs = matches.flatMap((m) => [m.userId, ...m.dependentUserIds].map((userId) => [m.groupId, userId] as const));
+        if (!pairs.length) return [];
+        const res = await this.db.query(
+            `SELECT DISTINCT c.group_id::text AS group_id
+               FROM charges c
+               JOIN unnest($1::uuid[], $2::uuid[]) AS p(group_id, user_id)
+                 ON p.group_id = c.group_id AND p.user_id = c.user_id
+              WHERE c.status IN ('pending', 'partial')`,
+            [pairs.map(([g]) => g), pairs.map(([, u]) => u)]);
+        return (res.rows as Array<{ group_id: string }>).map((r) => r.group_id);
     }
 
     /** Le pregunta al socio a qué grupo va el pago. Una sola vez por comprobante. */

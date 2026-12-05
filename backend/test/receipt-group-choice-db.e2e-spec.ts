@@ -178,4 +178,15 @@ describeDb('Comprobantes de un teléfono en dos grupos (Postgres real)', () => {
         await groups.unlinkWhatsappChat(g27);
         expect(await groups.getWhatsappChat(g27)).toMatchObject({ linked: false });
     });
+
+    it('si solo un grupo tiene algo por pagar, el comprobante va ahí sin preguntar', async () => {
+        // Como en diciembre: el grupo nuevo todavía no tiene cargos para SOMA.
+        await db.query("DELETE FROM charges WHERE group_id = $1 AND user_id = $2 AND status = 'pending'", [g27, somaId]);
+        enqueue.mockClear();
+        const id = await receipt();
+        expect(await decision(id)).toMatchObject({ phone_match_count: 1, matched_group_id: g26, matched_user_id: rosa });
+        expect(sentTo(rosaWa)).toHaveLength(0);
+        const [row] = rowsOf<{ group_choice_source: string }>(await db.query('SELECT group_choice_source FROM whatsapp_receipt_intakes WHERE id = $1', [id]));
+        expect(row.group_choice_source).toBe('pending');
+    });
 });
