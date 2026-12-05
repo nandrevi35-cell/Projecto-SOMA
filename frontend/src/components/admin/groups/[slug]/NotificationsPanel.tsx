@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { EffectRow, GoldButton, SettingHero, SettingPanel } from './config/brand';
-import { ChevronLeft, ChevronRight, Clock, Loader2, Search, Shield, UserCheck, Users, X, Zap, BellRing, CalendarClock, TriangleAlert, Eye } from 'lucide-react';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { ChevronLeft, ChevronRight, Clock, Loader2, Search, Shield, UserCheck, Users, X, Zap, BellRing } from 'lucide-react';
 import { Member } from '@/app/admin/groups/[slug]/types';
 import { toast } from 'sonner';
 import { formatMemberName } from '@/lib/memberName';
@@ -91,18 +91,11 @@ export default function NotificationsPanel({ groupId, cycleYear }: { groupId?: s
     };
 
     return <>
-        <section aria-labelledby="automation-title" className="flex w-full flex-col gap-3 text-[#13251A]">
-            <SettingHero id="automation-title" icon={<BellRing size={24} />} title="Avisos automáticos"
-                active={!!automation?.enabled && !automation.dry_run}
-                status={!automation ? 'Consultando…' : !automation.enabled ? 'Desactivados' : automation.dry_run ? 'Vista previa · todavía no se envían' : 'Activos · se envían por WhatsApp'}
-                action={<GoldButton onClick={() => setShowAutomation(true)}><Zap className="h-4 w-4" aria-hidden="true" /> Configurar automatización</GoldButton>} />
-            <SettingPanel label="Qué se avisa">
-                <EffectRow glyph={<CalendarClock size={18} />} title="Valores pendientes" text="Antes del vencimiento, a cada socio (o a su responsable) con todo lo que debe." />
-                <EffectRow glyph={<TriangleAlert size={18} />} title="Multas" text="Después del vencimiento, cada cierto número de días mientras siga debiendo." bg="#F6DCD5" fg="#7A2A18" />
-                <EffectRow glyph={<Eye size={18} />} title="Vista previa" text="Arma los mensajes sin enviarlos, para revisarlos antes de encender los avisos." bg="#D6E1F2" fg="#1B3B6E" />
-            </SettingPanel>
-            <NotificationDeliveryHistory groupId={groupId} />
-        </section>
+        <ModuleCard title="Avisos automáticos" icon={BellRing} enabled={!!automation?.enabled && !automation.dry_run}
+            description="Valores pendientes antes del vencimiento y multas después, por WhatsApp."
+            statusLabel={!automation ? 'Consultando…' : !automation.enabled ? 'Desactivados' : automation.dry_run ? 'Vista previa' : 'Activos'}
+            actionLabel="Configurar automatización" onClick={() => setShowAutomation(true)} />
+        <NotificationDeliveryHistory groupId={groupId} />
         {showAutomation && <AutomationModal
             cycleYear={cycleYear}
             automation={automation}
