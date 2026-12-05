@@ -21,6 +21,28 @@ interface CellData {
     loanIds: string[]; // loan_id(s) presentes en la celda (para color por préstamo)
 }
 
+// Un cargo con plazo de varios meses (el agasajo: se guarda en enero y vence meses después).
+// No va en la celda de su mes: se dibuja como una franja desde su mes hasta su vencimiento.
+interface SpanData {
+    start: number;     // mes 0-11 en que empieza (su período)
+    end: number;       // mes 0-11 en que vence (calendario de Ecuador)
+    dueLabel: string;  // «12 abr»
+    total: number;
+    paid: number;
+    pending: number;
+    finePaid: number;
+    fineLive: number;
+    status: CellStatus;
+}
+
+// Mes y día de vencimiento en Ecuador (el servidor guarda la hora en UTC).
+const ecuadorDue = (value: string | Date) => {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: 'numeric', day: 'numeric' })
+        .formatToParts(new Date(value));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    return { year: get('year'), month0: get('month') - 1, day: get('day') };
+};
+
 interface AnnualMatrixProps {
     cycleYear?: number;
     members: any[];              // roster (group.members)
@@ -36,6 +58,8 @@ interface AnnualMatrixProps {
     // Tiñe la banda izquierda de cada celda según su loan_id (matriz de Préstamos):
     // los préstamos secuenciales del socio se leen como bandas de color distintas.
     loanColoring?: boolean;
+    // Tipos con plazo de varios meses (ej. agasajo): franja de su mes a su vencimiento.
+    spanTypes?: string[];
 }
 
 const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -62,6 +86,7 @@ export default function AnnualMatrix({
     onSelectMember,
     conceptLabel = 'Concepto',
     loanColoring = false,
+    spanTypes = [],
     cycleYear,
 }: AnnualMatrixProps) {
     const year = cycleYear ?? currentTime.getFullYear();
@@ -78,6 +103,7 @@ export default function AnnualMatrix({
     const [detail, setDetail] = useState<{ memberId: string; memberName: string; monthIndex: number; year: number } | null>(null);
 
     const typeSet = useMemo(() => new Set(chargeTypes), [chargeTypes]);
+    const spanSet = useMemo(() => new Set(spanTypes), [spanTypes]);
 
     const loansMap = useMemo(() => new Map(loans.map((l: any) => [l.id, l])), [loans]);
     const userActiveLoanMap = useMemo(() => {
@@ -102,8 +128,9 @@ export default function AnnualMatrix({
         Array.from({ length: 12 }, () => ({ status: 'none' as CellStatus, paid: 0, total: 0, pending: 0, finePaid: 0, fineLive: 0, count: 0, loanIds: [] }));
 
     // Pivote: memberId -> [12 celdas]
-    const matrix = useMemo(() => {
+    const { matrix, spans } = useMemo(() => {
         const byMember = new Map<string, CellData[]>();
+        const spansByMember = new Map<string, SpanData>();
         const ensure = (id: string) => {
             if (!byMember.has(id)) byMember.set(id, emptyCells());
             return byMember.get(id)!;
@@ -121,6 +148,25 @@ export default function AnnualMatrix({
 
             const cell = ensure(fee.user_id)[pm - 1];
             const amount = Number(fee.amount);
+
+            // Plazo de varios meses (agasajo): a su franja, no a la celda de su mes.
+            if (spanSet.has(fee.type) && fee.due_date && !spansByMember.has(fee.user_id)) {
+                const due = ecuadorDue(fee.due_date);
+                const end = due.year > year ? 11 : Math.max(pm - 1, due.month0);
+                const isPaid = fee.status === 'paid';
+                const finePaid = Number(fee.fine_amount || 0);
+                const paid = isPaid ? amount : Math.max(0, Number(fee.paid_amount || 0) - finePaid);
+                const pending = isPaid ? 0 : Math.max(0, amount - paid);
+                const fineLive = checkOverdue(fee, currentTime)
+                    ? calculateFine(fineBaseFor(fee), new Date(fee.due_date), fee.type, fee.rules_config ?? groupConfig, currentTime)
+                    : 0;
+                spansByMember.set(fee.user_id, {
+                    start: pm - 1, end, dueLabel: `${due.day} ${MONTHS[due.month0].toLowerCase()}`,
+                    total: amount, paid, pending, finePaid, fineLive,
+                    status: pending <= 0.009 && fineLive <= 0.009 ? 'paid' : fineLive > 0 ? 'overdue' : paid > 0.009 ? 'partial' : 'pending',
+                });
+                return;
+            }
 
             // Cargo type='fine' = multa CONGELADA como cargo aparte (ej. cuota omitida vía
             // Suspensión). No tiene base propia: su monto ES la multa. Se muestra como multa,
@@ -171,8 +217,8 @@ export default function AnnualMatrix({
             });
         });
 
-        return byMember;
-    }, [fees, typeSet, year, currentTime, groupConfig, loansMap, userActiveLoanMap]);
+        return { matrix: byMember, spans: spansByMember };
+    }, [fees, typeSet, spanSet, year, currentTime, groupConfig, loansMap, userActiveLoanMap]);
 
     const rows = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -180,19 +226,24 @@ export default function AnnualMatrix({
             .map((m: any) => {
                 const id = m.user_id || m.id;
                 const cells = matrix.get(id) || emptyCells();
-                const totalPaid = cells.reduce((s, c) => s + c.paid, 0);
-                const totalPending = cells.reduce((s, c) => s + c.pending + c.fineLive, 0);
-                const totalFine = cells.reduce((s, c) => s + c.finePaid, 0);
+                const span = spans.get(id);
+                const totalPaid = cells.reduce((s, c) => s + c.paid, 0) + (span?.paid ?? 0);
+                const totalPending = cells.reduce((s, c) => s + c.pending + c.fineLive, 0) + (span ? span.pending + span.fineLive : 0);
+                const totalFine = cells.reduce((s, c) => s + c.finePaid, 0) + (span?.finePaid ?? 0);
                 const name = formatMemberName(m);
-                return { id, first: m.first_name || '', last: m.last_name || '', name, cells, totalPaid, totalPending, totalFine };
+                return { id, first: m.first_name || '', last: m.last_name || '', name, cells, span, totalPaid, totalPending, totalFine };
             })
             .filter((r) => !q || r.name.toLowerCase().includes(q))
             .sort((a, b) => a.name.localeCompare(b.name));
-    }, [members, matrix, search]);
+    }, [members, matrix, spans, search]);
 
     const monthTotals = useMemo(() => {
         const totals = Array.from({ length: 12 }, () => ({ paid: 0, fine: 0 }));
-        rows.forEach((r) => r.cells.forEach((c, i) => { totals[i].paid += c.paid; totals[i].fine += c.finePaid; }));
+        rows.forEach((r) => {
+            r.cells.forEach((c, i) => { totals[i].paid += c.paid; totals[i].fine += c.finePaid; });
+            // Lo cobrado del agasajo cuenta en su mes, como cuando iba en la celda.
+            if (r.span) { totals[r.span.start].paid += r.span.paid; totals[r.span.start].fine += r.span.finePaid; }
+        });
         return totals;
     }, [rows]);
 
@@ -215,6 +266,21 @@ export default function AnnualMatrix({
         if (c.status === 'overdue') return c.pending + c.fineLive;
         return c.total; // pending -> lo que se debe pagar
     };
+
+    // Texto de la franja: cuánto falta y hasta cuándo, o que ya está pagado.
+    const spanText = (sp: SpanData) => {
+        const fine = sp.finePaid + sp.fineLive;
+        if (sp.status === 'paid') return `Pagado $${fmt(sp.paid)}${sp.finePaid > 0.009 ? ` + $${fmt(sp.finePaid)} multa` : ''}`;
+        const due = `falta $${fmt(sp.pending)}`;
+        if (sp.status === 'overdue') return `Vencido el ${sp.dueLabel} · ${due}${fine > 0.009 ? ` + $${fmt(fine)} multa` : ''}`;
+        return `${sp.paid > 0.009 ? `Abonó $${fmt(sp.paid)} · ` : ''}${due} hasta el ${sp.dueLabel}`;
+    };
+    const spanTone = (sp: SpanData) => sp.status === 'overdue'
+        ? { track: 'bg-rose-50 border-rose-200', fill: 'bg-rose-300', text: 'text-rose-800' }
+        : sp.status === 'paid'
+            ? { track: 'bg-[#F5EBD3] border-[#E3CF9C]', fill: 'bg-[#C9A24A]', text: 'text-[#1E2A12]' }
+            : { track: 'bg-[#FBF6EA] border-[#E3CF9C]', fill: 'bg-[#E3CF9C]', text: 'text-[#5C4410]' };
+    const hasSpans = rows.some((r) => r.span);
 
     return (
         <div className="flex flex-col gap-4">
@@ -274,6 +340,11 @@ export default function AnnualMatrix({
                         <button type="button" onClick={() => onSelectMember?.(row.id)} className="min-h-11 min-w-0 flex-1 text-left">
                             <span className="block break-words text-sm font-bold capitalize leading-snug text-slate-900">{row.name.toLowerCase()}</span>
                             <span className={`flex items-center gap-1.5 text-xs font-semibold ${tone}`}><span className={`h-2 w-2 rounded-full ${fineOnly ? 'bg-rose-500' : STATUS_STYLES[cell.status].dot}`} aria-hidden="true" />{label}</span>
+                            {row.span && mobileMonth >= row.span.start && mobileMonth <= row.span.end && (
+                                <span className={`mt-0.5 flex items-center gap-1.5 text-xs font-semibold ${row.span.status === 'overdue' ? 'text-rose-700' : 'text-[#7A5A14]'}`}>
+                                    <span className="h-2 w-2 rounded-full bg-[#C9A24A]" aria-hidden="true" />Agasajo: {spanText(row.span).toLowerCase()}
+                                </span>
+                            )}
                         </button>
                         <div className="shrink-0 text-right">
                             <p className="font-mono text-base font-bold text-slate-900">{cell.status === 'none' ? '—' : `$${fmt(cellValue(cell))}`}</p>
@@ -310,7 +381,8 @@ export default function AnnualMatrix({
                             </tr>
                         ) : (
                             rows.map((r) => (
-                                <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
+                                <React.Fragment key={r.id}>
+                                <tr className="hover:bg-slate-50/70 transition-colors">
                                     <td className="sticky left-0 z-10 bg-white py-2.5 px-4">
                                         <button
                                             onClick={() => onSelectMember?.(r.id)}
@@ -366,6 +438,31 @@ export default function AnnualMatrix({
                                         </div>
                                     </td>
                                 </tr>
+                                {r.span && (() => {
+                                    const sp = r.span;
+                                    const tone = spanTone(sp);
+                                    const pct = sp.total > 0 ? Math.min(100, Math.round((sp.paid / sp.total) * 100)) : 0;
+                                    return (
+                                        <tr className="border-t-0">
+                                            <td className="sticky left-0 z-10 bg-white pb-2 pl-[3.75rem] pr-4 pt-0 text-left text-[10px] font-black uppercase tracking-wider text-[#A07E2C]">Agasajo</td>
+                                            {sp.start > 0 && <td colSpan={sp.start} />}
+                                            <td colSpan={sp.end - sp.start + 1} className="px-1.5 pb-2 pt-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDetail({ memberId: r.id, memberName: r.name, monthIndex: sp.start, year })}
+                                                    title={`Agasajo $${fmt(sp.total)} · se paga de ${MONTHS[sp.start].toLowerCase()} al ${sp.dueLabel}`}
+                                                    className={`relative flex h-7 w-full items-center overflow-hidden rounded-lg border text-left transition hover:brightness-95 ${tone.track}`}
+                                                >
+                                                    <span className={`absolute inset-y-0 left-0 ${tone.fill}`} style={{ width: `${pct}%` }} aria-hidden="true" />
+                                                    <span className={`relative truncate px-2 text-[11px] font-black tabular-nums ${tone.text}`}>${fmt(sp.total)} · {spanText(sp)}</span>
+                                                </button>
+                                            </td>
+                                            {sp.end < 11 && <td colSpan={11 - sp.end} />}
+                                            <td className="sticky right-0 z-10 bg-white" />
+                                        </tr>
+                                    );
+                                })()}
+                                </React.Fragment>
                             ))
                         )}
                     </tbody>
@@ -397,6 +494,12 @@ export default function AnnualMatrix({
                     <span className="text-[11px] font-black text-rose-500">+$</span>
                     <span className="text-[11px] font-bold text-slate-500">Multa</span>
                 </div>
+                {hasSpans && (
+                    <div className="flex items-center gap-1.5">
+                        <span className="h-2.5 w-6 rounded-sm bg-[#C9A24A]" />
+                        <span className="text-[11px] font-bold text-slate-500">Agasajo: se abona desde enero hasta su vencimiento</span>
+                    </div>
+                )}
                 {loanColoring && (
                     <div className="flex items-center gap-1.5">
                         <span className="w-3 h-3 rounded-sm border-l-4 border-l-blue-500 bg-slate-100" />
