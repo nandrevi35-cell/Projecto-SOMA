@@ -36,7 +36,9 @@ export class PersonalReminderService {
 
   constructor(private readonly db: DatabaseService, private readonly queue: NotificationQueueService) {}
 
-  @Cron('0 * * * *', { name: 'personal-whatsapp-reminders', timeZone: 'America/Guayaquil' })
+  // Cada hora desde las 9:00 hasta las 23:00 (Ecuador): nunca de madrugada. El primer intento del
+  // día es a las 9; lo que se agrega más tarde para ese mismo día sale en la hora siguiente.
+  @Cron('0 9-23 * * *', { name: 'personal-whatsapp-reminders', timeZone: 'America/Guayaquil' })
   async handleHourlyCron(): Promise<void> {
     try {
       await this.sendDueReminders();
