@@ -249,7 +249,7 @@ export function PlanningPanel({ userId, data, actions }: { userId: string; data:
           </p>
           <p className="mt-2 flex items-start gap-2 text-sm text-slate-600">
             <BellRing aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[#C9A24A]" />
-            <span>Los gastos y pagos te llegan por WhatsApp: el día 1 de cada mes, lo que toca pagar ese mes, y el mismo día de cada uno.</span>
+            <span>Los gastos y pagos te llegan por WhatsApp a las 9 de la mañana: el día 1 de cada mes, lo que toca pagar ese mes, y el mismo día de cada uno.</span>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">{newButtons}</div>
