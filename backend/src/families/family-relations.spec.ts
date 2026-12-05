@@ -14,6 +14,22 @@ describe('parentescos', () => {
     expect(normalizeRelationship(A, B, 'hermana', 'hermano').kind).toBe('sibling');
   });
 
+  it('medio hermanos y padrastros son parentescos propios', () => {
+    expect(normalizeRelationship(A, B, 'media hermana', 'medio hermano').kind).toBe('half_sibling');
+    expect(normalizeRelationship(B, A, 'hijastra', 'padrastro')).toEqual({ userA: A, userB: B, kind: 'step_parent', aRole: 'padrastro', bRole: 'hijastra' });
+    expect(() => normalizeRelationship(A, B, 'hermano', 'media hermana')).toThrow('no forman un parentesco');
+  });
+
+  it('nombra la familia por la pareja con hijos: apellido del esposo y de la esposa', () => {
+    const rels = [
+      normalizeRelationship(A, B, 'esposa', 'esposo'),
+      normalizeRelationship(B, C, 'padre', 'hijo'),
+      normalizeRelationship(A, D, 'madre', 'hija'),
+    ];
+    const [family] = buildFamilies(rels, [{ id: A, lastName: 'vélez' }, { id: B, lastName: 'andrade' }, { id: C, lastName: 'andrade' }, { id: D, lastName: 'mora' }]);
+    expect(family.name).toBe('Familia Andrade Vélez');
+  });
+
   it('rechaza combinaciones que no existen y a la misma persona', () => {
     expect(() => normalizeRelationship(A, B, 'madre', 'tía')).toThrow('no forman un parentesco');
     expect(() => normalizeRelationship(A, A, 'madre', 'hijo')).toThrow('sí misma');

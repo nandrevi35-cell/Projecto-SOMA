@@ -147,6 +147,11 @@ export class AuthService {
             // omite sin romper el registro.
             await this.db.query('UPDATE users SET password_set_at = NOW() WHERE id = $1', [userId])
                 .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
+            const sexo = (data as { sexo?: unknown }).sexo;
+            if (sexo === 'F' || sexo === 'M') {
+                await this.db.query('UPDATE users SET sexo = $1 WHERE id = $2', [sexo, userId])
+                    .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
+            }
 
             return { success: true, userId };
         } catch (error) {
@@ -239,7 +244,7 @@ export class AuthService {
 
     async getPendingUsers() {
         const result = await this.db.query(`
-            SELECT u.id, u.first_name, u.middle_name, u.second_name as last_name, u.second_last_name, u.cedula, u.email, u.telefono, u.whatsapp_verified, u.is_active, u.fecha_nacimiento, u.created_at,
+            SELECT u.id, u.first_name, u.middle_name, u.second_name as last_name, u.second_last_name, u.cedula, u.email, u.telefono, u.whatsapp_verified, u.is_active, u.fecha_nacimiento, to_jsonb(u)->>'sexo' AS sexo, u.created_at,
             array_remove(array_agg(DISTINCT sg.name), NULL) as group_names
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
@@ -253,7 +258,7 @@ export class AuthService {
 
     async getAllUsers() {
         const result = await this.db.query(`
-            SELECT u.id, u.first_name, u.middle_name, u.second_name as last_name, u.second_last_name, u.cedula, u.email, u.telefono, u.whatsapp_verified, u.is_active, u.fecha_nacimiento, u.created_at,
+            SELECT u.id, u.first_name, u.middle_name, u.second_name as last_name, u.second_last_name, u.cedula, u.email, u.telefono, u.whatsapp_verified, u.is_active, u.fecha_nacimiento, to_jsonb(u)->>'sexo' AS sexo, u.created_at,
             array_remove(array_agg(DISTINCT sg.name), NULL) as group_names
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
@@ -311,6 +316,11 @@ export class AuthService {
              RETURNING *`,
             [first_name, middle_name, last_name, second_last_name, cedula, email, telefono, fecha_nacimiento, now, id]
         );
+        const sexo = (data as { sexo?: unknown }).sexo;
+        if (sexo === 'F' || sexo === 'M' || sexo === null) {
+            await this.db.query('UPDATE users SET sexo = $1 WHERE id = $2', [sexo, id])
+                .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
+        }
         return { success: true, user: result.rows[0] };
     }
 

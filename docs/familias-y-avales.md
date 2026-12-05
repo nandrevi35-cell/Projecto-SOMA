@@ -49,6 +49,25 @@ El snapshot lleva `guarantorId`, así que el undo actual (`undoSettleSavings`) s
 
 Pendiente (no hecho): avisar al aval cuando su avalado falla un mes (`FailedMonthsService`).
 
+## Árbol familiar (dic 2026)
+
+- **Sexo de cada persona:** `users.sexo` (F/M, migración `1789180000000`).
+  - Se pide al registrarse y se edita en Editar usuario.
+  - El formulario de parentesco elige el **tipo** («Madre o padre de…») y el rol exacto sale del sexo de cada persona; solo pregunta si falta.
+  - A los usuarios existentes se les asignó por el nombre; los nombres ambiguos quedaron sin sexo.
+- **Parentescos nuevos:** `half_sibling` (medio hermano/a) y `step_parent` (padrastro/madrastra ↔ hijastro/a), en la migración `1789170000000`.
+- **Dibujo del árbol:** `lib/familyTree.ts` (puro, probado) y `FamilyTree.tsx`. Va por generaciones, con la pareja lado a lado y centrada sobre sus hijos.
+- **Medio hermanos:** salen solos de los padres registrados.
+  - Los hijos de los dos bajan del centro de la pareja (línea verde).
+  - Los hijos de una sola persona bajan desde ella (línea dorada).
+  - El panel lo dice en texto: «Luis es medio hermano de Jeniffer…, por parte de Edith».
+- **Sugerencias «Por confirmar»:**
+  - la pareja de un padre o madre también lo es de sus hijos, o es su padrastro/madrastra;
+  - quien es hermano de alguien comparte sus padres.
+
+  Nada se guarda solo. «No» se recuerda en ese navegador.
+- **Nombre de la familia:** sale de la pareja con más hijos registrados («Familia Andrade Vélez»).
+
 ## Pagos por otros (índice)
 
 En `phone-resolution.service.ts`, los parientes en el mismo grupo y los avalados o el aval se agregan a `dependents` **solo como candidatos por mención** (no a `formalDependentUserIds`). Nunca se reparte dinero sin una mención en el texto; el residual familiar sigue usando solo los vínculos formales.

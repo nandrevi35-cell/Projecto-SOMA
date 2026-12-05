@@ -101,3 +101,39 @@ export const NOTIFICATION_MODE_LABEL: Record<'own' | 'head_only' | 'both', strin
     head_only: 'Solo al responsable',
     both: 'A los dos',
 };
+
+/**
+ * Tipos de parentesco para el formulario: «X es ___ de Y». El rol exacto («madre» o «padre»)
+ * sale del sexo registrado de cada persona; solo se pregunta si falta.
+ * person = lo que X es de Y, relative = lo que Y es de X; cada par es [mujer, hombre].
+ */
+export const RELATION_TYPES: Array<{ id: string; label: string; person: [string, string]; relative: [string, string] }> = [
+    { id: 'parent', label: 'Madre o padre', person: ['madre', 'padre'], relative: ['hija', 'hijo'] },
+    { id: 'child', label: 'Hijo o hija', person: ['hija', 'hijo'], relative: ['madre', 'padre'] },
+    { id: 'partner', label: 'Pareja (esposo o esposa)', person: ['esposa', 'esposo'], relative: ['esposa', 'esposo'] },
+    { id: 'sibling', label: 'Hermano o hermana', person: ['hermana', 'hermano'], relative: ['hermana', 'hermano'] },
+    { id: 'half_sibling', label: 'Medio hermano o media hermana', person: ['media hermana', 'medio hermano'], relative: ['media hermana', 'medio hermano'] },
+    { id: 'grandparent', label: 'Abuelo o abuela', person: ['abuela', 'abuelo'], relative: ['nieta', 'nieto'] },
+    { id: 'grandchild', label: 'Nieto o nieta', person: ['nieta', 'nieto'], relative: ['abuela', 'abuelo'] },
+    { id: 'uncle', label: 'Tío o tía', person: ['tía', 'tío'], relative: ['sobrina', 'sobrino'] },
+    { id: 'nephew', label: 'Sobrino o sobrina', person: ['sobrina', 'sobrino'], relative: ['tía', 'tío'] },
+    { id: 'cousin', label: 'Primo o prima', person: ['prima', 'primo'], relative: ['prima', 'primo'] },
+    { id: 'step_parent', label: 'Padrastro o madrastra', person: ['madrastra', 'padrastro'], relative: ['hijastra', 'hijastro'] },
+    { id: 'step_child', label: 'Hijastro o hijastra', person: ['hijastra', 'hijastro'], relative: ['madrastra', 'padrastro'] },
+    { id: 'in_law', label: 'Suegro o suegra', person: ['suegra', 'suegro'], relative: ['nuera', 'yerno'] },
+    { id: 'child_in_law', label: 'Yerno o nuera', person: ['nuera', 'yerno'], relative: ['suegra', 'suegro'] },
+    { id: 'sibling_in_law', label: 'Cuñado o cuñada', person: ['cuñada', 'cuñado'], relative: ['cuñada', 'cuñado'] },
+    { id: 'other', label: 'Otro familiar', person: ['familiar', 'familiar'], relative: ['familiar', 'familiar'] },
+];
+
+/** Rol según el sexo ('F' → primero, 'M' → segundo); null si no se sabe y hay que elegir. */
+export function roleForSexo(pair: [string, string], sexo: 'F' | 'M' | null | undefined): string | null {
+    if (pair[0] === pair[1]) return pair[0];
+    return sexo === 'F' ? pair[0] : sexo === 'M' ? pair[1] : null;
+}
+
+/** El tipo del formulario para una relación guardada, visto desde `personId`. */
+export function relationTypeOf(rel: Relationship, personId: string): string {
+    const role = roleOf(rel, personId);
+    return RELATION_TYPES.find((t) => role !== null && t.person.includes(role))?.id ?? 'other';
+}
