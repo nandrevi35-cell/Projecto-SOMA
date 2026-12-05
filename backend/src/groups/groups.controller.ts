@@ -5,7 +5,7 @@ import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, CreateCycleChargesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto } from './dto/groups.dto';
 import { GroupWelcomeService } from '../charges/group-welcome.service';
 
 @Controller('groups')
@@ -238,6 +238,12 @@ export class GroupsController {
     @Post(':id/configured-fees')
     generateConfiguredFees(@Param('id') id: string, @Body() body: GenerateConfiguredFeesDto) {
         return this.groupsService.generateConfiguredFees(id, body);
+    }
+
+    @Roles('admin')
+    @Post(':id/cycle-charges')
+    createCycleCharges(@Param('id') id: string, @Body() body: CreateCycleChargesDto) {
+        return this.groupsService.createCycleCharges(id, body);
     }
 
     @Roles('admin')
