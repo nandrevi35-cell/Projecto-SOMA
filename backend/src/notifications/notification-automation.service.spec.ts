@@ -215,9 +215,10 @@ function memberRow(overrides: Partial<{ user_id: string; first_name: string; tel
 
 function makeFullDb(overrides: Partial<{
     chargeRows: any[]; memberRows: any[]; groupName: string; modulesConfig: any;
-    memberDedupUserIds: string[]; adminAlreadySentToday: boolean;
+    memberDedupUserIds: string[]; adminAlreadySentToday: boolean; welcomedUserIds: string[];
 }> = {}) {
     const memberDedup = new Set(overrides.memberDedupUserIds ?? []);
+    const welcomed = overrides.welcomedUserIds ?? [];
     const adminAlreadySentToday = overrides.adminAlreadySentToday ?? false;
     const query = jest.fn().mockImplementation((sql: string, params?: any[]) => {
         if (sql.includes('FROM notification_automation_config')) {
@@ -244,6 +245,9 @@ function makeFullDb(overrides: Partial<{
         }
         if (sql.includes('SELECT 1 FROM notification_logs') && sql.includes('fine_admin_summary')) {
             return Promise.resolve({ rows: adminAlreadySentToday ? [{ x: 1 }] : [] });
+        }
+        if (sql.includes("subtype = 'group_welcome'")) {
+            return Promise.resolve({ rows: welcomed.map((user_id) => ({ user_id })) });
         }
         if (sql.includes('SELECT count(*)::int AS n FROM notification_logs')) {
             return Promise.resolve({ rows: [{ n: 0 }] });
@@ -309,6 +313,13 @@ describe('NotificationAutomationService admin fine summary', () => {
 
         expect(queue.enqueue).toHaveBeenCalledTimes(1); // solo el mensaje al socio
         expect(queue.enqueue).not.toHaveBeenCalledWith('0968880017', expect.anything(), expect.anything(), expect.anything());
+    });
+
+    it('quien recibió hoy la bienvenida del ciclo no recibe además el recordatorio', async () => {
+        const db = makeFullDb({ welcomedUserIds: ['user-1'] });
+        const queue = makeQueue();
+        await new NotificationAutomationService(db, {} as any, queue).runNow('group-1');
+        expect(queue.enqueue).not.toHaveBeenCalledWith('0999999999', expect.anything(), expect.anything(), expect.anything());
     });
 
     it('no duplica el aviso al admin si ya se le mandó hoy por este grupo (dedup)', async () => {

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ficha del ciclo 2027 · SOMA</title>
+<link rel="stylesheet" href="soma-print.css">
+</head>
+<body>
+
+<header class="masthead">
+  <img class="logo" src="../../frontend/public/brand/soma-logo.svg" alt="SOMA">
+  <div class="kicker">Grupo de Ahorro y Crédito · Ciclo enero – diciembre 2027</div>
+  <h1>Ficha del ciclo</h1>
+  <p class="lead">Los valores, las fechas y los porcentajes del grupo, con ejemplos. Las reglas que explican
+    cómo funciona cada cosa están en el Reglamento interno.</p>
+</header>
+
+<section>
+  <h2>Lo que pagas cada mes</h2>
+  <div class="figures">
+    <div class="figure">
+      <div class="label">Cuota de ahorro</div>
+      <div class="value">$20 <small>al mes</small></div>
+      <div class="note">De enero a noviembre. Es tu ahorro y se te devuelve al cierre.</div>
+    </div>
+    <div class="figure">
+      <div class="label">Gestión</div>
+      <div class="value">$0.50 <small>al mes</small></div>
+      <div class="note">De enero a diciembre. Cubre los gastos de operar el grupo.</div>
+    </div>
+    <div class="figure gold">
+      <div class="label">Agasajo</div>
+      <div class="value">$20 <small>una vez</small></div>
+      <div class="note">Hasta el 15 de abril. Puedes pagarlo por partes.</div>
+    </div>
+  </div>
+  <p><strong>Todo vence el día 15 de cada mes a las 23:59</strong> (hora de Ecuador). Desde el día 16 se cobra multa.
+    En diciembre no hay cuota de ahorro: es el mes en que se entrega lo ahorrado.</p>
+
+  <div class="calendar">
+    <div class="month agasajo"><div class="m">Ene</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month agasajo"><div class="m">Feb</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month agasajo"><div class="m">Mar</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month agasajo"><div class="m">Abr</div><div class="v">$20.50</div><div class="x">+ agasajo hasta el 15</div></div>
+    <div class="month"><div class="m">May</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month"><div class="m">Jun</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month"><div class="m">Jul</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month"><div class="m">Ago</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month"><div class="m">Sep</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month"><div class="m">Oct</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month"><div class="m">Nov</div><div class="v">$20.50</div><div class="x">cuota + gestión</div></div>
+    <div class="month dec"><div class="m">Dic</div><div class="v">$0.50</div><div class="x">solo gestión</div></div>
+  </div>
+  <p class="small muted">La franja dorada marca el plazo del agasajo (enero a abril).</p>
+
+  <table>
+    <thead><tr><th>En todo el ciclo</th><th class="num">Pagos</th><th class="num">Total</th></tr></thead>
+    <tbody>
+      <tr><td>Cuota de ahorro</td><td class="num">11 × $20.00</td><td class="num">$220.00</td></tr>
+      <tr><td>Gestión</td><td class="num">12 × $0.50</td><td class="num">$6.00</td></tr>
+      <tr><td>Agasajo</td><td class="num">1 × $20.00</td><td class="num">$20.00</td></tr>
+      <tr class="total"><td>Total del ciclo</td><td></td><td class="num">$246.00</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <div class="two">
+    <div class="card tint">
+      <h3>Cómo pagar</h3>
+      <p>Transfiere a la cuenta del grupo y envía la <strong>foto del comprobante</strong> al número de WhatsApp de SOMA.
+        SOMA lo registra y te confirma por WhatsApp.</p>
+      <p class="small" style="margin:0">Titular: <strong>{{TITULAR}}</strong><br>Cuenta: <strong>{{CUENTA}}</strong></p>
+    </div>
+    <div class="card">
+      <h3>Dónde ver lo tuyo</h3>
+      <p style="margin:0">En la app, <strong>bancasoma.online</strong>: cuánto debes y para cuándo, lo que llevas
+        ahorrado, tu préstamo y tus pagos. El 1 de enero te llega por WhatsApp la bienvenida con tus valores.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page-break">
+  <h2>Multas por atraso, con ejemplos</h2>
+  <p>La multa empieza el <strong>día 16</strong> y crece cada día hasta que pagas. Se calcula sobre el valor atrasado;
+    lo que ya pagaste no genera multa.</p>
+
+  <div class="two">
+    <div class="card">
+      <h3>Cuota de ahorro y agasajo</h3>
+      <div class="formula">12.5&nbsp;% el día 16, y 2.5&nbsp;% más por cada día siguiente</div>
+      <p class="small muted">Sobre una cuota de $20: $2.50 el día 16 y $0.50 más por día.</p>
+      <div class="finebar" aria-hidden="true">
+        <div class="first" style="height:26%"></div><div style="height:32%"></div><div style="height:37%"></div><div style="height:42%"></div><div style="height:47%"></div>
+        <div style="height:53%"></div><div style="height:58%"></div><div style="height:63%"></div><div style="height:68%"></div><div style="height:74%"></div>
+        <div style="height:79%"></div><div style="height:84%"></div><div style="height:89%"></div><div style="height:95%"></div><div style="height:100%"></div>
+      </div>
+      <div class="finebar-axis"><span>16</span><span></span><span></span><span></span><span>20</span><span></span><span></span><span></span><span></span><span>25</span><span></span><span></span><span></span><span></span><span>30</span></div>
+      <table style="margin-top:3mm">
+        <thead><tr><th>Pagas el día</th><th class="num">Multa</th><th class="num">Pagas en total</th></tr></thead>
+        <tbody>
+          <tr><td>15 o antes</td><td class="num">$0.00</td><td class="num">$20.00</td></tr>
+          <tr><td>16</td><td class="num">$2.50</td><td class="num">$22.50</td></tr>
+          <tr><td>17</td><td class="num">$3.00</td><td class="num">$23.00</td></tr>
+          <tr><td>20</td><td class="num">$4.50</td><td class="num">$24.50</td></tr>
+          <tr><td>25</td><td class="num">$7.00</td><td class="num">$27.00</td></tr>
+          <tr><td>30</td><td class="num">$9.50</td><td class="num">$29.50</td></tr>
+        </tbody>
+      </table>
+      <p class="small muted" style="margin-top:2mm">El agasajo sigue la misma regla desde el 16 de abril.</p>
+    </div>
+
+    <div class="card">
+      <h3>Préstamos</h3>
+      <div class="formula">50&nbsp;% del interés del mes el día 16, y 5&nbsp;% más por cada día siguiente</div>
+      <p class="small muted">Se calcula sobre el interés de la cuota, nunca sobre lo prestado. Préstamo de $300: interés de $15 al mes.</p>
+      <table>
+        <thead><tr><th>Pagas el día</th><th class="num">Multa</th><th class="num">Cuota + multa</th></tr></thead>
+        <tbody>
+          <tr><td>15 o antes</td><td class="num">$0.00</td><td class="num">$115.00</td></tr>
+          <tr><td>16</td><td class="num">$7.50</td><td class="num">$122.50</td></tr>
+          <tr><td>17</td><td class="num">$8.25</td><td class="num">$123.25</td></tr>
+          <tr><td>20</td><td class="num">$10.50</td><td class="num">$125.50</td></tr>
+          <tr><td>25</td><td class="num">$14.25</td><td class="num">$129.25</td></tr>
+          <tr><td>30</td><td class="num">$18.00</td><td class="num">$133.00</td></tr>
+        </tbody>
+      </table>
+      <p class="small muted" style="margin-top:2mm">Con un préstamo de $100 (interés de $5): $2.50 el día 16 y $0.25 más por día.</p>
+
+      <h3 style="margin-top:4mm">Actividades del grupo</h3>
+      <p class="small" style="margin:0">Lo que te toque pagar de una rifa o venta sigue la regla de la cuota: 12.5&nbsp;% el día 16
+        y 2.5&nbsp;% más por día. Sobre $10: $1.25 el día 16 y $0.25 más por día.</p>
+    </div>
+  </div>
+
+  <div class="card tint" style="margin-top:4mm">
+    <h3>Sin multa</h3>
+    <p style="margin:0">La <strong>gestión</strong> y el <strong>ahorro extra</strong> nunca generan multa. Las multas que se
+      cobran van al Fondo SOMA, el fondo común del grupo, y no se reparten como interés.</p>
+  </div>
+</section>
+
+<section class="page-break">
+  <h2>Préstamos</h2>
+  <div class="figures">
+    <div class="figure"><div class="label">Interés</div><div class="value">5&nbsp;% <small>al mes</small></div><div class="note">Sobre lo prestado, igual todos los meses.</div></div>
+    <div class="figure"><div class="label">Monto máximo</div><div class="value">$700</div><div class="note">Desde $1. Se aprueba según el dinero disponible.</div></div>
+    <div class="figure"><div class="label">Plazo</div><div class="value">11 <small>cuotas máx.</small></div><div class="note">Empieza el mes siguiente y termina en diciembre.</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Ejemplo</th><th class="num">Lo prestado al mes</th><th class="num">Interés al mes</th><th class="num">Cuota mensual</th><th class="num">Devuelves en total</th></tr></thead>
+    <tbody>
+      <tr><td>$100 a 2 meses</td><td class="num">$50.00</td><td class="num">$5.00</td><td class="num">$55.00</td><td class="num">$110.00</td></tr>
+      <tr><td>$300 a 3 meses</td><td class="num">$100.00</td><td class="num">$15.00</td><td class="num">$115.00</td><td class="num">$345.00</td></tr>
+      <tr><td>$500 a 5 meses</td><td class="num">$100.00</td><td class="num">$25.00</td><td class="num">$125.00</td><td class="num">$625.00</td></tr>
+      <tr><td>$700 a 10 meses</td><td class="num">$70.00</td><td class="num">$35.00</td><td class="num">$105.00</td><td class="num">$1,050.00</td></tr>
+    </tbody>
+  </table>
+  <p class="small muted" style="margin-top:2mm">Se pide desde la app, en Inicio. Al aprobarse te llega por WhatsApp el plan de pagos con cada fecha.
+    Un socio no puede tener dos préstamos con cuotas en el mismo mes.</p>
+</section>
+
+<section>
+  <h2>Ahorro extra</h2>
+  <div class="two">
+    <div class="card tint">
+      <h3>Para depositar</h3>
+      <ul class="plain">
+        <li>Desde <strong>$20</strong> por depósito, sin tope.</li>
+        <li>Hasta <strong>noviembre</strong>.</li>
+        <li>Envía el comprobante por WhatsApp y escribe <strong>«ahorro extra»</strong>.</li>
+        <li>No es obligatorio y no tiene multa.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Para retirar</h3>
+      <ul class="plain">
+        <li>Lo pides desde la app; la administración lo aprueba.</li>
+        <li>Se entrega el <strong>día 15</strong> siguiente.</li>
+        <li>Al cierre se entrega completo, con lo que ganó.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="flow">
+  <h2>Normas del cierre</h2>
+  <table>
+    <thead><tr><th>Norma</th><th class="num">Valor</th><th>Para qué sirve</th></tr></thead>
+    <tbody>
+      <tr><td>Umbral de cumplimiento</td><td class="num">65&nbsp;%</td><td>Generar con tus préstamos el 65&nbsp;% de lo que ganó tu ahorro.</td></tr>
+      <tr><td>Bono</td><td class="num">10&nbsp;%</td><td>Del reparto base, para quien no llega al umbral.</td></tr>
+      <tr><td>Retención a suspendidos</td><td class="num">50&nbsp;%</td><td>Del interés de un socio suspendido.</td></tr>
+      <tr><td>Premios por buen desempeño</td><td class="num">5&nbsp;%</td><td>Del interés del año, para premiar. Sujeto a modificación.</td></tr>
+      <tr><td>Meses con atraso</td><td class="num">3</td><td>En el año, para revisar la suspensión.</td></tr>
+    </tbody>
+  </table>
+  <p class="small muted" style="margin-top:2mm">Cómo se aplica cada norma: Reglamento interno, capítulos VII y VIII.</p>
+</section>
+
+<div class="footer-note">
+  <span>SOMA · Grupo de Ahorro y Crédito · Ficha del ciclo enero – diciembre 2027</span>
+  <span>Vigente desde el 1 de enero de 2027</span>
+</div>
+
+</body>
+</html>

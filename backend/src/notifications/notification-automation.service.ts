@@ -556,9 +556,23 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         interface Candidate { userId: string; firstName: string; items: DebtLine[]; noticeKind: string; }
         const candidates: Candidate[] = [];
 
+        // Quien recibió hoy la bienvenida del ciclo (GroupWelcomeService) ya tiene en ese mensaje
+        // todo lo que debe: ese día no se le manda además el recordatorio. Así el 1 de enero cada
+        // socio recibe 2 mensajes (bienvenida + PDF) y no 3, dentro del tope diario de la cola.
+        const welcomedToday = new Set<string>();
+        {
+            const dayStart = new Date(Date.UTC(ec.year, ec.month0, ec.day, 5, 0, 0));
+            const welcomeRes = await runner.query(
+                `SELECT DISTINCT user_id::text AS user_id FROM notification_logs
+                  WHERE group_id = $1 AND subtype = 'group_welcome' AND created_at >= $2 AND created_at < $3`,
+                [groupId, dayStart, new Date(dayStart.getTime() + 24 * 60 * 60 * 1000)]);
+            for (const row of welcomeRes.rows as Array<{ user_id: string | null }>) if (row.user_id) welcomedToday.add(row.user_id);
+        }
+
         for (const [userId, charges] of byUser) {
             if (userIdFilter && !userIdFilter.has(userId)) continue;
             if (suspendedIds.has(userId)) continue;
+            if (welcomedToday.has(userId)) continue;
             const paymentItems: DebtLine[] = [];   // aporte/préstamo aún no vencido
             const fineFresh: DebtLine[] = [];       // multa del período actual (recién vencida)
             const fineCarried: DebtLine[] = [];     // multa arrastrada de períodos anteriores
