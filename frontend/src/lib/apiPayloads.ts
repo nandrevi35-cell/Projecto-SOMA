@@ -202,3 +202,9 @@ export function guarantorPayload(form: { guarantorId?: unknown }) {
 export function guarantorChargePayload(form: { preview?: unknown }) {
     return { preview: form.preview === true };
 }
+
+/** Varios parentescos juntos (SaveRelationshipsBatchDto). */
+export function relationshipsBatchPayload(form: { items?: unknown }) {
+    const items = Array.isArray(form.items) ? form.items : [];
+    return { items: items.slice(0, 10).map((item) => relationshipPayload((item ?? {}) as Record<string, unknown>)) };
+}
