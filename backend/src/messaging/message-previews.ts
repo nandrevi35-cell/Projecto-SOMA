@@ -427,7 +427,10 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         ownerName: firstName,
         monthly: true,
         receivables: [{ borrowerName: 'Luis', description: 'Préstamo personal', amount: 50 }],
-        payables: [{ description: 'Arriendo', amount: 30, dueDate: '30/09/2026' }],
+        payables: [
+          { description: 'Arriendo', amount: 30, dueDate: '30/09/2026' },
+          { description: 'Regalo de cumpleaños', amount: 25, dueDate: '18/09/2026', planned: true },
+        ],
       }),
     },
   ];
