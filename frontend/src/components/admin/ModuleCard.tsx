@@ -1,5 +1,5 @@
 import React from 'react';
-import { LucideIcon, CheckCircle, XCircle, Settings } from 'lucide-react';
+import { ArrowRight, LucideIcon } from 'lucide-react';
 
 interface ModuleCardProps {
     title: string;
@@ -11,55 +11,37 @@ interface ModuleCardProps {
     actionLabel?: string;
 }
 
+/**
+ * Tarjeta de un módulo en Configuración del grupo, con la estética de marca: ícono dorado
+ * sobre verde bosque cuando está activo, apagado cuando no; toda la tarjeta abre su ajuste.
+ */
 export default function ModuleCard({ title, description, icon: Icon, enabled, onClick, statusLabel, actionLabel }: ModuleCardProps) {
     return (
-        <div
-            role="button"
-            tabIndex={0}
-            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick(); } }}
+        <button
+            type="button"
             onClick={onClick}
-            className="soma-module-card block group relative transform hover:-translate-y-1 transition-all duration-300 cursor-pointer rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-600"
+            className="soma-module-card group flex h-full w-full items-center gap-3 rounded-[22px] bg-white p-4 text-left text-[#13251A] shadow-[0_1px_0_rgba(19,37,26,0.06),0_8px_20px_-12px_rgba(19,37,26,0.25)] transition hover:-translate-y-0.5 hover:shadow-[0_1px_0_rgba(19,37,26,0.06),0_14px_28px_-14px_rgba(19,37,26,0.35)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E4D2B] sm:flex-col sm:items-stretch sm:rounded-[26px] sm:p-5"
         >
-            <div className={`h-full bg-white rounded-3xl border overflow-hidden shadow-sm hover:shadow-xl transition-all relative ${enabled ? 'border-emerald-500/30' : 'border-slate-200 hover:border-slate-300'}`}>
-                {/* Card Header Background */}
-                <div className={`h-24 relative overflow-hidden ${enabled ? 'bg-gradient-to-r from-emerald-600 to-teal-500' : 'bg-slate-100'}`}>
-                    <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
-                    <div className={`absolute right-4 top-4 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 backdrop-blur-md ${enabled ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-500'}`}>
-                        {enabled ? (
-                            <>
-                                <CheckCircle className="w-3 h-3" /> {statusLabel || 'Activado'}
-                            </>
-                        ) : (
-                            <>
-                                <XCircle className="w-3 h-3" /> {statusLabel || 'Desactivado'}
-                            </>
-                        )}
-                    </div>
-                </div>
-
-                {/* Content */}
-                <div className="p-6 pt-0 relative">
-                    {/* Floating Icon */}
-                    <div className={`w-16 h-16 rounded-2xl shadow-lg flex items-center justify-center -mt-8 mb-4 border-2 border-slate-50 group-hover:scale-110 transition-transform duration-300 ${enabled ? 'bg-white text-emerald-600' : 'bg-slate-50 text-slate-400'}`}>
-                        <Icon className="w-8 h-8" />
-                    </div>
-
-                    <h3 className={`text-xl font-bold mb-2 transition-colors ${enabled ? 'text-slate-800 group-hover:text-emerald-700' : 'text-slate-500'}`}>
-                        {title}
-                    </h3>
-
-                    <p className="text-sm text-slate-500 line-clamp-2 h-10 mb-4">
-                        {description}
-                    </p>
-
-                    <div className={`mt-4 pt-4 border-t border-slate-50 flex items-center justify-between font-bold text-sm ${enabled ? 'text-emerald-600' : 'text-slate-400'}`}>
-                        <span className="sm:hidden">{statusLabel || (enabled ? 'Activado' : 'Desactivado')}</span><span>{actionLabel || 'Configurar'}</span>
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${enabled ? 'bg-emerald-50 group-hover:bg-emerald-600 group-hover:text-white' : 'bg-slate-100 group-hover:bg-slate-200'}`}>
-                            <Settings className="w-4 h-4" />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+            {/* Celular: una fila (ícono · nombre y estado · flecha). Desde sm: tarjeta con descripción. */}
+            <span className="flex shrink-0 items-start justify-between gap-3 sm:w-full">
+                <span aria-hidden="true" className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl sm:h-12 sm:w-12 ${enabled ? 'bg-[#1E4D2B] text-[#C9A24A]' : 'bg-[#EFEDE6] text-[#8A8F87]'}`}>
+                    <Icon className="h-6 w-6" />
+                </span>
+                <span className={`hidden rounded-full px-2.5 py-1 text-xs font-extrabold sm:inline ${enabled ? 'bg-[#D3E8DA] text-[#174A2D]' : 'bg-[#EFEDE6] text-[#5C605A]'}`}>
+                    {statusLabel || (enabled ? 'Activado' : 'Desactivado')}
+                </span>
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:gap-1">
+                <span className="font-display text-base font-extrabold leading-tight sm:text-lg">{title}</span>
+                <span className={`text-xs font-bold sm:hidden ${enabled ? 'text-[#174A2D]' : 'text-[#8A8F87]'}`}>{statusLabel || (enabled ? 'Activado' : 'Desactivado')}</span>
+                <span className="hidden text-[13px] leading-snug text-[#4B5A50] sm:block">{description}</span>
+            </span>
+            <span className="flex shrink-0 items-center justify-between text-sm font-extrabold text-[#1E4D2B] sm:border-t sm:border-[#EEF1EE] sm:pt-3">
+                <span className="hidden sm:inline">{actionLabel || 'Configurar'}</span>
+                <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EEF4EF] transition group-hover:bg-[#1E4D2B] group-hover:text-[#C9A24A] sm:h-8 sm:w-8">
+                    <ArrowRight className="h-4 w-4" />
+                </span>
+            </span>
+        </button>
     );
 }

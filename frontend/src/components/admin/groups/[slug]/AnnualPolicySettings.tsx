@@ -75,12 +75,12 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
     <ModuleCard title="Reparto y cierre anual" description="Cumplimiento, bonificaciones y retención de intereses." icon={ChartPie} enabled onClick={show} statusLabel={settings ? `${settings.locked ? 'Cierre aprobado' : 'Configurable'} · ${settings.year}` : 'Cargando'} actionLabel={settings?.locked ? 'Consultar reglas' : 'Configurar'} />
     {open && <div className="soma-sheet fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-md sm:p-6" onClick={close}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="annual-policy-title" tabIndex={-1} onClick={event => event.stopPropagation()} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]">
-        <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500 px-6 py-7 text-white sm:px-8">
+        <div className="relative shrink-0 overflow-hidden bg-[#1E4D2B] px-6 py-7 text-white sm:px-8">
           <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-14 h-56 w-56 rounded-full border-[28px] border-white/10" />
           <button type="button" onClick={close} disabled={saving} aria-label="Cerrar configuración anual" className="absolute right-4 top-4 rounded-xl bg-white/10 p-2 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50"><X size={20} /></button>
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-white/15"><ChartPie size={25} /></div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-100">Configuración del grupo</p>
-          <h2 id="annual-policy-title" className="mt-1 pr-6 text-2xl font-black tracking-tight">Reparto y cierre anual</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#C9A24A]">Configuración del grupo</p>
+          <h2 id="annual-policy-title" className="mt-1 pr-6 font-display text-2xl font-extrabold tracking-tight">Reparto y cierre anual</h2>
           <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold"><CalendarRange size={14} /> Ciclo {settings?.year ?? '…'}</div>
         </div>
         <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
@@ -89,7 +89,7 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
               {settings.locked && <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><LockKeyhole size={19} className="shrink-0" /><div><p className="font-bold">Cierre aprobado</p><p className="mt-0.5 text-xs text-amber-800">Los importes aprobados conservan estas reglas.</p></div></div>}
               <fieldset disabled={settings.locked || saving} className="space-y-3">
                 {(settings.supportsRewards ? [...fields, rewardField] : fields).map(({ key, label, basis, icon: Icon, max }) => <div key={key} className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={20} /></span>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1E4D2B] text-[#C9A24A]"><Icon size={20} /></span>
                   <label htmlFor={`annual-${key}`} className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">{label}</span><span id={`annual-basis-${key}`} className="mt-1 block text-xs text-slate-500">{basis}</span></label>
                   <span className="relative ml-auto w-28 shrink-0"><input id={`annual-${key}`} aria-label={label} aria-describedby={`annual-basis-${key}`} required type="number" min={0} max={max} step="0.01" value={draft?.[key] ?? settings.policy[key] ?? 0} onChange={event => setDraft({ ...(draft || settings.policy), [key]: Number(event.target.value) })} className="soma-percentage-input min-h-12 w-full rounded-xl border border-emerald-200 bg-white px-3 pr-9 text-center text-xl font-bold tabular-nums text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:border-slate-200 disabled:text-slate-700" /><Percent size={15} className="pointer-events-none absolute right-3 top-4 text-slate-400" /></span>
                 </div>)}
@@ -99,7 +99,7 @@ export default function AnnualPolicySettings({ groupSlug, onSaved }: { groupSlug
           </div>
           <div className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-100 bg-white px-5 py-4 sm:px-8">
             <button type="button" onClick={close} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-5 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">{settings?.locked ? 'Cerrar' : 'Cancelar'}</button>
-            {settings && !settings.locked && <button disabled={saving} className="min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50">{saving ? 'Guardando…' : 'Guardar reglas'}</button>}
+            {settings && !settings.locked && <button disabled={saving} className="min-h-11 rounded-xl bg-[#1E4D2B] px-5 text-sm font-bold text-[#F6F5F0] shadow-sm hover:bg-[#163a20] disabled:opacity-50">{saving ? 'Guardando…' : 'Guardar reglas'}</button>}
           </div>
         </form>
       </div>
