@@ -75,8 +75,11 @@ export function chooseGroup(input: {
     return fromText ? { groupId: fromText, source: 'text' } : null;
 }
 
-/** «vincular 2027» / «vincular grupo-2027» escrito por el admin dentro de un grupo de WhatsApp. */
+/**
+ * El código único de un grupo (p. ej. «SOMA-7K3Q», o «vincular SOMA-7K3Q») enviado dentro de
+ * un grupo de WhatsApp. Devuelve el código en mayúsculas, o null si el mensaje es otra cosa.
+ */
 export function parseLinkCommand(text: string): string | null {
-    const match = /^\s*vincular\s+(?:al?\s+)?(?:grupo\s+)?(.+?)\s*$/i.exec(normalize(text || ''));
-    return match ? match[1] : null;
+    const match = /^\s*(?:vincular\s+)?(soma-[a-z0-9]{4})\s*$/i.exec(text || '');
+    return match ? match[1].toUpperCase() : null;
 }

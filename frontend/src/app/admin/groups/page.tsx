@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { PiggyBank, Plus, Users as UsersIcon, Search, Calendar, ChevronRight, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck, Trash2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CreateGroupModal from '@/components/admin/CreateGroupModal';
+import GroupCodeChip from '@/components/admin/GroupCodeChip';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import AdminSidebar from '@/components/admin/Sidebar';
 import { useTime } from '@/context/TimeContext';
@@ -24,6 +25,7 @@ interface GroupData {
     created_at: string;
     member_count: number;
     members: any[];
+    link_code?: string | null;
 }
 
 export default function GroupsPage() {
@@ -149,6 +151,10 @@ export default function GroupsPage() {
                                             <div className="text-xs text-slate-500 flex items-center gap-1 mb-6">
                                                 <Calendar className="w-3 h-3" />
                                                 Creado: {new Date(group.created_at).toLocaleDateString()}
+                                            </div>
+                                            <div className="-mt-3 mb-5 flex items-center gap-2 text-xs text-slate-500">
+                                                <span>Código</span>
+                                                <GroupCodeChip code={group.link_code} />
                                             </div>
 
 

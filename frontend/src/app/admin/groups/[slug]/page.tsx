@@ -192,7 +192,7 @@ export default function GroupDetailPage() {
                         <CapitalBooksSetting groupSlug={group.slug} enabled={group.capital_books === true}
                             lockedSince={group.capital_books_locked_since} onChanged={fetchGroupDetails} />
                         <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
-                        <WhatsappGroupSetting groupId={group.id} cycleYear={Number(group.cycle_year)} />
+                        <WhatsappGroupSetting groupId={group.id} />
                         </div>
 
                     ) : activeTab === 'capital' ? (

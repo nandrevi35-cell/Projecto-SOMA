@@ -5,7 +5,6 @@ import { buildReceiptGroupQuestionMessage, buildWhatsappGroupLinkMessage } from 
 import { getContextText } from './context-text';
 import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGroupAnswer, parseLinkCommand } from './group-choice';
 import { PhoneMatch, toLocalEcuadorPhone } from './phone-resolution.service';
-import { normalize } from './dependent-mention';
 
 /** Lo que hace falta de un comprobante para decidir su grupo. */
 export interface GroupChoiceIntake {
@@ -131,29 +130,27 @@ export class ReceiptGroupChoiceService {
     }
 
     /**
-     * «vincular <grupo>» escrito por el administrador dentro de un grupo de WhatsApp: desde
-     * entonces los comprobantes que lleguen por ese chat van a ese grupo de ahorro. La
-     * respuesta le llega al administrador por privado.
+     * El código único de un grupo de ahorro (p. ej. «SOMA-7K3Q») enviado DENTRO de un grupo de
+     * WhatsApp, desde el número de SOMA (`fromMe`) o el del administrador: desde entonces los
+     * comprobantes que lleguen por ese chat van a ese grupo. La confirmación le llega al
+     * administrador por privado. Cualquier otro remitente o mensaje se ignora (false).
      */
-    async tryLinkCommand(rawPhone: string, text: string, chatJid?: string | null): Promise<boolean> {
+    async tryLinkCommand(rawPhone: string, text: string, chatJid?: string | null, fromMe = false): Promise<boolean> {
         if (!chatJid || !chatJid.endsWith('@g.us')) return false;
-        const target = parseLinkCommand(text);
+        const code = parseLinkCommand(text);
+        if (!code) return false;
         const adminPhone = process.env.ADMIN_WHATSAPP_PHONE;
-        if (!target || !adminPhone || toLocalEcuadorPhone(rawPhone) !== toLocalEcuadorPhone(adminPhone)) return false;
+        const fromAdmin = !!adminPhone && toLocalEcuadorPhone(rawPhone) === toLocalEcuadorPhone(adminPhone);
+        if (!fromMe && !fromAdmin) return false;
 
-        const groupsRes = await this.db.query('SELECT id, name, slug, cycle_year FROM savings_groups');
-        const wanted = normalize(target).replace(/[^a-z0-9]+/g, ' ').trim();
-        const hits = (groupsRes.rows as Array<{ id: string; name: string; slug: string | null; cycle_year: number }>).filter((g) =>
-            normalize(g.slug || '').replace(/[^a-z0-9]+/g, ' ').trim() === wanted
-            || normalize(g.name).replace(/[^a-z0-9]+/g, ' ').trim() === wanted
-            || String(g.cycle_year) === wanted);
-        let message: string;
-        if (hits.length === 1) {
+        const groupRes = await this.db.query('SELECT id, name FROM savings_groups WHERE link_code = $1', [code]);
+        const group = groupRes.rows[0] as { id: string; name: string } | undefined;
+        if (group) {
             const client = await this.db.getClient();
             try {
                 await client.query('BEGIN');
-                await client.query('UPDATE savings_groups SET whatsapp_chat_jid = NULL WHERE whatsapp_chat_jid = $1', [chatJid]);
-                await client.query('UPDATE savings_groups SET whatsapp_chat_jid = $1 WHERE id = $2', [chatJid, hits[0].id]);
+                await client.query('UPDATE savings_groups SET whatsapp_chat_jid = NULL WHERE whatsapp_chat_jid = $1 AND id <> $2', [chatJid, group.id]);
+                await client.query('UPDATE savings_groups SET whatsapp_chat_jid = $1 WHERE id = $2', [chatJid, group.id]);
                 await client.query('COMMIT');
             } catch (error) {
                 await client.query('ROLLBACK');
@@ -161,15 +158,17 @@ export class ReceiptGroupChoiceService {
             } finally {
                 client.release();
             }
-            message = buildWhatsappGroupLinkMessage({ groupName: hits[0].name });
-        } else {
-            message = buildWhatsappGroupLinkMessage({ target, ambiguous: hits.length > 1 });
         }
-        const log = await this.db.query(
-            `INSERT INTO notification_logs (phone, category, subtype, message, status) VALUES ($1, 'custom', 'whatsapp_group_link', $2, 'queued') RETURNING id`,
-            [rawPhone, message]);
-        await this.notificationQueue.enqueue(rawPhone, message, async () => {}, { priority: 'high', logIds: [(log.rows[0] as { id: string }).id] });
-        this.logger.log(`Comando vincular (${target}) desde un grupo de WhatsApp: ${hits.length === 1 ? `vinculado a ${hits[0].id}` : 'sin vincular'}`);
+        this.logger.log(`Código ${code} enviado en un grupo de WhatsApp: ${group ? `vinculado a ${group.id}` : 'no corresponde a ningún grupo'}`);
+
+        // La confirmación va al administrador por privado (nunca al grupo de WhatsApp).
+        if (adminPhone) {
+            const message = buildWhatsappGroupLinkMessage(group ? { groupName: group.name } : { code });
+            const log = await this.db.query(
+                `INSERT INTO notification_logs (phone, category, subtype, message, status) VALUES ($1, 'custom', 'whatsapp_group_link', $2, 'queued') RETURNING id`,
+                [adminPhone, message]);
+            await this.notificationQueue.enqueue(adminPhone, message, async () => {}, { priority: 'high', logIds: [(log.rows[0] as { id: string }).id] });
+        }
         return true;
     }
 }

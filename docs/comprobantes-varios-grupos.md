@@ -8,7 +8,8 @@ solo se resolvía a mano en Revisar Pagos. Ahora SOMA elige el grupo así, en es
 
 1. **`#grupo:<código>` en el texto de la foto**, si está (lo que ya existía).
 2. **La respuesta del socio a la pregunta de SOMA** (ver abajo).
-3. **El grupo de WhatsApp por donde llegó**, si está vinculado a uno de sus grupos.
+3. **El grupo de WhatsApp por donde llegó**, si está vinculado a uno de sus grupos (con el
+   código del grupo, ver abajo).
 4. **Lo que escribió** junto al comprobante o en un mensaje cercano (±20 min): el año del
    ciclo («cuota de enero 2027»), el código o el nombre completo del grupo, o «a nombre de
    SOMA» / «de parte de SOMA». Solo cuenta si coincide con UN grupo; «el pago de soma» no
@@ -24,17 +25,29 @@ Un texto que llega cerca de un comprobante todavía sin grupo también lo reproc
 
 ## Vincular un grupo de WhatsApp
 
-Desde el número del administrador (`ADMIN_WHATSAPP_PHONE`), escribir **dentro del grupo de
-WhatsApp**: `vincular 2027` (o el código del grupo, si hay más de uno de ese año). SOMA
-confirma por privado. Desde entonces, lo que llegue por ese chat va a ese grupo de ahorro.
-Configuración del grupo → «Grupo de WhatsApp» muestra si está vinculado, cuántos
-comprobantes llegaron por ahí y permite desvincularlo. Un chat se vincula a un solo grupo.
+Cada grupo de ahorro tiene un **código único** (`savings_groups.link_code`, p. ej.
+`SOMA-7K3Q`: «SOMA-» y 4 caracteres sin los que se confunden, 0/O, 1/I/L), que se crea solo
+al crear el grupo. Se ve, con botón para copiarlo, en la tarjeta del grupo (Grupos) y en
+Configuración del grupo → «Grupo de WhatsApp».
+
+Para vincular: **desde el WhatsApp de SOMA, enviar solo el código dentro del grupo de
+WhatsApp** (también vale «vincular SOMA-7K3Q», y desde el número del administrador,
+`ADMIN_WHATSAPP_PHONE`). Desde entonces, lo que llegue por ese chat va a ese grupo de ahorro;
+la tarjeta de Configuración pasa sola a «Vinculado» (consulta cada 5 s mientras no lo está) y
+al administrador le llega una confirmación por privado. Un código que no existe no vincula
+nada y también se le avisa. Un chat se vincula a un solo grupo; enviar el código de otro
+grupo lo cambia. «Desvincular» está en la misma tarjeta.
+
+Lo que manda SOMA desde su propio número (`fromMe`) se ignora siempre, salvo un mensaje que
+es exactamente un código: n8n solo deja pasar esos, y el backend descarta cualquier otro
+mensaje propio sin guardarlo ni cruzarlo con comprobantes.
 
 Para esto n8n manda el chat de origen (`chatJid`, el `remoteJid` del mensaje) en los dos
-webhooks. Se agrega con `node backend/scripts/n8n-chat-jid.cjs respaldo.json parcheado.json`
-(mismo procedimiento que los otros parches de n8n: exportar y guardar el respaldo fuera de
-Git, parchear, importar, publicar y reiniciar n8n). **Desplegar el backend antes**: uno
-anterior rechaza el campo nuevo.
+webhooks y `fromMe` en el de textos. Se agrega con `node backend/scripts/n8n-chat-jid.cjs
+respaldo.json parcheado.json` (se puede aplicar sobre un flujo ya parcheado; mismo
+procedimiento que los otros parches de n8n: exportar y guardar el respaldo fuera de Git,
+parchear, importar, publicar y reiniciar n8n). **Desplegar el backend antes**: uno anterior
+rechaza los campos nuevos.
 
 ## Dónde está
 
@@ -42,6 +55,7 @@ anterior rechaza el campo nuevo.
   `parseGroupAnswer`, `parseLinkCommand`).
 - `ReceiptGroupChoiceService` (`resolve`, `ask`, `tryAnswer`, `tryLinkCommand`), llamado
   desde `ShadowModeService.processClaimedIntake` y `ReceiptsTextWebhookService.ingest`.
+- Migración `1789150000000_group-link-code`: el código único y el trigger que lo crea.
 - Migración `1789130000000_receipt-group-choice`: `whatsapp_receipt_intakes.chat_jid`,
   `chosen_group_id`, `group_choice_source` (`answer`/`whatsapp_group`/`text`),
   `whatsapp_text_messages.chat_jid`, `savings_groups.whatsapp_chat_jid` y la tabla

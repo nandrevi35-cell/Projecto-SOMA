@@ -132,13 +132,26 @@ describeDb('Comprobantes de un teléfono en dos grupos (Postgres real)', () => {
         expect(row.group_choice_source).toBe('text');
     });
 
-    it('«vincular 2027» del admin en un grupo de WhatsApp hace que lo de ese chat vaya al 2027', async () => {
+    const codeOf = async (groupId: string) =>
+        rowsOf<{ link_code: string }>(await db.query('SELECT link_code FROM savings_groups WHERE id = $1', [groupId]))[0].link_code;
+
+    it('cada grupo nace con un código único SOMA-XXXX', async () => {
+        const [a, b] = [await codeOf(g26), await codeOf(g27)];
+        expect(a).toMatch(/^SOMA-[A-HJKMNP-Z2-9]{4}$/);
+        expect(b).toMatch(/^SOMA-[A-HJKMNP-Z2-9]{4}$/);
+        expect(a).not.toBe(b);
+        expect(await groups.getWhatsappChat(g27)).toMatchObject({ linked: false, linkCode: b });
+    });
+
+    it('el código enviado en un grupo de WhatsApp desde el número de SOMA lo vincula, y lo de ese chat va al 2027', async () => {
         const chat = `120363${suffix}@g.us`;
         process.env.ADMIN_WHATSAPP_PHONE = adminLocal;
-        // Hay otros grupos 2027 en la base de pruebas: se vincula por el código del grupo.
-        await texts.ingest({ messageId: randomUUID(), phone: `593${adminLocal.slice(1)}`, text: `vincular g-${suffix}-2027`, chatJid: chat });
+        enqueue.mockClear();
+        const code = await codeOf(g27);
+        await texts.ingest({ messageId: randomUUID(), phone: chat.replace(/@.*/, ''), text: code.toLowerCase(), chatJid: chat, fromMe: true });
         expect(rowsOf<{ whatsapp_chat_jid: string }>(await db.query('SELECT whatsapp_chat_jid FROM savings_groups WHERE id = $1', [g27]))[0].whatsapp_chat_jid).toBe(chat);
-        expect(sentTo(`593${adminLocal.slice(1)}`).at(-1)).toContain('Grupo de WhatsApp vinculado');
+        expect(sentTo(adminLocal).at(-1)).toContain('Grupo de WhatsApp vinculado');
+        expect(sentTo(adminLocal).at(-1)).toContain(`Grupo ${suffix} 2027`);
 
         enqueue.mockClear();
         const id = await receipt('', chat);
@@ -147,10 +160,21 @@ describeDb('Comprobantes de un teléfono en dos grupos (Postgres real)', () => {
         expect(await groups.getWhatsappChat(g27)).toMatchObject({ linked: true, receipts: 1 });
     });
 
-    it('un socio que no es admin no puede vincular, y desvincular deja de usar el chat', async () => {
+    it('un socio que envía el código no vincula, y un mensaje propio que no es código se ignora', async () => {
         const chat = `120364${suffix}@g.us`;
-        await texts.ingest({ messageId: randomUUID(), phone: rosaWa, text: `vincular g-${suffix}-2026`, chatJid: chat });
+        await texts.ingest({ messageId: randomUUID(), phone: rosaWa, text: await codeOf(g26), chatJid: chat });
         expect(rowsOf<{ n: string }>(await db.query('SELECT count(*) AS n FROM savings_groups WHERE whatsapp_chat_jid = $1', [chat]))[0].n).toBe('0');
+
+        const own = randomUUID();
+        const ignored = await texts.ingest({ messageId: own, phone: chat.replace(/@.*/, ''), text: 'Hola a todos', chatJid: chat, fromMe: true });
+        expect(ignored.linkedIntakeId).toBeNull();
+        expect(rowsOf<{ n: string }>(await db.query('SELECT count(*) AS n FROM whatsapp_text_messages WHERE message_id = $1', [own]))[0].n).toBe('0');
+    });
+
+    it('un código que no existe no vincula nada y se le avisa al administrador', async () => {
+        enqueue.mockClear();
+        await texts.ingest({ messageId: randomUUID(), phone: '120365', text: 'SOMA-ZZZZ', chatJid: `120365${suffix}@g.us`, fromMe: true });
+        expect(sentTo(adminLocal).at(-1)).toContain('No se vinculó el grupo');
         await groups.unlinkWhatsappChat(g27);
         expect(await groups.getWhatsappChat(g27)).toMatchObject({ linked: false });
     });
