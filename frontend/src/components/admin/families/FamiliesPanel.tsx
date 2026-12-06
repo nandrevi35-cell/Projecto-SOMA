@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Baby, Heart, HeartHandshake, Pencil, Plus, Sparkles, Trash2, Users, UsersRound } from 'lucide-react';
+import { Baby, ChevronDown, Heart, HeartHandshake, Pencil, Plus, Sparkles, Trash2, Users, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { DotTexture, heroClass, panelClass } from '@/components/capital/visuals';
 import { SettingDialog, primaryButtonClass } from '@/components/admin/groups/[slug]/config/brand';
@@ -38,7 +38,9 @@ export default function FamiliesPanel({ people }: { people: FamilyPerson[] }) {
     const [wizard, setWizard] = useState<WizardStart | null>(null);
     const [selected, setSelected] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
-    const [expanded, setExpanded] = useState(false);
+    // Cerradas por defecto: solo el nombre; se abren al tocarlas.
+    const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+    const toggle = (id: string) => setOpenIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
     const [dismissed, setDismissed] = useState<Set<string>>(new Set());
     useEffect(() => { setDismissed(readDismissed()); }, []);
 
@@ -103,7 +105,6 @@ export default function FamiliesPanel({ people }: { people: FamilyPerson[] }) {
 
     const families = data?.families ?? [];
     const linked = families.reduce((sum, f) => sum + f.memberIds.length, 0);
-    const visible = expanded ? families : families.slice(0, 4);
     const selectedRels = selected ? relationships.filter((r) => r.userA === selected || r.userB === selected) : [];
 
     return (
@@ -145,19 +146,33 @@ export default function FamiliesPanel({ people }: { people: FamilyPerson[] }) {
                 </ul>
             </div>}
 
-            {visible.map((family) => {
+            {families.length > 0 && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {families.map((family) => {
+                const open = openIds.has(family.id);
+                const names = family.memberIds.map(first).filter(Boolean);
+                if (!open) return (
+                    <button key={family.id} type="button" aria-expanded={false} onClick={() => toggle(family.id)}
+                        className={`${panelClass} flex min-h-16 items-center gap-3 p-4 text-left transition hover:ring-2 hover:ring-[#1E4D2B]/25`}>
+                        <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF4EF] text-[#1E4D2B]"><Users size={18} /></span>
+                        <span className="min-w-0 flex-1">
+                            <span className="block truncate font-display text-base font-extrabold capitalize text-[#13251A]">{family.name}</span>
+                            <span className="block truncate text-xs text-[#4B5A50]">{family.memberIds.length} personas · {names.slice(0, 4).map(cap).join(', ')}{names.length > 4 ? '…' : ''}</span>
+                        </span>
+                        <ChevronDown size={18} aria-hidden="true" className="shrink-0 text-[#4B5A50]" />
+                    </button>
+                );
                 const half = derivedHalfSiblings(family.memberIds, relationships);
                 const stepSiblings = derivedStepSiblings(family.memberIds, relationships);
                 const others = relationships.filter((r) => family.memberIds.includes(r.userA) && !['parent', 'step_parent', 'partner', 'sibling', 'half_sibling'].includes(r.kind));
                 return (
-                    <article key={family.id} className={`${panelClass} flex flex-col gap-3 p-4`}>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                                <h3 className="font-display text-lg font-extrabold capitalize text-[#13251A]">{family.name}</h3>
+                    <article key={family.id} className={`${panelClass} col-span-full flex flex-col gap-3 p-4`}>
+                        <button type="button" aria-expanded={true} onClick={() => toggle(family.id)} className="-m-1 flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl p-1 text-left hover:bg-[#F6F7F4]">
+                            <span className="flex items-center gap-2">
+                                <span className="font-display text-lg font-extrabold capitalize text-[#13251A]">{family.name}</span>
                                 <span className="flex items-center gap-1 rounded-full bg-[#EEF4EF] px-2.5 py-1 text-xs font-bold text-[#1E4D2B]"><Users size={14} aria-hidden="true" />{family.memberIds.length}</span>
-                            </div>
-                            <span className="text-xs text-[#4B5A50]">Toca a una persona para ver o editar sus parentescos</span>
-                        </div>
+                            </span>
+                            <span className="flex items-center gap-1 text-xs text-[#4B5A50]">Toca a una persona para ver o editar sus parentescos <ChevronDown size={18} aria-hidden="true" className="rotate-180" /></span>
+                        </button>
                         <FamilyTree memberIds={family.memberIds} relationships={relationships} people={treePeople} onSelect={setSelected} />
                         {(half.length > 0 || stepSiblings.length > 0 || others.length > 0) && <ul className="flex flex-col gap-1 text-[13px] text-[#4B5A50]">
                             {half.map((h) => (
@@ -175,10 +190,8 @@ export default function FamiliesPanel({ people }: { people: FamilyPerson[] }) {
                     </article>
                 );
             })}
-            {families.length > 4 && <button type="button" onClick={() => setExpanded((v) => !v)} className="min-h-11 self-start rounded-xl px-4 text-sm font-bold text-[#1E4D2B] hover:bg-[#EEF4EF]">
-                {expanded ? 'Ver menos' : `Ver las ${families.length} familias`}
-            </button>}
-            {families.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-[#4B5A50]">
+            </div>}
+            {openIds.size > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-[#4B5A50]">
                 <span><span aria-hidden="true" className="mr-1.5 inline-block h-0.5 w-5 bg-[#1E4D2B] align-middle" />Hijos de la pareja</span>
                 <span><span aria-hidden="true" className="mr-1.5 inline-block h-0.5 w-5 bg-[#C9A24A] align-middle" />Hijos solo de esa persona</span>
                 <span><span aria-hidden="true" className="mr-1.5 inline-block w-5 border-t-2 border-dashed border-[#8A968E] align-middle" />Padrastro, madrastra o hermanos</span>
