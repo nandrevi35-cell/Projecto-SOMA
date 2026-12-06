@@ -1,5 +1,6 @@
 // Captura las pantallas reales de SOMA (frontend local + backend simulado) con Edge sin ventana,
-// a tamaño de celular. Uso: node --experimental-websocket capture.mjs
+// a tamaño de celular. Uso: node --experimental-websocket capture.mjs   (ONLY=registro: solo el registro;
+// ONLY=instalar: el login y la página para instalar SOMA en Android e iPhone)
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,6 +59,44 @@ async function shot(name, full = false) {
 }
 
 try {
+  if (process.env.ONLY === 'prestamo') {
+    // Video "Pide un préstamo": la socia de ejemplo (mock-backend.js, cédula 1700000027) entra, va a
+    // Préstamo, llena la solicitud y la envía. Al final, el plan que llega por WhatsApp (chat.html?v=P).
+    await fetch('http://localhost:3999/__reset');
+    await go('/login?cedula=1700000027');
+    await fill('input[type=password]', 'MiAhorro2026'); await shot('p-login');
+    await js(`localStorage.setItem('soma_install_banner', 'cerrado')`);   // el aviso de instalar distrae en este video
+    await js(`document.querySelector('form').requestSubmit()`); await sleep(4000); await js(HIDE); await shot('p-dash');
+    await go('/groups/ahorro-familiar'); await shot('p-inicio');
+    await go('/groups/ahorro-familiar/prestamo'); await shot('p-card');
+    await click('Nueva solicitud'); await sleep(1800); await shot('p-form0');
+    await fill('#loan-amount', '300'); await shot('p-form1');
+    await js(`[...document.querySelectorAll('[role=radio]')].find((b) => b.textContent.trim() === '4').click()`); await sleep(500); await shot('p-form2');
+    await fill('#loan-reason', 'Arreglo del techo de la casa'); await shot('p-form3');
+    // La hoja tiene su propio scroll: se baja hasta el plan de pago.
+    await js(`(() => { const box = document.getElementById('loan-reason').closest('.overflow-y-auto'); box.scrollTop = box.scrollHeight; })()`); await sleep(500); await shot('p-form4');
+    await click('Enviar solicitud'); await sleep(1200); await shot('p-sent');
+    await sleep(5000); await shot('p-sent2');
+    const { pathToFileURL } = await import('node:url');
+    await cdp('Page.navigate', { url: pathToFileURL(join(import.meta.dirname, 'chat.html')).href + '?v=P' }); await sleep(1200);
+    RECTS.chatP = await js(`(() => { const r = document.getElementById('bubble').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()`);
+    writeFileSync(join(OUT, 'chatP.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  } else if (process.env.ONLY === 'instalar') {
+    // Video "Instala SOMA": el login (con su botón) y la página de instalación en Android y en iPhone.
+    await go('/login'); await shot('login', true);
+    await go('/login?cedula=1700000001'); await shot('login2', true);
+    // Android con Chrome: se simula la oferta de instalación del navegador (beforeinstallprompt).
+    await go('/descargar');
+    await js(`window.__somaInstallPrompt = { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) }; window.dispatchEvent(new Event('soma:install-available'))`);
+    await sleep(600); await shot('instA', true);
+    // iPhone con Safari: la página muestra los pasos de Compartir.
+    await cdp('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
+    await go('/descargar');
+    // Safari no ofrece instalar con un toque (el Chrome que captura sí): se quita la oferta.
+    await js(`window.__somaInstallPrompt = null; window.dispatchEvent(new Event('soma:install-available'))`);
+    await sleep(600); await shot('instI', true);
+    await cdp('Emulation.setUserAgentOverride', { userAgent: '' });
+  } else {
   if (!process.env.ONLY) {
   await go('/'); await shot('home', true);
   await go('/login'); await shot('login', true);
@@ -100,5 +139,6 @@ try {
   await shot('reg1', true);
   await click('Crear Mi Cuenta'); await sleep(1500); await shot('reg2');
   await fetch('http://localhost:3999/__verify'); await sleep(4500); await shot('reg3');
+  }
 } catch (e) { console.error('ERROR', e.message); }
-finally { writeFileSync(join(OUT, process.env.ONLY ? 'rects-reg.json' : 'rects.json'), JSON.stringify(RECTS, null, 1)); ws.close(); edge.kill(); }
+finally { writeFileSync(join(OUT, process.env.ONLY === 'prestamo' ? 'rects-pre.json' : process.env.ONLY === 'instalar' ? 'rects-inst.json' : process.env.ONLY ? 'rects-reg.json' : 'rects.json'), JSON.stringify(RECTS, null, 1)); ws.close(); edge.kill(); }

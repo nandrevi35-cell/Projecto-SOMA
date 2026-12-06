@@ -1,9 +1,9 @@
 #!/bin/sh
 # Render completo de un tutorial en 3 tramos paralelos y unión con su narración → soma-<video>.mp4
-# Uso: ./render-todo.sh activar | registro   (sin nombre, los dos, uno después del otro)
+# Uso: ./render-todo.sh activar | registro | instalar | prestamo   (sin nombre, los cuatro, uno después del otro)
 set -e
 cd "$(dirname "$0")"
-for V in ${1:-activar registro}; do
+for V in ${1:-activar registro instalar prestamo}; do
   N=$(node -e "const t=require('./timeline-$V.json'); console.log(Math.ceil(t.total*t.fps))")
   P=$(( (N + 2) / 3 ))
   for k in 0 1 2; do VIDEO=$V START=$((k*P)) END=$(((k+1)*P)) PORT=$((9400+k)) SEG=seg$k.mp4 node render.mjs > seg$k.log 2>&1 & done; wait

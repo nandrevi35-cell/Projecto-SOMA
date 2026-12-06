@@ -17,6 +17,7 @@ import {
   buildLoanRequestAdjustedMessage,
   buildLoanRequestAdminAlertMessage,
   buildLoanRequestRejectedMessage,
+  buildLoanInquiryReplyMessage,
 } from '../loans/loan-request-message-builder';
 import {
   buildConsolidatedMessage,
@@ -387,6 +388,18 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         count: 3,
         limit: 3,
       }),
+    },
+    {
+      id: 'loan_inquiry_reply',
+      category: 'Préstamos',
+      label: 'Pide un préstamo por WhatsApp',
+      message: buildLoanInquiryReplyMessage({ firstName }),
+    },
+    {
+      id: 'loan_inquiry_pending',
+      category: 'Préstamos',
+      label: 'Pide un préstamo por WhatsApp con una solicitud en revisión',
+      message: buildLoanInquiryReplyMessage({ firstName, pending: { amount: 300, termMonths: 3, groupName } }),
     },
     {
       id: 'loan_request_rejected',
