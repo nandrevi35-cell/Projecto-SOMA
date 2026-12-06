@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { enrichAll, buildLoanViews, type RawCharge } from './memberFinance';
-import { buildDueSummary, buildPaidHistory, buildYearMonths, summarizeLoan, buildGroupRules, describeFineRule, ecuadorDay, longDay } from './memberPanel';
+import { enrichAll, buildLoanViews, calculateFineFromDays, getFineConfig, type RawCharge } from './memberFinance';
+import { buildDueSummary, buildPaidHistory, buildYearMonths, summarizeLoan, buildGroupRules, describeFineRule, ecuadorDay, longDay, savingsGoal, fineGrowthPerDay, fineCurve, daysUntil, dueComposition, conceptsInWords, yearLegend } from './memberPanel';
 
 // Caso real (datos de prueba locales): socio con préstamo de $500 a 5 cuotas, al día hasta
 // octubre y con la cuota de noviembre atrasada 9 días (24 nov 2026).
@@ -128,5 +128,56 @@ describe('fechas en Ecuador', () => {
     expect(ecuadorDay('2026-11-16T04:59:59.999Z')).toBe('2026-11-15');
     expect(longDay('2026-12-15', '2026-11-24')).toBe('15 de diciembre');
     expect(longDay('2027-01-15', '2026-11-24')).toBe('15 de enero de 2027');
+  });
+});
+
+describe('diseño de marca: datos de las visualizaciones', () => {
+  it('la vasija compara lo ahorrado con todo el ahorro del ciclo (cuotas + agasajo)', () => {
+    expect(savingsGoal(charges)).toEqual({ saved: 100, target: 140, pct: 71 });
+    expect(savingsGoal([])).toEqual({ saved: 0, target: 0, pct: 0 });
+  });
+
+  it('la multa diaria sale de la misma fórmula, un día después, y redondea por cargo como la de hoy', () => {
+    const enrichAt = (moment: Date) => enrichAll(raw, config, moment, [loan]);
+    // Cuota: 3,60 → 3,80 (+0,20). Interés: 5,63 → 6,25 (+0,62; 5,625 se redondea hacia arriba hoy).
+    expect(fineGrowthPerDay(charges, enrichAt, now)).toBe(0.82);
+    expect(fineGrowthPerDay(enrichAll([], config, now), enrichAt, now)).toBe(0);
+  });
+
+  it('la curva de multa de una cuota de $20 va de $2 el día 1 a $7,80 el día 30 (10 % + 1 %/día)', () => {
+    const curve = fineCurve(20, (base, days) => calculateFineFromDays(base, days, getFineConfig('fee', config)));
+    expect(curve).toHaveLength(30);
+    expect(curve[0]).toEqual({ day: 1, fine: 2 });
+    expect(curve[20]).toEqual({ day: 21, fine: 6 });
+    expect(curve[29]).toEqual({ day: 30, fine: 7.8 });
+  });
+
+  it('cuenta días calendario hasta el próximo vencimiento', () => {
+    expect(daysUntil('2026-12-15', '2026-12-06')).toBe(9);
+    expect(daysUntil('2026-11-15', '2026-12-06')).toBe(-21);
+  });
+});
+
+describe('barra de lo que debes', () => {
+  const s = buildDueSummary(charges);
+  it('separa la base por concepto y deja las multas al final; suma el total atrasado', () => {
+    const parts = dueComposition(s.groups[0].lines);
+    expect(parts.map((p) => [p.key, p.amount])).toEqual([['capital', 100], ['interest', 25], ['fee', 20], ['admin', 1], ['fine', 9.23]]);
+    expect(parts.reduce((t, p) => t + p.amount, 0)).toBeCloseTo(s.overdueTotal, 2);
+  });
+  it('dice en palabras qué trae el próximo pago', () => {
+    expect(conceptsInWords(s.groups[1].lines)).toBe('cuota, gestión y préstamo');
+    expect(conceptsInWords([])).toBe('');
+  });
+});
+
+describe('reloj del año', () => {
+  it('agrupa los meses de cada estado en tramos', () => {
+    expect(yearLegend(buildYearMonths(charges, 2026))).toEqual([
+      { state: 'paid', label: 'Al día', months: 'Ene, Oct' },
+      { state: 'overdue', label: 'Atrasado', months: 'Nov' },
+      { state: 'upcoming', label: 'Por pagar', months: 'Dic' },
+      { state: 'none', label: 'Sin cargos', months: 'Feb–Sep' },
+    ]);
   });
 });

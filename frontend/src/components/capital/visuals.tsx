@@ -70,7 +70,7 @@ export function BucketRing({ bucket, money: m, size = 78 }: { bucket: CapitalBuc
     );
 }
 
-const JAR_PATH = 'M52 36h56v14c0 6 4 10 10 14c22 14 34 38 34 66c0 40-32 62-72 62s-72-22-72-62c0-28 12-52 34-66c6-4 10-8 10-14z';
+export const JAR_PATH = 'M52 36h56v14c0 6 4 10 10 14c22 14 34 38 34 66c0 40-32 62-72 62s-72-22-72-62c0-28 12-52 34-66c6-4 10-8 10-14z';
 
 /** La vasija de la marca, llena por capas con lo libre de cada bolsa; lo prestado sale "a trabajar". */
 export function Jar({ buckets, width = 150 }: { buckets: Record<CapitalBucket, BucketMoney>; width?: number }) {

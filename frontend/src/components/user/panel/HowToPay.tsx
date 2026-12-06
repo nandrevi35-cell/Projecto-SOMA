@@ -14,16 +14,16 @@ export default function HowToPay({ onClose }: { onClose: () => void }) {
         <Sheet title="Cómo pagar" onClose={onClose}>
             <ol className="space-y-3">
                 {steps.map((text, index) => (
-                    <li key={index} className="flex gap-3 text-[15px] leading-relaxed text-slate-700">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-sm font-black text-white">{index + 1}</span>
+                    <li key={index} className="flex gap-3 text-[15px] leading-relaxed text-[#4B5A50]">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1E4D2B] text-sm font-extrabold text-white">{index + 1}</span>
                         <span>{text}</span>
                     </li>
                 ))}
             </ol>
-            <p className="mt-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600">
+            <p className="mt-4 rounded-2xl bg-[#EFEDE6] px-4 py-3 text-sm text-[#4B5A50]">
                 Si puedes, paga primero lo atrasado: sus multas suben cada día.
             </p>
-            <button type="button" onClick={onClose} className="press mt-4 min-h-12 w-full rounded-2xl bg-slate-900 text-sm font-black text-white">Entendido</button>
+            <button type="button" onClick={onClose} className="press mt-4 min-h-12 w-full rounded-2xl bg-[#1E4D2B] text-sm font-extrabold text-white">Entendido</button>
         </Sheet>
     );
 }

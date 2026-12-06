@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useMemberFinance } from '../useMemberFinance';
-import { DueList, PaidList, YearMonths } from '@/components/user/panel/PaymentLists';
+import { DueList, PaidList, YearClock } from '@/components/user/panel/PaymentLists';
 import HowToPay from '@/components/user/panel/HowToPay';
 import { PageTitle, PanelError, PanelLoading } from '@/components/user/panel/ui';
 import { fmtMoney2 } from '@/lib/memberFinance';
@@ -22,14 +22,16 @@ export default function MemberPaymentsPage() {
     const tabs: { key: Tab; label: string }[] = [{ key: 'porPagar', label: 'Por pagar' }, { key: 'pagados', label: 'Pagados' }];
 
     return (
-        <div className="screen-enter mx-auto max-w-3xl space-y-4 p-4 md:p-8">
+        <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
             <div className="hidden md:block"><PageTitle title="Pagos" subtitle="Lo que debes, lo que ya pagaste y tu año mes a mes." /></div>
 
-            <div className="relative grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1" role="tablist" aria-label="Pagos">
+            <YearClock months={months} year={year} />
+
+            <div className="relative grid grid-cols-2 gap-1 rounded-2xl bg-[#EAE7DD] p-1" role="tablist" aria-label="Pagos">
                 {/* Fondo blanco que se desliza a la pestaña elegida (solo transform). */}
                 <span
                     aria-hidden="true"
-                    className="absolute inset-y-1 left-1 w-[calc(50%-6px)] rounded-xl bg-white shadow-sm transition-transform duration-[var(--duration-base)] ease-out"
+                    className="absolute inset-y-1 left-1 w-[calc(50%-6px)] rounded-xl bg-white shadow-[0_1px_3px_rgba(19,37,26,0.12)] transition-transform duration-[var(--duration-base)] ease-out"
                     style={{ transform: tab === 'pagados' ? 'translateX(calc(100% + 4px))' : 'none' }}
                 />
                 {tabs.map((t) => (
@@ -39,7 +41,7 @@ export default function MemberPaymentsPage() {
                         role="tab"
                         aria-selected={tab === t.key}
                         onClick={() => setTab(t.key)}
-                        className={`press relative min-h-11 rounded-xl text-sm font-black ${tab === t.key ? 'text-slate-900' : 'text-slate-500'}`}
+                        className={`press relative min-h-11 rounded-xl text-sm font-extrabold ${tab === t.key ? 'text-[#13251A]' : 'text-[#4B5A50]'}`}
                     >
                         {t.label}{t.key === 'porPagar' && due.total > 0 ? ` · ${fmtMoney2(due.total)}` : ''}
                     </button>
@@ -51,7 +53,7 @@ export default function MemberPaymentsPage() {
                     <>
                         <DueList due={due} today={today} />
                         {due.total > 0 && (
-                            <button type="button" onClick={() => setHowToPay(true)} className="press min-h-12 w-full rounded-2xl border border-slate-200 bg-white text-sm font-black text-slate-900">
+                            <button type="button" onClick={() => setHowToPay(true)} className="press min-h-12 w-full rounded-2xl bg-[#EFEDE6] text-sm font-extrabold text-[#13251A]">
                                 Cómo pagar
                             </button>
                         )}
@@ -60,8 +62,6 @@ export default function MemberPaymentsPage() {
                     <PaidList history={paidHistory} today={today} />
                 )}
             </div>
-
-            <div className="pt-2"><YearMonths months={months} year={year} /></div>
 
             {howToPay && <HowToPay onClose={() => setHowToPay(false)} />}
         </div>

@@ -22,11 +22,11 @@ export default function MemberLoanPage() {
     });
 
     return (
-        <div className="screen-enter mx-auto max-w-3xl space-y-4 p-4 md:p-8">
+        <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
             <div className="hidden md:block"><PageTitle title="Préstamo" subtitle="Cuánto devolviste, qué cuotas faltan y cómo pedir uno." /></div>
 
             {!loansEnabled && sorted.length === 0 && (
-                <Card><p className="text-sm text-slate-600">Este grupo no ofrece préstamos.</p></Card>
+                <Card><p className="text-sm text-[#4B5A50]">Este grupo no ofrece préstamos.</p></Card>
             )}
 
             {sorted.map((loan) => (
@@ -34,11 +34,11 @@ export default function MemberLoanPage() {
             ))}
 
             {loansEnabled && sorted.length === 0 && (
-                <Card><p className="text-sm text-slate-600">No tienes préstamos en este grupo.</p></Card>
+                <Card><p className="text-sm text-[#4B5A50]">No tienes préstamos en este grupo.</p></Card>
             )}
 
             {loansEnabled && !loanRequests.data && loanRequests.error && (
-                <Card><p className="text-sm text-rose-700">{loanRequests.error}</p></Card>
+                <Card><p className="text-sm text-[#C2412D]">{loanRequests.error}</p></Card>
             )}
 
             {loansEnabled && loanRequests.data && (

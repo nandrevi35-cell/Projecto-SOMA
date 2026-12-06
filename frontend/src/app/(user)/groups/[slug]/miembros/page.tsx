@@ -1,12 +1,12 @@
 "use client";
 
-import React from 'react';
 import { useParams } from 'next/navigation';
 import { Users } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
-import GroupRules from '@/components/user/panel/GroupRules';
-import { PanelLoading } from '@/components/user/panel/ui';
+import GroupRules, { FineCurveCard } from '@/components/user/panel/GroupRules';
+import { Card, Eyebrow, Hero, PanelLoading, textOn } from '@/components/user/panel/ui';
+import { useMemberFinance } from '../useMemberFinance';
 import { useCachedResource } from '@/lib/memoryCache';
 
 interface Member {
@@ -30,18 +30,16 @@ interface GroupDetails {
     modules_config?: unknown;
 }
 
-const getAvatarColor = (firstName: string, lastName: string) => {
+// Avatares con la paleta de conceptos (determinista por persona).
+const AVATAR = ['#2E7D4F', '#9A6FC0', '#2F5FA8', '#B8892B', '#0F8FA6', '#A3466E'];
+const avatarColor = (firstName: string, lastName: string) => {
     const name = `${firstName || ''}${lastName || ''}`;
-    const colors = [
-        'bg-emerald-100 text-emerald-700 border-emerald-200', 'bg-blue-100 text-blue-700 border-blue-200',
-        'bg-violet-100 text-violet-700 border-violet-200', 'bg-amber-100 text-amber-700 border-amber-200',
-        'bg-rose-100 text-rose-700 border-rose-200', 'bg-cyan-100 text-cyan-700 border-cyan-200',
-        'bg-indigo-100 text-indigo-700 border-indigo-200', 'bg-fuchsia-100 text-fuchsia-700 border-fuchsia-200',
-    ];
     let hash = 0;
     for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
-    return colors[Math.abs(hash) % colors.length];
+    return AVATAR[Math.abs(hash) % AVATAR.length];
 };
+const initials = (m: Member) => `${m.last_name?.[0] ?? ''}${m.first_name?.[0] ?? ''}`.toUpperCase();
+const DATE = new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function UserGroupMembersPage() {
     const params = useParams();
@@ -50,76 +48,65 @@ export default function UserGroupMembersPage() {
         const res = await fetch(`/api/user/groups/${params.slug}/member-view`, { cache: 'no-store' });
         return res.ok ? ((await res.json()) as GroupDetails) : null;
     });
+    // La marca «hoy» de la curva de multa sale de los cargos del socio (misma caché que Inicio).
+    const finance = useMemberFinance();
     const group = view.data ?? null;
     const loading = view.loading;
 
     if (loading) return <PanelLoading label="Cargando el grupo…" />;
-    if (!group) return <div className="min-h-screen flex items-center justify-center text-slate-400">Grupo no encontrado</div>;
+    if (!group) return <div className="flex min-h-screen items-center justify-center text-[#4B5A50]">Grupo no encontrado</div>;
+
+    const overdueFee = finance.charges
+        .filter((c) => c.type === 'fee' && c.liveStatus === 'overdue')
+        .sort((a, b) => b.daysOverdue - a.daysOverdue)[0];
+    const shown = group.members.slice(0, 5);
+    const rest = group.member_count - shown.length;
 
     return (
-        <div className="screen-enter p-4 md:p-8 max-w-3xl mx-auto space-y-4">
-            <header className="px-1">
-                <h1 className="text-xl md:text-3xl font-black text-slate-900 tracking-tight">{group.name}</h1>
-                <p className="text-sm text-slate-500 mt-0.5">Cómo funciona el grupo y quiénes lo forman.</p>
-            </header>
+        <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
+            <Hero>
+                <p className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#C9A24A]">{group.cycle_year ? `Ciclo ${group.cycle_year} · enero a diciembre` : 'Tu grupo'}</p>
+                <h1 className="mt-1.5 font-display text-[26px] font-extrabold leading-tight tracking-tight md:text-3xl">{group.name}</h1>
+                <div className="mt-3.5 flex items-center">
+                    {shown.map((m, i) => {
+                        const color = avatarColor(m.first_name, m.last_name);
+                        return (
+                            <span key={m.id} aria-hidden="true" className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#1E4D2B] text-[11px] font-extrabold ${i ? '-ml-2' : ''}`} style={{ background: color, color: textOn(color) }}>
+                                {initials(m)}
+                            </span>
+                        );
+                    })}
+                    {rest > 0 && <span aria-hidden="true" className="-ml-2 flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#1E4D2B] bg-[#F6F5F0] text-[11px] font-extrabold text-[#1E4D2B]">+{rest}</span>}
+                    <span className="ml-2.5 text-[13px] text-[#CFE0D2]">{group.member_count} {group.member_count === 1 ? 'socio' : 'socios'}</span>
+                </div>
+            </Hero>
 
             {/* Las reglas explican cada cargo y cada multa que el socio ve en Pagos. */}
             <GroupRules config={group.modules_config} cycleYear={group.cycle_year} failedMonthsLimit={Number(group.failed_months_limit ?? 0)} />
 
-            <div className="flex items-center gap-2 px-1 pt-2 text-sm font-black uppercase tracking-wide text-slate-500">
-                <Users className="w-4 h-4 text-emerald-600" aria-hidden="true" /> {group.member_count} miembros
-            </div>
+            <FineCurveCard config={group.modules_config} todayDays={overdueFee?.daysOverdue} />
 
-            <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <table className="w-full text-left">
-                    <thead className="bg-slate-50 border-b border-slate-200">
-                        <tr>
-                            <th className="p-4 text-sm font-semibold text-slate-600">Usuario</th>
-                            <th className="p-4 text-sm font-semibold text-slate-600">Estado en grupo</th>
-                            <th className="p-4 text-sm font-semibold text-slate-600">Desde</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                        {group.members.map((m) => (
-                            <tr key={m.id} className={`transition-colors ${m.status === 'suspended' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50'}`}>
-                                <td className="p-4">
-                                    <div className="flex items-center gap-3">
-                                        <div className={`w-10 h-10 rounded-full border flex items-center justify-center font-bold text-sm shrink-0 shadow-sm ${getAvatarColor(m.first_name, m.last_name)}`}>
-                                            {m.first_name[0]}{m.last_name[0]}
-                                        </div>
-                                        <span className="font-semibold text-slate-900 capitalize">
-                                            {formatMemberName(m).toLowerCase()}
-                                        </span>
-                                    </div>
-                                </td>
-                                <td className="p-4">
-                                    <MemberStatusBadge status={m.status} isActive={m.is_active} />
-                                </td>
-                                <td className="p-4 text-sm text-slate-500">{new Date(m.created_at).toLocaleDateString()}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-
-            <div className="md:hidden space-y-3">
-                {group.members.map((m) => (
-                    <div key={m.id} className={`rounded-xl border p-4 shadow-sm flex items-center gap-3 ${m.status === 'suspended' ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-white'}`}>
-                        <div className={`w-10 h-10 rounded-full border flex items-center justify-center font-bold text-sm shrink-0 shadow-sm ${getAvatarColor(m.first_name, m.last_name)}`}>
-                            {m.first_name[0]}{m.last_name[0]}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-slate-900 text-sm capitalize">
-                                {formatMemberName(m).toLowerCase()}
-                            </p>
-                            <div className="flex items-center gap-2 mt-1">
-                                <MemberStatusBadge status={m.status} isActive={m.is_active} />
-                                <span className="text-xs text-slate-400">{new Date(m.created_at).toLocaleDateString()}</span>
-                            </div>
-                        </div>
-                    </div>
-                ))}
-            </div>
+            <Card className="!py-2">
+                <div className="flex items-center gap-2 pt-2">
+                    <Users className="h-4 w-4 text-[#1E4D2B]" aria-hidden="true" />
+                    <Eyebrow>{group.member_count} {group.member_count === 1 ? 'socio' : 'socios'}</Eyebrow>
+                </div>
+                <ul className="divide-y divide-[#EFEDE6]">
+                    {group.members.map((m) => {
+                        const color = avatarColor(m.first_name, m.last_name);
+                        return (
+                            <li key={m.id} className="flex items-center gap-3 py-3">
+                                <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold" style={{ background: color, color: textOn(color) }}>{initials(m)}</span>
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-[14.5px] font-semibold capitalize text-[#13251A]">{formatMemberName(m).toLowerCase()}</p>
+                                    <p className="text-xs text-[#4B5A50]">Desde el {DATE.format(new Date(m.created_at))}</p>
+                                </div>
+                                {(m.status === 'suspended' || m.status === 'settled' || m.is_active === false) && <MemberStatusBadge status={m.status} isActive={m.is_active} />}
+                            </li>
+                        );
+                    })}
+                </ul>
+            </Card>
         </div>
     );
 }

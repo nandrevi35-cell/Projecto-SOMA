@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { CONCEPTS, fmtMoney2, periodLabel, type EnrichedCharge } from '@/lib/memberFinance';
-import { longDay, monthName, shortDay, type DueLine, type DueSummary, type MonthCell, type PaidGroup } from '@/lib/memberPanel';
-import { ChargeRow, Sheet } from './ui';
+import { longDay, monthName, shortDay, yearLegend, type DueLine, type DueSummary, type MonthCell, type MonthState, type PaidGroup } from '@/lib/memberPanel';
+import { Card, ChargeRow, Eyebrow, Sheet } from './ui';
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function dueDetail(line: DueLine, today: string) {
-    if (line.daysOverdue > 0) return `Venció el ${shortDay(line.dueDay)} · ${line.daysOverdue} ${line.daysOverdue === 1 ? 'día' : 'días'} de atraso`;
+    if (line.daysOverdue > 0) return line.fine > 0 ? null : `Venció el ${shortDay(line.dueDay)} · sin multa`;
     return line.partial ? `Abono parcial · falta ${fmtMoney2(line.pendingBase)}` : `Vence el ${longDay(line.dueDay, today)}`;
 }
 
@@ -15,39 +17,44 @@ function dueDetail(line: DueLine, today: string) {
 export function DueList({ due, today }: { due: DueSummary; today: string }) {
     if (due.groups.length === 0) {
         return (
-            <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-center">
-                <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" aria-hidden="true" />
-                <p className="mt-2 font-black text-emerald-900">No tienes nada por pagar</p>
-                <p className="text-sm text-emerald-800">Cuando se genere tu próxima cuota aparecerá aquí.</p>
-            </div>
+            <Card tone="soft" className="text-center">
+                <CheckCircle2 className="mx-auto h-10 w-10 text-[#1E4D2B]" aria-hidden="true" />
+                <p className="mt-2 font-display text-lg font-extrabold text-[#13251A]">No tienes nada por pagar</p>
+                <p className="text-sm text-[#4B5A50]">Cuando se genere tu próxima cuota aparecerá aquí.</p>
+            </Card>
         );
     }
     return (
-        <div className="space-y-4">
+        <div className="space-y-3">
             {due.groups.map((group) => (
-                <section key={group.key} aria-label={group.overdue ? 'Atrasado' : `Vence el ${longDay(group.dueDay!, today)}`}>
-                    <div className={`mb-2 flex items-baseline justify-between px-1 text-sm font-black uppercase tracking-wide ${group.overdue ? 'text-rose-600' : 'text-slate-500'}`}>
-                        <span>{group.overdue ? 'Atrasado' : longDay(group.dueDay!, today)}</span>
-                        <span className="font-mono">{fmtMoney2(group.total)}</span>
-                    </div>
-                    <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                        {group.lines.map((line) => (
-                            <ChargeRow
-                                key={line.id}
-                                color={line.color}
-                                title={line.label}
-                                detail={dueDetail(line, today)}
-                                extra={line.fine > 0 && <p className="text-sm font-semibold text-rose-600">Incluye {fmtMoney2(line.fine)} de multa por el atraso</p>}
-                                amount={fmtMoney2(line.amount)}
-                            />
-                        ))}
-                    </ul>
-                </section>
+                <Card key={group.key} className="!pb-1.5 sm:!pb-3">
+                    <section aria-label={group.overdue ? 'Atrasado' : `Vence el ${longDay(group.dueDay!, today)}`}>
+                        <div className="flex items-baseline justify-between gap-2">
+                            <Eyebrow className={group.overdue ? '!text-[#C2412D]' : ''}>{group.overdue ? 'Atrasado' : longDay(group.dueDay!, today)}</Eyebrow>
+                            <span className="font-display text-lg font-extrabold text-[#13251A]">{fmtMoney2(group.total)}</span>
+                        </div>
+                        <ul className="mt-1 divide-y divide-[#EFEDE6]">
+                            {group.lines.map((line) => (
+                                <ChargeRow
+                                    key={line.id}
+                                    color={line.color}
+                                    tag={CONCEPTS[line.concept].short}
+                                    title={line.label}
+                                    detail={dueDetail(line, today)}
+                                    extra={line.fine > 0 && <p className="text-[13px] font-bold text-[#C2412D]">+{fmtMoney2(line.fine)} de multa · {plural(line.daysOverdue, 'día', 'días')}</p>}
+                                    amount={fmtMoney2(line.amount)}
+                                />
+                            ))}
+                        </ul>
+                    </section>
+                </Card>
             ))}
-            <div className="flex items-center justify-between rounded-2xl bg-slate-100 px-4 py-3 font-black text-slate-900">
-                <span>Todo lo pendiente</span>
-                <span className="font-mono">{fmtMoney2(due.total)}</span>
-            </div>
+            {due.groups.length > 1 && (
+                <div className="flex items-center justify-between rounded-[20px] bg-[#1E4D2B] px-4 py-3 text-[#F6F5F0]">
+                    <span className="font-bold">Todo lo pendiente</span>
+                    <span className="font-display text-lg font-extrabold">{fmtMoney2(due.total)}</span>
+                </div>
+            )}
         </div>
     );
 }
@@ -62,41 +69,42 @@ function paidDetail(partial: boolean, period: string, day: string | null): strin
 
 /** Pagos → Pagados: lo que ya pagué, agrupado por el día en que quedó pagado. */
 export function PaidList({ history, today }: { history: PaidGroup[]; today: string }) {
-    if (history.length === 0) return <p className="rounded-3xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">Todavía no hay pagos registrados.</p>;
+    if (history.length === 0) return <Card className="text-center text-sm text-[#4B5A50]">Todavía no hay pagos registrados.</Card>;
     return (
-        <div className="space-y-4">
+        <div className="space-y-3">
             {history.map((group) => (
-                <section key={group.key}>
-                    <div className="mb-2 flex items-baseline justify-between px-1 text-sm font-black uppercase tracking-wide text-slate-500">
-                        <span>{group.day ? `Pagado el ${longDay(group.day, today)}` : `Abonos de ${periodLabel(group.period)}`}</span>
-                        <span className="font-mono">{fmtMoney2(group.total)}</span>
+                <Card key={group.key} className="!pb-1.5 sm:!pb-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                        <Eyebrow>{group.day ? `Pagado el ${longDay(group.day, today)}` : `Abonos de ${periodLabel(group.period)}`}</Eyebrow>
+                        <span className="font-display text-lg font-extrabold text-[#1E4D2B]">{fmtMoney2(group.total)}</span>
                     </div>
-                    <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                    <ul className="mt-1 divide-y divide-[#EFEDE6]">
                         {group.lines.map((line) => (
                             <ChargeRow
                                 key={line.id}
                                 color={line.color}
+                                tag={CONCEPTS[line.concept]?.short ?? line.label}
                                 title={line.label}
                                 detail={paidDetail(line.partial, line.period, group.day)}
-                                extra={line.fine > 0 && <p className="text-sm text-slate-500">Más {fmtMoney2(line.fine)} de multa</p>}
+                                extra={line.fine > 0 && <p className="text-[13px] text-[#4B5A50]">Más {fmtMoney2(line.fine)} de multa</p>}
                                 amount={fmtMoney2(line.amount + line.fine)}
                             />
                         ))}
                     </ul>
-                </section>
+                </Card>
             ))}
         </div>
     );
 }
 
-const MONTH_STYLE: Record<MonthCell['state'], { box: string; label: string }> = {
-    paid: { box: 'border-emerald-200 bg-emerald-50 text-emerald-800', label: 'Al día' },
-    partial: { box: 'border-amber-200 bg-amber-50 text-amber-800', label: 'Parcial' },
-    overdue: { box: 'border-rose-200 bg-rose-50 text-rose-700', label: 'Atrasado' },
-    upcoming: { box: 'border-slate-200 bg-white text-slate-700', label: 'Por pagar' },
-    none: { box: 'border-dashed border-slate-200 bg-transparent text-slate-400', label: 'Sin cargos' },
+// Colores del reloj del año (estados, no conceptos): verde al día, rojo atrasado.
+const STATE_COLOR: Record<MonthState, string> = {
+    paid: '#2E7D4F',
+    partial: '#C9A24A',
+    overdue: '#C2412D',
+    upcoming: '#D9D5C7',
+    none: '#EFEDE6',
 };
-const SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 function monthChargeStatus(c: EnrichedCharge): string {
     if (c.liveStatus === 'paid') return 'Pagado';
@@ -105,49 +113,93 @@ function monthChargeStatus(c: EnrichedCharge): string {
     return 'Por pagar';
 }
 
-/** Pagos → Mi año: 12 casillas, una por mes; al tocar una se ve qué tiene ese mes. */
-export function YearMonths({ months, year }: { months: MonthCell[]; year: number }) {
+/** Arco de un mes en el reloj (de las 12 en punto, en sentido horario, 2° de separación). */
+function arcPath(index: number, r: number): string {
+    const a0 = ((index * 30 + 1) - 90) * (Math.PI / 180);
+    const a1 = ((index * 30 + 29) - 90) * (Math.PI / 180);
+    const p = (a: number) => `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
+    return `M${p(a0)} A${r} ${r} 0 0 1 ${p(a1)}`;
+}
+
+/** Pagos, arriba: tu año como un reloj de 12 meses; al tocar un mes se ve qué tiene. */
+export function YearClock({ months, year }: { months: MonthCell[]; year: number }) {
     const [open, setOpen] = useState<MonthCell | null>(null);
+    const withCharges = months.filter((m) => m.state !== 'none');
+    const paid = months.filter((m) => m.state === 'paid').length;
+    const legend = yearLegend(months);
+    const r = 60;
     return (
-        <section aria-labelledby="year-title">
-            <h2 id="year-title" className="mb-2 px-1 text-sm font-black uppercase tracking-wide text-slate-500">Mi año {year}</h2>
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-12">
-                {months.map((m) => {
-                    const style = MONTH_STYLE[m.state];
-                    return (
-                        <button
-                            key={m.period}
-                            type="button"
-                            disabled={m.state === 'none'}
-                            onClick={() => setOpen(m)}
-                            className={`min-h-16 rounded-2xl border px-1 py-2 text-center ${style.box}`}
-                            aria-label={`${monthName(m.index)}: ${style.label}`}
-                        >
-                            <span className="block text-sm font-black">{SHORT[m.index]}</span>
-                            <span className="block text-xs font-semibold">{style.label}</span>
-                        </button>
-                    );
-                })}
+        <Card className="!p-4">
+            <div className="flex items-center gap-3">
+                <svg viewBox="-80 -80 160 160" width="150" height="150" className="shrink-0" role="img" aria-label={`Tu año: ${paid} de ${withCharges.length} meses al día`}>
+                    {months.map((m) => (
+                        <g key={m.period}>
+                            <path d={arcPath(m.index, r)} fill="none" stroke={STATE_COLOR[m.state]} strokeWidth="16" className="ring-draw" />
+                            {m.state !== 'none' && (
+                                <path
+                                    d={arcPath(m.index, r)}
+                                    fill="none"
+                                    stroke="transparent"
+                                    strokeWidth="34"
+                                    aria-hidden="true"
+                                    className="cursor-pointer"
+                                    onClick={() => setOpen(m)}
+                                />
+                            )}
+                        </g>
+                    ))}
+                    <text y="-2" textAnchor="middle" className="font-display" fontWeight="800" fontSize="36" fill="#13251A">{paid}</text>
+                    <text y="17" textAnchor="middle" fontSize="11" fill="#4B5A50">de {withCharges.length} meses</text>
+                    <text y="31" textAnchor="middle" fontSize="11" fill="#4B5A50">al día</text>
+                </svg>
+                <div className="min-w-0 flex-1">
+                    <p className="font-display text-xl font-extrabold leading-tight text-[#13251A]">Tu año {year}</p>
+                    <ul className="mt-2 space-y-1.5 text-[13px] text-[#4B5A50]">
+                        {legend.filter((l) => l.state !== 'none').map((l) => (
+                            <li key={l.state} className="flex items-start gap-1.5">
+                                <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: STATE_COLOR[l.state] }} />
+                                <span>{l.label} · <b className="text-[#13251A]">{l.months}</b></span>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="mt-2 text-xs text-[#4B5A50]">Toca un mes para ver qué tiene.</p>
+                </div>
             </div>
-            <p className="mt-2 px-1 text-sm text-slate-500">Toca un mes para ver qué pagaste y qué falta.</p>
+            {/* Botones de mes para quien no apunta al arco (y para lectores de pantalla). */}
+            <div className="mt-3 grid grid-cols-6 gap-1.5">
+                {months.map((m) => (
+                    <button
+                        key={m.period}
+                        type="button"
+                        disabled={m.state === 'none'}
+                        onClick={() => setOpen(m)}
+                        className="press flex min-h-11 flex-col items-center justify-center rounded-xl bg-[#F6F5F0] text-xs font-bold text-[#13251A] disabled:text-[#A7AFA9]"
+                        aria-label={`${monthName(m.index)}: ${legend.find((l) => l.state === m.state)?.label}`}
+                    >
+                        {monthName(m.index).slice(0, 3).replace(/^./, (c) => c.toUpperCase())}
+                        <span className="mt-1 h-1 w-5 rounded-full" style={{ background: STATE_COLOR[m.state] }} />
+                    </button>
+                ))}
+            </div>
             {open && (
                 <Sheet title={`${monthName(open.index).replace(/^./, (c) => c.toUpperCase())} ${year}`} onClose={() => setOpen(null)}>
-                    <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200">
+                    <ul className="divide-y divide-[#EFEDE6]">
                         {open.charges.map((c) => (
                             <ChargeRow
                                 key={c.id}
                                 color={CONCEPTS[c.conceptKey].color}
+                                tag={CONCEPTS[c.conceptKey].short}
                                 title={CONCEPTS[c.conceptKey].label}
                                 detail={monthChargeStatus(c)}
-                                extra={c.fine > 0 && <p className="text-sm font-semibold text-rose-600">Multa {fmtMoney2(c.fine)}</p>}
+                                extra={c.fine > 0 && <p className="text-[13px] font-bold text-[#C2412D]">Multa {fmtMoney2(c.fine)}</p>}
                                 amount={fmtMoney2(c.liveStatus === 'paid' ? c.paidNum : c.totalPending)}
-                                amountClass={c.liveStatus === 'paid' ? 'text-emerald-700' : c.liveStatus === 'overdue' ? 'text-rose-700' : 'text-slate-900'}
+                                amountClass={c.liveStatus === 'paid' ? 'text-[#1E4D2B]' : c.liveStatus === 'overdue' ? 'text-[#C2412D]' : 'text-[#13251A]'}
                             />
                         ))}
                     </ul>
-                    {open.pending > 0 && <p className="mt-3 text-right text-sm font-black text-slate-900">Falta este mes: <span className="font-mono">{fmtMoney2(open.pending)}</span></p>}
+                    {open.pending > 0 && <p className="mt-3 text-right text-sm font-bold text-[#13251A]">Falta este mes: <span className="font-display text-base font-extrabold">{fmtMoney2(open.pending)}</span></p>}
                 </Sheet>
             )}
-        </section>
+        </Card>
     );
 }

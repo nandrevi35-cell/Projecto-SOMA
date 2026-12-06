@@ -26,12 +26,12 @@ export default function MobileHeader() {
 
     return (
         <>
-            <header className="sticky top-0 z-50 bg-emerald-950 text-white lg:hidden">
+            <header className="sticky top-0 z-50 bg-[#1E4D2B] text-[#F6F5F0] lg:hidden">
                 <div className="flex h-14 items-center justify-between gap-2 px-2">
                     {groupSlug ? (
                         <Link
                             href="/dashboard"
-                            className="flex min-h-11 items-center gap-1 rounded-xl px-2 text-emerald-200 transition-colors hover:text-white active:bg-white/10"
+                            className="flex min-h-11 items-center gap-1 rounded-xl px-2 text-[#CFE0D2] transition-colors hover:text-white active:bg-white/10"
                         >
                             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                             <span className="text-sm font-medium">Mis grupos</span>
@@ -42,7 +42,7 @@ export default function MobileHeader() {
                     <button
                         type="button"
                         onClick={() => { void logout(); }}
-                        className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-emerald-200 transition-colors hover:text-white active:bg-white/10"
+                        className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[#CFE0D2] transition-colors hover:text-white active:bg-white/10"
                     >
                         <LogOut className="h-4 w-4" aria-hidden="true" />
                         Salir
@@ -51,7 +51,7 @@ export default function MobileHeader() {
             </header>
 
             {tabs.length > 0 && (
-                <nav aria-label="Secciones del grupo" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
+                <nav aria-label="Secciones del grupo" className="[--nav-pill:#F5ECD3] fixed inset-x-0 bottom-0 z-40 border-t border-[#E4E1D6] bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
                     <div className="relative mx-auto flex max-w-lg">
                         <NavIndicator index={tabs.findIndex((t) => t.active)} count={tabs.length} textClass="text-xs" />
                         {tabs.map(({ name, path, icon: Icon, active }) => (
@@ -59,7 +59,7 @@ export default function MobileHeader() {
                                 key={name}
                                 href={path}
                                 aria-current={active ? 'page' : undefined}
-                                className={`press relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-bold ${active ? 'text-emerald-700' : 'text-slate-500'}`}
+                                className={`press relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-bold ${active ? 'text-[#1E4D2B]' : 'text-[#6B776F]'}`}
                             >
                                 <span className="flex h-7 w-12 items-center justify-center rounded-full"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                                 {name}

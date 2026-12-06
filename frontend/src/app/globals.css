@@ -123,6 +123,20 @@
   animation: soma-grow 700ms var(--ease-out) backwards 120ms;
 }
 
+/* Panel del socio: la vasija se llena desde la base y los anillos se dibujan. */
+@keyframes soma-fill {
+  from { transform: scaleY(0); }
+}
+.jar-fill {
+  animation: soma-fill 900ms var(--ease-out) backwards 150ms;
+}
+@keyframes soma-ring {
+  from { stroke-dasharray: 0 9999; }
+}
+.ring-draw {
+  animation: soma-ring 900ms var(--ease-out) backwards 150ms;
+}
+
 /* Ancho que cambia (barra lateral al contraerse, components/ui/motion.tsx). Incluye
    transform y translate (Tailwind v4 mueve con `translate`) para no anular el
    deslizamiento del cajón en el celular. */

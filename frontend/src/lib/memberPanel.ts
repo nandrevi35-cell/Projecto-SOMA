@@ -274,3 +274,102 @@ export function buildGroupRules(config: any, failedMonthsLimit = 0): GroupRule[]
     }
     return rules;
 }
+
+// ── Diseño de marca (Dic 2026): datos para las visualizaciones del panel ───────
+
+export interface SavingsGoal {
+    saved: number;    // cuotas + agasajo ya abonados (sin multas)
+    target: number;   // todo lo que el socio ahorra en el ciclo (cuotas + agasajo emitidos)
+    pct: number;      // 0-100, para llenar la vasija
+}
+
+/** Cuánto lleva ahorrado frente a lo que ahorra en todo el ciclo (la vasija de Inicio). */
+export function savingsGoal(charges: EnrichedCharge[]): SavingsGoal {
+    const savings = charges.filter((c) => c.type === 'fee' || c.type === 'agasajo');
+    const saved = sum(savings.map((c) => c.paidNum));
+    const target = sum(savings.map((c) => c.amountNum));
+    return { saved, target, pct: target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0 };
+}
+
+/**
+ * Cuánto sube mañana la multa de lo que YA está atrasado. Se calcula con la misma función
+ * que la multa de hoy (`enrich` = memberFinance.enrichAll ligado a la config del grupo),
+ * evaluada un día después: así nunca puede contradecir la multa que se muestra.
+ */
+export function fineGrowthPerDay(today: EnrichedCharge[], enrichAt: (moment: Date) => EnrichedCharge[], now: Date): number {
+    const overdue = new Set(today.filter((c) => c.liveStatus === 'overdue').map((c) => c.id));
+    if (overdue.size === 0) return 0;
+    const tomorrow = enrichAt(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+    const fineToday = sum(today.filter((c) => overdue.has(c.id)).map((c) => c.fine));
+    const fineTomorrow = sum(tomorrow.filter((c) => overdue.has(c.id)).map((c) => c.fine));
+    return Math.max(0, roundMoney(fineTomorrow - fineToday));
+}
+
+export interface FinePoint { day: number; fine: number }
+
+/** Multa de un monto según los días de atraso (1..days), con la fórmula del grupo. */
+export function fineCurve(base: number, fineAt: (base: number, days: number) => number, days = 30): FinePoint[] {
+    return Array.from({ length: days }, (_, i) => ({ day: i + 1, fine: roundMoney(fineAt(base, i + 1)) }));
+}
+
+/** Días calendario de Ecuador entre hoy y un día (YYYY-MM-DD); negativo si ya pasó. */
+export function daysUntil(day: string, today: string): number {
+    const toUtc = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+    return Math.round((toUtc(day) - toUtc(today)) / 86_400_000);
+}
+
+export interface CompositionPart { key: ConceptKey; label: string; color: string; amount: number }
+
+/**
+ * Lo que hay en un grupo de pagos, por concepto (base pendiente) y las multas aparte al
+ * final: es la barra de «Para ponerte al día». Suma exactamente el total del grupo.
+ */
+export function dueComposition(lines: DueLine[]): CompositionPart[] {
+    const order: ConceptKey[] = ['capital', 'loan', 'interest', 'fee', 'agasajo', 'admin', 'extra'];
+    const parts: CompositionPart[] = [];
+    for (const key of order) {
+        const amount = sum(lines.filter((l) => l.concept === key).map((l) => l.pendingBase));
+        if (amount > 0) parts.push({ key, label: CONCEPTS[key].short, color: CONCEPTS[key].color, amount });
+    }
+    // Multas: las vivas de cada cargo más los cargos de multa congelada (type='fine').
+    const fines = sum([...lines.map((l) => l.fine), ...lines.filter((l) => l.concept === 'fine').map((l) => l.pendingBase)]);
+    if (fines > 0) parts.push({ key: 'fine', label: CONCEPTS.fine.short, color: CONCEPTS.fine.color, amount: fines });
+    return parts;
+}
+
+/** «cuota, gestión y préstamo»: qué conceptos trae un grupo de pagos, en palabras. */
+export function conceptsInWords(lines: DueLine[]): string {
+    const words: string[] = [];
+    const add = (w: string) => { if (!words.includes(w)) words.push(w); };
+    for (const l of [...lines].sort((a, b) => CONCEPT_RANK[a.concept] - CONCEPT_RANK[b.concept])) {
+        if (l.concept === 'capital' || l.concept === 'interest' || l.concept === 'loan') add('préstamo');
+        else add(CONCEPTS[l.concept].short.toLowerCase());
+    }
+    const ordered = [...words.filter((w) => w !== 'préstamo'), ...words.filter((w) => w === 'préstamo')];
+    return ordered.length <= 1 ? ordered.join('') : `${ordered.slice(0, -1).join(', ')} y ${ordered.at(-1)}`;
+}
+
+export interface YearLegendItem { state: MonthState; label: string; months: string }
+
+const STATE_LABEL: Record<MonthState, string> = { paid: 'Al día', partial: 'Parcial', overdue: 'Atrasado', upcoming: 'Por pagar', none: 'Sin cargos' };
+
+/** Leyenda del reloj del año: cada estado con sus meses en tramos («Ene–Oct», «Nov»). */
+export function yearLegend(months: MonthCell[]): YearLegendItem[] {
+    const order: MonthState[] = ['paid', 'partial', 'overdue', 'upcoming', 'none'];
+    const items: YearLegendItem[] = [];
+    for (const state of order) {
+        const idx = months.filter((m) => m.state === state).map((m) => m.index);
+        if (!idx.length) continue;
+        const ranges: string[] = [];
+        let start = idx[0];
+        for (let i = 1; i <= idx.length; i++) {
+            if (i === idx.length || idx[i] !== idx[i - 1] + 1) {
+                const end = idx[i - 1];
+                ranges.push(start === end ? MONTHS_SHORT[start] : `${MONTHS_SHORT[start]}–${MONTHS_SHORT[end]}`);
+                start = idx[i];
+            }
+        }
+        items.push({ state, label: STATE_LABEL[state], months: ranges.join(', ') });
+    }
+    return items;
+}

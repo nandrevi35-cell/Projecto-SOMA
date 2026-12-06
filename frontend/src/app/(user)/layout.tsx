@@ -39,7 +39,7 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
 
     if (isLoading) {
         return (
-            <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center">
+            <div className="min-h-screen bg-[#F6F5F0] flex items-center justify-center">
                 <div className="animate-pulse text-slate-400">Verificando sesión...</div>
             </div>
         );
@@ -47,7 +47,7 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
 
     return (
         <AutoLogoutProvider>
-            <div className="flex min-h-screen flex-col bg-[#f8fafc] lg:flex-row">
+            <div className="flex min-h-screen flex-col bg-[#F6F5F0] lg:flex-row">
                 <TimeProvider>
                     {/* Mobile Header: visible only on mobile */}
                     <MobileHeader />

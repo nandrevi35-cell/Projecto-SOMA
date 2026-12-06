@@ -63,22 +63,25 @@ export interface ConceptMeta {
     color: string;
 }
 
+// Colores de marca (Dic 2026): validados con dataviz/validate_palette.js sobre blanco y sobre
+// el papel #F6F5F0 en el orden de CONCEPT_ORDER (ALL CHECKS PASS; el dorado del interés da
+// 2,9:1 sobre papel, por eso siempre va con su nombre al lado).
 export const CONCEPTS: Record<ConceptKey, ConceptMeta> = {
-    fee: { key: 'fee', label: 'Cuota mensual', short: 'Cuota', color: '#059669' },
-    agasajo: { key: 'agasajo', label: 'Agasajo', short: 'Agasajo', color: '#7c3aed' },
-    capital: { key: 'capital', label: 'Capital préstamo', short: 'Capital', color: '#2563eb' },
-    interest: { key: 'interest', label: 'Interés préstamo', short: 'Interés', color: '#d97706' },
-    loan: { key: 'loan', label: 'Cuota préstamo', short: 'Préstamo', color: '#2563eb' },
-    fine: { key: 'fine', label: 'Multa por mora', short: 'Multa', color: '#e11d48' },
-    admin: { key: 'admin', label: 'Gestión', short: 'Gestión', color: '#0891b2' },
-    extra: { key: 'extra', label: 'Actividad extra', short: 'Actividad', color: '#c026d3' },
+    fee: { key: 'fee', label: 'Cuota mensual', short: 'Cuota', color: '#2E7D4F' },
+    agasajo: { key: 'agasajo', label: 'Agasajo', short: 'Agasajo', color: '#9A6FC0' },
+    capital: { key: 'capital', label: 'Capital préstamo', short: 'Capital', color: '#2F5FA8' },
+    interest: { key: 'interest', label: 'Interés préstamo', short: 'Interés', color: '#B8892B' },
+    loan: { key: 'loan', label: 'Cuota préstamo', short: 'Préstamo', color: '#2F5FA8' },
+    fine: { key: 'fine', label: 'Multa por mora', short: 'Multa', color: '#C2412D' },
+    admin: { key: 'admin', label: 'Gestión', short: 'Gestión', color: '#0F8FA6' },
+    extra: { key: 'extra', label: 'Actividad extra', short: 'Actividad', color: '#A3466E' },
 };
 
 // Conceptos que pertenecen al préstamo (para separar deuda de aportes vs préstamo).
 export const LOAN_CONCEPT_KEYS = new Set<ConceptKey>(['capital', 'interest', 'loan']);
 
 // Orden de apilado (validado como adyacencias seguras para daltonismo).
-export const CONCEPT_ORDER: ConceptKey[] = ['fee', 'capital', 'interest', 'fine', 'agasajo', 'admin', 'extra', 'loan'];
+export const CONCEPT_ORDER: ConceptKey[] = ['fee', 'agasajo', 'capital', 'interest', 'fine', 'admin', 'extra', 'loan'];
 
 export function conceptKeyForCharge(type: string): ConceptKey {
     switch (type) {
