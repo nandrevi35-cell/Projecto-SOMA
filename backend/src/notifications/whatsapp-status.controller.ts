@@ -1,10 +1,5 @@
-import {
-  Body,
-  Controller,
-  Headers,
-  Post,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Body, Controller, Headers, Post } from '@nestjs/common';
+import { assertWebhookSecret } from '../common/webhook-secret';
 import { IsIn, IsString, MaxLength } from 'class-validator';
 import { Public } from '../common/decorators/public.decorator';
 import { NotificationQueueService } from './notification-queue.service';
@@ -23,11 +18,7 @@ export class WhatsappStatusController {
     @Body() dto: WhatsappStatusDto,
     @Headers('x-webhook-secret') secret: string,
   ) {
-    if (
-      !process.env.WHATSAPP_RECEIPT_WEBHOOK_SECRET ||
-      secret !== process.env.WHATSAPP_RECEIPT_WEBHOOK_SECRET
-    )
-      throw new UnauthorizedException('Secreto de webhook inválido');
+    assertWebhookSecret(secret);
     await this.queue.recordProviderStatus(dto.messageId, dto.status);
     return { success: true };
   }

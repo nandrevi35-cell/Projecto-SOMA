@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { createReadStream } from 'fs';
-import { resolve } from 'path';
+import { resolve, sep } from 'path';
 import type { Response } from 'express';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -11,6 +11,14 @@ import { ReviewDiagnosisDto } from './dto/review-diagnosis.dto';
 import { ShadowModeService } from './shadow-mode.service';
 
 const RECEIPTS_STORAGE_PATH = resolve(process.env.RECEIPTS_STORAGE_PATH || '/app/storage/receipts');
+
+const SAFE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+export function safeImageType(mimetype: string | null | undefined): string {
+    const type = String(mimetype || '').toLowerCase().split(';')[0].trim();
+    if (type === 'image/jpg') return 'image/jpeg';
+    return SAFE_IMAGE_TYPES.has(type) ? type : 'application/octet-stream';
+}
 
 @Controller('receipt-review')
 export class ReceiptReviewController {
@@ -101,11 +109,19 @@ export class ReceiptReviewController {
         // nunca el usuario directamente, pero igual se verifica que resuelva dentro del
         // volumen de comprobantes antes de abrirlo.
         const resolvedPath = resolve(imagePath);
-        if (!resolvedPath.startsWith(RECEIPTS_STORAGE_PATH)) {
+        if (!resolvedPath.startsWith(RECEIPTS_STORAGE_PATH + sep)) {
             throw new Error('Ruta de imagen fuera del volumen de comprobantes');
         }
 
-        res.set({ 'Content-Type': mimetype || 'application/octet-stream' });
+        // El mimetype lo declara quien envía el WhatsApp: solo se sirve como imagen si es una
+        // imagen conocida. Un «comprobante» con text/html se abría como página en la sesión
+        // del admin si alguien abría su URL directamente.
+        res.set({
+            'Content-Type': safeImageType(mimetype),
+            'Content-Disposition': 'inline',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+        });
         return new StreamableFile(createReadStream(resolvedPath));
     }
 }

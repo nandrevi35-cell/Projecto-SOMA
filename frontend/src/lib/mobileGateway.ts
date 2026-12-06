@@ -1,6 +1,7 @@
 import { backendFetch } from './backendFetch';
 import { buildLoanViews, computeKpis, enrichAll, type RawCharge } from './memberFinance';
 import { formatMemberName, type MemberNameParts } from './memberName';
+import { bodyErrorResponse, readJsonLimited } from './requestBody';
 
 class UpstreamError extends Error {
   constructor(public status: number, public data: unknown) { super('Mobile upstream failed'); }
@@ -27,7 +28,14 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
   }
   try {
     if (request.method === 'POST' && path === 'auth/login') {
-      const body = await request.json();
+      let body: { identifier?: unknown; password?: unknown };
+      try {
+        body = ((await readJsonLimited(request)) ?? {}) as typeof body;
+      } catch (error) {
+        const response = bodyErrorResponse(error);
+        if (response) return json(await response.json(), response.status);
+        throw error;
+      }
       if (typeof body.identifier !== 'string' || typeof body.password !== 'string' || !body.identifier.trim() || !body.password || body.identifier.length > 100 || body.password.length > 256) {
         return json({ message: 'Ingresa tu identificación y contraseña.' }, 400);
       }
