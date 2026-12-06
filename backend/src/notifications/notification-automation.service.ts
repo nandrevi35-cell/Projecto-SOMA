@@ -9,6 +9,7 @@ import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfi
 import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage, describeFine } from './message-builder';
 import { money, safeInline, title } from '../messaging/message-catalog';
 import { auditActorId } from '../common/audit-actor';
+import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
@@ -198,7 +199,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         totalPending: number;
     }>> {
         const res = await this.db.query(
-            `SELECT gm.group_id, gm.user_id, u.first_name, soma_contact_phone(gm.group_id, gm.user_id) AS telefono,
+            `SELECT gm.group_id, gm.user_id, u.first_name,
                     c.id AS charge_id, c.amount, c.paid_amount
              FROM group_members gm
              JOIN users u ON u.id = gm.user_id
@@ -217,9 +218,8 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         for (const row of res.rows) {
             const pending = roundCents(Number(row.amount) - Number(row.paid_amount || 0));
             if (pending <= 0) continue;
-            if (!row.telefono) continue; // sin teléfono no hay a quién avisarle
             const key = `${row.group_id}:${row.user_id}`;
-            const entry: Candidate = byUser.get(key) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: row.telefono, totalPending: 0 };
+            const entry: Candidate = byUser.get(key) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: '', totalPending: 0 };
             entry.totalPending = roundCents(entry.totalPending + pending);
             byUser.set(key, entry);
         }
@@ -260,8 +260,10 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
 
             const seed = c.userId.split('').reduce((s, ch) => s + ch.charCodeAt(0), 0) + weekStart.getUTCDate();
             const requirement = suspendedMonthlyMinimum(c.totalPending, now);
+            // A quien recibe los avisos del socio (él, su jefe o los dos), como los demás avisos.
+            for (const reader of await noticeRecipientsFor(this.db, c.groupId, c.userId)) {
             const message = buildSuspendedDebtReminderMessage({
-                firstName: c.firstName,
+                ...greetingFields(reader),
                 totalPending: c.totalPending,
                 monthlyMinimum: requirement.amount,
                 monthName: requirement.monthName,
@@ -272,20 +274,21 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
                  VALUES ($1, $2, $3, $4, 'payment_reminder', 'suspended_capital_weekly', $5, 'queued', $6)
                  ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
-                [c.groupId, c.userId, c.firstName, c.phone, message, `weekly:${c.groupId}:${c.userId}:${weekStart.toISOString()}`],
+                [c.groupId, c.userId, c.firstName, reader.phone, message, `weekly:${c.groupId}:${c.userId}:${weekStart.toISOString()}${reader.route === 'head' ? ':head' : ''}`],
             );
             // Otra instancia (p. ej. el backend viejo durante un despliegue start-first) ya lo
             // registró: no hay fila y antes `rows[0].id` cortaba el ciclo para el resto.
             if (!logRes.rows.length) continue;
             const logId = (logRes.rows[0] as { id: string }).id;
 
-            void this.queue.enqueue(c.phone, message, async (success, error) => {
+            void this.queue.enqueue(reader.phone, message, async (success, error) => {
                 await this.db.query(
                     `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                     [success ? 'sent' : 'failed', error || null, logId],
                 );
             }, { logIds: [logId] });
             sent++;
+            }
         }
 
         return { evaluated: candidates.length, sent };

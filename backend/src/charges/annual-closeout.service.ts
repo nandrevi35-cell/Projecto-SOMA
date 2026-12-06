@@ -32,6 +32,7 @@ import {
   RewardSplitMode,
   splitRewardPool,
 } from '../capital/performance-rewards';
+import { greetingFields, loadNoticeRecipients, noticeRecipientsFor, readerForPhone } from '../messaging/recipients';
 
 type AgasajoMode = 'none' | 'all' | 'selected';
 export type RewardsConfig = {
@@ -653,16 +654,11 @@ export class AnnualCloseoutService {
     const [cash, debts, contacts] = await Promise.all([
       this.cashState(groupId),
       this.outstandingDebts(groupId, year),
-      this.db.query(
-        'SELECT id, soma_contact_phone($2, id) AS telefono FROM users WHERE id = ANY($1::uuid[])',
-        [members.map((member) => member.userId), groupId],
-      ),
+      loadNoticeRecipients(this.db, groupId, members.map((member) => member.userId)),
     ]);
+    // Teléfono al que irá el aviso de su entrega: el suyo o el de su jefe de familia.
     const phones = new Map<string, string>(
-      (contacts.rows as { id: string; telefono: string }[]).map((contact) => [
-        contact.id,
-        contact.telefono,
-      ]),
+      [...contacts.entries()].map(([userId, list]) => [userId, list[0]?.phone || '']),
     );
     const membersWithDebt = members.map((member) => ({
       ...member,
@@ -1206,16 +1202,17 @@ export class AnnualCloseoutService {
         attemptId: string;
       } | null = null;
       if (body.method === 'transfer' && proof) {
-        const contact = await client.query<{
-          phone: string | null;
-          group_name: string;
-        }>(
-          `SELECT soma_contact_phone(g.id, u.id) AS phone, g.name AS group_name FROM users u
-           JOIN savings_groups g ON g.id = $2 WHERE u.id = $1`,
-          [body.userId, groupId],
+        const contact = await client.query<{ group_name: string }>(
+          'SELECT name AS group_name FROM savings_groups WHERE id = $1',
+          [groupId],
         );
+        // Un solo destinatario por entrega (lleva el comprobante y sus reintentos): quien
+        // recibe los avisos del socio; con «ambos», el propio socio.
+        const reader = (await noticeRecipientsFor(client, groupId, body.userId))[0];
         const paidTotal = money(Number(paid.amount) + body.amount);
         const message = buildAnnualCloseoutMessage({
+          recipientName: reader ? greetingFields(reader).recipientName : null,
+          isSoma: reader?.isSoma ?? false,
           groupName:
             closeout.rows[0].snapshot.groupName ||
             contact.rows[0]?.group_name ||
@@ -1234,7 +1231,7 @@ export class AnnualCloseoutService {
           paidAt,
           reference: body.reference.trim(),
         });
-        const phone = contact.rows[0]?.phone || '';
+        const phone = reader?.phone || '';
         const notice = await client.query<{ id: string }>(
           `INSERT INTO notification_logs
            (group_id, user_id, member_name, phone, category, subtype, message, status, error, closeout_payout_id)
@@ -1322,6 +1319,11 @@ export class AnnualCloseoutService {
       'SELECT name FROM savings_groups WHERE id = $1',
       [groupId],
     );
+    // Igual que el envío real: saluda a quien recibirá el aviso (el socio o su jefe).
+    const previewRecipient = (await noticeRecipientsFor(this.db, groupId, body.userId))[0];
+    const previewReader = previewRecipient
+      ? { recipientName: greetingFields(previewRecipient).recipientName, isSoma: previewRecipient.isSoma }
+      : {};
     let messageMembers = closeout.members;
     if (closeout.status === 'draft') {
       const [loans, fines] = await Promise.all([
@@ -1360,6 +1362,7 @@ export class AnnualCloseoutService {
     }
     return {
       message: buildAnnualCloseoutMessage({
+        ...previewReader,
         groupName:
           closeout.groupName || group.rows[0]?.name || 'Grupo de ahorro',
         year,
@@ -1528,7 +1531,7 @@ export class AnnualCloseoutService {
 
   private async correctPayoutReversedDuringSend(payoutId: string) {
     const result = await this.db.query(
-      `SELECT payout.group_id, payout.year, notice.phone, payout.amount,
+      `SELECT payout.group_id, payout.user_id, payout.year, notice.phone, payout.amount,
               payout.reference, payout.reversal_reason,
               CONCAT_WS(' ', u.second_name, u.second_last_name) || ' - ' || CONCAT_WS(' ', u.first_name, u.middle_name) AS full_name,
               g.name AS group_name
@@ -1540,10 +1543,11 @@ export class AnnualCloseoutService {
       [payoutId],
     );
     const payout = result.rows[0] as
-      | { group_id: string; phone: string | null; full_name: string; group_name: string; year: number; amount: string; reference: string; reversal_reason: string }
+      | { group_id: string; user_id: string; phone: string | null; full_name: string; group_name: string; year: number; amount: string; reference: string; reversal_reason: string }
       | undefined;
     if (!payout?.phone) return;
     const message = buildAnnualCloseoutCorrectionMessage({
+      ...readerForPhone(await noticeRecipientsFor(this.db, payout.group_id, payout.user_id), payout.phone),
       fullName: payout.full_name,
       groupName: payout.group_name,
       year: payout.year,
@@ -1590,13 +1594,13 @@ export class AnnualCloseoutService {
       const result = await client.query<{
         id: string;
         phone: string;
-        current_phone: string | null;
+        user_id: string;
         message: string;
         content: Buffer;
         mime_type: 'image/jpeg' | 'image/png' | 'application/pdf';
         file_name: string;
       }>(
-        `SELECT notice.id, notice.phone, soma_contact_phone(payout.group_id, users.id) AS current_phone, notice.message, proof.content, proof.mime_type, proof.file_name
+        `SELECT notice.id, notice.phone, payout.user_id, notice.message, proof.content, proof.mime_type, proof.file_name
          FROM notification_logs notice
          JOIN annual_closeout_payouts payout ON payout.id = notice.closeout_payout_id
          JOIN users ON users.id = payout.user_id
@@ -1605,11 +1609,13 @@ export class AnnualCloseoutService {
            AND payout.reversed_at IS NULL AND notice.status = 'failed' FOR UPDATE OF notice`,
         [groupId, year, payoutId],
       );
-      const notice = result.rows[0];
-      if (!notice)
+      const row = result.rows[0];
+      if (!row)
         throw new ConflictException(
           'No existe un aviso fallido para reintentar',
         );
+      // Se reintenta al teléfono que HOY recibe los avisos del socio (pudo haberse corregido).
+      const notice = { ...row, current_phone: (await noticeRecipientsFor(client, groupId, row.user_id))[0]?.phone || null };
       if (!notice.current_phone)
         throw new ConflictException('Registra un teléfono antes de reintentar');
       await client.query(
@@ -1671,10 +1677,11 @@ export class AnnualCloseoutService {
         phone: string;
         amount: string;
         reference: string;
+        user_id: string;
         full_name: string;
         group_name: string;
       }>(
-        `SELECT notice.status, notice.phone, payout.amount, payout.reference,
+        `SELECT notice.status, notice.phone, payout.user_id, payout.amount, payout.reference,
                 CONCAT_WS(' ', u.second_name, u.second_last_name) || ' - ' || CONCAT_WS(' ', u.first_name, u.middle_name) AS full_name,
                 g.name AS group_name
          FROM annual_closeout_payouts payout
@@ -1702,6 +1709,7 @@ export class AnnualCloseoutService {
         null;
       if (notice?.status === 'sent' && notice.phone) {
         const message = buildAnnualCloseoutCorrectionMessage({
+          ...readerForPhone(await noticeRecipientsFor(client, groupId, notice.user_id), notice.phone),
           fullName: notice.full_name,
           groupName: notice.group_name,
           year,

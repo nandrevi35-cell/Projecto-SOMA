@@ -1,5 +1,5 @@
 // Mensajes de cobro de estructura estable; la variación solo afecta el saludo.
-import { money, safeInline, title } from '../messaging/message-catalog';
+import { money, safeInline, title, noticeGreeting, readByOther, type NoticeReader } from '../messaging/message-catalog';
 import type { FineConfig } from './fine-utils';
 
 const GREETINGS = [
@@ -184,7 +184,7 @@ export function buildConsolidatedMessage(args: BuildMessageArgs): string {
     });
 }
 
-export interface BuildSuspendedDebtReminderArgs {
+export interface BuildSuspendedDebtReminderArgs extends NoticeReader {
     firstName: string;
     totalPending: number;
     monthlyMinimum: number;
@@ -196,7 +196,9 @@ export function buildSuspendedDebtReminderMessage(args: BuildSuspendedDebtRemind
     const { firstName, totalPending, monthlyMinimum, monthName } = args;
     const s = args.seed;
 
-    const greeting = pick(GREETINGS, s).replace('{name}', safeInline(firstName, 'socio'));
+    const greeting = readByOther(args)
+        ? noticeGreeting(args)
+        : pick(GREETINGS, s).replace('{name}', safeInline(firstName, 'socio'));
 
     // No se enumeran las cuotas originales: para un socio suspendido el monto exigido
     // se recalcula cada mes con el saldo real y los meses que faltan hasta diciembre

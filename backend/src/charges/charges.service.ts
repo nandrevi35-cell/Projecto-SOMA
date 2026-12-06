@@ -8,7 +8,8 @@ import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
 import { CapitalBooksService } from '../capital/capital-books.service';
-import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, suspendedMonthsLeft } from '../messaging/message-catalog';
+import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, suspendedMonthsLeft, type NoticeReader } from '../messaging/message-catalog';
+import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -457,16 +458,22 @@ export class ChargesService implements OnApplicationBootstrap {
 
     private async notifyVoucherDeleted(userId: string, groupId: string | null, amount: number, reason?: string): Promise<void> {
         try {
-            const userRes = await this.db.query('SELECT first_name, soma_contact_phone($2::uuid, id) AS telefono FROM users WHERE id = $1', [userId, groupId]);
+            const userRes = await this.db.query('SELECT first_name, telefono FROM users WHERE id = $1', [userId]);
             if (userRes.rows.length === 0) return;
-            const { first_name: firstName, telefono: phone } = userRes.rows[0];
-            if (!phone) return;
+            const { first_name: firstName, telefono: ownPhone } = userRes.rows[0];
+            // A quien recibe los avisos del socio (él, su jefe o los dos). Un comprobante viejo
+            // sin grupo no tiene a quién más avisar: a su propio teléfono.
+            const recipients = await noticeRecipientsFor(this.db, groupId, userId);
+            const readers: Array<{ phone: string; greeting: NoticeReader }> = recipients.length
+                ? recipients.map((r) => ({ phone: r.phone, greeting: greetingFields(r) }))
+                : (!groupId && String(ownPhone || '').trim() ? [{ phone: String(ownPhone).trim(), greeting: {} }] : []);
 
             const groupRes = groupId ? await this.db.query('SELECT name FROM savings_groups WHERE id = $1', [groupId]) : null;
-            const text = buildVoucherReversalMessage({
-                firstName, amount, reason, groupName: groupRes?.rows[0]?.name,
-            });
             const currentPeriodKey = ecuadorPeriodKey();
+            for (const { phone, greeting } of readers) {
+            const text = buildVoucherReversalMessage({
+                ...greeting, firstName, amount, reason, groupName: groupRes?.rows[0]?.name,
+            });
 
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
@@ -490,6 +497,7 @@ export class ChargesService implements OnApplicationBootstrap {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
             }, { priority: 'high' , logIds: [logId]});
+            }
         } catch (error) {
             this.logger.error(`notifyVoucherDeleted falló para usuario ${userId}`, error as Error);
         }
@@ -506,15 +514,17 @@ export class ChargesService implements OnApplicationBootstrap {
     // estado real de la BD (member_action_log para lo condonado, internal_transfers +
     // charges para lo pagado con ahorro y lo pendiente) y delega el armado del texto a
     // buildClosureReportMessage (puro, ver closure-report.ts).
-    private async buildClosureReportText(groupId: string, userId: string): Promise<{ text: string; phone: string; firstName: string } | null> {
+    private async buildClosureReportText(groupId: string, userId: string): Promise<{ messages: Array<{ text: string; phone: string }>; firstName: string } | null> {
         const userRes = await this.db.query(
-            `SELECT u.first_name AS "firstName", soma_contact_phone(g.id, u.id) AS phone, g.name AS "groupName"
+            `SELECT u.first_name AS "firstName", g.name AS "groupName"
              FROM users u, savings_groups g
              WHERE u.id = $1 AND g.id = $2`,
             [userId, groupId]
         );
-        if (userRes.rows.length === 0 || !userRes.rows[0].phone) return null;
-        const { firstName, phone, groupName } = userRes.rows[0];
+        // A quien recibe los avisos del socio (él, su jefe o los dos).
+        const recipients = await noticeRecipientsFor(this.db, groupId, userId);
+        if (userRes.rows.length === 0 || !recipients.length) return null;
+        const { firstName, groupName } = userRes.rows[0];
 
         // Lo condonado: solo existe en el snapshot de member_action_log (las cuotas
         // eliminadas por delete_pending_fees ya no están en `charges`).
@@ -567,15 +577,18 @@ export class ChargesService implements OnApplicationBootstrap {
             [userId, groupId]
         );
 
-        const text = buildClosureReportMessage({
-            firstName, groupName,
-            ahorroPropio: ownSavingsRes.rows[0].total,
-            deletedFeesCount, deletedFeesTotal, waivedInterestTotal, consolidated,
-            paid: paidRes.rows,
-            pending: pendingRes.rows,
-        });
+        const messages = recipients.map((reader) => ({
+            phone: reader.phone,
+            text: buildClosureReportMessage({
+                ...greetingFields(reader), groupName,
+                ahorroPropio: ownSavingsRes.rows[0].total,
+                deletedFeesCount, deletedFeesTotal, waivedInterestTotal, consolidated,
+                paid: paidRes.rows,
+                pending: pendingRes.rows,
+            }),
+        }));
 
-        return { text, phone, firstName: firstName?.trim() || 'Usuario' };
+        return { messages, firstName: firstName?.trim() || 'Usuario' };
     }
 
     // Se dispara al suspender un miembro (GroupsService.setMemberSuspension) --
@@ -584,8 +597,8 @@ export class ChargesService implements OnApplicationBootstrap {
         try {
             const built = await this.buildClosureReportText(groupId, userId);
             if (!built) return { success: false, reason: 'no_phone' };
-            const { text, phone, firstName } = built;
-
+            const { messages, firstName } = built;
+            for (const { text, phone } of messages) {
             const logRes = await this.db.query(
                 `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype)
                  VALUES ($1, $2, $3, $4, 'custom', $5, 'queued', 'closure_report') RETURNING id`,
@@ -605,6 +618,7 @@ export class ChargesService implements OnApplicationBootstrap {
                     this.logger.error(`No se pudo actualizar notification_logs ${logId}`, err as Error);
                 }
             }, { priority: 'high' , logIds: [logId]});
+            }
 
             return { success: true };
         } catch (error) {

@@ -1,10 +1,10 @@
 // Textos de WhatsApp del ahorro extra (docs/ahorro-extra.md §4.5, estilo de
 // docs/whatsapp-messages.md). Constructores puros: los usa ExtraSavingsService para enviar y
 // message-previews.ts para la galería, con los mismos datos.
-import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title, noticeGreeting, type NoticeReader } from '../messaging/message-catalog';
 
 /** Al socio: se registró su depósito de ahorro extra. */
-export function buildExtraSavingsDepositMessage(input: {
+export function buildExtraSavingsDepositMessage(input: NoticeReader & {
     firstName: string;
     groupName: string;
     amount: number;
@@ -14,7 +14,7 @@ export function buildExtraSavingsDepositMessage(input: {
     return [
         title('Ahorro extra'),
         `Grupo: ${safeInline(input.groupName)}`,
-        `Hola, ${safeInline(input.firstName, 'socio')}.`,
+        noticeGreeting(input),
         `Registramos tu depósito de ahorro extra de ${money(input.amount)} del ${ecDate(input.date)}.`,
         `Tu ahorro extra ahora es de ${money(input.extraBalance)}. Desde el próximo préstamo o actividad del grupo empieza a ganar interés según lo que financie.`,
         'Puedes ver cómo trabaja tu dinero en SOMA, en tu Resumen.',
@@ -42,7 +42,7 @@ export function buildExtraSavingsWithdrawalAdminMessage(input: {
 }
 
 /** Al socio: se aprobó su retiro; cuándo y cuánto se le entrega. */
-export function buildExtraSavingsWithdrawalApprovedMessage(input: {
+export function buildExtraSavingsWithdrawalApprovedMessage(input: NoticeReader & {
     firstName: string;
     groupName: string;
     amount: number;
@@ -55,7 +55,7 @@ export function buildExtraSavingsWithdrawalApprovedMessage(input: {
     return [
         title('Retiro de ahorro extra'),
         `Grupo: ${safeInline(input.groupName)}`,
-        `Hola, ${safeInline(input.firstName, 'socio')}.`,
+        noticeGreeting(input),
         `La administración aprobó tu retiro de ${money(input.amount)}.`,
         `El ${ecDate(input.deliveryDate)} (día de corte) se te entrega ${money(now)}.`,
         waiting > 0
@@ -68,7 +68,7 @@ export function buildExtraSavingsWithdrawalApprovedMessage(input: {
 }
 
 /** Al socio: se rechazó su retiro, con el motivo. */
-export function buildExtraSavingsWithdrawalRejectedMessage(input: {
+export function buildExtraSavingsWithdrawalRejectedMessage(input: NoticeReader & {
     firstName: string;
     groupName: string;
     amount: number;
@@ -77,7 +77,7 @@ export function buildExtraSavingsWithdrawalRejectedMessage(input: {
     return [
         title('Retiro de ahorro extra'),
         `Grupo: ${safeInline(input.groupName)}`,
-        `Hola, ${safeInline(input.firstName, 'socio')}.`,
+        noticeGreeting(input),
         `La administración revisó tu pedido de retirar ${money(input.amount)} y *no lo aprobó*. Tu ahorro extra sigue igual.`,
         `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
         'Si tienes dudas, responde a este mensaje.',
@@ -85,7 +85,7 @@ export function buildExtraSavingsWithdrawalRejectedMessage(input: {
 }
 
 /** Al socio: se le entregó (parte de) su retiro. */
-export function buildExtraSavingsDeliveryMessage(input: {
+export function buildExtraSavingsDeliveryMessage(input: NoticeReader & {
     firstName: string;
     groupName: string;
     amount: number;
@@ -96,7 +96,7 @@ export function buildExtraSavingsDeliveryMessage(input: {
     return [
         title('Retiro de ahorro extra'),
         `Grupo: ${safeInline(input.groupName)}`,
-        `Hola, ${safeInline(input.firstName, 'socio')}.`,
+        noticeGreeting(input),
         `El ${ecDate(input.date)} se te entregó ${money(input.amount)} de tu ahorro extra.`,
         input.remaining > 0
             ? `Quedan ${money(input.remaining)} por entregarte cuando vuelvan de los préstamos; te avisamos en cada entrega.`

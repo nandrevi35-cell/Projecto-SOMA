@@ -1,7 +1,8 @@
 // Textos de WhatsApp de los meses fallados (docs/meses-fallados.md). Constructores puros: los
 // usa FailedMonthsService para enviar y message-previews.ts para la galería.
-import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title, noticeGreeting, type NoticeReader } from '../messaging/message-catalog';
 import type { FailedItem } from './failed-months';
+import { joinNames } from '../messaging/recipients';
 
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
@@ -24,7 +25,7 @@ const itemLine = (item: FailedItem): string => {
 };
 
 /** Al socio: un mes quedó fallado, cuántos lleva y qué pasa al llegar al límite. */
-export function buildFailedMonthMessage(input: {
+export function buildFailedMonthMessage(input: NoticeReader & {
   firstName: string;
   groupName: string;
   period: string;
@@ -41,11 +42,53 @@ export function buildFailedMonthMessage(input: {
   return [
     title('Mes con atraso'),
     `Grupo: ${safeInline(input.groupName)}`,
-    `Hola, ${safeInline(input.firstName, 'socio')}.`,
+    noticeGreeting(input),
     `El pago de *${monthName(input.period)}* no se completó hasta su fecha de vencimiento:`,
     input.items.map(itemLine).join('\n'),
     consequence,
     'Para no sumar más meses, paga tus cuotas hasta el día de vencimiento. Si ya pagaste a tiempo y es un error, responde a este mensaje con tu comprobante.',
+  ].join('\n\n');
+}
+
+export interface FailedMonthEntry {
+  /** Nombre de la persona del aviso; `own` = es quien lee el mensaje. */
+  firstName: string;
+  own: boolean;
+  period: string;
+  items: FailedItem[];
+  count: number;
+}
+
+/**
+ * UN mensaje para quien responde por varias personas (jefe de familia con sus dependientes,
+ * responsable de SOMA): cada mes con atraso de cada una, con cuántos lleva. Ver
+ * messaging/recipients.ts → groupByPhone.
+ */
+export function buildFailedMonthsFamilyMessage(input: {
+  recipientName: string;
+  groupName: string;
+  limit: number;
+  entries: FailedMonthEntry[];
+}): string {
+  const others = [...new Set(input.entries.filter((e) => !e.own).map((e) => safeInline(e.firstName, 'tu familiar')))];
+  const hasOwn = input.entries.some((e) => e.own);
+  const about = hasOwn
+    ? others.length ? `tus pagos y los de ${joinNames(others)}` : 'tus pagos'
+    : `los pagos de ${joinNames(others)}`;
+  const blocks = input.entries.map((e) => [
+    `*${e.own ? 'Tú' : safeInline(e.firstName, 'Tu familiar')} · ${monthName(e.period)}*`,
+    e.items.map(itemLine).join('\n'),
+    e.own
+      ? `Llevas *${e.count} de ${input.limit}* meses con atraso este año.`
+      : `Lleva *${e.count} de ${input.limit}* meses con atraso este año.`,
+  ].join('\n'));
+  return [
+    title('Meses con atraso'),
+    `Grupo: ${safeInline(input.groupName)}`,
+    `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${about}: estos pagos no se completaron hasta su fecha de vencimiento.`,
+    ...blocks,
+    `Al llegar a ${input.limit} meses con atraso, la administración revisa la suspensión de la cuenta.`,
+    'Para no sumar más meses, paguen las cuotas hasta el día de vencimiento. Si ya se pagó a tiempo y es un error, responde a este mensaje con el comprobante.',
   ].join('\n\n');
 }
 
