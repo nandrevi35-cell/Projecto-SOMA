@@ -5,11 +5,10 @@ import { NotificationQueueService } from '../notifications/notification-queue.se
 @Injectable()
 export class MessageQueueService {
   constructor(private readonly queue: NotificationQueueService) {}
-  enqueue(phone: string, text: string, extra: { sourceKey?: string } = {}) {
+  enqueue(phone: string, text: string) {
     return this.queue.enqueue(phone, text, async () => {}, {
       priority: 'high',
       delaySeconds: 10,
-      ...(extra.sourceKey ? { sourceKey: extra.sourceKey } : {}),
     });
   }
   getQueueSize() {

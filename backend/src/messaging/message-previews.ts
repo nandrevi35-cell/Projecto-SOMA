@@ -28,7 +28,6 @@ import { buildOperationalAlertText, buildStaleReceiptsText } from '../notificati
 import { buildPersonalReminderMessage } from '../notifications/personal-message-builder';
 import {
   buildAccessMessage,
-  buildAdminLoginCodeMessage,
   buildAdminReceiptAlertMessage,
   buildReceiptConfirmationMessage,
   buildReceiptDismissedMessage,
@@ -487,12 +486,6 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       message: buildAnnualCloseoutCorrectionMessage({
         fullName: 'Pérez - Ana', groupName, year: 2026, amount: 296.42, reference: 'TRX-0001', reason: 'Monto equivocado',
       }),
-    },
-    {
-      id: 'admin_login_code',
-      category: 'Administración',
-      label: 'Código de ingreso del administrador',
-      message: buildAdminLoginCodeMessage({ code: '482913', minutes: 5 }),
     },
     {
       id: 'admin_receipt_alert',

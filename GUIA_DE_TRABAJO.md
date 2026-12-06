@@ -134,7 +134,7 @@ npm run migrate:up      # aplicar pendientes en LOCAL (necesita ts-node)
 npm run migrate:down    # revertir la última
 ```
 
-**Ingreso del administrador con código por WhatsApp (dic. 2026):** tras la contraseña, SOMA envía un código de 6 dígitos a `ADMIN_WHATSAPP_PHONE` y el ingreso se completa con él (vence en 5 min). Si WhatsApp está caído y hay que entrar igual: en Dokploy → `soma-backend-bzwric` → Environment, agregar `ADMIN_2FA=off`, redesplegar, entrar, y quitarla después. Cinco contraseñas o códigos fallidos seguidos pausan el ingreso de esa cuenta 15 minutos (tabla `auth_login_failures`; para liberarla antes: `DELETE FROM auth_login_failures WHERE subject = 'admin';`).
+**Pausa por intentos fallidos (dic. 2026):** cinco contraseñas fallidas seguidas pausan el ingreso de esa cuenta 15 minutos, también la del administrador (tabla `auth_login_failures`; para liberarla antes: `DELETE FROM auth_login_failures WHERE subject = 'admin';`). El ingreso del administrador es solo con contraseña: el código por WhatsApp que se probó el 2026-12-06 se quitó ese mismo día.
 
 **Aplicar migraciones en PRODUCCIÓN:** las migraciones NO se corren solas en el deploy. Tras desplegar el código nuevo, entra al contenedor del backend y corre `npm run migrate:up:prod`:
 ```bash
