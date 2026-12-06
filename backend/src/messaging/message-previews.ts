@@ -54,9 +54,9 @@ const stepFine = { fineType: 'step_cumulative' as const, fineInitialPercentage: 
  */
 // Un socio con todo el ciclo asignado: cuota de enero a noviembre, gestión todo el año y agasajo.
 const welcomeExample: WelcomeCharge[] = [
-  ...Array.from({ length: 11 }, (_, m) => ({ type: 'fee', period: `2027-${String(m + 1).padStart(2, '0')}`, amount: 20, due_date: new Date(Date.UTC(2027, m, 16, 4, 59, 59)).toISOString(), status: 'pending' })),
-  ...Array.from({ length: 12 }, (_, m) => ({ type: 'adminFee', period: `2027-${String(m + 1).padStart(2, '0')}`, amount: 0.5, due_date: new Date(Date.UTC(2027, m, 16, 4, 59, 59)).toISOString(), status: 'pending' })),
-  { type: 'agasajo', period: '2027-01', amount: 20, due_date: '2027-04-16T04:59:59.000Z', status: 'pending' },
+  ...Array.from({ length: 11 }, (_, m) => ({ type: 'fee', period: `2027-${String(m + 1).padStart(2, '0')}`, amount: 20, due_date: new Date(Date.UTC(2027, m, 13, 4, 59, 59)).toISOString(), status: 'pending' })),
+  ...Array.from({ length: 12 }, (_, m) => ({ type: 'adminFee', period: `2027-${String(m + 1).padStart(2, '0')}`, amount: 0.5, due_date: new Date(Date.UTC(2027, m, 13, 4, 59, 59)).toISOString(), status: 'pending' })),
+  { type: 'agasajo', period: '2027-01', amount: 20, due_date: '2027-04-13T04:59:59.000Z', status: 'pending' },
 ];
 
 export function getMessageCatalogPreviews(): MessagePreview[] {
@@ -300,7 +300,7 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       id: 'group_welcome',
       category: 'Normativa',
       label: 'Bienvenida al ciclo',
-      message: buildGroupWelcomeMessage({ firstName, groupName, summary: summarizeWelcomeCharges(welcomeExample), skipsDecember: true, extraSavingsMin: 20, dueDayChange: { from: 15, to: 12 } }),
+      message: buildGroupWelcomeMessage({ firstName, groupName, summary: summarizeWelcomeCharges(welcomeExample), skipsDecember: true, extraSavingsMin: 20, dueDayChange: { from: 15, to: 12 }, hasDocument: true }),
     },
     {
       id: 'group_welcome_document',
@@ -323,6 +323,8 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         groupName,
         skipsDecember: true,
         extraSavingsMin: 20,
+        hasDocument: true,
+        dueDayChange: { from: 15, to: 12 },
         people: [
           { firstName, own: true, summary: summarizeWelcomeCharges(welcomeExample) },
           { firstName: 'Mateo', own: false, summary: summarizeWelcomeCharges(welcomeExample) },

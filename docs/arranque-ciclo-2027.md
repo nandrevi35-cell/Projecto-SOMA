@@ -310,3 +310,9 @@ La bienvenida del 1 de enero agrega una línea destacada, justo después del sal
 
 El día anterior se lee del grupo del ciclo anterior en el que estuvo cada socio (`fees.paymentDayOfMonth`). Los socios nuevos no reciben la línea, porque nunca pagaron el 15.
 
+## Bienvenida más corta y con el agasajo (2026-12-06)
+
+Pedido del usuario después de recibir la prueba:
+- **El agasajo se pide desde enero, dentro del mismo bloque y del total** (si fuera aparte, parecería que no importa): «*Para el 12/01/2027:* $40.50 · Cuota mensual $20.00 · Cuota de gestión $0.50 · Agasajo $20.00», y debajo «Si no puedes pagar el agasajo en enero, puedes hacerlo en febrero, marzo o, a más tardar, el 12/04/2027.». En el mensaje familiar, cada persona con su total y de qué se compone. Antes no aparecía, porque solo se mostraba lo que vence en enero.
+- **No repetir lo del PDF.** Si el grupo tiene cargado el PDF de ficha y reglamento, el texto ya no lleva los valores de todo el año, lo de diciembre ni el ahorro extra. Dice que la ficha llega enseguida. Sin PDF, el resumen del año se mantiene.
+
