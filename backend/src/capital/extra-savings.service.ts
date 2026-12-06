@@ -18,6 +18,7 @@ import {
     buildExtraSavingsWithdrawalRejectedMessage,
 } from './extra-savings-message-builder';
 import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
+import { fullNameSql } from '../common/member-name';
 
 export interface ExtraSavingsConfig {
     enabled: boolean;
@@ -309,7 +310,7 @@ export class ExtraSavingsService {
     async listDeposits(groupId: string, userId?: string) {
         const res = await this.db.query(
             `SELECT v.id AS voucher_id, c.user_id, va.amount::float AS amount, v.date, v.transaction_id, v.bank_name,
-                    TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.second_name, '')) AS name
+                    ${fullNameSql('u')} AS name
              FROM voucher_allocations va
              JOIN vouchers v ON v.id = va.voucher_id
              JOIN charges c ON c.id = va.charge_id
@@ -328,7 +329,7 @@ export class ExtraSavingsService {
             `SELECT w.id, w.user_id, w.requested_amount::float AS requested_amount, w.approved_amount::float AS approved_amount,
                     w.status, w.reason, w.decision_note, w.created_at, w.decided_at, w.closed_at,
                     COALESCE(d.delivered, 0)::float AS delivered,
-                    TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.second_name, '')) AS name
+                    ${fullNameSql('u')} AS name
              FROM extra_savings_withdrawals w
              JOIN users u ON u.id = w.user_id
              LEFT JOIN (SELECT withdrawal_id, SUM(amount) AS delivered FROM extra_savings_withdrawal_deliveries GROUP BY 1) d

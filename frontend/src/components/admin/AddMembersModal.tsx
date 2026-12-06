@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Users, Check, Search, Loader2 } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
 import type { ResponsibilitiesResponse } from '@/lib/families';
+import { formatPersonName } from '@/lib/memberName';
 
 interface User {
     id: string;
@@ -38,7 +39,7 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
             fetch(`/api/admin/groups/${groupSlug}/responsibilities`)
                 .then(res => res.ok ? res.json() as Promise<ResponsibilitiesResponse> : null)
                 .then(data => setGuarantors((data?.members ?? []).filter(m => m.canGuarantee.eligible)
-                    .map(m => ({ id: m.id, name: `${m.firstName} ${m.lastName}`.toLowerCase().replace(/(^|\s)\p{L}/gu, c => c.toUpperCase()) }))
+                    .map(m => ({ id: m.id, name: formatPersonName(m).toLowerCase().replace(/(^|\s)\p{L}/gu, c => c.toUpperCase()) }))
                     .sort((a, b) => a.name.localeCompare(b.name))))
                 .catch(() => setGuarantors([]));
         }

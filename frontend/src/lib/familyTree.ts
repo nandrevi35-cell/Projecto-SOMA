@@ -2,7 +2,7 @@
 // derivados y sugerencias de vínculos. Todo puro, sin React.
 import { roleOf, type Relationship } from './families';
 
-export interface TreePerson { id: string; firstName: string; lastName: string; sexo?: 'F' | 'M' | null }
+export interface TreePerson { id: string; firstName: string; lastName: string; /** Nombre completo para los textos. */ fullName?: string; sexo?: 'F' | 'M' | null }
 
 /** Generación de userB menos la de userA para cada tipo de parentesco. */
 const GEN_DELTA: Record<string, number> = {
@@ -93,7 +93,7 @@ export function layoutFamilyTree(memberIds: string[], allRels: Relationship[], p
         .filter((r) => r.kind === 'partner' && gen.get(r.userA) === gen.get(r.userB))
         .map((r) => [r.userA, r.userB]);
     const partnersOf = (id: string) => partners.filter(([a, b]) => a === id || b === id).map(([a, b]) => (a === id ? b : a));
-    const name = (id: string) => `${people.get(id)?.firstName ?? ''} ${people.get(id)?.lastName ?? ''}`.toLowerCase();
+    const name = (id: string) => (people.get(id)?.fullName || `${people.get(id)?.firstName ?? ''} ${people.get(id)?.lastName ?? ''}`).toLowerCase();
     const siblingsOf = (id: string) => rels.filter((r) => (r.kind === 'sibling' || r.kind === 'half_sibling') && (r.userA === id || r.userB === id))
         .map((r) => (r.userA === id ? r.userB : r.userA));
 

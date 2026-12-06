@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
+import { fullNameSql } from '../common/member-name';
 
 export interface GroupEvent {
     id: string;
@@ -42,7 +43,7 @@ export class EventsService {
         const voucherRes = await this.db.query(
             `SELECT v.id, v.date, v.created_at, v.amount, v.transaction_id, v.bank_name, v.source,
                     array_agg(DISTINCT u.id) AS user_ids,
-                    array_agg(DISTINCT (u.first_name || ' ' || u.second_name)) AS member_names,
+                    array_agg(DISTINCT ${fullNameSql('u')}) AS member_names,
                     count(DISTINCT va.charge_id)::int AS charge_count
              FROM vouchers v
              JOIN voucher_allocations va ON va.voucher_id = v.id
@@ -113,7 +114,7 @@ export class EventsService {
 
     private async getDeletionEvents(groupId: string, period: string): Promise<GroupEvent[]> {
         const res = await this.db.query(
-            `SELECT vd.id, vd.deleted_at, vd.amount, vd.reason, u.first_name, u.second_name
+            `SELECT vd.id, vd.deleted_at, vd.amount, vd.reason, ${fullNameSql('u')} AS full_name
              FROM voucher_deletions vd
              LEFT JOIN users u ON u.id = vd.user_id
              WHERE vd.group_id = $1 AND to_char(vd.deleted_at, 'YYYY-MM') = $2
@@ -125,7 +126,7 @@ export class EventsService {
             type: 'voucher_deleted',
             occurredAt: row.deleted_at,
             title: 'Comprobante eliminado',
-            subtitle: `${row.first_name ? `${row.first_name} ${row.second_name || ''}`.trim() : 'Miembro'} -- $${Number(row.amount || 0).toFixed(2)} -- motivo: ${row.reason}`,
+            subtitle: `${row.full_name || 'Miembro'} -- $${Number(row.amount || 0).toFixed(2)} -- motivo: ${row.reason}`,
         }));
     }
 }

@@ -10,11 +10,13 @@ import {
     NOTIFICATION_MODE_LABEL, buildHouseholds, capitalizeRole, guaranteesByGuarantor,
     type ResponsibilitiesResponse, type ResponsibilityMember,
 } from '@/lib/families';
+import { formatPersonName } from '@/lib/memberName';
 
 type Mode = 'own' | 'head_only' | 'both';
 
-const shortName = (m: { firstName?: string; lastName?: string } | undefined) =>
-    m ? `${m.firstName || ''} ${m.lastName || ''}`.replace(/\s+/g, ' ').trim().toLowerCase() : '';
+// Nombre completo («Apellidos - Nombres»), como en todos los paneles.
+const shortName = (m: { firstName?: string; middleName?: string | null; lastName?: string; secondLastName?: string | null } | undefined) =>
+    m ? formatPersonName(m).toLowerCase() : '';
 
 async function postJson(url: string, body: unknown, fallback: string) {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

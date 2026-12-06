@@ -88,7 +88,7 @@ export default function ExtraSavingsPanel({ groupId, books, settings, withdrawal
     }
 
     return (
-        <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+        <div className="grid gap-5 lg:grid-cols-2 lg:gap-6 [&>*]:min-w-0">
             <section className={`${heroClass} bg-[#1B3B6E] p-5 sm:p-6`}>
                 <DotTexture color="#9CC0F2" opacity={0.16} />
                 <div className="relative flex items-start gap-3">

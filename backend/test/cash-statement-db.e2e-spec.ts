@@ -55,9 +55,9 @@ describeDb('Estado de cuenta de la caja (Postgres real)', () => {
     it('cada entrada trae el saldo que dejó, con nombres legibles', async () => {
         const result = await statement.getYear(groupId, 2026);
         expect(result.entries.map((e) => [e.kind, e.title, e.amount, e.balanceAfter])).toEqual([
-            ['payment', 'Pago de Ana Pérez', 20.1, 20.1],
-            ['payment', 'Pago de Ana Pérez', 20, 40.1],
-            ['loan', 'Préstamo a Ana Pérez', -30, 10.1],
+            ['payment', 'Pago de Pérez - Ana', 20.1, 20.1],
+            ['payment', 'Pago de Pérez - Ana', 20, 40.1],
+            ['loan', 'Préstamo a Pérez - Ana', -30, 10.1],
             ['movement_out', 'Libreta', -12.5, -2.4],
             ['movement_recovery', 'Devolución: Libreta', 5, 2.6],
             ['movement_in', 'Rifa', 7.25, 9.85],

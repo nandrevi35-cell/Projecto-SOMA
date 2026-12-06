@@ -11,6 +11,7 @@ import { derivedHalfSiblings, derivedStepSiblings, genderOf, suggestFamilyLinks,
 import type { WizardAction } from '@/lib/familyWizard';
 import FamilyTree from './FamilyTree';
 import AddRelativeDialog, { type WizardStart } from './AddRelativeDialog';
+import { formatMemberName } from '@/lib/memberName';
 
 export interface FamilyPerson {
     id: string;
@@ -55,9 +56,9 @@ export default function FamiliesPanel({ people }: { people: FamilyPerson[] }) {
     useEffect(() => { void load(); }, [load]);
 
     const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
-    const treePeople = useMemo(() => new Map<string, TreePerson>(people.map((p) => [p.id, { id: p.id, firstName: p.first_name, lastName: p.last_name, sexo: p.sexo ?? null }])), [people]);
+    const treePeople = useMemo(() => new Map<string, TreePerson>(people.map((p) => [p.id, { id: p.id, firstName: p.first_name, lastName: p.last_name, fullName: formatMemberName(p), sexo: p.sexo ?? null }])), [people]);
     const relationships = useMemo(() => data?.relationships ?? [], [data]);
-    const name = (id: string) => { const p = byId.get(id); return p ? `${p.first_name} ${p.last_name}`.toLowerCase() : 'Persona'; };
+    const name = (id: string) => { const p = byId.get(id); return p ? formatMemberName(p).toLowerCase() : 'Persona'; };
     const first = (id: string) => (byId.get(id)?.first_name || '').toLowerCase();
     const suggestions = useMemo(() => suggestFamilyLinks(relationships, treePeople).filter((s) => !dismissed.has(s.id)), [relationships, treePeople, dismissed]);
 

@@ -14,6 +14,7 @@ import { roundCents } from '../charges/charges.service';
 import { looksLikeOwnDestination } from './payment-direction';
 import { diagnoseReceipt } from './receipt-diagnosis';
 import { resolveOwnTypeHint } from './single-user-intent';
+import { fullNameSql } from '../common/member-name';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -202,7 +203,7 @@ export class ReceiptReviewService {
                     'evidence', e.evidence, 'createdAt', e.created_at
                 ) ORDER BY e.created_at), '[]'::json)
                  FROM receipt_diagnostic_events e WHERE e.intake_id = i.id) AS diagnostic_events,
-                u.first_name AS matched_first_name, u.second_name AS matched_last_name,
+                u.first_name AS matched_first_name, u.second_name AS matched_last_name, ${fullNameSql('u')} AS matched_full_name,
                 g.name AS matched_group_name,
                 v.source AS voucher_source, v.created_at AS voucher_created_at
              FROM whatsapp_receipt_intakes i

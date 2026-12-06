@@ -16,6 +16,7 @@ import {
     type Relationship,
 } from './family-relations';
 import { buildGuarantorAssignedMessage, buildGuarantorChargedMessage } from './guarantor-message-builder';
+import { fullNameSql } from '../common/member-name';
 
 interface RelationshipRow { id: string; user_a: string; user_b: string; kind: Relationship['kind']; a_role: string; b_role: string; created_at: Date }
 
@@ -146,7 +147,7 @@ export class FamiliesService {
         const res = await this.db.query(
             `SELECT gm.user_id AS id, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name,
                     u.is_soma, u.fecha_nacimiento, u.telefono, gm.status, gm.family_head_id,
-                    NULLIF(CONCAT(h.first_name, ' ', h.second_name), ' ') AS family_head_name,
+                    ${fullNameSql('h')} AS family_head_name,
                     gm.notification_mode, gm.guarantor_id, gm.guarantor_set_at, gm.joined_at,
                     COALESCE((SELECT array_agg(DISTINCT g2.cycle_year ORDER BY g2.cycle_year)
                               FROM group_members gm2 JOIN savings_groups g2 ON g2.id = gm2.group_id
@@ -255,13 +256,17 @@ export class FamiliesService {
         const group = await this.findGroup(slugOrId);
         const res = await this.db.query(
             `SELECT gm.guarantor_id, u.first_name, u.second_name AS last_name,
-                    g.first_name AS guarantor_first_name, g.second_name AS guarantor_last_name
+                    g.first_name AS guarantor_first_name, g.second_name AS guarantor_last_name,
+                    ${fullNameSql('u')} AS member_full_name, ${fullNameSql('g')} AS guarantor_full_name
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              LEFT JOIN users g ON g.id = gm.guarantor_id
              WHERE gm.group_id = $1 AND gm.user_id = $2`,
             [group.id, userId],
         );
-        const row = res.rows[0] as { guarantor_id: string | null; first_name: string; last_name: string; guarantor_first_name: string | null; guarantor_last_name: string | null } | undefined;
+        const row = res.rows[0] as {
+            guarantor_id: string | null; first_name: string; last_name: string; guarantor_first_name: string | null; guarantor_last_name: string | null;
+            member_full_name: string | null; guarantor_full_name: string | null;
+        } | undefined;
         if (!row) throw new BadRequestException('Esa persona no es socia de este grupo.');
         if (!row.guarantor_id) throw new BadRequestException('Este socio no tiene aval.');
         const guarantorId = row.guarantor_id;
@@ -273,8 +278,9 @@ export class FamiliesService {
         const fromGuarantor = roundMoney(result.bySourceUser[guarantorId] || 0);
         const summary = {
             guarantorId,
-            guarantorName: fullName({ first_name: row.guarantor_first_name, last_name: row.guarantor_last_name }),
-            memberName: fullName(row),
+            // Nombres completos para el panel; el WhatsApp al aval usa los cortos (ver abajo).
+            guarantorName: row.guarantor_full_name || fullName({ first_name: row.guarantor_first_name, last_name: row.guarantor_last_name }),
+            memberName: row.member_full_name || fullName(row),
             debt: roundMoney(result.debtBefore),
             fromMember,
             fromGuarantor,
@@ -284,7 +290,12 @@ export class FamiliesService {
         };
         if (!preview && result.applied <= 0) throw new ConflictException('No hay deuda que cubrir o no queda ahorro disponible.');
         if (!preview && fromGuarantor > 0 && result.actionId) {
-            void this.notifyGuarantorCharged(group, summary, result.actionId).catch((error: Error) =>
+            const forMessage = {
+                ...summary,
+                guarantorFirstName: row.guarantor_first_name || '',
+                memberName: fullName(row),
+            };
+            void this.notifyGuarantorCharged(group, forMessage, result.actionId).catch((error: Error) =>
                 this.logger.error(`Aviso de cobro al aval falló: ${error.message}`));
         }
         return summary;
@@ -318,7 +329,7 @@ export class FamiliesService {
         });
     }
 
-    private async notifyGuarantorCharged(group: GroupRow, summary: { guarantorId: string; guarantorName: string; memberName: string; fromMember: number; fromGuarantor: number; stillOwed: number }, actionId: string) {
+    private async notifyGuarantorCharged(group: GroupRow, summary: { guarantorId: string; guarantorName: string; guarantorFirstName: string; memberName: string; fromMember: number; fromGuarantor: number; stillOwed: number }, actionId: string) {
         await this.send({
             key: `guarantor-charge:${actionId}`,
             groupId: group.id,
@@ -326,7 +337,7 @@ export class FamiliesService {
             memberName: summary.guarantorName,
             subtype: 'guarantor_charged',
             text: buildGuarantorChargedMessage({
-                firstName: summary.guarantorName.split(' ')[0] || '',
+                firstName: summary.guarantorFirstName,
                 memberName: summary.memberName,
                 groupName: group.name,
                 fromGuarantor: summary.fromGuarantor,

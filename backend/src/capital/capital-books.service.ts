@@ -23,6 +23,7 @@ import {
     ventureReturns,
 } from './capital-books';
 import { Queryable, loadGroupCash, rowsOf } from './group-cash';
+import { fullNameSql } from '../common/member-name';
 
 interface VentureLabelRow { kind: 'loan' | 'activity'; id: string; created_at: string | Date | null; user_id?: string | null; name: string | null }
 
@@ -211,7 +212,7 @@ export class CapitalBooksService {
 
     private async memberNames(groupId: string): Promise<Map<string, string>> {
         const res = await this.db.query(
-            `SELECT u.id, TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.second_name, '')) AS name
+            `SELECT u.id, ${fullNameSql('u')} AS name
              FROM users u
              WHERE u.id IN (SELECT user_id FROM group_members WHERE group_id = $1
                             UNION SELECT user_id FROM capital_fundings WHERE group_id = $1 AND user_id IS NOT NULL)`,

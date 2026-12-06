@@ -1,10 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ChevronRight } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Search } from 'lucide-react';
 import { BRAND, BUCKET_STYLE, bucketColumns, memberBars, money, moneyShort, sumBuckets, type CapitalBucket, type GroupBooks } from '@/lib/capitalBooks';
 import { BucketRing, CapitalDialog, DotTexture, Donut, heroClass, panelClass } from '@/components/capital/visuals';
 import VentureDetailDialog from './VentureDetailDialog';
+
+const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const initials = (surnames: string, givenNames: string) => `${surnames.trim()[0] ?? ''}${givenNames.trim()[0] ?? ''}`.toUpperCase();
 
 const DONUT_COLORS: Record<string, string> = { extra: '#6E9BE0', fee: '#5DBB85', agasajo: '#C7A6E3', soma: '#C9C3B2' };
 
@@ -20,12 +23,20 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
     ]), [books]);
     const columns = useMemo(() => bucketColumns(books.totals, 180), [books]);
     const bars = useMemo(() => memberBars(books.members), [books]);
+    const [query, setQuery] = useState('');
+    const visibleBars = useMemo(() => {
+        // Cada palabra en cualquier parte del nombre: «velez carla» encuentra «Mora Vélez - Carla».
+        const words = normalize(query).split(/\s+/).filter(Boolean);
+        return words.length ? bars.filter((m) => words.every((w) => normalize(m.name).includes(w))) : bars;
+    }, [bars, query]);
+    const membersTotal = useMemo(() => bars.reduce((sum, m) => sum + m.total, 0), [bars]);
+    const withMoney = bars.filter((m) => m.total > 0).length;
     const outside = books.totals.fee.lent + books.totals.agasajo.lent + books.totals.extra.lent + books.somaFund.lent;
     const earned = books.totals.fee.earned + books.totals.agasajo.earned + books.totals.extra.earned + books.somaFund.earned;
     const member = books.members.find((m) => m.userId === memberId) ?? null;
 
     return (
-        <div className="grid items-start gap-5 lg:grid-cols-2 lg:gap-6">
+        <div className="grid items-start gap-5 lg:grid-cols-2 lg:gap-6 [&>*]:min-w-0">
             {books.cycleClosed && (
                 <p className="rounded-2xl bg-[#F5ECD3] p-3 text-sm font-semibold text-[#5B430C] lg:col-span-2">
                     El cierre del ciclo ya se aprobó. Estas cifras son las de antes de las entregas; lo que falta entregar a cada socio está en Resumen → Cierre del ciclo.
@@ -98,40 +109,12 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
                 </div>
             </section>
 
-            <section className="flex flex-col gap-3">
-                <div className="flex items-baseline justify-between px-1">
-                    <h2 className="font-display text-xl font-extrabold">Socios</h2>
-                    <span className="flex gap-3 text-xs text-[#4B5A50]">
-                        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[3px] bg-[#1E4D2B]" />en caja</span>
-                        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[3px] bg-[#B7CDBE]" />afuera</span>
-                    </span>
-                </div>
-                <div className={`${panelClass} px-4 py-1`}>
-                    {bars.map((m) => (
-                        <button key={m.userId} type="button" onClick={() => setMemberId(m.userId)} className="flex w-full flex-col gap-2 border-b border-[#F1F0EA] py-3 text-left last:border-0">
-                            <span className="flex w-full items-center gap-2">
-                                <span className="min-w-0 flex-1 break-words text-[15px] font-bold capitalize leading-tight">{m.name.toLowerCase()}</span>
-                                {m.openWithdrawal && <span className="rounded-full bg-[#E9EFF8] px-2 py-0.5 text-xs font-bold text-[#1B3B6E]">retiro</span>}
-                                {m.earned > 0 && <span className="rounded-full bg-[#F5ECD3] px-2 py-0.5 text-xs font-extrabold text-[#7A5B12]">+{money(m.earned)}</span>}
-                                <span className="min-w-[80px] text-right font-display text-[17px] font-extrabold">{money(m.total)}</span>
-                                <ChevronRight className="h-4 w-4 shrink-0 text-[#9AA79E]" aria-hidden="true" />
-                            </span>
-                            <span className="flex h-3 overflow-hidden rounded-full" style={{ width: `${m.widthPct}%` }}>
-                                <span className="bg-[#1E4D2B]" style={{ width: `${m.freePct}%` }} />
-                                <span className="flex-1 bg-[#B7CDBE]" />
-                            </span>
-                        </button>
-                    ))}
-                    {bars.length === 0 && <p className="py-6 text-center text-sm text-[#4B5A50]">Todavía no hay aportes este año.</p>}
-                </div>
-            </section>
-
-            <section className="flex flex-col gap-3">
+            <section className="flex flex-col gap-3 lg:col-span-2">
                 <h2 className="px-1 font-display text-xl font-extrabold">Dinero afuera</h2>
                 {books.ventures.length === 0 ? (
                     <p className={`${panelClass} p-5 text-sm text-[#4B5A50]`}>Aún no hay préstamos ni actividades financiados con las bolsas.</p>
                 ) : (
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                         {books.ventures.map((v) => {
                             const pct = v.principal > 0 ? v.capitalReturned / v.principal : 0;
                             const gainPct = v.principal > 0 ? v.earned / v.principal : 0;
@@ -152,6 +135,86 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
                             );
                         })}
                     </div>
+                )}
+            </section>
+
+            <section className="flex flex-col gap-3 lg:col-span-2" aria-labelledby="capital-members-title">
+                <div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                        <h2 id="capital-members-title" className="font-display text-xl font-extrabold">Socios</h2>
+                        <p className="text-sm text-[#4B5A50]">
+                            {bars.length} socios · {money(membersTotal)} en el grupo{withMoney < bars.length ? ` · ${bars.length - withMoney} sin aportes todavía` : ''}
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <span className="flex gap-3 text-xs text-[#4B5A50]" aria-hidden="true">
+                            {(['fee', 'agasajo', 'extra'] as CapitalBucket[]).map((bucket) => (
+                                <span key={bucket} className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: BUCKET_STYLE[bucket].light }} />{BUCKET_STYLE[bucket].short}</span>
+                            ))}
+                        </span>
+                        <label className="relative w-full sm:w-64">
+                            <span className="sr-only">Buscar socio</span>
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9AA79E]" aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                placeholder="Buscar por nombre"
+                                className="h-11 w-full rounded-2xl border border-[#E4E2D9] bg-white pl-9 pr-3 text-base outline-none focus:border-[#1E4D2B] sm:h-10 sm:text-sm"
+                            />
+                        </label>
+                    </div>
+                </div>
+                {bars.length === 0 ? (
+                    <p className={`${panelClass} p-6 text-center text-sm text-[#4B5A50]`}>Todavía no hay socios con bolsas.</p>
+                ) : visibleBars.length === 0 ? (
+                    <p className={`${panelClass} p-6 text-center text-sm text-[#4B5A50]`}>Ningún socio coincide con «{query}».</p>
+                ) : (
+                    <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                        {visibleBars.map((m) => (
+                            <li key={m.userId}>
+                                <button
+                                    type="button"
+                                    onClick={() => setMemberId(m.userId)}
+                                    className="group flex h-full min-h-11 w-full items-center gap-3 rounded-2xl border border-[#ECEAE2] bg-white p-3 text-left transition hover:border-[#1E4D2B]/40 hover:shadow-[0_8px_20px_-14px_rgba(19,37,26,0.45)]"
+                                >
+                                    <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-display text-sm font-extrabold ${m.total > 0 ? 'bg-[#E3EEE6] text-[#1E4D2B]' : 'bg-[#F1F0EA] text-[#8A8F86]'}`}>
+                                        {initials(m.surnames, m.givenNames)}
+                                    </span>
+                                    <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                                        <span className="flex items-start justify-between gap-2">
+                                            <span className="min-w-0">
+                                                <span className="block truncate text-[15px] font-bold capitalize leading-tight text-[#13251A]">{m.surnames.toLowerCase()}</span>
+                                                {m.givenNames && <span className="block truncate text-[13px] capitalize leading-tight text-[#4B5A50]">{m.givenNames.toLowerCase()}</span>}
+                                            </span>
+                                            <span className="shrink-0 text-right">
+                                                <span className={`block font-display text-base font-extrabold leading-tight ${m.total > 0 ? 'text-[#13251A]' : 'text-[#9AA79E]'}`}>{money(m.total)}</span>
+                                                {m.earned > 0 && <span className="block text-xs font-extrabold text-[#7A5B12]">+{money(m.earned)}</span>}
+                                            </span>
+                                        </span>
+                                        {m.total > 0 ? (
+                                            <span className="flex h-2 overflow-hidden rounded-full bg-[#F1F0EA]" role="img" aria-label={m.segments.filter((x) => x.amount > 0).map((x) => `${BUCKET_STYLE[x.bucket].short} ${money(x.amount)}`).join(', ')}>
+                                                <span className="flex h-full" style={{ width: `${m.widthPct}%` }}>
+                                                    {m.segments.filter((x) => x.pct > 0).map((x) => (
+                                                        <span key={x.bucket} className="h-full" style={{ width: `${x.pct}%`, background: BUCKET_STYLE[x.bucket].light }} />
+                                                    ))}
+                                                </span>
+                                            </span>
+                                        ) : (
+                                            <span className="text-xs text-[#9AA79E]">Sin aportes todavía</span>
+                                        )}
+                                        {(m.openWithdrawal || m.lent > 0) && (
+                                            <span className="flex flex-wrap gap-1.5">
+                                                {m.lent > 0 && <span className="rounded-full bg-[#EEF4EF] px-2 py-0.5 text-[11px] font-bold text-[#1E4D2B]">{money(m.lent)} afuera</span>}
+                                                {m.openWithdrawal && <span className="rounded-full bg-[#E9EFF8] px-2 py-0.5 text-[11px] font-bold text-[#1B3B6E]">retiro pedido</span>}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <ChevronRight className="h-4 w-4 shrink-0 text-[#9AA79E] transition group-hover:text-[#1E4D2B]" aria-hidden="true" />
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
                 )}
             </section>
 

@@ -31,6 +31,7 @@ import MemberChargesModal from '@/components/admin/groups/[slug]/MemberChargesMo
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
+import { formatMemberName } from '@/lib/memberName';
 
 export default function GroupDetailPage() {
     const [initialConfigModule, setInitialConfigModule] = useState('fees');
@@ -320,7 +321,7 @@ export default function GroupDetailPage() {
             <ConfirmationModal
                 isOpen={!!memberToRemove}
                 title="¿Eliminar Miembro?"
-                message={`¿Estás seguro de que deseas eliminar a ${memberToRemove?.first_name} de este grupo?`}
+                message={`¿Estás seguro de que deseas eliminar a ${memberToRemove ? formatMemberName(memberToRemove) : ''} de este grupo?`}
                 confirmText="Eliminar"
                 onConfirm={handleRemoveMember}
                 onClose={() => setMemberToRemove(null)}

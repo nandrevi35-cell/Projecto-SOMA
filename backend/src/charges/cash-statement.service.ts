@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { rowsOf } from '../capital/group-cash';
 import { buildCashStatement, CashEntryInput } from './cash-statement';
+import { fullNameSql } from '../common/member-name';
 
 /** Nombre corto de cada concepto, para decir qué pagó el socio. */
 const CONCEPT: Record<string, string> = {
@@ -10,7 +11,7 @@ const CONCEPT: Record<string, string> = {
 };
 
 // Los nombres llegan con mayúsculas inconsistentes: se muestran "Rosa Chicaiza".
-const fullName = (alias: string) => `NULLIF(INITCAP(LOWER(TRIM(CONCAT_WS(' ', ${alias}.first_name, ${alias}.second_name)))), '')`;
+const fullName = (alias: string) => `INITCAP(LOWER(${fullNameSql(alias)}))`;
 
 interface PaymentRow { id: string; amount: string; month: string; day: string; at: string; members: string | null; types: string[] | null; notes: string | null }
 interface SimpleRow { id: string; amount: string; month: string; day: string; at: string; name: string | null; description?: string | null; type?: string; ref_id?: string | null }

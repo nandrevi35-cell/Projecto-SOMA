@@ -21,6 +21,7 @@ import { resolveOwnTypeHint } from './single-user-intent';
 import { detectExtraSavingsIntent, ExtraSavingsIntent } from './extra-savings-intent';
 import { usesCapitalBooks } from '../capital/capital-funding';
 import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
+import { fullNameSql } from '../common/member-name';
 
 // Procesa OCR, identidad y asignación. Conserva la propuesta antes de intentar la
 // autoaplicación real; los casos que no califican permanecen para revisión humana.
@@ -141,7 +142,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
     private async notifySystemFailure(intakeId: string): Promise<void> {
         const result = await this.db.query(`SELECT i.phone, i.received_at, d.matched_user_id, d.matched_group_id, d.parsed_bank_name, d.parsed_transaction_id,
-                TRIM(CONCAT_WS(' ', u.first_name, u.second_name)) AS member_name
+                ${fullNameSql('u')} AS member_name
             FROM whatsapp_receipt_intakes i LEFT JOIN shadow_voucher_decisions d ON d.intake_id=i.id
             LEFT JOIN users u ON u.id = d.matched_user_id
             WHERE i.id=$1 AND i.voucher_id IS NULL`, [intakeId]);

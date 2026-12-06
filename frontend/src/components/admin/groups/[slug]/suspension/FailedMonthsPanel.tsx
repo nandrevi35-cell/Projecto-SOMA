@@ -73,7 +73,7 @@ export function FailedMonthsOverview({ data, onSelect }: { data: GroupFailures |
           {withFailures.map((m) => (
             <li key={m.userId}>
               <button type="button" onClick={() => onSelect(m.userId)} className="grid w-full grid-cols-1 items-center gap-2 py-2.5 text-left sm:grid-cols-[minmax(0,1fr)_minmax(0,260px)_auto] sm:gap-4">
-                <span className="truncate text-sm font-bold capitalize text-slate-700">{`${m.lastName} ${m.firstName}`.toLowerCase()}</span>
+                <span className="truncate text-sm font-bold capitalize text-slate-700">{(m.fullName || `${m.lastName} - ${m.firstName}`).toLowerCase()}</span>
                 <MonthStrip year={data.year} view={m} />
                 <span className={`justify-self-start rounded-full px-2.5 py-1 text-xs font-extrabold sm:justify-self-end ${m.toSuspend ? 'bg-[#F5ECD3] text-[#7A5B12]' : m.lastWarning ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600'}`}>
                   {failureBadge(m)}

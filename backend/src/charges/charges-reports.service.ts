@@ -7,6 +7,7 @@ import { CapitalBooksService } from '../capital/capital-books.service';
 import { usesCapitalBooks } from '../capital/capital-funding';
 import { CapitalCloseout, computeCapitalCloseout } from '../capital/closeout-capital';
 import { annualPolicy, type AnnualPolicy } from '../groups/annual-policy';
+import { fullNameSql } from '../common/member-name';
 
 // Reportes / métricas de SOLO LECTURA del panel admin (recaudado mensual y global,
 // liquidez, distribución de interés, historial de comprobantes). Extraído de
@@ -104,7 +105,7 @@ export class ChargesReportsService {
                             'charge_id', c.id,
                             'charge_type', c.type,
                             'period', c.period,
-                            'member_name', TRIM(CONCAT(u.first_name, ' ', u.middle_name, ' ', u.second_name, ' ', u.second_last_name))
+                            'member_name', ${fullNameSql('u')}
                         )
                     )
                     FROM voucher_allocations va
