@@ -1,4 +1,4 @@
-import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeMessage, parseWelcomeDocument, summarizeWelcomeCharges, welcomeConfig, welcomeDocumentKey, welcomeRecipients, welcomeWindowOpen, type WelcomeCharge } from './group-welcome';
+import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeFamilyMessage, buildGroupWelcomeMessage, parseWelcomeDocument, summarizeWelcomeCharges, welcomeConfig, welcomeDocumentKey, welcomeRecipients, welcomeWindowOpen, type WelcomeCharge } from './group-welcome';
 
 const due = (m0: number, day = 15) => new Date(Date.UTC(2027, m0, day + 1, 4, 59, 59)).toISOString();
 const year: WelcomeCharge[] = [
@@ -70,6 +70,19 @@ describe('bienvenida al ciclo', () => {
     it('el PDF va una vez por teléfono', () => {
         expect(welcomeDocumentKey('g1', '+593 99 123-4567')).toBe(welcomeDocumentKey('g1', '593991234567'));
         expect(welcomeDocumentKey('g1', '0991')).not.toBe(welcomeDocumentKey('g2', '0991'));
+    });
+
+    it('avisa el cambio de día de pago a quien estuvo en el ciclo anterior', () => {
+        const single = buildGroupWelcomeMessage({ firstName: 'Ana', groupName: 'G', summary: summarizeWelcomeCharges(year), dueDayChange: { from: 15, to: 12 } });
+        expect(single).toContain('*Cambio importante:* desde este ciclo, todos los pagos se hacen hasta el *día 12* de cada mes (antes era hasta el 15).');
+        // Va justo después del saludo, antes de los montos.
+        expect(single.indexOf('Cambio importante')).toBeLessThan(single.indexOf('Para el'));
+        expect(buildGroupWelcomeMessage({ firstName: 'Ana', groupName: 'G', summary: summarizeWelcomeCharges(year) })).not.toContain('Cambio importante');
+        const family = buildGroupWelcomeFamilyMessage({
+            recipientName: 'Ana', groupName: 'G', dueDayChange: { from: 15, to: 12 },
+            people: [{ firstName: 'Ana', own: true, summary: summarizeWelcomeCharges(year) }, { firstName: 'Teo', own: false, summary: summarizeWelcomeCharges(year) }],
+        });
+        expect(family.match(/Cambio importante/g)).toHaveLength(1);
     });
 
     it('sale desde el 1 de enero del ciclo, de 8:30 a 20:00 de Ecuador', () => {

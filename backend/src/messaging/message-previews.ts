@@ -300,7 +300,7 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       id: 'group_welcome',
       category: 'Normativa',
       label: 'Bienvenida al ciclo',
-      message: buildGroupWelcomeMessage({ firstName, groupName, summary: summarizeWelcomeCharges(welcomeExample), skipsDecember: true, extraSavingsMin: 20 }),
+      message: buildGroupWelcomeMessage({ firstName, groupName, summary: summarizeWelcomeCharges(welcomeExample), skipsDecember: true, extraSavingsMin: 20, dueDayChange: { from: 15, to: 12 } }),
     },
     {
       id: 'group_welcome_document',

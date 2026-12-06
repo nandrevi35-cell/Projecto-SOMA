@@ -199,6 +199,11 @@ describeDb('Bienvenida de una familia (Postgres real)', () => {
         await groups.addMembers(groupId, Object.values(ids));
         await db.query(`UPDATE group_members SET family_head_id = $1, notification_mode = 'head_only' WHERE group_id = $2 AND user_id = ANY($3::uuid[])`,
             [ids.Rosa, groupId, [ids.Teo, ids.Uma]]);
+        // Rosa estuvo en el ciclo 2026, que se pagaba hasta el día 15.
+        const old = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, modules_config) VALUES ($1, $1, 2026, $2) RETURNING id`,
+            [`familia-2026-${tag}`, JSON.stringify({ fees: { enabled: true, amount: '20', paymentDayOfMonth: '15' } })]))[0].id;
+        await db.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [old, ids.Rosa]);
         const months = Array.from({ length: 12 }, (_, m) => `2027-${String(m + 1).padStart(2, '0')}`);
         await groups.generateConfiguredFees(groupId, { memberIds: Object.values(ids), months });
     });
@@ -212,6 +217,7 @@ describeDb('Bienvenida de una familia (Postgres real)', () => {
         expect(text).toContain('Hola, Rosa. Te damos la bienvenida al nuevo ciclo de ahorro. Te escribimos también por Teo y Uma');
         expect(text).toContain('*Para el 12/01/2027:* $61.50 en total');
         expect(text).toContain('Total por persona: $226.00');
+        expect(text).toContain('hasta el *día 12* de cada mes (antes era hasta el 15)');
         expect(options.logIds).toHaveLength(3);
         expect(await welcome.sendForGroup(groupId, new Date('2027-01-01T15:00:00Z'))).toEqual({ sent: 0 });
         expect(await welcome.getStatus(groupId)).toMatchObject({ sent: 3, waiting: 0 });

@@ -125,6 +125,13 @@ const conceptLine = (c: WelcomeConcept): string => {
     return `• ${c.label}: ${each}, ${c.count} pagos (${range}), el día ${dayOf(c.firstDue)}.`;
 };
 
+/** El día máximo de pago cambió respecto del ciclo anterior del socio (p. ej. del 15 al 12). */
+export interface DueDayChange { from: number; to: number }
+
+/** Aviso destacado del cambio de día de pago (decisión 2026-12-05: todo vence el día 12). */
+export const dueDayChangeLine = (change: DueDayChange): string =>
+    `*Cambio importante:* desde este ciclo, todos los pagos se hacen hasta el *día ${change.to}* de cada mes (antes era hasta el ${change.from}). Si pagas después de ese día, se cobra multa.`;
+
 /** Bienvenida al ciclo, con lo que tiene por pagar. Sale una sola vez por socio y grupo. */
 export function buildGroupWelcomeMessage(input: {
     firstName: string;
@@ -135,6 +142,8 @@ export function buildGroupWelcomeMessage(input: {
     isSoma?: boolean;
     skipsDecember?: boolean;
     extraSavingsMin?: number | null;
+    /** Solo a quien estuvo en el ciclo anterior con otro día de pago. */
+    dueDayChange?: DueDayChange | null;
 }): string {
     const { summary } = input;
     const greeting = input.isSoma
@@ -143,6 +152,7 @@ export function buildGroupWelcomeMessage(input: {
             ? `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${safeInline(input.firstName, 'tu familiar')}, que empieza el ciclo en el grupo.`
             : `Hola, ${safeInline(input.firstName, 'socio')}. Te damos la bienvenida al nuevo ciclo de ahorro.`;
     const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
+    if (input.dueDayChange) parts.push(dueDayChangeLine(input.dueDayChange));
 
     if (summary.firstDue) {
         parts.push([
@@ -183,6 +193,7 @@ export function buildGroupWelcomeFamilyMessage(input: {
     people: WelcomePerson[];
     skipsDecember?: boolean;
     extraSavingsMin?: number | null;
+    dueDayChange?: DueDayChange | null;
 }): string {
     const label = (p: WelcomePerson) => (p.own ? 'Tú' : p.isSoma ? 'SOMA' : safeInline(p.firstName, 'Tu familiar'));
     const others = input.people.filter((p) => !p.own).map((p) => (p.isSoma ? 'SOMA (como su responsable)' : safeInline(p.firstName, 'tu familiar')));
@@ -192,6 +203,7 @@ export function buildGroupWelcomeFamilyMessage(input: {
         ? `Hola, ${name}. Te damos la bienvenida al nuevo ciclo de ahorro. Te escribimos también por ${joinNames(others)}, porque sus avisos te llegan a ti.`
         : `Hola, ${name}. Te escribimos por ${joinNames(others)}, que empiezan el ciclo en el grupo.`;
     const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
+    if (input.dueDayChange) parts.push(dueDayChangeLine(input.dueDayChange));
 
     const withDue = input.people.filter((p) => p.summary.firstDue);
     if (withDue.length) {

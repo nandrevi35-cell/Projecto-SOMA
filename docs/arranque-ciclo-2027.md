@@ -301,3 +301,12 @@ nunca con datos reales de socios.
 - [x] Bienvenida desplegada, migración aplicada y PDF cargado (5 dic)
 - [ ] Bienvenida encendida antes del 31 dic
 - [ ] Chat vinculado; comprobantes y avisos reales encendidos antes del primer vencimiento
+
+## Aviso del cambio al día 12 en la bienvenida (2026-12-06)
+
+La bienvenida del 1 de enero agrega una línea destacada, justo después del saludo, a quien estuvo en el ciclo 2026:
+
+> *Cambio importante:* desde este ciclo, todos los pagos se hacen hasta el *día 12* de cada mes (antes era hasta el 15). Si pagas después de ese día, se cobra multa.
+
+El día anterior se lee del grupo del ciclo anterior en el que estuvo cada socio (`fees.paymentDayOfMonth`). Los socios nuevos no reciben la línea, porque nunca pagaron el 15.
+

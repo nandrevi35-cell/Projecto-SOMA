@@ -17,13 +17,21 @@ import {
     welcomeDocumentKey,
     welcomeWindowOpen,
     type WelcomeCharge,
+    type DueDayChange,
     type WelcomeSummary,
 } from './group-welcome';
 import { greetingFields, groupByPhone, loadNoticeRecipients, type NoticeRecipient } from '../messaging/recipients';
 
 interface GroupRow { id: string; name: string; cycle_year: number; modules_config: GroupConfig | null; capital_books: boolean }
 interface WelcomeCommon { groupName: string; skipsDecember: boolean; extraSavingsMin: number | null }
-interface WelcomePart { key: string; userId: string; memberName: string; reader: NoticeRecipient; summary: WelcomeSummary }
+interface WelcomePart { key: string; userId: string; memberName: string; reader: NoticeRecipient; summary: WelcomeSummary; dueDayChange: DueDayChange | null }
+
+/** Día máximo de pago de la cuota según la configuración del grupo (null si no cobra cuota). */
+const dueDayOf = (config: GroupConfig): number | null => {
+    const fees = (config as { fees?: { enabled?: unknown; paymentDayOfMonth?: unknown } }).fees;
+    const day = Math.trunc(Number(fees?.paymentDayOfMonth));
+    return fees?.enabled === true && day >= 1 && day <= 31 ? day : null;
+};
 /** Un WhatsApp: a un teléfono, por una o varias personas (sus partes). */
 interface Outgoing { phone: string; text: string; parts: WelcomePart[] }
 interface WelcomeDocument { file_name: string; content: Buffer; file_size: number; uploaded_at: Date }
@@ -194,6 +202,8 @@ export class GroupWelcomeService {
             extraSavingsMin: usesCapitalBooks(group.capital_books) && extra.enabled && !extra.depositsPaused ? extra.minDeposit : null,
         };
         const contacts = await loadNoticeRecipients(this.db, group.id, onlyUserId ? [onlyUserId] : undefined);
+        const previousDay = await this.previousDueDays(group, membersRes.rows.map((r) => (r as { user_id: string }).user_id));
+        const currentDay = dueDayOf(config);
         const parts: WelcomePart[] = [];
         for (const { user_id: userId } of membersRes.rows as Array<{ user_id: string }>) {
             const charges = byUser.get(userId);
@@ -206,6 +216,9 @@ export class GroupWelcomeService {
                     key: reader.route === 'head' && !reader.isSoma ? `${base}:head` : base,
                     userId, reader, summary,
                     memberName: reader.isSoma ? 'SOMA' : reader.memberFirstName,
+                    // Quien estuvo en el ciclo anterior con otro día de pago (15 en 2026) recibe el aviso.
+                    dueDayChange: currentDay && previousDay.get(userId) && previousDay.get(userId) !== currentDay
+                        ? { from: previousDay.get(userId)!, to: currentDay } : null,
                 });
             }
         }
@@ -220,9 +233,10 @@ export class GroupWelcomeService {
         return groupByPhone(parts).map((batch) => {
             const [only] = batch.items;
             const text = batch.items.length === 1
-                ? buildGroupWelcomeMessage({ ...common, ...greetingFields(only.reader), summary: only.summary })
+                ? buildGroupWelcomeMessage({ ...common, ...greetingFields(only.reader), summary: only.summary, dueDayChange: only.dueDayChange })
                 : buildGroupWelcomeFamilyMessage({
                     ...common,
+                    dueDayChange: batch.items.find((p) => p.dueDayChange)?.dueDayChange ?? null,
                     recipientName: batch.recipientFirstName,
                     people: batch.items.map((p) => ({
                         firstName: p.reader.memberFirstName, own: p.reader.route === 'own' && !p.reader.isSoma, isSoma: p.reader.isSoma, summary: p.summary,
@@ -230,6 +244,22 @@ export class GroupWelcomeService {
                 });
             return { phone: batch.phone, text, parts: batch.items };
         });
+    }
+
+    /** Día de pago de la cuota en el ciclo anterior (cycle_year - 1) de cada socio. */
+    private async previousDueDays(group: GroupRow, userIds: string[]): Promise<Map<string, number>> {
+        if (!userIds.length) return new Map();
+        const res = await this.db.query(
+            `SELECT gm.user_id, g.modules_config AS config
+               FROM group_members gm JOIN savings_groups g ON g.id = gm.group_id
+              WHERE g.cycle_year = $1 AND gm.user_id = ANY($2::uuid[])`,
+            [group.cycle_year - 1, userIds]);
+        const out = new Map<string, number>();
+        for (const row of res.rows as Array<{ user_id: string; config: GroupConfig | null }>) {
+            const day = dueDayOf(row.config || {});
+            if (day) out.set(row.user_id, day);
+        }
+        return out;
     }
 
     private async pendingKeys(groupId: string, keys: string[]): Promise<Set<string>> {
