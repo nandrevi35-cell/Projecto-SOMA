@@ -17,7 +17,7 @@ import ReportsTab from '@/components/admin/groups/[slug]/ReportsTab';
 import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
 import NotificationsPanel from '@/components/admin/groups/[slug]/NotificationsPanel';
 import SuspensionTab from '@/components/admin/groups/[slug]/SuspensionTab';
-import ResponsibilitiesTab from '@/components/admin/groups/[slug]/responsibilities/ResponsibilitiesTab';
+import ResponsibilitiesSetting from '@/components/admin/groups/[slug]/responsibilities/ResponsibilitiesSetting';
 import GroupHeader from '@/components/admin/groups/[slug]/GroupHeader';
 import CapitalTab from '@/components/admin/groups/[slug]/capital/CapitalTab';
 import CapitalBooksSetting from '@/components/admin/groups/[slug]/CapitalBooksSetting';
@@ -92,6 +92,10 @@ export default function GroupDetailPage() {
 
     // Los enlaces antiguos a Avisos llevan a Caja sin dejar una vista vacía.
     const legacyAvisosLink = activeTab === 'notificaciones' || searchParams.get('view') === 'avisos';
+    // «Responsables» fue una pestaña propia; ahora es una tarjeta de Configuración.
+    React.useEffect(() => {
+        if (activeTab === 'responsables') router.replace(`/admin/groups/${params.slug}?tab=config`);
+    }, [activeTab, params.slug, router]);
     const legacyMemberId = searchParams.get('member');
     React.useEffect(() => {
         if (!legacyAvisosLink) return;
@@ -186,8 +190,6 @@ export default function GroupDetailPage() {
                             notificationsEnabled={notificationsEnabled}
                             onRefresh={fetchGroupDetails}
                         />
-                    ) : activeTab === 'responsables' ? (
-                        <ResponsibilitiesTab groupSlug={group.slug} onChanged={fetchGroupDetails} />
                     ) : activeTab === 'config' ? (
                         <ConfigTab
                             groupId={group.id}
@@ -212,6 +214,7 @@ export default function GroupDetailPage() {
                                     {notificationsEnabled && renderNotificationSettings()}
                                     <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
                                     <WelcomeMessageSetting groupId={group.id} />
+                                    <ResponsibilitiesSetting groupSlug={group.slug} onChanged={fetchGroupDetails} />
                                 </div>
                             </section>
                         </ConfigTab>
