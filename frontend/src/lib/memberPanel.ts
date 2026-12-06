@@ -10,8 +10,11 @@ const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 
 const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 /** Día calendario de Ecuador (YYYY-MM-DD) de un instante: los vencimientos se leen en hora local. */
+let ecuadorDayFormatter: Intl.DateTimeFormat | null = null;
 export function ecuadorDay(value: string | Date): string {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+    // Un solo formateador para todos los cargos (crearlo por llamada es lo caro).
+    ecuadorDayFormatter ??= new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' });
+    return ecuadorDayFormatter.format(new Date(value));
 }
 
 /** "15 de diciembre" (con año si no es el del día de referencia). */

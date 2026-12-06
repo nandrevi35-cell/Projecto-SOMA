@@ -37,8 +37,8 @@ export function DueCard({ due, today, pagosHref, onHowToPay }: { due: DueSummary
             )}
             {(overdue || next) && (
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                    <Link href={pagosHref} className="flex min-h-12 items-center justify-center rounded-2xl bg-slate-900 px-3 text-sm font-black text-white">Ver qué pagar</Link>
-                    <button type="button" onClick={onHowToPay} className="min-h-12 rounded-2xl border border-slate-200 bg-white px-3 text-sm font-black text-slate-900">Cómo pagar</button>
+                    <Link href={pagosHref} className="press flex min-h-12 items-center justify-center rounded-2xl bg-slate-900 px-3 text-sm font-black text-white">Ver qué pagar</Link>
+                    <button type="button" onClick={onHowToPay} className="press min-h-12 rounded-2xl border border-slate-200 bg-white px-3 text-sm font-black text-slate-900">Cómo pagar</button>
                 </div>
             )}
         </Card>
@@ -89,7 +89,7 @@ export function LoanBrief({ loan, href }: { loan: LoanView; href: string }) {
                 Pediste <b className="text-slate-900">{fmtMoney2(loan.original)}</b> · ya devolviste <b className="text-slate-900">{fmtMoney2(loan.capitalPaid)}</b> de capital
             </p>
             <div className="my-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full" style={{ width: `${loan.progress}%`, background: CONCEPTS.capital.color }} />
+                <div className="grow-in h-full rounded-full" style={{ width: `${loan.progress}%`, background: CONCEPTS.capital.color }} />
             </div>
             <p className="text-sm text-slate-600">
                 {s.installmentsLeft === 0

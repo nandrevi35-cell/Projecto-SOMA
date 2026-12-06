@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { logout } from '@/lib/logout';
 import { LogOut, LayoutDashboard, Wallet } from 'lucide-react';
 import { memberSections } from './memberNav';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
     const pathname = usePathname();

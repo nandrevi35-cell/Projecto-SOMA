@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { Trash2, AlertCircle, X, Check, Calendar } from 'lucide-react';
 import { toast } from 'sonner';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 

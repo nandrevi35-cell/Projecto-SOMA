@@ -18,6 +18,147 @@
   --font-display: var(--font-bricolage), var(--font-geist-sans), system-ui, sans-serif;
 }
 
+/* ── Movimiento ─────────────────────────────────────────────────────────────
+   Una sola escala de duraciones y curvas para toda la app. Solo se animan
+   `transform` y `opacity` (el navegador no recalcula la página). */
+@theme {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);       /* entra rápido, frena suave */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 140ms;   /* respuesta al toque, colores */
+  --duration-base: 220ms;   /* diálogos, desplegables */
+  --duration-slow: 320ms;   /* hojas inferiores, entrada de pantalla */
+}
+
+/* `backwards` y no `both`: al terminar la animación no queda ningún transform aplicado.
+   Un contenedor con transform vivo se vuelve la referencia de sus hijos `position: fixed`
+   y descolocaría los modales que viven dentro de una pestaña o tarjeta. */
+
+/* Entrada declarativa: `animate-in` + modificadores (`fade-in`, `zoom-in-95`,
+   `slide-in-from-bottom-4`…) y `duration-*` de Tailwind (que fija --tw-duration).
+   25 modales ya usaban estas clases, pero el plugin que las define nunca se instaló:
+   aparecían de golpe. Estas definiciones son el subconjunto que la app usa. */
+@keyframes soma-enter {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale(var(--tw-enter-scale, 1));
+  }
+}
+@utility animate-in {
+  animation: soma-enter var(--tw-duration, var(--duration-base)) var(--ease-out) backwards;
+}
+@utility fade-in {
+  --tw-enter-opacity: 0;
+}
+@utility zoom-in {
+  --tw-enter-scale: 0.95;
+}
+@utility zoom-in-* {
+  --tw-enter-scale: calc(--value(integer) * 1%);
+}
+@utility slide-in-from-bottom-* {
+  --tw-enter-translate-y: calc(var(--spacing) * --value(integer));
+}
+@utility slide-in-from-top-* {
+  --tw-enter-translate-y: calc(var(--spacing) * --value(integer) * -1);
+}
+@utility slide-in-from-right-full {
+  --tw-enter-translate-x: 100%;
+}
+
+/* Respuesta al toque: se hunde un poco mientras se presiona. Para botones, tarjetas
+   que navegan y pestañas; no usar en elementos posicionados con transform. */
+@utility press {
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease, box-shadow var(--duration-base) ease, color var(--duration-fast) ease;
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Entrada de una pantalla: sube 8 px y aparece; sus hijos directos llegan en
+   cascada corta (máx. 4 escalones) para que no se sienta lenta. Solo después del primer
+   toque (<html data-interacted>, InteractionMarker): en la primera carga el contenido se
+   pinta de inmediato y la animación no retrasa la pintura principal (LCP). */
+@keyframes soma-rise {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@utility screen-enter {
+  :root[data-interacted] & > * { animation: soma-rise var(--duration-slow) var(--ease-out) backwards; }
+  :root[data-interacted] & > :nth-child(2) { animation-delay: 40ms; }
+  :root[data-interacted] & > :nth-child(3) { animation-delay: 80ms; }
+  :root[data-interacted] & > :nth-child(n + 4) { animation-delay: 120ms; }
+}
+/* Cambio de pestaña o de lista: un fundido corto del contenedor, con la misma regla. */
+@utility tab-enter {
+  :root[data-interacted] & {
+    --tw-enter-opacity: 0;
+    --tw-enter-translate-y: 0.5rem;
+    animation: soma-enter var(--duration-base) var(--ease-out) backwards;
+  }
+}
+
+/* Esqueleto de carga: un brillo recorre la forma (solo transform de un pseudo-elemento). */
+@keyframes soma-shimmer {
+  to { transform: translateX(100%); }
+}
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgb(226 232 240 / 0.8);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.6), transparent);
+    animation: soma-shimmer 1.3s ease-in-out infinite;
+  }
+}
+
+/* Barras de progreso que crecen al aparecer (escala desde la izquierda). */
+@keyframes soma-grow {
+  from { transform: scaleX(0); }
+}
+@utility grow-in {
+  transform-origin: left;
+  animation: soma-grow 700ms var(--ease-out) backwards 120ms;
+}
+
+/* Ancho que cambia (barra lateral al contraerse, components/ui/motion.tsx). Incluye
+   transform y translate (Tailwind v4 mueve con `translate`) para no anular el
+   deslizamiento del cajón en el celular. */
+.soma-size-transition {
+  transition-property: width, height, transform, translate;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-out);
+}
+
+/* Check de éxito (SuccessCheck): el círculo crece y luego el trazo se dibuja. */
+@keyframes soma-pop {
+  from { transform: scale(0.6); opacity: 0; }
+}
+@keyframes soma-draw {
+  from { stroke-dashoffset: 24; }
+}
+.draw-check circle {
+  transform-origin: center;
+  animation: soma-pop var(--duration-base) var(--ease-out) backwards;
+}
+.draw-check path {
+  stroke-dasharray: 24;
+  animation: soma-draw 420ms var(--ease-out) backwards 160ms;
+}
+
+/* Si el teléfono pide reducir el movimiento, todo pasa a ser inmediato. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* SOMA es solo clara (no hay estilos `dark:`). Antes el modo oscuro del teléfono
    pintaba de negro el fondo de las pantallas sin fondo propio (p. ej. Revisar Pagos)
    y dejaba sus títulos oscuros ilegibles. */
@@ -50,9 +191,39 @@ body {
 .soma-percentage-input::-webkit-inner-spin-button,
 .soma-percentage-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
+/* Diálogos `soma-sheet`: el fondo aparece y el panel entra (en escritorio crece un poco
+   desde el centro; en el celular sube desde abajo, ver más abajo). Se excluyen los
+   paneles que ya anima framer-motion con estilos en línea, para no pelear con él. */
+@keyframes soma-fade {
+  from { opacity: 0; }
+}
+.soma-sheet {
+  animation: soma-fade var(--duration-base) ease both;
+}
+.soma-sheet > :not(.absolute):not(.fixed):not([style*="transform"]) {
+  --tw-enter-opacity: 0;
+  --tw-enter-scale: 0.96;
+  --tw-enter-translate-y: 0.5rem;
+  animation: soma-enter var(--duration-base) var(--ease-out) backwards;
+}
+
+/* Cualquier otro diálogo marcado con role="dialog" entra con un fundido que sube un poco.
+   Quedan fuera los que ya tienen su propia entrada (animate-in, soma-sheet, framer). */
+[role="dialog"]:not(.animate-in):not(.soma-sheet):not(.soma-sheet > *):not([style*="transform"]) {
+  --tw-enter-opacity: 0;
+  --tw-enter-translate-y: 0.75rem;
+  animation: soma-enter var(--duration-base) var(--ease-out) backwards;
+}
+
 /* Celular: los diálogos centrados se vuelven hojas inferiores (al alcance del pulgar).
    Se aplica a los overlays marcados con `soma-sheet`; el hijo `absolute` es el fondo. */
 @media (max-width: 639px) {
+  .soma-sheet > :not(.absolute):not(.fixed):not([style*="transform"]) {
+    --tw-enter-opacity: 1;
+    --tw-enter-scale: 1;
+    --tw-enter-translate-y: 100%;
+    animation-duration: var(--duration-slow);
+  }
   .soma-sheet {
     align-items: flex-end !important;
     padding: 0 !important;

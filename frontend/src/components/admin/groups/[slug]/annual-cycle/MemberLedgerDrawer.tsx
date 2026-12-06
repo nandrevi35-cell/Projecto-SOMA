@@ -37,7 +37,7 @@ export function MemberLedgerDrawer({ member, payouts, frozen, onClose, onPrepare
 
     return (
         <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/40" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-            <aside role="dialog" aria-modal="true" aria-labelledby="ledger-title" className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
+            <aside role="dialog" aria-modal="true" aria-labelledby="ledger-title" className="animate-in slide-in-from-right-full duration-300 flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
                 <header className="flex items-start justify-between gap-3 border-b border-slate-200 p-5">
                     <div className="min-w-0">
                         <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Recibo del ciclo</p>

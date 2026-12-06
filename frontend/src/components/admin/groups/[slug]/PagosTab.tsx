@@ -504,7 +504,7 @@ export default function PagosTab({
                         ]).filter(b => b.on).map(b => {
                             const Icon = b.icon;
                             return (
-                                <button key={b.label} type="button" onClick={b.onClick} className="flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 shadow-sm active:bg-emerald-50">
+                                <button key={b.label} type="button" onClick={b.onClick} className="press flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 shadow-sm active:bg-emerald-50">
                                     <Icon className="h-4 w-4 text-emerald-600" aria-hidden="true" />
                                     {b.label}
                                     {'badge' in b && b.badge ? <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-black text-white">{b.badge}</span> : null}
@@ -720,7 +720,7 @@ export default function PagosTab({
                                 const memberPending = roundMoney(group.rows.reduce((sum, row) => sum + row.totalPending, 0));
                                 const memberOverdue = group.rows.some(row => row.daysOverdue > 0 || row.status === 'overdue');
                                 return (
-                                    <button onClick={() => setSelectedMemberId(group.memberId)} className="flex min-h-12 w-full items-center gap-3 text-left" aria-label={`Cobrar a ${group.memberName}`}>
+                                    <button onClick={() => setSelectedMemberId(group.memberId)} className="press flex min-h-12 w-full items-center gap-3 text-left" aria-label={`Cobrar a ${group.memberName}`}>
                                         <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(group.firstName, group.lastName)}`}>{group.firstName[0]}{group.lastName[0]}</span>
                                         <span className="min-w-0 flex-1">
                                             <span className="block break-words font-bold leading-snug text-slate-900">{group.memberName}</span>

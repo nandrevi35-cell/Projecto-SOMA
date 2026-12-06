@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "sonner";
+import { SuccessCheck } from "@/components/ui/SuccessCheck";
 import { VersionWatcher } from "@/components/VersionWatcher";
 import { PwaRegister } from "@/components/pwa/PwaRegister";
+import { InteractionMarker } from "@/components/ui/InteractionMarker";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -48,9 +50,10 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${bricolage.variable} antialiased`}
       >
-        <Toaster position="top-right" richColors closeButton />
+        <Toaster position="top-right" richColors closeButton icons={{ success: <SuccessCheck /> }} />
         <VersionWatcher />
         <PwaRegister />
+        <InteractionMarker />
         {children}
       </body>
     </html>

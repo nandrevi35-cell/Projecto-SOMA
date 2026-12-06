@@ -116,7 +116,7 @@ export default function CreateActivityModal({
 
     return (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-0 backdrop-blur-sm sm:p-4" onClick={onClose}>
-            <div className="flex h-dvh w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-3xl" onClick={e => e.stopPropagation()}>
+            <div className="animate-in fade-in slide-in-from-bottom-4 duration-300 flex h-dvh w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-3xl" onClick={e => e.stopPropagation()}>
                 {/* Header */}
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-4 py-4 sm:px-8 sm:py-5">
                     <div className="flex items-center gap-4">

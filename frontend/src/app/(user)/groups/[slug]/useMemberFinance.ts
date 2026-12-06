@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useCachedResource } from '@/lib/memoryCache';
 import { useParams, useRouter } from 'next/navigation';
 import { useTime } from '@/context/TimeContext';
 import { RawCharge, enrichAll, computeKpis, savingsSeriesStacked, buildLoanViews } from '@/lib/memberFinance';
@@ -7,43 +8,43 @@ import { buildDueSummary, buildPaidHistory, buildYearMonths, ecuadorDay } from '
 // Hook único del panel del socio dentro de un grupo (Inicio, Pagos, Préstamo). Reúne cargos +
 // préstamos + config en una sola llamada (/api/user/groups/details/[slug]/summary) y expone
 // todo lo derivado ya calculado: ahorro, lo que debe, lo pagado, su año y sus préstamos.
+interface MemberSummary {
+    fees?: RawCharge[];
+    loans?: any[];
+    group?: any;
+    groupConfig?: any;
+}
+
+function readUserId(): string | null {
+    if (typeof window === 'undefined') return null;
+    try { return JSON.parse(localStorage.getItem('soma_user') || 'null')?.id ?? null; } catch { return null; }
+}
+
 export function useMemberFinance() {
     const params = useParams();
     const router = useRouter();
     const { currentTime } = useTime();
 
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    const [raw, setRaw] = useState<RawCharge[]>([]);
-    const [loans, setLoans] = useState<any[]>([]);
-    const [group, setGroup] = useState<any>(null);
-    const [groupConfig, setGroupConfig] = useState<any>({});
-    const [userId, setUserId] = useState<string | null>(null);
-
+    // El socio se lee de localStorage al montar (en el servidor no existe: ahí no hay caché).
+    const [userId] = useState<string | null>(() => readUserId());
     useEffect(() => {
-        const stored = localStorage.getItem('soma_user');
-        if (!stored) { router.push('/login'); return; }
-        try { setUserId(JSON.parse(stored).id); } catch { router.push('/login'); }
-    }, [router]);
+        if (!userId) router.push('/login');
+    }, [userId, router]);
 
-    useEffect(() => {
-        if (!userId || !params.slug) return;
-        (async () => {
-            try {
-                const res = await fetch(`/api/user/groups/details/${params.slug}/summary?userId=${userId}`);
-                if (!res.ok) throw new Error('No pudimos cargar tu información financiera.');
-                const data = await res.json();
-                setRaw(data.fees || []);
-                setLoans(data.loans || []);
-                setGroup(data.group || null);
-                setGroupConfig(data.groupConfig || {});
-            } catch (e: any) {
-                setError(e.message);
-            } finally {
-                setLoading(false);
-            }
-        })();
-    }, [userId, params.slug]);
+    // Caché en memoria: al volver a esta sección (o pasar a otra) los datos aparecen al
+    // instante y se refrescan por detrás. Ver lib/memoryCache.ts.
+    const key = userId && params.slug ? `summary:${params.slug}:${userId}` : null;
+    const resource = useCachedResource<MemberSummary>(key, async () => {
+        const res = await fetch(`/api/user/groups/details/${params.slug}/summary?userId=${userId}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error('No pudimos cargar tu información financiera.');
+        return res.json();
+    });
+    const raw = useMemo(() => resource.data?.fees ?? [], [resource.data]);
+    const loans = useMemo(() => resource.data?.loans ?? [], [resource.data]);
+    const group = resource.data?.group ?? null;
+    const groupConfig = useMemo(() => resource.data?.groupConfig ?? {}, [resource.data]);
+    const loading = resource.loading;
+    const error = resource.data ? '' : resource.error;
 
     const charges = useMemo(() => enrichAll(raw, groupConfig, currentTime, loans), [raw, groupConfig, currentTime, loans]);
     const kpis = useMemo(() => computeKpis(charges, currentTime), [charges, currentTime]);

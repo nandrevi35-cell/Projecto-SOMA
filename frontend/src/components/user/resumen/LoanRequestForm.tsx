@@ -59,7 +59,7 @@ export default function LoanRequestForm({ onClose, eligibility, currentTime, onS
             <form
                 onSubmit={submit}
                 onClick={(e) => e.stopPropagation()}
-                className="flex max-h-[95dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+                className="animate-in fade-in slide-in-from-bottom-4 duration-300 flex max-h-[95dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
                 aria-labelledby="loan-request-title"
             >
                 <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">

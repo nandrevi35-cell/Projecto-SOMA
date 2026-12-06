@@ -207,7 +207,7 @@ function AutomationModal({
     return (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
             <div
-                className="w-full max-w-4xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4"
+                className="animate-in fade-in slide-in-from-bottom-4 duration-300 w-full max-w-4xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
@@ -482,7 +482,7 @@ export function RecipientsModal({ allMembers, initialMember, onSetNotificationMo
     return (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
             <div
-                className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4"
+                className="animate-in fade-in slide-in-from-bottom-4 duration-300 w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-4"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}

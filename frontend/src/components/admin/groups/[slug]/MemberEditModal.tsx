@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Save, Building2, User, Phone, CreditCard, RefreshCw } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 import { Member } from '@/app/admin/groups/[slug]/types';
 
 interface MemberEditModalProps {

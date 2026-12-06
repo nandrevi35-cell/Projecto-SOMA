@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 import { Clock, Save, RotateCcw, X } from 'lucide-react';
 import { useTime } from '@/context/TimeContext';
 import PremiumDatePicker from '@/components/ui/PremiumDatePicker';

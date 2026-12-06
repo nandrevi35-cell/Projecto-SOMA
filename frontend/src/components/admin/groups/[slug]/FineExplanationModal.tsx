@@ -1,6 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 
 interface FineExplanationModalProps {
     fineExplanation: { show: boolean; chargeType: string; amount: number; fullAmount?: number; dueDate: string; daysOverdue: number; fineType: string; fineAmount: number; memberName: string; } | null;

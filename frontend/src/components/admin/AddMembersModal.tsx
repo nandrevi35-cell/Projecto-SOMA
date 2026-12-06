@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 import { X, Users, Check, Search, Loader2 } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
 import type { ResponsibilitiesResponse } from '@/lib/families';

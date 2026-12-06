@@ -31,7 +31,7 @@ export default function LoanDetail({ loan, today, createdAt }: { loan: LoanView;
             </p>
 
             <div className="mt-4 h-3 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full" style={{ width: `${loan.progress}%`, background: CONCEPTS.capital.color }} />
+                <div className="grow-in h-full rounded-full" style={{ width: `${loan.progress}%`, background: CONCEPTS.capital.color }} />
             </div>
             <div className="mt-1.5 flex justify-between text-sm text-slate-600">
                 <span>Capital devuelto <b className="font-mono text-slate-900">{fmtMoney2(loan.capitalPaid)}</b></span>

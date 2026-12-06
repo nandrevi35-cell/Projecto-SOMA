@@ -22,7 +22,7 @@ export default function MemberLoanPage() {
     });
 
     return (
-        <div className="mx-auto max-w-3xl space-y-4 p-4 md:p-8">
+        <div className="screen-enter mx-auto max-w-3xl space-y-4 p-4 md:p-8">
             <div className="hidden md:block"><PageTitle title="Préstamo" subtitle="Cuánto devolviste, qué cuotas faltan y cómo pedir uno." /></div>
 
             {!loansEnabled && sorted.length === 0 && (

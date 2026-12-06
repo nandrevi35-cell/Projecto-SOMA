@@ -30,11 +30,15 @@ export function PageTitle({ title, subtitle }: { title: string; subtitle?: strin
     );
 }
 
+/** Carga del panel del socio: la forma de la pantalla con brillo, no un spinner en blanco. */
 export function PanelLoading({ label }: { label: string }) {
     return (
-        <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 p-8">
-            <div className="h-12 w-12 animate-spin rounded-full border-4 border-emerald-500/20 border-t-emerald-600" />
-            <p className="font-bold text-slate-500">{label}</p>
+        <div className="mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8" role="status">
+            <span className="sr-only">{label}</span>
+            <div aria-hidden="true" className="skeleton h-5 w-40 rounded-lg" />
+            <div aria-hidden="true" className="skeleton h-44 rounded-3xl" />
+            <div aria-hidden="true" className="skeleton h-36 rounded-3xl" />
+            <div aria-hidden="true" className="skeleton h-28 rounded-3xl" />
         </div>
     );
 }
@@ -52,7 +56,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         return () => window.removeEventListener('keydown', onKey);
     }, [onClose]);
     return (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-4" onClick={onClose}>
+        <div className="soma-sheet fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-4" onClick={onClose}>
             <div
                 role="dialog"
                 aria-modal="true"

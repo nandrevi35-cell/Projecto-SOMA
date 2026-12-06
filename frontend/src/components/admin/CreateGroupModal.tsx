@@ -1,7 +1,7 @@
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 import { X, Users, Check, Search, Loader2, PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
 

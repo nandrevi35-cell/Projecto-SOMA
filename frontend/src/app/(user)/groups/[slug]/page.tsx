@@ -41,7 +41,7 @@ export default function MemberHomePage() {
     const pendingRequest = loanRequests.data?.requests.find((r) => r.status === 'pending');
 
     return (
-        <div className="mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
+        <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
             <header className="px-1">
                 <p className="text-sm text-slate-500 first-letter:uppercase">{WEEKDAY.format(currentTime)}</p>
                 <h1 className="truncate text-xl font-black tracking-tight text-slate-900 md:text-3xl">{group?.name}</h1>
@@ -63,7 +63,7 @@ export default function MemberHomePage() {
             {activeLoans.map((loan) => <LoanBrief key={loan.id} loan={loan} href={`${base}/prestamo`} />)}
 
             {pendingRequest ? (
-                <Link href={`${base}/prestamo`} className="block">
+                <Link href={`${base}/prestamo`} className="press block rounded-3xl">
                     <Card tone="warn" className="flex items-center gap-3">
                         <HandCoins className="h-6 w-6 shrink-0 text-amber-700" aria-hidden="true" />
                         <p className="flex-1 text-sm text-amber-900"><b>Tu solicitud de préstamo está en revisión.</b> Te avisaremos por WhatsApp.</p>
@@ -71,7 +71,7 @@ export default function MemberHomePage() {
                     </Card>
                 </Link>
             ) : eligibility?.canRequest && (
-                <Link href={`${base}/prestamo`} className="block">
+                <Link href={`${base}/prestamo`} className="press block rounded-3xl">
                     <Card tone="soft" className="flex items-center gap-3">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-emerald-700"><HandCoins className="h-5 w-5" aria-hidden="true" /></span>
                         <div className="min-w-0 flex-1">

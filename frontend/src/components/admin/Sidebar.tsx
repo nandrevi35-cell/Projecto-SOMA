@@ -1,4 +1,5 @@
 import { useMobileAdminShell } from './MobileAdminShell';
+import NavIndicator from '@/components/ui/NavIndicator';
 import React, { useState, useEffect } from 'react';
 import {
     Users,
@@ -26,7 +27,7 @@ import { Coins } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
-import { motion } from 'framer-motion';
+import { motion } from '@/components/ui/motion';
 import { useTime } from '@/context/TimeContext';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import TimeConfigModal from './TimeConfigModal';
@@ -403,17 +404,18 @@ type BottomNavItem = { key: string; icon: LucideIcon; label: string; active: boo
 
 /** Barra inferior del celular: destinos principales a un toque, en la zona del pulgar. */
 function MobileBottomNav({ items, moreOpen, onMore }: { items: BottomNavItem[]; moreOpen: boolean; onMore: () => void }) {
-    const cell = 'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-emerald-600';
+    const cell = 'press flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold leading-tight focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-emerald-600';
     return (
         <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
-            <div className="mx-auto flex max-w-lg">
+            <div className="relative mx-auto flex max-w-lg">
+                <NavIndicator index={items.findIndex((item) => item.active)} count={items.length + 1} textClass="text-[11px]" />
                 {items.map(({ key, icon: Icon, label, active, onClick }) => (
-                    <button key={key} type="button" onClick={onClick} aria-current={active ? 'page' : undefined} className={`${cell} ${active ? 'text-emerald-700' : 'text-slate-500 active:bg-slate-100'}`}>
-                        <span className={`flex h-7 w-12 items-center justify-center rounded-full ${active ? 'bg-emerald-100' : ''}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                    <button key={key} type="button" onClick={onClick} aria-current={active ? 'page' : undefined} className={`${cell} relative ${active ? 'text-emerald-700' : 'text-slate-500'}`}>
+                        <span className="flex h-7 w-12 items-center justify-center rounded-full"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                         <span className="max-w-full truncate">{label}</span>
                     </button>
                 ))}
-                <button type="button" onClick={onMore} aria-expanded={moreOpen} aria-controls="admin-navigation" className={`${cell} text-slate-500 active:bg-slate-100`}>
+                <button type="button" onClick={onMore} aria-expanded={moreOpen} aria-controls="admin-navigation" className={`${cell} relative text-slate-500`}>
                     <span className="flex h-7 w-12 items-center justify-center rounded-full"><MoreHorizontal className="h-5 w-5" aria-hidden="true" /></span>
                     <span>Más</span>
                 </button>

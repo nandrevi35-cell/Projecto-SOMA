@@ -646,7 +646,7 @@ export default function MemberPaymentPanel({
         <>
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 backdrop-blur-sm sm:p-4" onClick={handleClose}>
             <div
-                className="flex h-dvh w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-3xl"
+                className="animate-in fade-in slide-in-from-bottom-4 duration-300 flex h-dvh w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:rounded-3xl"
                 onClick={e => e.stopPropagation()}
             >
                 {/* Header */}

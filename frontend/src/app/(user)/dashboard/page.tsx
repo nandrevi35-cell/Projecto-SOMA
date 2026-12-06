@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck, ExternalLink, Calendar, Users } from 'lucide-react';
 import { useTime } from '@/context/TimeContext';
 import { InstallBanner } from '@/components/pwa/InstallApp';
+import { PanelLoading } from '@/components/user/panel/ui';
 
 const ICON_MAP: any = {
     PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck
@@ -61,7 +62,7 @@ export default function UserDashboard() {
     }, []);
 
 
-    if (loading) return <div className="min-h-screen flex items-center justify-center text-slate-400">Cargando tus grupos...</div>;
+    if (loading) return <PanelLoading label="Cargando tus grupos…" />;
 
     return (
         <div className="mx-auto min-h-screen max-w-[1200px] space-y-6 p-4 md:space-y-8 md:p-8">

@@ -23,7 +23,7 @@ export default function ConceptModalShell({ isOpen, onClose, title, subtitle, ic
             onClick={onClose}
         >
             <div
-                className="relative my-0 min-h-dvh w-full max-w-7xl border border-slate-200 bg-white shadow-2xl sm:my-auto sm:min-h-0 sm:rounded-3xl"
+                className="animate-in fade-in slide-in-from-bottom-4 duration-300 relative my-0 min-h-dvh w-full max-w-7xl border border-slate-200 bg-white shadow-2xl sm:my-auto sm:min-h-0 sm:rounded-3xl"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header: fijo arriba en el celular para que cerrar y las acciones estén siempre a mano. */}

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { PiggyBank, Plus, Users as UsersIcon, Search, Calendar, ChevronRight, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck, Trash2 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 import CreateGroupModal from '@/components/admin/CreateGroupModal';
 import GroupCodeChip from '@/components/admin/GroupCodeChip';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';

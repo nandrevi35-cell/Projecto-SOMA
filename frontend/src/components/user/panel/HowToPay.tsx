@@ -23,7 +23,7 @@ export default function HowToPay({ onClose }: { onClose: () => void }) {
             <p className="mt-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600">
                 Si puedes, paga primero lo atrasado: sus multas suben cada día.
             </p>
-            <button type="button" onClick={onClose} className="mt-4 min-h-12 w-full rounded-2xl bg-slate-900 text-sm font-black text-white">Entendido</button>
+            <button type="button" onClick={onClose} className="press mt-4 min-h-12 w-full rounded-2xl bg-slate-900 text-sm font-black text-white">Entendido</button>
         </Sheet>
     );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React from 'react';
+import { PageSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ArrowLeft } from 'lucide-react';
 import AdminSidebar from '@/components/admin/Sidebar';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
@@ -106,11 +107,9 @@ export default function GroupDetailPage() {
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center">
-                <div className="flex flex-col items-center gap-4 animate-pulse">
-                    <div className="w-12 h-12 bg-emerald-200 rounded-full" />
-                    <div className="text-slate-400 font-medium">Cargando grupo...</div>
-                </div>
+            <div className="min-h-screen bg-[#f8fafc] lg:pl-[280px]" role="status">
+                <span className="sr-only">Cargando grupo…</span>
+                <PageSkeleton />
             </div>
         );
     }
@@ -166,6 +165,8 @@ export default function GroupDetailPage() {
                     <GroupHeader savingConfig={savingConfig} cycleYear={group.cycle_year} />
 
                     {/* Content */}
+                    {/* Cada pestaña entra con un fundido corto (sin transform al terminar: ver globals.css). */}
+                    <div key={`${activeTab}:${focusedMemberId ?? ""}:${profileMemberId ?? ""}`} className="tab-enter">
                     {activeTab === 'overview' && profileMemberId ? (
                         <div>
                             {profileMember ? <MemberReportPanel key={profileMember.id} groupId={group.id} member={profileMember} cycleYear={group.cycle_year} groupConfig={group.modules_config} onBack={() => router.push(`${groupPath}?tab=overview`)} /> : <div className="rounded-xl bg-white p-6 text-slate-600"><p>Este socio no pertenece al grupo.</p><button type="button" onClick={() => router.push(`${groupPath}?tab=overview`)} className="mt-3 font-bold text-emerald-700 hover:underline">Volver a Miembros</button></div>}
@@ -285,6 +286,7 @@ export default function GroupDetailPage() {
                     ) : activeTab === 'suspension' ? (
                         renderSuspension()
                     ) : null}
+                    </div>
                 </div>
             </div>
 

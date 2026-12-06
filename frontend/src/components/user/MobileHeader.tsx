@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { logout } from '@/lib/logout';
 import { LogOut, ChevronLeft } from 'lucide-react';
 import { memberSections, isSectionActive } from './memberNav';
+import NavIndicator from '@/components/ui/NavIndicator';
 
 /** Rutas del socio con barra inferior: dentro de un grupo hay más de un destino. */
 export function memberGroupSlug(pathname: string): string | null {
@@ -51,15 +52,16 @@ export default function MobileHeader() {
 
             {tabs.length > 0 && (
                 <nav aria-label="Secciones del grupo" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
-                    <div className="mx-auto flex max-w-lg">
+                    <div className="relative mx-auto flex max-w-lg">
+                        <NavIndicator index={tabs.findIndex((t) => t.active)} count={tabs.length} textClass="text-xs" />
                         {tabs.map(({ name, path, icon: Icon, active }) => (
                             <Link
                                 key={name}
                                 href={path}
                                 aria-current={active ? 'page' : undefined}
-                                className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-bold transition-colors ${active ? 'text-emerald-700' : 'text-slate-500 active:bg-slate-100'}`}
+                                className={`press relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-bold ${active ? 'text-emerald-700' : 'text-slate-500'}`}
                             >
-                                <span className={`flex h-7 w-12 items-center justify-center rounded-full ${active ? 'bg-emerald-100' : ''}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                                <span className="flex h-7 w-12 items-center justify-center rounded-full"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                                 {name}
                             </Link>
                         ))}

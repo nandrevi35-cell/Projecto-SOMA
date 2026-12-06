@@ -108,7 +108,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
         <>
             <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-0 backdrop-blur-sm transition-all sm:p-4" onClick={onClose}>
                 <div
-                    className={`m-auto flex h-dvh w-full flex-col overflow-hidden bg-white shadow-2xl transition-all sm:h-[min(650px,90dvh)] sm:rounded-3xl ${requestData.userId ? 'max-w-5xl' : 'max-w-lg'}`}
+                    className={`animate-in fade-in slide-in-from-bottom-4 duration-300 m-auto flex h-dvh w-full flex-col overflow-hidden bg-white shadow-2xl transition-all sm:h-[min(650px,90dvh)] sm:rounded-3xl ${requestData.userId ? 'max-w-5xl' : 'max-w-lg'}`}
                     onClick={e => e.stopPropagation()}
                 >
                     {/* Header */}

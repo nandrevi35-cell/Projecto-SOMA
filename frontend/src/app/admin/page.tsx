@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { Shield, RefreshCw, LogOut, CheckCircle, Clock, Calendar, RotateCcw, X, Save } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 import { useRouter } from 'next/navigation';
 import UserTable from '@/components/admin/UserTable';
 import FamiliesPanel from '@/components/admin/families/FamiliesPanel';

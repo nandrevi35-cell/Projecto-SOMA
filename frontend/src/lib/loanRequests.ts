@@ -99,6 +99,8 @@ export const STATUS_TONE_CLASSES: Record<StatusTone, string> = {
 export const monthsLabel = (n: number): string => `${n} ${Number(n) === 1 ? 'mes' : 'meses'}`;
 
 /** Fecha corta en hora de Ecuador (dd/mm/aaaa). */
+let shortDateFormatter: Intl.DateTimeFormat | null = null;
 export function ecShortDate(value: string | Date): string {
-    return new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(value));
+    shortDateFormatter ??= new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', day: '2-digit', month: '2-digit', year: 'numeric' });
+    return shortDateFormatter.format(new Date(value));
 }

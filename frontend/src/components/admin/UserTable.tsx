@@ -6,7 +6,7 @@ import {
     MoreVertical, CheckSquare, Square, ChevronDown, ChevronUp,
     Search, Filter, Download, Trash2, Edit2, ShieldCheck, Ban, Check
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from '@/components/ui/motion';
 import { useTime } from '@/context/TimeContext';
 import { formatMemberName } from '@/lib/memberName';
 

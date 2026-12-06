@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useParams } from 'next/navigation';
 import { Users } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import GroupRules from '@/components/user/panel/GroupRules';
+import { PanelLoading } from '@/components/user/panel/ui';
+import { useCachedResource } from '@/lib/memoryCache';
 
 interface Member {
     id: string;
@@ -43,26 +45,19 @@ const getAvatarColor = (firstName: string, lastName: string) => {
 
 export default function UserGroupMembersPage() {
     const params = useParams();
-    const [group, setGroup] = useState<GroupDetails | null>(null);
-    const [loading, setLoading] = useState(true);
+    // Caché en memoria (lib/memoryCache.ts): volver a Grupo no vuelve a mostrar la carga.
+    const view = useCachedResource<GroupDetails | null>(params.slug ? `member-view:${params.slug}` : null, async () => {
+        const res = await fetch(`/api/user/groups/${params.slug}/member-view`, { cache: 'no-store' });
+        return res.ok ? ((await res.json()) as GroupDetails) : null;
+    });
+    const group = view.data ?? null;
+    const loading = view.loading;
 
-    useEffect(() => {
-        if (!params.slug) return;
-        (async () => {
-            try {
-                const res = await fetch(`/api/user/groups/${params.slug}/member-view`);
-                if (res.ok) setGroup(await res.json());
-            } finally {
-                setLoading(false);
-            }
-        })();
-    }, [params.slug]);
-
-    if (loading) return <div className="min-h-screen flex items-center justify-center text-slate-400">Cargando…</div>;
+    if (loading) return <PanelLoading label="Cargando el grupo…" />;
     if (!group) return <div className="min-h-screen flex items-center justify-center text-slate-400">Grupo no encontrado</div>;
 
     return (
-        <div className="p-4 md:p-8 max-w-3xl mx-auto space-y-4">
+        <div className="screen-enter p-4 md:p-8 max-w-3xl mx-auto space-y-4">
             <header className="px-1">
                 <h1 className="text-xl md:text-3xl font-black text-slate-900 tracking-tight">{group.name}</h1>
                 <p className="text-sm text-slate-500 mt-0.5">Cómo funciona el grupo y quiénes lo forman.</p>
