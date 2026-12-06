@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import { ReceiptText } from 'lucide-react';
 import { toast } from 'sonner';
 import ModuleCard from '@/components/admin/ModuleCard';
+import { fromCents, toCents } from '@/utils/money';
 import { EffectRow, GoldSwitch, SettingDialog, SettingHero, SettingNote, SettingPanel, fieldClass, primaryButtonClass } from './config/brand';
 
-type Config = { enabled: boolean; dailyCap: number; destinationAccount: string; destinationName: string };
+type Config = { enabled: boolean; dailyCap: number; maxAmount: number | null; destinationAccount: string; destinationName: string };
 
 /**
  * "Comprobantes por WhatsApp" en Configuración: si SOMA registra solo los comprobantes que
@@ -24,14 +25,16 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
     setLoadError(false);
     fetch(`/api/admin/groups/${groupId}/receipt-automation`).then(async response => {
       if (!response.ok) throw new Error();
-      const data = await response.json() as Config;
+      const raw = await response.json() as Config;
+      const data = { ...raw, maxAmount: raw.maxAmount ?? null };
       if (!cancelled) { setConfig(data); setSaved(data); }
     }).catch(() => { if (!cancelled) setLoadError(true); });
     return () => { cancelled = true; };
   }, [groupId]);
 
   const dirty = !!config && !!saved && JSON.stringify({ ...config, enabled: saved.enabled }) !== JSON.stringify(saved);
-  const validCap = !!config && Number.isInteger(config.dailyCap) && config.dailyCap >= 1 && config.dailyCap <= 500;
+  const validCap = !!config && Number.isInteger(config.dailyCap) && config.dailyCap >= 1 && config.dailyCap <= 500
+    && validMaxAmount(config.maxAmount);
 
   const persist = async (next: Config, message: string) => {
     setSaving(true);
@@ -75,7 +78,13 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
         <label className="text-sm font-bold">Máximo por día
           <input type="number" min={1} max={500} value={config.dailyCap} onChange={event => setConfig({ ...config, dailyCap: Number(event.target.value) })} className={fieldClass} />
         </label>
-        <label className="text-sm font-bold sm:col-span-2">Titular de la cuenta
+        <label className="text-sm font-bold">Monto máximo por comprobante
+          <input type="number" min={1} max={100000} step="0.01" inputMode="decimal" placeholder="Sin tope"
+            value={config.maxAmount ?? ''} onChange={event => setConfig({ ...config, maxAmount: event.target.value === '' ? null : Number(event.target.value) })}
+            className={fieldClass} />
+          <span className="mt-1 block text-xs font-medium text-[#4B5A50]">Uno más alto queda en Revisar Pagos. Vacío = sin tope.</span>
+        </label>
+        <label className="text-sm font-bold">Titular de la cuenta
           <input type="text" maxLength={160} value={config.destinationName || ''} onChange={event => setConfig({ ...config, destinationName: event.target.value })} className={fieldClass} />
         </label>
       </div>
@@ -88,6 +97,7 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
     <SettingPanel label="Cómo se registran solos">
       <EffectRow glyph="=" title="Solo si calza exacto" text="El monto cubre justo lo que el socio debe, con número de comprobante y fecha. Si no, queda en Revisar Pagos." />
       <EffectRow glyph="#" title="A la cuenta del grupo" text="Pichincha puede mostrar solo los últimos 4 dígitos: se acepta cuando coinciden con la cuenta y el titular de arriba." bg="#F5ECD3" fg="#7A5B12" />
+      <EffectRow glyph="$" title="Montos grandes, a revisión" text="SOMA lee la imagen, no el banco. Con un monto máximo, un pago más alto espera a que confirmes en el estado de cuenta que la transferencia llegó." bg="#F7E3DF" fg="#8A2E1F" />
       <EffectRow glyph="2" title="Socios en dos grupos" text={<>SOMA usa el grupo de WhatsApp vinculado o lo que escribió; si no, le pregunta. También pueden poner <code className="font-semibold text-[#1E4D2B]">#grupo:{groupSlug}</code> en la foto.</>} bg="#D6E1F2" fg="#1B3B6E" />
     </SettingPanel>
 
@@ -100,4 +110,10 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
       onClick={() => setOpen(true)} />
     {open && <SettingDialog label="Pagos por WhatsApp" onClose={() => setOpen(false)}>{content}</SettingDialog>}
   </>;
+}
+
+/** Vacío (sin tope) o un monto entre $1 y $100 000 con hasta 2 decimales. */
+export function validMaxAmount(value: number | null): boolean {
+  if (value === null) return true;
+  return Number.isFinite(value) && value >= 1 && value <= 100000 && fromCents(toCents(value)) === value;
 }

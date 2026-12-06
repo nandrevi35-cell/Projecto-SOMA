@@ -40,6 +40,35 @@ function LoginPageInner() {
     }, [searchParams]);
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
+    // Segundo factor del administrador: tras la contraseña, el código que llega por WhatsApp.
+    const [challenge, setChallenge] = useState<{ id: string; phoneHint: string } | null>(null);
+    const [code, setCode] = useState('');
+
+    const handleVerify = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!challenge) return;
+        setError('');
+        setLoading(true);
+        try {
+            const res = await fetch('/api/auth/login/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ challengeId: challenge.id, code }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                localStorage.removeItem('soma_user');
+                router.push('/admin');
+            } else {
+                const message = Array.isArray(data.message) ? 'El código tiene 6 dígitos.' : data.message;
+                setError(message || 'Código incorrecto.');
+            }
+        } catch {
+            setError('Error de conexión con el servidor');
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -66,6 +95,10 @@ function LoginPageInner() {
                 } else {
                     router.push('/dashboard');
                 }
+            } else if (data.secondFactor && data.challengeId) {
+                setChallenge({ id: data.challengeId, phoneHint: data.phoneHint || '' });
+                setCode('');
+                setFormData({ ...formData, password: '' });
             } else if (data.code === 'ACTIVATION_REQUIRED') {
                 // Cuenta pendiente de activar: se crea la contraseña con un código por WhatsApp.
                 router.push(`/activar?cedula=${encodeURIComponent(formData.identifier)}`);
@@ -98,6 +131,53 @@ function LoginPageInner() {
                         <p className="text-slate-500">Ingresa tus credenciales para acceder a tu cuenta.</p>
                     </div>
 
+                    {challenge ? (
+                    <form onSubmit={handleVerify} className="space-y-6">
+                        <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
+                            Te enviamos un código de 6 dígitos al WhatsApp de administración{challenge.phoneHint ? ` (termina en ${challenge.phoneHint})` : ''}. Vence en 5 minutos.
+                        </div>
+                        <div className="space-y-2">
+                            <label htmlFor="admin-code" className="text-xs font-bold text-slate-700 tracking-wider uppercase ml-1">
+                                Código de WhatsApp
+                            </label>
+                            <input
+                                id="admin-code"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                autoFocus
+                                required
+                                maxLength={6}
+                                value={code}
+                                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                className="w-full px-4 py-4 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all text-slate-900 text-center text-2xl font-bold tracking-[0.5em]"
+                                placeholder="••••••"
+                            />
+                        </div>
+
+                        {error && (
+                            <div className="bg-red-50 text-red-700 p-4 rounded-xl text-sm font-medium flex items-center gap-3 border border-red-100">
+                                <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+                                {error}
+                            </div>
+                        )}
+
+                        <button
+                            type="submit"
+                            disabled={loading || code.length !== 6}
+                            className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-lg transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
+                        >
+                            {loading ? <Loader2 className="w-6 h-6 animate-spin" /> : 'Entrar'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => { setChallenge(null); setCode(''); setError(''); }}
+                            className="w-full min-h-11 text-sm font-semibold text-slate-600 hover:text-slate-900"
+                        >
+                            Volver a la contraseña
+                        </button>
+                    </form>
+                    ) : (
                     <form onSubmit={handleSubmit} className="space-y-6">
                         <div className="space-y-2">
                             <label className="text-xs font-bold text-slate-700 tracking-wider uppercase ml-1">
@@ -177,6 +257,7 @@ function LoginPageInner() {
                             )}
                         </button>
                     </form>
+                    )}
 
                     <div className="mt-8 text-center">
                         <p className="text-slate-600 text-sm mb-2">

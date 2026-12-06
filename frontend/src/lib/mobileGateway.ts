@@ -40,6 +40,8 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
         return json({ message: 'Ingresa tu identificación y contraseña.' }, 400);
       }
       const data = await upstream('/auth/login', { method: 'POST', body: JSON.stringify({ identifier: body.identifier.trim(), password: body.password }) }, true);
+      // El administrador entra con un código de WhatsApp (segundo factor) que esta app no pide.
+      if (data.secondFactor) return json({ message: 'La administración entra desde bancasoma.online, con el código que llega por WhatsApp.' }, 403);
       const claims = JSON.parse(Buffer.from(data.token.split('.')[1], 'base64url').toString());
       return json({ token: data.token, role: data.role, sessionId: claims.sid, expiresAt: claims.exp * 1000, user: { id: claims.sub, name: data.user ? formatMemberName({ ...data.user, last_name: data.user.second_name }) : 'Administración SOMA' } });
     }

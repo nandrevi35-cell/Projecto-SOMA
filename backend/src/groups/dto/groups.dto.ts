@@ -153,6 +153,13 @@ export class ReceiptAutomationDto {
     @Min(1)
     @Max(500)
     dailyCap: number;
+
+    // Monto máximo que un comprobante puede registrar solo; null = sin tope.
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(1)
+    @Max(100000)
+    maxAmount?: number | null;
 }
 
 /** Un cargo copiado de los demás socios para uno que entra tarde (tipo + mes). */

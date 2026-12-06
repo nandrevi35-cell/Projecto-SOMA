@@ -7,7 +7,7 @@ import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
+import { AdminLoginVerifyDto, LoginDto } from './dto/login.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { RecoverRequestDto, RecoverVerifyDto } from './dto/recover.dto';
 import { BulkIdsDto } from '../common/dto/bulk-ids.dto';
@@ -38,6 +38,14 @@ export class AuthController {
     @Post('login')
     async login(@Body() body: LoginDto) {
         return await this.authService.login(body);
+    }
+
+    @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60000 } }) // además de los 5 intentos por código
+    @Post('login/verify')
+    async verifyAdminLogin(@Body() body: AdminLoginVerifyDto) {
+        return await this.authService.verifyAdminLogin(body.challengeId, body.code);
     }
 
     @Get('session')

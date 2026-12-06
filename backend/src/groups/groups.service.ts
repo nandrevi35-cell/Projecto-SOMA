@@ -334,12 +334,15 @@ export class GroupsService {
     async getReceiptAutomation(slugOrId: string) {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Grupo no encontrado');
-        const result = await this.db.query('SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1', [group.id]);
-        const config = result.rows[0] || { enabled: false, daily_cap: 30 };
-        return { enabled: config.enabled, dailyCap: config.daily_cap, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '', destinationName: group.modules_config?.receipts?.destinationName ?? '' };
+        // SELECT *: max_amount llega con la migración 1789200000000 (sin ella, null = sin tope).
+        const result = await this.db.query('SELECT * FROM auto_payment_config WHERE group_id = $1', [group.id]);
+        const config = (result.rows[0] as { enabled: boolean; daily_cap: number; max_amount?: string | number | null } | undefined)
+            ?? { enabled: false, daily_cap: 30, max_amount: null };
+        const maxAmount = config.max_amount === null || config.max_amount === undefined ? null : Number(config.max_amount);
+        return { enabled: config.enabled, dailyCap: config.daily_cap, maxAmount, destinationAccount: group.modules_config?.receipts?.destinationAccount ?? '', destinationName: group.modules_config?.receipts?.destinationName ?? '' };
     }
 
-    async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; destinationAccount?: string; destinationName?: string }, actorId?: string) {
+    async updateReceiptAutomation(slugOrId: string, config: { enabled: boolean; dailyCap: number; maxAmount?: number | null; destinationAccount?: string; destinationName?: string }, actorId?: string) {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Grupo no encontrado');
         const client = await this.db.getClient();
@@ -352,6 +355,18 @@ export class GroupsService {
                  ON CONFLICT (group_id) DO UPDATE SET enabled = EXCLUDED.enabled, daily_cap = EXCLUDED.daily_cap, updated_at = NOW()`,
                 [group.id, config.enabled, config.dailyCap],
             );
+            if (config.maxAmount !== undefined) {
+                // En un savepoint: si la columna aún no existe (migración sin aplicar) se omite
+                // sin abortar el resto de la configuración.
+                await client.query('SAVEPOINT receipt_max_amount');
+                try {
+                    await client.query('UPDATE auto_payment_config SET max_amount = $2 WHERE group_id = $1', [group.id, config.maxAmount]);
+                    await client.query('RELEASE SAVEPOINT receipt_max_amount');
+                } catch (error) {
+                    if ((error as { code?: string }).code !== '42703') throw error;
+                    await client.query('ROLLBACK TO SAVEPOINT receipt_max_amount');
+                }
+            }
             if (config.destinationAccount !== undefined || config.destinationName !== undefined) {
                 const receiptPatch = {
                     ...(config.destinationAccount !== undefined ? { destinationAccount: config.destinationAccount } : {}),
