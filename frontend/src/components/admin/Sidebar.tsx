@@ -22,7 +22,7 @@ import {
     ScanLine,
     MoreHorizontal
 } from 'lucide-react';
-import { Coins, HeartHandshake } from 'lucide-react';
+import { Coins } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -92,7 +92,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     // Navigation items order state
     // Aportes/Préstamos/Actividad-Extra dejaron de ser pestañas de nivel superior: ahora
     // se acceden como "Gestionar" desde el hub Caja (tab 'pagos'). Sus rutas siguen vivas.
-    const defaultOrder = ['miembros', 'responsables', 'pagos', 'capital', 'reportes', 'configuracion'];
+    const defaultOrder = ['miembros', 'pagos', 'capital', 'reportes', 'configuracion'];
     const [navOrder, setNavOrder] = useState<string[]>(defaultOrder);
 
     // Load saved order from localStorage
@@ -106,7 +106,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                     // Migración: "Resumen General" y "Distribución" se fusionaron en una
                     // sola entrada "Reportes". Se renombra resumen->reportes en su lugar y
                     // se descarta el id viejo distribucion para no dejarlo huérfano.
-                    const RETIRED_NAV_IDS = ['distribucion', 'aportes', 'prestamos', 'actividad-extra', 'notificaciones', 'suspension'];
+                    const RETIRED_NAV_IDS = ['distribucion', 'aportes', 'prestamos', 'actividad-extra', 'notificaciones', 'suspension', 'responsables'];
                     const migratedOrder = savedOrder
                         .map((id: string) => (id === 'resumen' ? 'reportes' : id))
                         .filter((id: string) => !RETIRED_NAV_IDS.includes(id));
@@ -181,8 +181,8 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
             <MobileBottomNav
                 items={isGroupView
                     ? groupNavItems(enabledModules)
-                        .filter(item => item.condition !== false && item.bottomBar !== false)
-                        .map(item => ({ key: item.tab, icon: item.icon, label: item.short, active: isGroupTabActive(item.tab, currentTab) || (item.tab === 'overview' && currentTab === 'responsables'), onClick: () => navigateTo(`/admin/groups/${currentSlug}?tab=${item.tab}`) }))
+                        .filter(item => item.condition !== false)
+                        .map(item => ({ key: item.tab, icon: item.icon, label: item.short, active: isGroupTabActive(item.tab, currentTab), onClick: () => navigateTo(`/admin/groups/${currentSlug}?tab=${item.tab}`) }))
                     : [
                         { key: 'users', icon: Users, label: 'Usuarios', active: pathname === '/admin', onClick: () => navigateTo('/admin') },
                         { key: 'groups', icon: PiggyBank, label: 'Grupos', active: pathname === '/admin/groups', onClick: () => navigateTo('/admin/groups') },
@@ -381,14 +381,12 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     );
 }
 
-type GroupNavItem = { id: string; icon: LucideIcon; label: string; short: string; tab: string; condition?: boolean; bottomBar?: boolean };
+type GroupNavItem = { id: string; icon: LucideIcon; label: string; short: string; tab: string; condition?: boolean };
 
 /** Secciones del grupo: una sola definición para el cajón de escritorio y la barra inferior. */
 function groupNavItems(enabledModules: string[]): GroupNavItem[] {
     return [
         { id: 'miembros', icon: Users, label: 'Miembros', short: 'Miembros', tab: 'overview' },
-        // Avisos compartidos y avales (docs/familias-y-avales.md).
-        { id: 'responsables', icon: HeartHandshake, label: 'Responsables', short: 'Familias', tab: 'responsables', bottomBar: false },
         { id: 'pagos', icon: CreditCard, label: 'Caja', short: 'Caja', tab: 'pagos', condition: enabledModules.some(m => ['fees', 'adminFee', 'loans', 'extraActivity'].includes(m)) },
         // Grupos 2027+: bolsas de capital y ahorro extra (la página agrega el marcador 'capitalBooks').
         { id: 'capital', icon: Coins, label: 'Capital', short: 'Capital', tab: 'capital', condition: enabledModules.includes('capitalBooks') },
