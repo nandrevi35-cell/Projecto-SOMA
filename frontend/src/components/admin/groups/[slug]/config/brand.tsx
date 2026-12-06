@@ -99,23 +99,34 @@ export const primaryButtonClass = 'min-h-11 rounded-xl bg-[#1E4D2B] px-5 text-sm
  * los paneles y las notas del ajuste. En el celular sube como hoja desde abajo (soma-sheet).
  * Se renderiza en <body> para que ningún contenedor con transform la recorte.
  */
-export function SettingDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+// Ventanas abiertas, la última arriba: Escape cierra solo la de arriba (hay ventanas que abren
+// otra encima, como Responsables con «Elegir aval»).
+const openDialogs: object[] = [];
+
+export function SettingDialog({ label, onClose, children, wide = false }: { label: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
     const panel = useRef<HTMLDivElement>(null);
     const close = useRef(onClose);
     useEffect(() => { close.current = onClose; }, [onClose]);
     useEffect(() => {
+        const token = {};
+        openDialogs.push(token);
         const previousFocus = document.activeElement as HTMLElement | null;
         const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         panel.current?.focus();
-        const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') close.current(); };
+        const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape' && openDialogs[openDialogs.length - 1] === token) close.current(); };
         document.addEventListener('keydown', onKeyDown);
-        return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', onKeyDown); previousFocus?.focus(); };
+        return () => {
+            openDialogs.splice(openDialogs.indexOf(token), 1);
+            document.body.style.overflow = previousOverflow;
+            document.removeEventListener('keydown', onKeyDown);
+            previousFocus?.focus();
+        };
     }, []);
     return createPortal(
         <div className="soma-sheet fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={label}>
             <div className="absolute inset-0 bg-[#13251A]/55 backdrop-blur-sm" onClick={onClose} />
-            <div ref={panel} tabIndex={-1} className="relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-hidden rounded-[30px] bg-[#F6F7F4] shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]">
+            <div ref={panel} tabIndex={-1} className={`relative flex max-h-[calc(100dvh-1.5rem)] w-full ${wide ? 'max-w-4xl' : 'max-w-xl'} flex-col overflow-hidden rounded-[30px] bg-[#F6F7F4] shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]`}>
                 <div className="flex shrink-0 items-center justify-between gap-3 px-5 pb-1 pt-4">
                     <p className="text-xs font-extrabold uppercase tracking-[0.06em] text-[#4B5A50]">{label}</p>
                     <button type="button" onClick={onClose} aria-label="Cerrar" className="flex h-10 w-10 items-center justify-center rounded-full text-[#4B5A50] hover:bg-[#E7ECE8]">

@@ -32,7 +32,7 @@ Estado: **implementado** (dic 2026). Dónde está:
   - otro
 
   Las familias se muestran como componentes conexos del grafo.
-- **Dentro de cada grupo (pestaña nueva «Responsables»)**:
+- **Dentro de cada grupo (tarjeta «Responsables y avales» en Configuración → Avisos y atrasos; abre una ventana amplia, `ResponsibilitiesSetting.tsx`)**:
   - **Avisos**: hogares. Se sigue usando `group_members.family_head_id` + `notification_mode`. Hay sugerencias automáticas a partir de los parentescos, por ejemplo «Sofía es madre de Juan y Ana, ambos en el grupo: ¿enviar sus avisos a Sofía?», con un botón Aplicar. Reemplaza a `AssignFamilyHeadModal`.
   - **Avales**: columna nueva `group_members.guarantor_id` (con `guarantor_set_at`/`_by`), que solo puede apuntar a un socio del mismo grupo. Se marcan los socios nuevos sin aval y, para cada aval, la lista de sus avalados.
 
