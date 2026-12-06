@@ -176,6 +176,15 @@ export function diagnoseReceipt(
       evidence,
     );
   }
+  if (autoApply?.reason === 'amount_above_auto_cap') {
+    return diagnosis(
+      'document_review',
+      'amount_above_auto_cap',
+      'Monto mayor al tope del registro automático',
+      'Confirmar en el estado de cuenta del banco que la transferencia llegó antes de registrarla.',
+      evidence,
+    );
+  }
   if (autoApply?.reason === 'date_out_of_range') {
     return diagnosis(
       'document_review',

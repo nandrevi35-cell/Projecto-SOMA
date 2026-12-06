@@ -13,6 +13,10 @@ import {
     RECOVERY_MAX_PER_USER_PER_DAY, assertPasswordNotCedula, clearLoginFailures, ecuadorDay, isLoginLocked,
     isMissingSchema, recordLoginFailure,
 } from './auth-limits';
+import {
+    ADMIN_CODE_MINUTES, SECOND_FACTOR_MESSAGE, adminSecondFactorPhone, createAdminChallenge, verifyAdminChallenge,
+} from './admin-second-factor';
+import { buildAdminLoginCodeMessage } from '../messaging/message-catalog';
 
 // Flag to disable WhatsApp message sending (verification logic still works)
 const DISABLE_WHATSAPP_MESSAGES = false;
@@ -238,6 +242,25 @@ export class AuthService {
                 await recordLoginFailure(this.db, 'admin');
                 throw invalid();
             }
+            // Segundo factor (admin-second-factor.ts): la sesión se emite recién con el código
+            // que llega al WhatsApp de administración. Sin teléfono, con ADMIN_2FA=off o sin la
+            // migración, entra solo con la contraseña como antes.
+            const phone = adminSecondFactorPhone();
+            const challenge = phone ? await createAdminChallenge(this.db) : null;
+            if (phone && challenge) {
+                await this.messageQueue.enqueue(
+                    phone,
+                    buildAdminLoginCodeMessage({ code: challenge.code, minutes: ADMIN_CODE_MINUTES }),
+                    { sourceKey: `admin-login:${challenge.challengeId}` },
+                );
+                return {
+                    success: false,
+                    secondFactor: true,
+                    challengeId: challenge.challengeId,
+                    phoneHint: phone.replace(/\D/g, '').slice(-2),
+                    message: SECOND_FACTOR_MESSAGE,
+                };
+            }
             await clearLoginFailures(this.db, 'admin');
             const token = await this.sessions.issue('admin', 'admin');
             return { success: true, role: 'admin', token };
@@ -280,6 +303,14 @@ export class AuthService {
 
         const token = await this.sessions.issue(user.id, 'user');
         return { success: true, role: 'user', token, user: withoutSecrets(user) };
+    }
+
+    /** Segundo paso del ingreso del administrador: el código que llegó por WhatsApp. */
+    async verifyAdminLogin(challengeId: string, code: string) {
+        await verifyAdminChallenge(this.db, challengeId, code);
+        await clearLoginFailures(this.db, 'admin');
+        const token = await this.sessions.issue('admin', 'admin');
+        return { success: true, role: 'admin', token };
     }
 
     async getPendingUsers() {

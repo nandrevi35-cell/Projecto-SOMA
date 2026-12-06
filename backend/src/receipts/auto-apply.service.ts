@@ -21,6 +21,7 @@ const REASON_LABELS: Record<string, string> = {
     family_link_changed: 'el vínculo familiar cambió y debe verificarse antes de asignar el pago',
     destination_account_unverified: 'la cuenta o el titular receptor no pudieron verificarse contra la configuración del grupo',
     daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
+    amount_above_auto_cap: 'el monto supera el tope por comprobante del registro automático; confirma la transferencia en el banco',
     duplicate_receipt: 'el N° de comprobante ya fue usado antes',
     reversed_direction: 'el destinatario coincide con quien envió el comprobante, pero la cuenta receptora del grupo no pudo verificarse',
     extra_savings_mixed: 'el socio pidió ahorro extra junto con otro pago; hay que repartirlo a mano',
@@ -28,6 +29,24 @@ const REASON_LABELS: Record<string, string> = {
     extra_savings_not_accepted: 'el socio pidió ahorro extra pero el grupo no lo recibe ahora (desactivado, en pausa, fuera de fecha, socio suspendido o monto bajo el mínimo)',
     extra_savings_unavailable: 'el socio pidió ahorro extra pero el registro automático no está disponible',
 };
+
+interface AutoPaymentConfigRow {
+    enabled?: boolean;
+    daily_cap?: number;
+    max_amount?: string | number | null;
+}
+
+/**
+ * ¿El comprobante pasa del monto máximo que el grupo deja registrar solo? Las compuertas
+ * validan lo que dice la imagen, no el banco: con un tope, una captura editada no puede
+ * marcar como pagado un monto grande sin que la administración lo confirme.
+ */
+export function exceedsAutoAmountCap(config: AutoPaymentConfigRow | undefined, amount: number): boolean {
+    const raw = config?.max_amount;
+    if (raw === null || raw === undefined || raw === '') return false;
+    const cap = Number(raw);
+    return Number.isFinite(cap) && cap > 0 && Number(amount) > cap;
+}
 
 export interface AutoApplyInput {
     intakeId: string;
@@ -169,10 +188,13 @@ export class AutoApplyService {
         }
         if (!input.receiptDate) return this.reject(input as AutoApplyInput, 'missing_receipt_date');
         if (!this.isDateWithinProximity(input.receiptDate, input.receivedAt)) return this.reject(input as AutoApplyInput, 'date_out_of_range');
-        const configRes = await this.db.query('SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1', [input.groupId]);
+        const configRes = await this.db.query('SELECT * FROM auto_payment_config WHERE group_id = $1', [input.groupId]);
         if (!(configRes.rows[0] as { enabled?: boolean } | undefined)?.enabled) {
             // Sin autonomía en el grupo: igual que un pago normal, queda para el admin sin alerta.
             return { applied: false, reason: 'auto_apply_disabled' };
+        }
+        if (exceedsAutoAmountCap(configRes.rows[0] as AutoPaymentConfigRow, input.amount)) {
+            return this.reject(input as AutoApplyInput, 'amount_above_auto_cap');
         }
 
         const client = await this.db.getClient();
@@ -303,14 +325,18 @@ export class AutoApplyService {
             return this.reject(input, 'date_out_of_range');
         }
 
+        // SELECT *: max_amount llega con la migración 1789200000000 (sin ella, sin tope).
         const configRes = await this.db.query(
-            'SELECT enabled, daily_cap FROM auto_payment_config WHERE group_id = $1',
+            'SELECT * FROM auto_payment_config WHERE group_id = $1',
             [input.groupId],
         );
         const config = configRes.rows[0] || { enabled: false, daily_cap: 30 };
         if (!config.enabled) {
             // Interruptor de apagado deliberado -- no es un caso dudoso, no se alerta a nadie.
             return { applied: false, reason: 'auto_apply_disabled' };
+        }
+        if (exceedsAutoAmountCap(config as AutoPaymentConfigRow, input.amount)) {
+            return this.reject(input, 'amount_above_auto_cap');
         }
 
         const candidateUserIds = input.candidateUserIds && input.candidateUserIds.length > 0
@@ -526,6 +552,7 @@ export class AutoApplyService {
             missing_transaction_id: 'No se ve el número del comprobante.',
             missing_receipt_date: 'No se ve la fecha del comprobante.',
             daily_cap_reached: 'Hoy ya se registraron varios pagos automáticos y este queda para la administración.',
+            amount_above_auto_cap: 'Los pagos de este monto los confirma la administración antes de registrarlos.',
             reversed_direction: 'Parece una transferencia enviada por el grupo, no un pago hacia el grupo.',
             extra_savings_mixed: 'Pediste ahorro extra junto con otro pago; la administración lo va a repartir.',
             extra_savings_has_overdue: 'Tienes pagos atrasados: la administración decidirá si este dinero va primero a esa deuda o a tu ahorro extra.',

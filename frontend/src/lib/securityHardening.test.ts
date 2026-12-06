@@ -98,3 +98,21 @@ describe('lo que el navegador recibe del login', () => {
         expect(storedUserFrom({ id: 'u1' })).toEqual({ id: 'u1', first_name: '' });
     });
 });
+
+describe('segundo factor y tope por comprobante', () => {
+    it('el paso del código llega al navegador sin token', () => {
+        expect(loginResponseForBrowser({ success: false, secondFactor: true, challengeId: 'c1', phoneHint: '67', message: 'x' }))
+            .toEqual({ success: false, secondFactor: true, challengeId: 'c1', phoneHint: '67', message: 'x' });
+    });
+
+    it('monto máximo por comprobante: vacío o entre $1 y $100 000 con centavos', async () => {
+        const { validMaxAmount } = await import('@/components/admin/groups/[slug]/ReceiptAutomationSettings');
+        expect(validMaxAmount(null)).toBe(true);
+        expect(validMaxAmount(150)).toBe(true);
+        expect(validMaxAmount(10.1)).toBe(true);
+        expect(validMaxAmount(0.5)).toBe(false);
+        expect(validMaxAmount(10.123)).toBe(false);
+        expect(validMaxAmount(Number.NaN)).toBe(false);
+        expect(validMaxAmount(200000)).toBe(false);
+    });
+});
