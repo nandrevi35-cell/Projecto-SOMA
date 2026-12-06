@@ -11,7 +11,7 @@ describe('bienvenida al ciclo', () => {
     it('separa lo de enero y resume el ciclo por concepto', () => {
         const s = summarizeWelcomeCharges(year);
         expect(s.firstDue).toBe(due(0));
-        expect(s.firstDueItems).toEqual([{ label: 'Cuota mensual', amount: 20 }, { label: 'Cuota de gestión', amount: 0.5 }]);
+        expect(s.firstDueItems).toEqual([{ label: 'Cuota mensual', short: 'cuota', amount: 20 }, { label: 'Cuota de gestión', short: 'gestión', amount: 0.5 }]);
         expect(s.firstDueTotal).toBe(20.5);
         expect(s.concepts.map((c) => [c.label, c.each, c.count, c.total])).toEqual([
             ['Cuota mensual', 20, 11, 220],
@@ -37,7 +37,7 @@ describe('bienvenida al ciclo', () => {
         const text = buildGroupWelcomeMessage({ firstName: 'ana', groupName: 'Grupo', summary: summarizeWelcomeCharges(year), skipsDecember: true, extraSavingsMin: 20 });
         expect(text).toContain('*SOMA · Bienvenida al grupo*');
         expect(text).toContain('Hola, ana.');
-        expect(text).toContain('*Para el 15/01/2027:* $20.50');
+        expect(text).toContain('*Para el 15/01/2027:* $40.50'); // el agasajo de enero suma al total
         expect(text).toContain('• Cuota mensual: $20.00 al mes, 11 pagos (de enero a noviembre), el día 15.');
         expect(text).toContain('• Agasajo: $20.00, hasta el 15/04/2027.');
         expect(text).toContain('Total: $246.00');
@@ -90,7 +90,14 @@ describe('bienvenida al ciclo', () => {
         expect(summary.firstDueItems.map((i) => i.label)).toEqual(['Cuota mensual', 'Cuota de gestión']);
         expect(summary.flexibleItems).toEqual([expect.objectContaining({ label: 'Agasajo', amount: 20, from: '2027-01' })]);
         const text = buildGroupWelcomeMessage({ firstName: 'Ana', groupName: 'G', summary, hasDocument: true });
-        expect(text).toContain('*Agasajo:* $20.00, se pide desde enero; si no puedes en enero, en febrero, marzo o, a más tardar, el 15/04/2027.');
+        // El agasajo va dentro del bloque de enero y suma al total, con su nota de plazo.
+        expect(text).toContain([
+            '*Para el 15/01/2027:* $40.50',
+            '• Cuota mensual: $20.00',
+            '• Cuota de gestión: $0.50',
+            '• Agasajo: $20.00',
+            'Si no puedes pagar el agasajo en enero, puedes hacerlo en febrero, marzo o, a más tardar, el 15/04/2027.',
+        ].join('\n'));
     });
 
     it('con el PDF no repite los valores del año, el ahorro extra ni lo de diciembre', () => {
@@ -101,7 +108,12 @@ describe('bienvenida al ciclo', () => {
             recipientName: 'Nixon', groupName: 'G', hasDocument: true,
             people: [{ firstName: 'Nixon', own: true, summary: summarizeWelcomeCharges(year) }, { firstName: 'SOMA', own: false, isSoma: true, summary: summarizeWelcomeCharges(year.filter((c) => c.type !== 'adminFee')) }],
         });
-        expect(family).toContain('*Agasajo:* $20.00 cada uno (Tú y SOMA), se pide desde enero; si no pueden en enero');
+        expect(family).toContain([
+            '*Para el 15/01/2027:* $80.50 en total',
+            '• Tú: $40.50 (cuota $20.00, gestión $0.50 y agasajo $20.00)',
+            '• SOMA: $40.00 (cuota $20.00 y agasajo $20.00)',
+            'Si no pueden pagar el agasajo en enero, pueden hacerlo en febrero, marzo o, a más tardar, el 15/04/2027.',
+        ].join('\n'));
         expect(family).not.toMatch(/en el ciclo:/);
     });
 

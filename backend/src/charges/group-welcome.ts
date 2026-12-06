@@ -49,13 +49,13 @@ export interface WelcomeConcept {
 export interface WelcomeSummary {
     /** Lo que vence en el primer mes con algo por pagar. */
     firstDue: string | null;
-    firstDueItems: { label: string; amount: number }[];
+    firstDueItems: { label: string; short: string; amount: number }[];
     firstDueTotal: number;
     /**
      * Lo que ya se pide pero vence más adelante (el agasajo: período enero, vence el 12 de
      * abril). Se cobra desde su mes y se puede pagar en cualquiera hasta el vencimiento.
      */
-    flexibleItems: { label: string; amount: number; from: string; until: string }[];
+    flexibleItems: { label: string; short: string; amount: number; from: string; until: string }[];
     concepts: WelcomeConcept[];
     total: number;
 }
@@ -69,6 +69,11 @@ const LABELS: Record<string, string> = {
     loan_payment: 'Cuota de préstamo',
     extra_activity: 'Actividad extra',
     fine: 'Multa por atraso',
+};
+/** Nombre corto para «cuota $20.00 y agasajo $20.00». */
+const SHORT: Record<string, string> = {
+    fee: 'cuota', adminFee: 'gestión', agasajo: 'agasajo', loan_capital: 'préstamo', loan_interest: 'interés del préstamo',
+    loan_payment: 'préstamo', extra_activity: 'actividad', fine: 'multa',
 };
 const ORDER = ['fee', 'adminFee', 'agasajo', 'loan_capital', 'loan_interest', 'loan_payment', 'extra_activity', 'fine'];
 const rank = (type: string) => (ORDER.includes(type) ? ORDER.indexOf(type) : ORDER.length);
@@ -118,10 +123,10 @@ export function summarizeWelcomeCharges(charges: WelcomeCharge[]): WelcomeSummar
         });
     return {
         firstDue,
-        firstDueItems: first.map((c) => ({ label: LABELS[c.type] || 'Otro cargo', amount: fromCents(pendingCents(c)) })),
+        firstDueItems: first.map((c) => ({ label: LABELS[c.type] || 'Otro cargo', short: SHORT[c.type] || 'otro valor', amount: fromCents(pendingCents(c)) })),
         firstDueTotal: fromCents(first.reduce((sum, c) => sum + pendingCents(c), 0)),
         flexibleItems: flexible.map((c) => ({
-            label: LABELS[c.type] || 'Otro cargo', amount: fromCents(pendingCents(c)), from: c.period, until: new Date(c.due_date).toISOString(),
+            label: LABELS[c.type] || 'Otro cargo', short: SHORT[c.type] || 'otro valor', amount: fromCents(pendingCents(c)), from: c.period, until: new Date(c.due_date).toISOString(),
         })),
         concepts,
         total: fromCents(open.reduce((sum, c) => sum + pendingCents(c), 0)),
@@ -140,17 +145,33 @@ const conceptLine = (c: WelcomeConcept): string => {
 };
 
 /**
- * «se pide desde enero; si no se paga en enero, en febrero, marzo o, a más tardar, el 12/04/2027»
- * (así lo explica la administración).
+ * Lo que se pide desde el primer mes pero puede pagarse después (el agasajo), dicho como lo
+ * explica la administración: «Si no puedes pagar el agasajo en enero, puedes hacerlo en
+ * febrero, marzo o, a más tardar, el 12/04/2027.»
  */
-export function flexibleWhen(item: { from: string; until: string }, plural = false): string {
+export function flexibleNote(item: { short: string; from: string; until: string }, plural = false): string {
     const start = Number(item.from.slice(5, 7)) - 1;
     const end = ecuadorYMD(new Date(item.until)).m;
     const middle = MONTHS.slice(start + 1, end);
-    const startName = MONTHS[start];
-    const alternatives = middle.length ? `en ${middle.length > 1 ? `${middle.slice(0, -1).join(', ')}, ${middle[middle.length - 1]}` : middle[0]} o, a más tardar, el ${ecDate(item.until)}` : `a más tardar el ${ecDate(item.until)}`;
-    return `se pide desde ${startName}; si no ${plural ? 'pueden' : 'puedes'} en ${startName}, ${alternatives}.`;
+    const when = middle.length
+        ? `en ${middle.length > 1 ? `${middle.slice(0, -1).join(', ')}, ${middle[middle.length - 1]}` : middle[0]} o, a más tardar, el ${ecDate(item.until)}`
+        : `a más tardar el ${ecDate(item.until)}`;
+    return plural
+        ? `Si no pueden pagar el ${item.short} en ${MONTHS[start]}, pueden hacerlo ${when}.`
+        : `Si no puedes pagar el ${item.short} en ${MONTHS[start]}, puedes hacerlo ${when}.`;
 }
+
+/** Una nota por cada valor flexible distinto (no una por persona). */
+const flexibleNotes = (items: WelcomeSummary['flexibleItems'], plural: boolean): string[] => {
+    const seen = new Map<string, WelcomeSummary['flexibleItems'][number]>();
+    for (const item of items) seen.set(`${item.short}|${item.from}|${ecDate(item.until)}`, item);
+    return [...seen.values()].map((item) => flexibleNote(item, plural));
+};
+
+/** Todo lo que se pide en el primer mes, el agasajo incluido (va en el total, no aparte). */
+const firstMonthItems = (summary: WelcomeSummary) => [...summary.firstDueItems, ...summary.flexibleItems];
+const firstMonthTotal = (summary: WelcomeSummary) => fromCents(firstMonthItems(summary).reduce((sum, i) => sum + toCents(i.amount), 0));
+const firstMonthDate = (summary: WelcomeSummary) => summary.firstDue ?? summary.flexibleItems[0]?.until ?? null;
 
 /** El día máximo de pago cambió respecto del ciclo anterior del socio (p. ej. del 15 al 12). */
 export interface DueDayChange { from: number; to: number }
@@ -183,14 +204,16 @@ export function buildGroupWelcomeMessage(input: {
     const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
     if (input.dueDayChange) parts.push(dueDayChangeLine(input.dueDayChange));
 
-    if (summary.firstDue) {
+    const date = firstMonthDate(summary);
+    if (date) {
         parts.push([
-            `*Para el ${ecDate(summary.firstDue)}:* ${money(summary.firstDueTotal)}`,
-            ...summary.firstDueItems.map((item) => `• ${item.label}: ${money(item.amount)}`),
+            `*Para el ${ecDate(date)}:* ${money(firstMonthTotal(summary))}`,
+            ...firstMonthItems(summary).map((item) => `• ${item.label}: ${money(item.amount)}`),
+            ...flexibleNotes(summary.flexibleItems, false),
         ].join('\n'));
+    } else {
+        parts.push('Por ahora no tienes valores por pagar en el grupo.');
     }
-    for (const item of summary.flexibleItems) parts.push(`*${item.label}:* ${money(item.amount)}, ${flexibleWhen(item)}`);
-    if (!summary.firstDue && !summary.flexibleItems.length) parts.push('Por ahora no tienes valores por pagar en el grupo.');
     if (input.hasDocument) {
         // El PDF (ficha y reglamento) ya trae todos los valores del año: no se repiten aquí.
         parts.push('Enseguida te enviamos la ficha y el reglamento del grupo, con todos los valores del año.');
@@ -240,25 +263,21 @@ export function buildGroupWelcomeFamilyMessage(input: {
     const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
     if (input.dueDayChange) parts.push(dueDayChangeLine(input.dueDayChange));
 
-    const withDue = input.people.filter((p) => p.summary.firstDue);
+    // El primer mes de todos en un solo bloque: cada persona con su total y de qué se compone
+    // (el agasajo incluido), y una nota de hasta cuándo se puede pagar el agasajo.
+    const withDue = input.people.filter((p) => firstMonthDate(p.summary));
+    const breakdown = (p: WelcomePerson) => joinNames(firstMonthItems(p.summary).map((i) => `${i.short} ${money(i.amount)}`));
     if (withDue.length) {
-        const sameDate = new Set(withDue.map((p) => ecDate(p.summary.firstDue!))).size === 1;
-        const total = fromCents(withDue.reduce((sum, p) => sum + toCents(p.summary.firstDueTotal), 0));
-        parts.push(sameDate
-            ? [`*Para el ${ecDate(withDue[0].summary.firstDue!)}:* ${money(total)} en total`,
-                ...withDue.map((p) => `• ${label(p)}: ${money(p.summary.firstDueTotal)}`)].join('\n')
-            : ['*Primer pago de cada uno:*',
-                ...withDue.map((p) => `• ${label(p)}: ${money(p.summary.firstDueTotal)} para el ${ecDate(p.summary.firstDue!)}`)].join('\n'));
-    }
-    // Lo flexible (agasajo): una línea si todos tienen lo mismo; si no, una por persona.
-    const flexible = input.people.flatMap((p) => p.summary.flexibleItems.map((item) => ({ p, item })));
-    const flexKinds = new Set(flexible.map(({ item }) => `${item.label}|${item.amount}|${item.from}|${ecDate(item.until)}`));
-    if (flexible.length && flexKinds.size === 1) {
-        const { item } = flexible[0];
-        const who = flexible.length > 1 ? ` cada uno (${joinNames(flexible.map(({ p }) => label(p)))})` : ` (${label(flexible[0].p)})`;
-        parts.push(`*${item.label}:* ${money(item.amount)}${who}, ${flexibleWhen(item, flexible.length > 1)}`);
-    } else {
-        for (const { p, item } of flexible) parts.push(`*${item.label} (${label(p)}):* ${money(item.amount)}, ${flexibleWhen(item)}`);
+        const sameDate = new Set(withDue.map((p) => ecDate(firstMonthDate(p.summary)))).size === 1;
+        const total = fromCents(withDue.reduce((sum, p) => sum + toCents(firstMonthTotal(p.summary)), 0));
+        parts.push([
+            ...(sameDate
+                ? [`*Para el ${ecDate(firstMonthDate(withDue[0].summary))}:* ${money(total)} en total`,
+                    ...withDue.map((p) => `• ${label(p)}: ${money(firstMonthTotal(p.summary))} (${breakdown(p)})`)]
+                : ['*Primer pago de cada uno:*',
+                    ...withDue.map((p) => `• ${label(p)}: ${money(firstMonthTotal(p.summary))} (${breakdown(p)}) para el ${ecDate(firstMonthDate(p.summary))}`)]),
+            ...flexibleNotes(withDue.flatMap((p) => p.summary.flexibleItems), withDue.length > 1),
+        ].join('\n'));
     }
     const without = input.people.filter((p) => !p.summary.firstDue && !p.summary.flexibleItems.length);
     if (without.length) parts.push(`Por ahora sin valores por pagar: ${joinNames(without.map(label))}.`);
