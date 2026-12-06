@@ -33,16 +33,56 @@ async function requestClientIp(): Promise<string | undefined> {
 
 const RETRY_DELAYS_MS = [300, 900];
 
+// Errores en los que la petición nunca llegó al backend (no se abrió la conexión): repetirla
+// es seguro aunque sea un POST.
+const NOT_SENT_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
+function errorCode(error: unknown): string | undefined {
+    const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+    const code = cause?.code ?? (error as { code?: unknown } | null)?.code;
+    return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * ¿Se puede repetir esta petición tras un error de red? Una lectura, siempre. Una escritura
+ * solo si nunca se envió: con un socket que se cae DESPUÉS de que Nest la recibió, repetir
+ * un `POST /charges/batch-pay` registraba el mismo pago dos veces.
+ */
+export function canRetry(method: string | undefined, error: unknown): boolean {
+    const verb = (method || 'GET').toUpperCase();
+    if (verb === 'GET' || verb === 'HEAD') return true;
+    const code = errorCode(error);
+    return !!code && NOT_SENT_CODES.has(code);
+}
+
+export class UnsafeBackendPathError extends Error {
+    constructor(path: string) { super(`Ruta del backend no válida: ${path.slice(0, 120)}`); }
+}
+
+/**
+ * Las rutas se arman interpolando parámetros (`/charges/${id}`); un `..` en uno de ellos
+ * llevaba a otra ruta del backend. No da más permisos (va con el JWT de quien llama), pero
+ * no hay ningún motivo legítimo para que aparezca.
+ */
+export function assertSafeBackendPath(path: string): void {
+    const pathname = path.split(/[?#]/)[0];
+    const unsafe = !pathname.startsWith('/')
+        || pathname.includes('\\')
+        || pathname.split('/').some((segment) => segment === '..' || segment === '.' || /%2e|%2f|%5c/i.test(segment));
+    if (unsafe) throw new UnsafeBackendPathError(path);
+}
+
 /**
  * Llama al backend NestJS adjuntando el JWT de la sesión actual (si existe)
  * como header Authorization. Úsalo cuando necesites la Response cruda.
  *
- * Reintenta en caso de error de red (ECONNREFUSED/socket colgado): la VIP de
+ * Reintenta los errores de red (solo lecturas, o escrituras que nunca se enviaron; ver canRetry): la VIP de
  * Docker Swarm queda momentáneamente sin tarea detrás durante un redeploy del
  * backend, y Node puede reusar un socket keep-alive ya muerto hacia esa VIP.
  * Un segundo intento fuerza una conexión nueva y normalmente se recupera solo.
  */
 export async function backendFetch(path: string, options: RequestInit = {}, explicitToken?: string): Promise<Response> {
+    assertSafeBackendPath(path);
     const token = explicitToken === undefined ? await getSessionToken() : explicitToken;
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -61,7 +101,7 @@ export async function backendFetch(path: string, options: RequestInit = {}, expl
         } catch (error) {
             lastError = error;
             const delay = RETRY_DELAYS_MS[attempt];
-            if (delay === undefined) break;
+            if (delay === undefined || !canRetry(options.method, error)) break;
             console.warn(`[backendFetch] intento ${attempt + 1} falló para ${path}, reintentando en ${delay}ms:`, error);
             await new Promise(resolve => setTimeout(resolve, delay));
         }
@@ -80,6 +120,9 @@ export async function proxyToBackend(path: string, options: RequestInit = {}): P
         const data = await res.json().catch(() => null);
         return NextResponse.json(data, { status: res.status });
     } catch (error) {
+        if (error instanceof UnsafeBackendPathError) {
+            return NextResponse.json({ error: 'Ruta no válida' }, { status: 400 });
+        }
         console.error(`[proxyToBackend] ${options.method || 'GET'} ${path} failed:`, error);
         return NextResponse.json({ error: 'Error de conexión con el backend' }, { status: 502 });
     }

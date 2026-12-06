@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { bodyLimitFor, declaredLengthExceeds } from './src/lib/requestBody';
 
 // Routes that require authentication
 const protectedRoutes = ['/dashboard', '/groups'];
@@ -26,6 +27,12 @@ function isTokenExpired(token: string | undefined): boolean {
 
 export function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
+
+    // Cuerpos enormes se cortan antes de que cualquier ruta los parsee (sin sesión de por
+    // medio, unas pocas peticiones de decenas de MB llenaban la memoria del servidor).
+    if (pathname.startsWith('/api/') && declaredLengthExceeds(request.headers.get('content-length'), bodyLimitFor(pathname))) {
+        return NextResponse.json({ message: 'El contenido enviado es demasiado grande.' }, { status: 413 });
+    }
 
     // Segunda barrera para los proxies del panel: una sesión que no es de admin no llega al
     // backend por /api/admin/*. El backend sigue siendo quien autoriza (este JWT no se
@@ -124,7 +131,7 @@ export const config = {
         '/dashboard/:path*',
         '/groups/:path*',
         '/admin/:path*',
-        '/api/admin/:path*',
+        '/api/:path*',
         '/login',
     ],
 };

@@ -1,4 +1,5 @@
-import { Body, Controller, Headers, Post, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Headers, Post } from '@nestjs/common';
+import { assertWebhookSecret } from '../common/webhook-secret';
 import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { Public } from '../common/decorators/public.decorator';
 import { AuthService } from './auth.service';
@@ -25,10 +26,7 @@ export class WhatsappVerificationController {
     @Public()
     @Post('whatsapp-verification')
     async verify(@Body() dto: WhatsappVerificationDto, @Headers('x-webhook-secret') secret: string) {
-        const expected = process.env.WHATSAPP_RECEIPT_WEBHOOK_SECRET;
-        if (!expected || secret !== expected) {
-            throw new UnauthorizedException('Secreto de webhook inválido');
-        }
+        assertWebhookSecret(secret);
         return this.authService.verifyWhatsappNumber(dto);
     }
 }
