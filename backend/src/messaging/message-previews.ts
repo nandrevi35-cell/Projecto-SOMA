@@ -11,6 +11,7 @@ import {
   buildExtraSavingsWithdrawalRejectedMessage,
 } from '../capital/extra-savings-message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
+import { buildBirthdayMessage, buildBirthdayRelayMessage } from '../notifications/birthday';
 import { buildGuarantorAssignedMessage, buildGuarantorChargedMessage } from '../families/guarantor-message-builder';
 import {
   buildLoanRequestAdjustedMessage,
@@ -170,6 +171,18 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         firstName, groupName, reference: null, amount: 120,
         people: [{ name: 'Ana Pérez', amount: 120 }], pendingAmount: 0, suspendedMonthsLeft: 1,
       }),
+    },
+    {
+      id: 'birthday',
+      category: 'Cumpleaños',
+      label: 'Al socio, el día de su cumpleaños',
+      message: buildBirthdayMessage({ firstName, seed: 'ejemplo' }),
+    },
+    {
+      id: 'birthday_relay',
+      category: 'Cumpleaños',
+      label: 'A su responsable (uno o varios cumpleañeros)',
+      message: buildBirthdayRelayMessage({ recipientName: 'Rosa', people: [{ firstName: 'Eva', sexo: 'F' }] }),
     },
     {
       id: 'guarantor_assigned',
