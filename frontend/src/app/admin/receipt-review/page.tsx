@@ -37,6 +37,7 @@ interface ReceiptReviewRow {
   leftover_amount: string | null;
   matched_first_name: string | null;
   matched_last_name: string | null;
+  matched_full_name?: string | null;
   matched_group_name: string | null;
   diagnosis: ReceiptDiagnosis | null;
   auto_apply_reason: string | null;
@@ -507,6 +508,7 @@ export default function ReceiptReviewPage() {
     if (!row.phone_match_count) return "sin coincidencia";
     if (row.phone_match_count > 1)
       return `ambiguo (${row.phone_match_count} grupos)`;
+    if (row.matched_full_name) return row.matched_full_name;
     if (row.matched_first_name)
       return [row.matched_last_name, row.matched_first_name].filter(Boolean).join(' - ');
     return "—";

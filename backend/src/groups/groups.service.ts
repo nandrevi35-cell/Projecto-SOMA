@@ -9,6 +9,7 @@ import { auditActorId } from '../common/audit-actor';
 import { roundMoney } from '../common/money';
 import { distributeLiquidityPayment, type PendingMovement } from './liquidity-payment';
 import { buildChargeTemplate, COPYABLE_TYPES, type TemplateSourceRow } from './member-charges';
+import { fullNameSql } from '../common/member-name';
 
 @Injectable()
 export class GroupsService {
@@ -179,7 +180,7 @@ export class GroupsService {
                             'created_at', u.created_at,
                             'joined_at', gm.joined_at,
                             'family_head_id', gm.family_head_id,
-                            'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN CONCAT(u_head.first_name, ' ', u_head.second_name) ELSE NULL END,
+                            'family_head_name', CASE WHEN gm.family_head_id IS NOT NULL THEN ${fullNameSql('u_head')} ELSE NULL END,
                             'notification_mode', gm.notification_mode,
                             'is_group_admin', gm.is_group_admin,
                             'status', gm.status,
@@ -846,13 +847,13 @@ export class GroupsService {
         const group = groupRes.rows[0] as { id: string } | undefined;
         if (!group) throw new BadRequestException('Grupo no encontrado');
         const memberRes = await db.query(
-            `SELECT gm.status, u.first_name, u.second_name AS last_name, u.is_soma
+            `SELECT gm.status, u.first_name, u.second_name AS last_name, u.is_soma, ${fullNameSql('u')} AS full_name
                FROM group_members gm JOIN users u ON u.id = gm.user_id
               WHERE gm.group_id = $1 AND gm.user_id::text = $2 ${lock ? 'FOR UPDATE OF gm' : ''}`, [group.id, userId]);
-        const member = memberRes.rows[0] as { status: string; first_name: string; last_name: string; is_soma: boolean } | undefined;
+        const member = memberRes.rows[0] as { status: string; first_name: string; last_name: string; is_soma: boolean; full_name: string | null } | undefined;
         if (!member) throw new BadRequestException('La persona no es socia de este grupo');
         if (['suspended', 'settled'].includes(member.status)) throw new BadRequestException('El socio está suspendido o liquidado');
-        return { id: group.id, firstName: member.first_name, lastName: member.last_name, isSoma: !!member.is_soma };
+        return { id: group.id, firstName: member.first_name, lastName: member.last_name, fullName: member.full_name || member.first_name, isSoma: !!member.is_soma };
     }
 
     private async memberChargeTemplate(

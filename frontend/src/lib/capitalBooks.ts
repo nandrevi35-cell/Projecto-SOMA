@@ -167,12 +167,24 @@ export function bucketColumns(totals: Record<CapitalBucket, BucketMoney>, maxPx:
 }
 
 /** Barra por socio: largo relativo al socio con más dinero y la parte que está en caja. */
+/** «Andrade Vélez - Nixon Josué» → apellidos y nombres, para mostrarlos en dos líneas. */
+export function splitFullName(name: string): { surnames: string; givenNames: string } {
+    const [surnames, ...rest] = name.split(' - ');
+    return rest.length ? { surnames: surnames.trim(), givenNames: rest.join(' - ').trim() } : { surnames: name.trim(), givenNames: '' };
+}
+
 export function memberBars(members: GroupBooks['members']) {
     const rows = members.map((m) => {
         const free = sumBuckets(m.buckets, 'free');
         const lent = sumBuckets(m.buckets, 'lent');
         const earned = sumBuckets(m.buckets, 'earned');
-        return { userId: m.userId, name: m.name, status: m.status, openWithdrawal: m.openWithdrawal, free, lent, earned, total: roundMoney(free + lent) };
+        const total = roundMoney(free + lent);
+        // De qué está hecho su dinero en el grupo: cuota, agasajo y extra (libre + prestado).
+        const segments = (['fee', 'agasajo', 'extra'] as CapitalBucket[]).map((bucket) => {
+            const amount = roundMoney(Math.max(0, (m.buckets[bucket]?.free ?? 0) + (m.buckets[bucket]?.lent ?? 0)));
+            return { bucket, amount, pct: total > 0 ? (amount / total) * 100 : 0 };
+        });
+        return { userId: m.userId, name: m.name, ...splitFullName(m.name), status: m.status, openWithdrawal: m.openWithdrawal, free, lent, earned, total, segments };
     });
     const max = Math.max(1, ...rows.map((r) => r.total));
     return rows

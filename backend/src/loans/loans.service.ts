@@ -11,6 +11,7 @@ import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builde
 import { CapitalBooksService } from '../capital/capital-books.service';
 import { loadGroupCash } from '../capital/group-cash';
 import { greetingFields, noticeRecipientsFor, type NoticeRecipient } from '../messaging/recipients';
+import { fullNameSql } from '../common/member-name';
 
 export interface CreateLoanInput {
     groupId: string;
@@ -406,7 +407,7 @@ export class LoansService {
                 l.notes,
                 l.created_at,
                 l.updated_at,
-                TRIM(CONCAT(u.first_name, ' ', u.middle_name, ' ', u.second_name, ' ', u.second_last_name)) as member_name
+                ${fullNameSql('u')} as member_name
             FROM loans l
             JOIN users u ON l.user_id = u.id
             WHERE l.group_id = $1

@@ -10,7 +10,7 @@ export interface MemberFailures {
   toSuspend: boolean;
   lastWarning: boolean;
 }
-export interface MemberFailureView extends MemberFailures { userId: string; firstName: string; lastName: string; status: string }
+export interface MemberFailureView extends MemberFailures { userId: string; firstName: string; lastName: string; /** «Apellidos - Nombres». */ fullName?: string; status: string }
 export interface GroupFailures { groupId: string; year: number; limit: number; members: MemberFailureView[] }
 
 export const MONTH_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bucketColumns, jarLayers, memberBars, memberStory, money, ringSegments, withdrawalSplit, type BucketMoney } from './capitalBooks';
+import { bucketColumns, jarLayers, memberBars, memberStory, money, ringSegments, splitFullName, withdrawalSplit, type BucketMoney } from './capitalBooks';
 import { externalSalePayload, extraSavingsDepositPayload, extraSavingsSettingsPayload, withdrawalActionPayload, withdrawalRequestPayload } from './apiPayloads';
 
 const b = (free: number, lent: number, earned: number): BucketMoney => ({ contributed: 0, funded: 0, capitalReturned: 0, earned, free, lent });
@@ -30,6 +30,13 @@ describe('geometría de las bolsas', () => {
         expect(rows.map((r) => r.name)).toEqual(['Ana', 'Diego']);
         expect(rows[0]).toMatchObject({ total: 462.21, free: 310.64, earned: 42.21, widthPct: 100 });
         expect(rows[1].widthPct).toBeCloseTo((72.65 / 462.21) * 100, 1);
+        expect(rows[1].segments.map((x) => x.amount)).toEqual([72.65, 0, 0]);
+        expect(rows[0].segments.reduce((sum, x) => sum + x.pct, 0)).toBeCloseTo(100, 6);
+    });
+
+    it('separa apellidos y nombres del nombre completo', () => {
+        expect(splitFullName('Andrade Vélez - Nixon Josué')).toEqual({ surnames: 'Andrade Vélez', givenNames: 'Nixon Josué' });
+        expect(splitFullName('SOMA')).toEqual({ surnames: 'SOMA', givenNames: '' });
     });
 
     it('la vasija se llena con lo libre y deja vacío lo prestado', () => {

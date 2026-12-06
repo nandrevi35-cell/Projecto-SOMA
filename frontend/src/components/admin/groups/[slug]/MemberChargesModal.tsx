@@ -14,7 +14,7 @@ import {
 } from '@/lib/memberChargeTemplate';
 
 interface Template {
-    member: { id: string; firstName: string; lastName: string; isSoma: boolean };
+    member: { id: string; firstName: string; lastName: string; fullName?: string; isSoma: boolean };
     items: TemplateItem[];
 }
 
@@ -115,7 +115,7 @@ export default function MemberChargesModal({ groupSlug, memberIds, onClose, onAs
     }
 
     if (!userId) return null;
-    const name = template ? `${template.member.firstName} ${template.member.lastName ?? ''}`.trim() : '';
+    const name = template ? (template.member.fullName || `${template.member.lastName ?? ''} - ${template.member.firstName}`).trim() : '';
 
     return (
         <div className="soma-sheet fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="member-charges-title">

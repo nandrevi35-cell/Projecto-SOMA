@@ -10,6 +10,7 @@ import {
     buildLoanRequestAdminAlertMessage,
     buildLoanRequestRejectedMessage,
 } from './loan-request-message-builder';
+import { fullNameSql } from '../common/member-name';
 
 export type LoanRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
@@ -142,7 +143,7 @@ export class LoanRequestsService {
                 [group.id, userId, amount.toFixed(2), dto.termMonths, rules.interestRate, reason],
             );
             const member = await client.query(
-                `SELECT TRIM(CONCAT_WS(' ', first_name, second_name)) AS name FROM users WHERE id = $1`,
+                `SELECT ${fullNameSql('u')} AS name FROM users u WHERE u.id = $1`,
                 [userId],
             );
             const inserted = res.rows[0] as { id: string };
