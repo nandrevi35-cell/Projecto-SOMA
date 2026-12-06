@@ -24,6 +24,53 @@ Escribe para un socio que no conoce términos financieros ni las reglas del grup
 
 «Responde a este mensaje» es válido: además de quedar como pista para comprobantes, las respuestas las lee la administración directamente en el WhatsApp del número de SOMA.
 
+## A quién le llega cada aviso (dic 2026)
+
+Una sola regla para todos los avisos sobre un socio: `backend/src/messaging/recipients.ts`. Es la misma que ya seguían los recordatorios diarios y las confirmaciones de pago.
+
+- **Según `group_members.notification_mode`:**
+  - `own`: le llega al socio.
+  - `head_only`: le llega a su jefe de familia (`family_head_id`).
+  - `both`: le llega a los dos.
+- **SOMA** siempre le escribe a su responsable.
+- **Mismo número:** si el socio y su jefe comparten número (escrito `09…` o `+593…`), sale **un** mensaje.
+- **Saludo al jefe:** «Hola, Ana. Te escribimos por Eva.»
+- **Saludo al responsable de SOMA:** «…como responsable de SOMA…».
+- **Excepción:** los códigos de acceso y recuperación van siempre al teléfono propio.
+
+### Mensajes agrupados por teléfono
+
+Quien responde por varias personas recibe **un** WhatsApp con lo de todas (`groupByPhone`) en dos avisos:
+
+- La **bienvenida del ciclo** (`buildGroupWelcomeFamilyMessage`): el primer pago de cada persona, y el ciclo una sola vez si todas pagan lo mismo.
+- Los **meses con atraso** del aviso diario (`buildFailedMonthsFamilyMessage`).
+
+Cada persona conserva su fila y su clave en `notification_logs`. Así no se repite nunca, y la cola marca juntas todas las filas de ese WhatsApp (`logIds`).
+
+### Qué sigue esta regla
+
+- **Ya la seguían:**
+  - Recordatorios diarios, agrupados por jefe.
+  - Confirmaciones de pago, agrupadas por teléfono.
+- **La siguen desde dic 2026:**
+  - Bienvenida.
+  - Meses con atraso.
+  - Plan de préstamo.
+  - Pago anulado.
+  - Resumen de cierre de cuenta (suspensión).
+  - Recordatorio semanal a suspendidos.
+  - Ahorro extra: depósito, retiro aprobado o rechazado, entrega.
+  - Cierre anual: aviso de entrega con comprobante, reintento y corrección.
+- **Detalles del cierre anual:**
+  - Va a **un solo** destinatario: el primero de la regla, es decir, el propio socio cuando el modo es `both`.
+  - El reintento va al número que hoy recibe los avisos.
+  - La corrección saluda a quien recibió el original.
+- **Antes**, todos los de la segunda lista iban al teléfono propio del socio aunque sus avisos estuvieran dirigidos al jefe.
+- **No la siguen, a propósito:**
+  - Respuestas a solicitudes de préstamo: las pidió el propio socio.
+  - Avisos al aval: van al aval mismo.
+  - Respuestas a un comprobante: van a quien lo envió.
+
 ## Implementación y revisión
 
 Los textos puros viven en `backend/src/messaging/message-catalog.ts`, `backend/src/notifications/message-builder.ts`, `backend/src/notifications/personal-message-builder.ts`, `backend/src/loans/loan-message-builder.ts`, `backend/src/loans/loan-request-message-builder.ts`, `backend/src/charges/closure-report.ts` y `backend/src/charges/annual-closeout-message.ts`. La galería administrativa usa esos mismos constructores con **datos ficticios** (`message-previews.ts`); abrirla no envía mensajes. **Ningún texto que se envía a un socio se arma en línea dentro de un servicio**: va en un constructor y tiene su ejemplo en la galería (`message-previews.spec.ts` lista los obligatorios). La confirmación de pago real se armaba aparte y la galería mostraba otra distinta. Al agregar un flujo, añade un caso ficticio y una prueba que compruebe el estado financiero comunicado.

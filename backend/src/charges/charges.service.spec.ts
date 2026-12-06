@@ -456,9 +456,16 @@ describe('ChargesService.deleteVoucherById', () => {
     function makeDbForDelete(client = makeClientForDelete()) {
         return {
             getClient: jest.fn().mockResolvedValue(client),
-            query: jest.fn().mockImplementation((sql: string) => {
-                if (sql.includes('SELECT first_name, soma_contact_phone')) {
+            query: jest.fn().mockImplementation((sql: string, params?: unknown[]) => {
+                if (sql.includes('SELECT first_name, telefono FROM users')) {
                     return Promise.resolve({ rows: [{ first_name: 'Nixon', telefono: '593999999999' }] });
+                }
+                // Destinatarios del aviso (messaging/recipients.ts): cada socio pedido, con su teléfono.
+                if (sql.includes('head_telefono')) {
+                    return Promise.resolve({ rows: ((params?.[1] as string[]) || []).map((user_id) => ({
+                        user_id, first_name: 'Nixon', is_soma: false, telefono: '593999999999', notification_mode: 'own',
+                        head_id: null, head_first_name: null, head_telefono: null,
+                    })) });
                 }
                 if (sql.includes('SELECT name FROM savings_groups')) {
                     return Promise.resolve({ rows: [{ name: 'Grupo Test' }] });

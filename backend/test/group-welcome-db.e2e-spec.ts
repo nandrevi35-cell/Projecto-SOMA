@@ -168,3 +168,53 @@ describeDb('Cuotas del socio nuevo y bienvenida (Postgres real)', () => {
         expect(enqueueMedia).not.toHaveBeenCalled();
     });
 });
+
+// Quien responde por varias personas recibe UNA bienvenida con lo de todas (no una por cada una).
+describeDb('Bienvenida de una familia (Postgres real)', () => {
+    const db = new DatabaseService();
+    const enqueue = jest.fn().mockResolvedValue(true);
+    const queue = { enqueue, enqueueMedia: jest.fn().mockResolvedValue(true) } as unknown as NotificationQueueService;
+    const groups = new GroupsService(db, {} as unknown as TimeService, {} as unknown as ChargesService);
+    const welcome = new GroupWelcomeService(db, queue);
+    const tag = randomUUID().slice(0, 6);
+    const rosaPhone = `09${String(Math.floor(1e7 + Math.random() * 9e7))}`;
+    let groupId: string;
+    const ids: Record<string, string> = {};
+
+    beforeAll(async () => {
+        await db.onModuleInit();
+        groupId = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, modules_config, capital_books) VALUES ($1, $2, 2027, $3, false) RETURNING id`,
+            [`Familia ${tag}`, `fam-${tag}`, JSON.stringify({
+                fees: { enabled: true, amount: '20', paymentDayOfMonth: '12', skipDecember: true, fineType: 'none' },
+                adminFee: { enabled: true, amount: '0.5', paymentDayOfMonth: '12' },
+                welcome: { enabled: true },
+            })]))[0].id;
+        for (const [first, phone] of [['Rosa', rosaPhone], ['Teo', `09${String(Math.floor(1e7 + Math.random() * 9e7))}`], ['Uma', rosaPhone]] as const) {
+            ids[first] = rowsOf<{ id: string }>(await db.query(
+                `INSERT INTO users (first_name, second_name, cedula, email, password, is_active, telefono)
+                 VALUES ($1, 'Familia', $2, $3, 'x', true, $4) RETURNING id`,
+                [first, String(Math.floor(1e9 + Math.random() * 9e9)), `${first}-${tag}@test.local`, phone]))[0].id;
+        }
+        await groups.addMembers(groupId, Object.values(ids));
+        await db.query(`UPDATE group_members SET family_head_id = $1, notification_mode = 'head_only' WHERE group_id = $2 AND user_id = ANY($3::uuid[])`,
+            [ids.Rosa, groupId, [ids.Teo, ids.Uma]]);
+        const months = Array.from({ length: 12 }, (_, m) => `2027-${String(m + 1).padStart(2, '0')}`);
+        await groups.generateConfiguredFees(groupId, { memberIds: Object.values(ids), months });
+    });
+    afterAll(async () => { await db.getPool().end(); });
+
+    it('el 1 de enero la jefa recibe una sola bienvenida por los tres, y no se repite', async () => {
+        expect(await welcome.sendForGroup(groupId, new Date('2027-01-01T14:00:00Z'))).toEqual({ sent: 1 });
+        expect(enqueue).toHaveBeenCalledTimes(1);
+        const [phone, text, , options] = (enqueue.mock.calls as unknown[][])[0] as [string, string, unknown, { logIds: string[] }];
+        expect(phone).toBe(rosaPhone);
+        expect(text).toContain('Hola, Rosa. Te damos la bienvenida al nuevo ciclo de ahorro. Te escribimos también por Teo y Uma');
+        expect(text).toContain('*Para el 12/01/2027:* $61.50 en total');
+        expect(text).toContain('Total por persona: $226.00');
+        expect(options.logIds).toHaveLength(3);
+        expect(await welcome.sendForGroup(groupId, new Date('2027-01-01T15:00:00Z'))).toEqual({ sent: 0 });
+        expect(await welcome.getStatus(groupId)).toMatchObject({ sent: 3, waiting: 0 });
+    });
+});
+

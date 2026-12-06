@@ -13,7 +13,8 @@ import {
   type FailureCharge,
   type MemberFailures,
 } from './failed-months';
-import { buildFailedMonthMessage, buildFailedMonthsAdminMessage } from './failed-months-message';
+import { buildFailedMonthMessage, buildFailedMonthsAdminMessage, buildFailedMonthsFamilyMessage, type FailedMonthEntry } from './failed-months-message';
+import { greetingFields, groupByPhone, loadNoticeRecipients, type NoticeRecipient } from '../messaging/recipients';
 
 interface GroupRow { id: string; name: string; cycle_year: number; failed_months_limit: number }
 interface MemberRow {
@@ -167,26 +168,44 @@ export class FailedMonthsService {
     const group = await this.group(groupId);
     const limit = failedMonthsLimit(group.failed_months_limit);
     if (!limit) return { memberMessages: 0, adminMessages: 0 };
-    const [members, charges] = await Promise.all([this.members(group.id), this.chargesByUser(group)]);
-    const byId = new Map(members.map((m) => [m.user_id, m]));
+    const [members, charges, contacts] = await Promise.all([
+      this.members(group.id), this.chargesByUser(group), loadNoticeRecipients(this.db, group.id),
+    ]);
     let memberMessages = 0;
     let adminMessages = 0;
-    for (const member of members) {
-      const view = this.view(member, charges.get(member.user_id) || [], limit, now);
+    // Cada mes con atraso de cada socio, para cada teléfono que recibe sus avisos. Luego se
+    // agrupa por teléfono: quien responde por varias personas recibe UN mensaje.
+    const pending: Array<{ reader: NoticeRecipient; key: string; userId: string; entry: FailedMonthEntry }> = [];
+    const views = members.map((member) => this.view(member, charges.get(member.user_id) || [], limit, now));
+    for (const view of views) {
       if (view.status === 'suspended' || view.status === 'settled' || !view.count) continue;
       for (const month of recentlyFailed(view.months, now)) {
         const position = view.months.findIndex((m) => m.period === month.period) + 1;
-        const text = buildFailedMonthMessage({
-          firstName: view.firstName, groupName: group.name, period: month.period, items: month.items, count: position, limit,
-        });
-        for (const [suffix, phone] of this.recipients(member, byId)) {
-          const sent = await this.send({
-            key: `failed-month:${group.id}:${member.user_id}:${month.period}${suffix}`,
-            phone, text, subtype: 'failed_month', groupId: group.id, userId: member.user_id, memberName: view.firstName,
+        for (const reader of contacts.get(view.userId) ?? []) {
+          pending.push({
+            reader,
+            key: `failed-month:${group.id}:${view.userId}:${month.period}${reader.route === 'head' ? ':head' : ''}`,
+            userId: view.userId,
+            entry: { firstName: reader.isSoma ? 'SOMA' : view.firstName, own: reader.route === 'own' && !reader.isSoma, period: month.period, items: month.items, count: position },
           });
-          if (sent) memberMessages++;
         }
       }
+    }
+    const done = await this.sentKeys(pending.map((p) => p.key));
+    for (const batch of groupByPhone(pending.filter((p) => !done.has(p.key)))) {
+      const [only] = batch.items;
+      const text = batch.items.length === 1
+        ? buildFailedMonthMessage({
+          ...greetingFields(only.reader), groupName: group.name, period: only.entry.period, items: only.entry.items, count: only.entry.count, limit,
+        })
+        : buildFailedMonthsFamilyMessage({ recipientName: batch.recipientFirstName, groupName: group.name, limit, entries: batch.items.map((i) => i.entry) });
+      const sent = await this.sendMany(batch.phone, text, 'failed_month', group.id,
+        batch.items.map((i) => ({ key: i.key, userId: i.userId, memberName: i.entry.firstName })));
+      if (sent) memberMessages++;
+    }
+    for (const view of views) {
+      if (view.status === 'suspended' || view.status === 'settled' || !view.count) continue;
+      const member = { user_id: view.userId };
       const adminPhone = process.env.ADMIN_WHATSAPP_PHONE;
       if (view.toSuspend && adminPhone) {
         const sent = await this.send({
@@ -206,15 +225,33 @@ export class FailedMonthsService {
     return { memberMessages, adminMessages };
   }
 
-  /** A quién va el aviso del socio: igual que los recordatorios (own / head_only / both). */
-  private recipients(member: MemberRow, byId: Map<string, MemberRow>): [string, string][] {
-    const own = (member.telefono || '').trim();
-    const head = member.family_head_id ? (byId.get(member.family_head_id)?.telefono || '').trim() : '';
-    const mode = member.notification_mode || 'own';
-    const list: [string, string][] = [];
-    if ((mode !== 'head_only' || !head) && own) list.push(['', own]);
-    if ((mode === 'head_only' || mode === 'both') && head && head !== own) list.push([':head', head]);
-    return list;
+  private async sentKeys(keys: string[]): Promise<Set<string>> {
+    if (!keys.length) return new Set();
+    const res = await this.db.query('SELECT receipt_key FROM notification_logs WHERE receipt_key = ANY($1::text[])', [keys]);
+    return new Set((res.rows as { receipt_key: string }[]).map((r) => r.receipt_key));
+  }
+
+  /**
+   * Un solo WhatsApp que cubre varios avisos (uno por persona y mes): cada uno conserva su
+   * fila y su clave en notification_logs, así que nunca se repite, y la cola los marca juntos.
+   */
+  private async sendMany(phone: string, text: string, subtype: string, groupId: string,
+    parts: Array<{ key: string; userId: string; memberName: string }>): Promise<boolean> {
+    if (!this.queue) return false;
+    const logIds: string[] = [];
+    for (const part of parts) {
+      const log = await this.db.query(
+        `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
+         VALUES ($1, $2, $3, $4, 'custom', $5, $6, 'queued', $7)
+         ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING
+         RETURNING id`,
+        [groupId, part.userId, part.memberName, phone, subtype, text, part.key],
+      );
+      if (log.rows.length) logIds.push((log.rows[0] as { id: string }).id);
+    }
+    if (!logIds.length) return false;
+    await this.queue.enqueue(phone, text, async () => { }, { logIds });
+    return true;
   }
 
   // notification_logs primero, con clave única (receipt_key): repetir el aviso diario nunca

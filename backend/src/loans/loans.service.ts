@@ -10,6 +10,7 @@ import { groupDueDate } from '../groups/group-config';
 import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builder';
 import { CapitalBooksService } from '../capital/capital-books.service';
 import { loadGroupCash } from '../capital/group-cash';
+import { greetingFields, noticeRecipientsFor, type NoticeRecipient } from '../messaging/recipients';
 
 export interface CreateLoanInput {
     groupId: string;
@@ -222,8 +223,8 @@ export class LoansService {
         return String(loanId);
     }
 
-    // Envía por WhatsApp el plan de pago de un préstamo al teléfono propio del
-    // prestatario. Idempotente vía loans.notified_at: si ya se notificó, no reenvía
+    // Envía por WhatsApp el plan de pago de un préstamo a quien recibe los avisos del
+    // prestatario (messaging/recipients.ts: él, su jefe de familia o los dos). Idempotente vía loans.notified_at: si ya se notificó, no reenvía
     // (evita duplicar el aviso si el flujo de creación se reintenta). El calendario se
     // lee de las cuotas reales en `charges` (no se recalcula), así refleja también
     // reestructuras y préstamos con formato legado (loan_payment combinado).
@@ -232,7 +233,7 @@ export class LoansService {
             const loanRes = await this.db.query(
                 `SELECT l.id, l.group_id, l.user_id, l.original_amount, l.amount,
                         l.interest_rate, l.term_months, l.notified_at,
-                        u.first_name, soma_contact_phone(l.group_id, l.user_id) AS telefono, g.slug AS group_slug
+                        u.first_name, g.slug AS group_slug
                  FROM loans l
                  JOIN users u ON u.id = l.user_id
                  JOIN savings_groups g ON g.id = l.group_id
@@ -240,11 +241,14 @@ export class LoansService {
                 [loanId],
             );
             if (loanRes.rows.length === 0) return;
-            const loan = loanRes.rows[0];
+            const loan = loanRes.rows[0] as {
+                id: string; group_id: string; user_id: string; first_name: string | null; group_slug: string;
+                original_amount: string | null; amount: string; interest_rate: string; term_months: number; notified_at: Date | null;
+            };
 
             if (loan.notified_at) return; // ya se avisó -- no reenviar
-            const phone = (loan.telefono || '').trim();
-            if (!phone) {
+            const recipients = await noticeRecipientsFor(this.db, loan.group_id, loan.user_id);
+            if (!recipients.length) {
                 this.logger.warn(`Préstamo ${loanId}: el prestatario no tiene teléfono registrado -- no se envía el plan de pago.`);
                 return;
             }
@@ -281,8 +285,8 @@ export class LoansService {
             }
 
             const seed = String(loanId).split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-            const text = buildLoanPlanMessage({
-                firstName: loan.first_name,
+            const planFor = (reader: NoticeRecipient) => buildLoanPlanMessage({
+                ...greetingFields(reader),
                 amount: Number(loan.original_amount ?? loan.amount),
                 interestRate: Number(loan.interest_rate),
                 termMonths: Number(loan.term_months),
@@ -292,12 +296,16 @@ export class LoansService {
             });
 
             const period = installments[0].period;
-            const logRes = await this.db.query(
-                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
-                 VALUES ($1, $2, $3, $4, 'loan_disbursed', $5, 'queued', 'loan_plan', $6) RETURNING id`,
-                [loan.group_id, loan.user_id, loan.first_name || null, phone, text, period],
-            );
-            const logId = logRes.rows[0].id;
+            const outgoing: Array<{ phone: string; text: string; logId: string }> = [];
+            for (const reader of recipients) {
+                const text = planFor(reader);
+                const logRes = await this.db.query(
+                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
+                     VALUES ($1, $2, $3, $4, 'loan_disbursed', $5, 'queued', 'loan_plan', $6) RETURNING id`,
+                    [loan.group_id, loan.user_id, loan.first_name || null, reader.phone, text, period],
+                );
+                outgoing.push({ phone: reader.phone, text, logId: (logRes.rows[0] as { id: string }).id });
+            }
 
             // Marcamos notified_at antes de encolar: el envío real puede tardar (cola con
             // pausas anti-baneo) y no queremos que un segundo disparo mientras tanto
@@ -305,7 +313,7 @@ export class LoansService {
             // como 'failed' con su error, visible en el panel.
             await this.db.query('UPDATE loans SET notified_at = NOW() WHERE id = $1', [loanId]);
 
-            void this.notificationQueue.enqueue(phone, text, async (success, error) => {
+            for (const { phone, text, logId } of outgoing) void this.notificationQueue.enqueue(phone, text, async (success, error) => {
                 try {
                     // $1 no se puede reusar en SET status = $1 y en CASE WHEN ... -- Postgres
                     // deduce dos tipos distintos para el mismo parámetro. El booleano
@@ -347,7 +355,7 @@ export class LoansService {
         if (groupId) { params.push(groupId); groupFilter = 'AND l.group_id = $3'; }
 
         const res = await this.db.query(
-            `SELECT l.id, l.user_id, u.first_name, soma_contact_phone(l.group_id, l.user_id) AS telefono
+            `SELECT l.id, l.group_id, l.user_id, u.first_name
              FROM loans l
              JOIN users u ON u.id = l.user_id
              WHERE l.created_at >= $1 AND l.created_at < $2
@@ -359,8 +367,8 @@ export class LoansService {
 
         const notified: Array<{ loanId: string; userId: string; name: string; phone: string }> = [];
         const skippedNoPhone: Array<{ loanId: string; name: string }> = [];
-        for (const row of res.rows) {
-            const phone = (row.telefono || '').trim();
+        for (const row of res.rows as Array<{ id: string; group_id: string; user_id: string; first_name: string | null }>) {
+            const phone = (await noticeRecipientsFor(this.db, row.group_id, row.user_id)).map((r) => r.phone).join(', ');
             if (!phone) {
                 skippedNoPhone.push({ loanId: row.id, name: row.first_name || '' });
                 continue;
