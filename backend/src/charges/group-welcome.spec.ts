@@ -1,4 +1,4 @@
-import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeMessage, parseWelcomeDocument, summarizeWelcomeCharges, welcomeConfig, welcomeWindowOpen, type WelcomeCharge } from './group-welcome';
+import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeMessage, parseWelcomeDocument, summarizeWelcomeCharges, welcomeConfig, welcomeDocumentKey, welcomeRecipients, welcomeWindowOpen, type WelcomeCharge } from './group-welcome';
 
 const due = (m0: number, day = 15) => new Date(Date.UTC(2027, m0, day + 1, 4, 59, 59)).toISOString();
 const year: WelcomeCharge[] = [
@@ -52,6 +52,24 @@ describe('bienvenida al ciclo', () => {
         const empty = buildGroupWelcomeMessage({ firstName: 'Ana', groupName: 'G', summary: summarizeWelcomeCharges([]) });
         expect(empty).toContain('no tienes valores por pagar');
         expect(empty).not.toContain('ahorro extra');
+    });
+
+    it('elige el teléfono como los recordatorios, también cuando el dependiente comparte el del jefe', () => {
+        expect(welcomeRecipients({ mode: 'own', own: '0991', head: '0992' })).toEqual(['own']);
+        expect(welcomeRecipients({ mode: 'head_only', own: '0991', head: '0992' })).toEqual(['head']);
+        expect(welcomeRecipients({ mode: 'both', own: '0991', head: '0992' })).toEqual(['own', 'head']);
+        // Mismo número que el jefe: antes no salía nada con head_only.
+        expect(welcomeRecipients({ mode: 'head_only', own: '0992', head: '0992' })).toEqual(['head']);
+        expect(welcomeRecipients({ mode: 'both', own: '0992', head: '0992' })).toEqual(['own']);
+        // Sin teléfono propio, al jefe si lo tiene; sin jefe, a su número; sin nada, a nadie.
+        expect(welcomeRecipients({ mode: 'head_only', own: '', head: '0992' })).toEqual(['head']);
+        expect(welcomeRecipients({ mode: 'head_only', own: '0991', head: null })).toEqual(['own']);
+        expect(welcomeRecipients({ mode: null, own: null, head: null })).toEqual([]);
+    });
+
+    it('el PDF va una vez por teléfono', () => {
+        expect(welcomeDocumentKey('g1', '+593 99 123-4567')).toBe(welcomeDocumentKey('g1', '593991234567'));
+        expect(welcomeDocumentKey('g1', '0991')).not.toBe(welcomeDocumentKey('g2', '0991'));
     });
 
     it('sale desde el 1 de enero del ciclo, de 8:30 a 20:00 de Ecuador', () => {

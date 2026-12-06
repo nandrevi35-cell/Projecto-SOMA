@@ -20,6 +20,12 @@ export interface SettleOptions {
     sourceUserOrder?: string[];
     /** Calcula todo dentro de la transacción y la deshace: no mueve dinero. */
     dryRun?: boolean;
+    /**
+     * Solo deudas ya vencidas (día de Ecuador posterior al vencimiento). El cobro al aval lo
+     * usa: con los valores de todo el año creados en enero, sin esto el ahorro del aval pagaba
+     * por adelantado las cuotas futuras del avalado.
+     */
+    onlyOverdue?: boolean;
     /** Datos extra para el registro de la acción (p. ej. guarantorId). */
     snapshotExtra?: Record<string, unknown>;
 }
@@ -176,6 +182,7 @@ export class ChargesSuspensionService {
                 .filter((c: any) => ['fee', 'agasajo', 'adminFee', 'loan_payment', 'loan_capital', 'loan_interest', 'fine'].includes(c.type) && ['pending', 'partial'].includes(c.status))
                 .filter((c: any) => !chargeIds || chargeIds.includes(c.id))
                 .filter((c: { user_id: string }) => !options.targetUserIds || options.targetUserIds.includes(c.user_id))
+                .filter((c: { due_date: string | Date | null }) => !options.onlyOverdue || (!!c.due_date && calculateDaysOverdue(new Date(c.due_date), now) > 0))
                 // Sin chargeIds (liquidación automática de todo lo pendiente): más antigua
                 // primero. Con chargeIds (el admin eligió puntualmente qué pagar desde el
                 // modal): respetar el orden exacto en que las seleccionó -- el ahorro se

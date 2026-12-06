@@ -151,4 +151,20 @@ describeDb('Cuotas del socio nuevo y bienvenida (Postgres real)', () => {
         expect(enqueue.mock.calls[0][0]).toBe(phones[dani]);
         expect(enqueueMedia.mock.calls.at(-1)?.[0]).toBe(phones[dani]);
     });
+
+    it('una dependiente que comparte el teléfono de su jefe la recibe en ese número, sin un PDF repetido', async () => {
+        const eva = await user('Eva');
+        await db.query('UPDATE users SET telefono = $1 WHERE id = $2', [phones[ana], eva]);
+        await groups.addMembers(groupId, [eva]);
+        await db.query(`UPDATE group_members SET family_head_id = $1, notification_mode = 'head_only' WHERE group_id = $2 AND user_id = $3`, [ana, groupId, eva]);
+        const template = await groups.getMemberChargeTemplate(groupId, eva);
+        await groups.assignMemberCharges(groupId, eva, template.items.map(({ type, period }) => ({ type, period })));
+        enqueue.mockClear();
+        enqueueMedia.mockClear();
+        expect(await welcome.sendForGroup(groupId, new Date('2027-01-08T15:00:00Z'), eva)).toEqual({ sent: 1 });
+        expect(enqueue.mock.calls[0][0]).toBe(phones[ana]);
+        expect(String(enqueue.mock.calls[0][1])).toContain('Hola, Ana. Te escribimos por Eva');
+        // Ana ya recibió el PDF el 1 de enero en ese mismo teléfono.
+        expect(enqueueMedia).not.toHaveBeenCalled();
+    });
 });

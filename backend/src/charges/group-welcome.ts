@@ -162,6 +162,26 @@ export function buildGroupWelcomeMessage(input: {
 }
 
 /** Texto que acompaña al PDF del ciclo (ficha y reglamento), justo después de la bienvenida. */
+/**
+ * A qué teléfono va la bienvenida de un socio, como los recordatorios (own / head_only / both).
+ * `own`: el socio, saludado por su nombre; `head`: su jefe de familia, «te escribimos por…».
+ * Un dependiente `head_only` que comparte el teléfono de su jefe recibe la versión para el jefe
+ * en ese teléfono (antes no recibía nada: la rama propia lo excluía por head_only y la del
+ * jefe por tener el mismo número). Con `both` y el mismo número, un solo mensaje propio.
+ */
+export function welcomeRecipients(input: { mode: string | null | undefined; own: string | null | undefined; head: string | null | undefined }): Array<'own' | 'head'> {
+    const own = (input.own || '').trim();
+    const head = (input.head || '').trim();
+    const mode = input.mode || 'own';
+    const toOwn = !!own && (mode !== 'head_only' || !head);
+    const toHead = !!head && (mode === 'head_only' || mode === 'both') && (head !== own || !toOwn);
+    return [...(toOwn ? ['own' as const] : []), ...(toHead ? ['head' as const] : [])];
+}
+
+/** Clave del PDF: uno por teléfono y grupo, aunque a ese teléfono le lleguen varias bienvenidas. */
+export const welcomeDocumentKey = (groupId: string, phone: string): string =>
+    `welcome-doc:${groupId}:${phone.replace(/\D/g, '')}`;
+
 export function buildGroupWelcomeDocumentCaption(input: { groupName: string }): string {
     return [
         title('Ficha y reglamento del grupo'),
