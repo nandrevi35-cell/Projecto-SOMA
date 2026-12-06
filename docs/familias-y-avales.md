@@ -17,6 +17,7 @@ Estado: **implementado** (dic 2026). Dónde está:
 2. **Quién registra al avalado**: el admin, al agregar a la persona (AddMembersModal) o después desde el panel del grupo. El sistema solo ofrece socios que cumplen el punto 1.
 3. **Descuento**: lo aprueba el admin. En Suspensión aparece «Cobrar al aval» con la cifra calculada: primero el ahorro del avalado y luego el del aval. Se puede deshacer y se avisa por WhatsApp.
 4. **Límite**: el aval responde por toda la deuda (cuotas, préstamo y multas), con tope en su ahorro (cuota + agasajo; en grupos con bolsas, solo la parte libre).
+   Solo por lo **vencido** (día de Ecuador posterior al vencimiento) y sus multas: lo que aún no vence no se cobra (`settleMemberSavings` con `onlyOverdue`). Sin eso, con los valores de todo el año creados en enero, el ahorro del aval adelantaba las cuotas futuras del avalado.
 
 ## Dos paneles y dos cosas distintas
 
@@ -39,7 +40,7 @@ Estado: **implementado** (dic 2026). Dónde está:
 ## Cobro al aval (backend)
 
 Se reusa `ChargesSuspensionService.settleMemberSavings` con `linkedUserIds = [avalado, aval]` y opciones nuevas:
-- solo son destino las deudas del avalado;
+- solo son destino las deudas **vencidas** del avalado (`onlyOverdue`);
 - las fuentes se ordenan con el avalado primero;
 - `dryRun` hace ROLLBACK para la vista previa.
 

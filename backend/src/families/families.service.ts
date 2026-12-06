@@ -247,8 +247,9 @@ export class FamiliesService {
     }
 
     /**
-     * Cobro al aval: cubre la deuda del avalado primero con su ahorro y luego con el del aval,
-     * con tope en ese ahorro. `preview` hace el cálculo exacto sin mover dinero.
+     * Cobro al aval: cubre la deuda VENCIDA del avalado (con sus multas) primero con su ahorro y
+     * luego con el del aval, con tope en ese ahorro. Lo que aún no vence no se cobra: el ahorro
+     * del aval no adelanta cuotas futuras. `preview` hace el cálculo exacto sin mover dinero.
      */
     async guarantorCharge(slugOrId: string, userId: string, actor: string, preview: boolean) {
         const group = await this.findGroup(slugOrId);
@@ -266,7 +267,7 @@ export class FamiliesService {
         const guarantorId = row.guarantor_id;
         const result = await this.suspension.settleMemberSavings(
             group.id, userId, undefined, actor, undefined, [userId, guarantorId],
-            { targetUserIds: [userId], sourceUserOrder: [userId, guarantorId], dryRun: preview, snapshotExtra: { guarantorId, kind: 'guarantor_charge' } },
+            { targetUserIds: [userId], sourceUserOrder: [userId, guarantorId], onlyOverdue: true, dryRun: preview, snapshotExtra: { guarantorId, kind: 'guarantor_charge' } },
         );
         const fromMember = roundMoney(result.bySourceUser[userId] || 0);
         const fromGuarantor = roundMoney(result.bySourceUser[guarantorId] || 0);

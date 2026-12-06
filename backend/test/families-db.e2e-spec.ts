@@ -118,9 +118,11 @@ describeDb('familias y avales (Postgres real)', () => {
         expect(match.formalDependentUserIds).toEqual([]);
     });
 
-    it('cobrar al aval usa primero el ahorro del avalado y luego el del aval, sin tocar las deudas del aval', async () => {
+    it('cobrar al aval usa primero el ahorro del avalado y luego el del aval, solo para lo vencido y sin tocar las deudas del aval', async () => {
         await charge(pablo, 'fee', 10, 'paid', '2026-01');
         await charge(pablo, 'fee', 30, 'pending', '2026-02');
+        // Una cuota que aún no vence no se cobra: el ahorro del aval no adelanta cuotas futuras.
+        await charge(pablo, 'fee', 40, 'pending', '2099-03');
         await charge(marta, 'fee', 50, 'paid', '2026-01');
         await charge(marta, 'fee', 25, 'pending', '2026-02');
         const preview = await families.guarantorCharge(slug, pablo, 'admin', true);
@@ -135,6 +137,9 @@ describeDb('familias y avales (Postgres real)', () => {
             `SELECT user_id, status FROM charges WHERE group_id = $1 AND period = '2026-02' ORDER BY user_id`, [group]));
         expect(debts.find((d) => d.user_id === pablo)?.status).toBe('paid');
         expect(debts.find((d) => d.user_id === marta)?.status).toBe('pending');
+        const [future] = rowsOf<{ status: string }>(await db.query(
+            `SELECT status FROM charges WHERE group_id = $1 AND user_id = $2 AND period = '2099-03'`, [group, pablo]));
+        expect(future.status).toBe('pending');
         expect(rowsOf(await db.query(LEDGER_INTEGRITY_SQL))).toEqual([]);
         for (let i = 0; i < 30 && enqueue.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
         expect(String(enqueue.mock.calls[0]?.[1])).toContain('$20.00');

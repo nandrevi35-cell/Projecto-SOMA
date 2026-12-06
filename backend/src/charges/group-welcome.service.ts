@@ -13,6 +13,8 @@ import {
     parseWelcomeDocument,
     summarizeWelcomeCharges,
     welcomeConfig,
+    welcomeDocumentKey,
+    welcomeRecipients,
     welcomeWindowOpen,
     type WelcomeCharge,
 } from './group-welcome';
@@ -206,15 +208,17 @@ export class GroupWelcomeService {
                 continue;
             }
             const head = (member.head_phone || '').trim();
-            const mode = member.notification_mode || 'own';
-            if ((mode !== 'head_only' || !head) && own) out.push({
-                key: base, phone: own, userId: member.user_id, memberName: member.first_name,
-                text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary }),
-            });
-            if ((mode === 'head_only' || mode === 'both') && head && head !== own) out.push({
-                key: `${base}:head`, phone: head, userId: member.user_id, memberName: member.first_name,
-                text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary, recipientName: member.head_first_name }),
-            });
+            for (const to of welcomeRecipients({ mode: member.notification_mode, own, head })) {
+                out.push(to === 'own'
+                    ? {
+                        key: base, phone: own, userId: member.user_id, memberName: member.first_name,
+                        text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary }),
+                    }
+                    : {
+                        key: `${base}:head`, phone: head, userId: member.user_id, memberName: member.first_name,
+                        text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary, recipientName: member.head_first_name }),
+                    });
+            }
         }
         return out;
     }
@@ -240,8 +244,9 @@ export class GroupWelcomeService {
         return true;
     }
 
-    // Clave propia (…:doc): si el PDF se sube después, lo recibe también quien ya tuvo la
-    // bienvenida, una sola vez.
+    // Clave propia por TELÉFONO (welcomeDocumentKey): un jefe de familia que recibe varias
+    // bienvenidas (la suya y las de sus dependientes) recibe el PDF una sola vez; y si el PDF
+    // se sube después, lo recibe también quien ya tuvo la bienvenida, una sola vez.
     private async sendDocument(group: GroupRow, message: Outgoing, document: WelcomeDocument): Promise<boolean> {
         if (!this.queue) return false;
         const caption = buildGroupWelcomeDocumentCaption({ groupName: group.name });
@@ -250,7 +255,7 @@ export class GroupWelcomeService {
              VALUES ($1, $2, $3, $4, 'custom', 'group_welcome_document', $5, 'queued', $6)
              ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING
              RETURNING id`,
-            [group.id, message.userId, message.memberName, message.phone, caption, `${message.key}:doc`]);
+            [group.id, message.userId, message.memberName, message.phone, caption, welcomeDocumentKey(group.id, message.phone)]);
         if (!log.rows.length) return false;
         await this.queue.enqueueMedia(message.phone, caption,
             { content: document.content, mimeType: 'application/pdf', fileName: document.file_name },
