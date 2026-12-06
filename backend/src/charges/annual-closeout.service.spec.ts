@@ -43,7 +43,7 @@ describe('AnnualCloseoutService preview', () => {
       query: jest.fn<Promise<{ rows: unknown[] }>, [string]>((sql: string) => {
         if (sql.includes('AS outstanding'))
           return Promise.resolve({ rows: [] });
-        if (sql.includes('AS telefono FROM users WHERE id = ANY'))
+        if (sql.includes('head_telefono'))
           return Promise.resolve({ rows: [] });
         if (sql.includes('FROM annual_closeouts'))
           return Promise.resolve({
@@ -326,9 +326,11 @@ describe('AnnualCloseoutService payout safeguards', () => {
           });
         if (sql.includes('UPDATE annual_closeout_payout_proofs'))
           return Promise.resolve({ rows: [] });
-        if (sql.includes('AS group_name FROM users'))
+        if (sql.includes('AS group_name FROM savings_groups'))
+          return Promise.resolve({ rows: [{ group_name: 'Grupo SOMA' }] });
+        if (sql.includes('head_telefono'))
           return Promise.resolve({
-            rows: [{ phone: '0990000001', group_name: 'Grupo SOMA' }],
+            rows: [{ user_id: 'u1', first_name: 'Ana', is_soma: false, telefono: '0990000001', notification_mode: 'own', head_id: null, head_first_name: null, head_telefono: null }],
           });
         if (sql.includes('INSERT INTO notification_logs'))
           return Promise.resolve({ rows: [{ id: 'notice-1' }] });
@@ -527,13 +529,17 @@ describe('AnnualCloseoutService delivery proof and notification', () => {
               {
                 id: 'notice-1',
                 phone: 'old',
-                current_phone: '0990000001',
+                user_id: 'u1',
                 message: 'Resumen',
                 content: Buffer.from('%PDF-test'),
                 mime_type: 'application/pdf',
                 file_name: 'transfer.pdf',
               },
             ],
+          });
+        if (sql.includes('head_telefono'))
+          return Promise.resolve({
+            rows: [{ user_id: 'u1', first_name: 'Ana', is_soma: false, telefono: '0990000001', notification_mode: 'own', head_id: null, head_first_name: null, head_telefono: null }],
           });
         if (sql.includes('INSERT INTO annual_closeout_delivery_attempts'))
           return Promise.resolve({ rows: [{ id: 'attempt-2' }] });

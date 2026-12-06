@@ -4,6 +4,7 @@ import { NotificationAutomationService, computeFineDays, suspendedMonthlyMinimum
 // loan_capital pendiente/parcial de un socio suspendido (join group_members+users+charges).
 function chargeRow(overrides: Partial<{
     group_id: string; user_id: string; first_name: string; telefono: string | null;
+    notification_mode: string; head_first_name: string | null; head_telefono: string | null;
     notes: string | null; period: string; amount: string; paid_amount: string | null; due_date: string;
 }> = {}) {
     return {
@@ -25,6 +26,18 @@ function makeDb(overrides: Partial<{ candidateRows: any[]; alreadySentUserIds: s
     const query = jest.fn().mockImplementation((sql: string, params?: any[]) => {
         if (sql.includes('FROM group_members gm') && sql.includes('JOIN charges c')) {
             return Promise.resolve({ rows: overrides.candidateRows ?? [chargeRow()] });
+        }
+        // Destinatarios (messaging/recipients.ts): el teléfono sale de la ficha del socio.
+        if (sql.includes('head_telefono')) {
+            const candidates = (overrides.candidateRows ?? [chargeRow()]) as Array<Partial<ReturnType<typeof chargeRow>> & { group_id: string; user_id: string }>;
+            const rows = candidates
+                .filter((r) => r.group_id === params?.[0] && (params?.[1] as string[]).includes(r.user_id))
+                .map((r) => ({
+                    user_id: r.user_id, first_name: r.first_name, is_soma: false, telefono: r.telefono,
+                    notification_mode: r.notification_mode ?? 'own', head_id: r.head_telefono ? 'head-1' : null,
+                    head_first_name: r.head_first_name ?? null, head_telefono: r.head_telefono ?? null,
+                }));
+            return Promise.resolve({ rows });
         }
         if (sql.includes('SELECT 1 FROM notification_logs') && sql.includes('suspended_capital_weekly')) {
             const userId = params?.[0];
@@ -98,8 +111,19 @@ describe('NotificationAutomationService.runSuspendedDebtReminder', () => {
 
         const result = await service.runSuspendedDebtReminder();
 
-        expect(result).toEqual({ evaluated: 0, sent: 0 });
+        expect(result).toEqual({ evaluated: 1, sent: 0 });
         expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('con avisos al jefe de familia, le llega a él y le dice por quién le escribe', async () => {
+        const db = makeDb({ candidateRows: [chargeRow({ notification_mode: 'head_only', head_first_name: 'Rosa', head_telefono: '0991112222' })] });
+        const queue = makeQueue();
+        const service = new NotificationAutomationService(db, {} as any, queue);
+
+        expect(await service.runSuspendedDebtReminder()).toEqual({ evaluated: 1, sent: 1 });
+        const [phone, message] = queue.enqueue.mock.calls[0];
+        expect(phone).toBe('0991112222');
+        expect(message).toContain('Hola, Rosa. Te escribimos por Arleth.');
     });
 
     it('no vuelve a mandar al mismo socio si ya se le envió esta semana (dedup)', async () => {

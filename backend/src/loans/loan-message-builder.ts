@@ -1,7 +1,7 @@
 import { roundMoney } from '../common/money';
 // Construye el texto de WhatsApp del "plan de pago" que se envía al miembro cuando se
 // genera un préstamo a su nombre. El resumen es breve; planes largos se consultan en SOMA.
-import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, noticeGreeting, readByOther, safeInline, title, type NoticeReader } from '../messaging/message-catalog';
 
 const GREETINGS = [
     'Hola, {name}. Tu préstamo quedó registrado.',
@@ -36,7 +36,7 @@ export interface LoanPlanInstallment {
     interest: number;
 }
 
-export interface LoanPlanData {
+export interface LoanPlanData extends NoticeReader {
     firstName: string;
     amount: number;         // monto otorgado (original)
     interestRate: number;   // % mensual
@@ -60,7 +60,10 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     const interestPerMonth = round2(first ? Number(first.interest) : 0);
     const cuotaMensual = round2(capitalPerMonth + interestPerMonth);
 
-    const greeting = pick(GREETINGS, seed).replace('{name}', name);
+    // Si lo lee el jefe de familia o el responsable de SOMA, se le dice por quién se le escribe.
+    const greeting = readByOther(data)
+        ? `${noticeGreeting(data)} Su préstamo quedó registrado.`
+        : pick(GREETINGS, seed).replace('{name}', name);
     const closing = data.groupSlug
         ? `${CLOSING}\nhttps://bancasoma.online/groups/${encodeURIComponent(data.groupSlug)}`
         : CLOSING;

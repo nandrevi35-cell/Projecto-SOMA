@@ -102,3 +102,53 @@ describeDb('Meses fallados (Postgres real)', () => {
         expect(await service.notifyGroup(groupId, new Date('2027-05-20T15:00:00Z'))).toEqual({ memberMessages: 0, adminMessages: 0 });
     });
 });
+
+// Quien responde por varias personas (jefe con dependientes) recibe UN mensaje con los meses
+// con atraso de todas, y cada aviso conserva su propia clave (no se repite nunca).
+describeDb('Meses con atraso de una familia (Postgres real)', () => {
+    const db = new DatabaseService();
+    const enqueue = jest.fn().mockResolvedValue(true);
+    const queue = { enqueue, enqueueMedia: jest.fn().mockResolvedValue(true) } as unknown as NotificationQueueService;
+    const service = new FailedMonthsService(db, queue);
+    let groupId: string;
+    const rosaPhone = `09${String(Math.floor(1e7 + Math.random() * 9e7))}`;
+    const ids: Record<string, string> = {};
+
+    beforeAll(async () => {
+        await db.onModuleInit();
+        const name = `familia-${randomUUID().slice(0, 8)}`;
+        groupId = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, modules_config) VALUES ($1, $1, 2027, $2) RETURNING id`,
+            [name, JSON.stringify({ fees: { enabled: true, amount: 20, paymentDayOfMonth: 15, fineType: 'none' } })],
+        ))[0].id;
+        // Rosa (jefa), Teo con su propio número y Uma con el número de Rosa: los dos con avisos a Rosa.
+        for (const [first, phone] of [['Rosa', rosaPhone], ['Teo', `09${String(Math.floor(1e7 + Math.random() * 9e7))}`], ['Uma', rosaPhone]] as const) {
+            ids[first] = rowsOf<{ id: string }>(await db.query(
+                `INSERT INTO users (first_name, second_name, cedula, email, password, is_active, telefono)
+                 VALUES ($1, 'Familia', $2, $3, 'x', true, $4) RETURNING id`,
+                [first, String(Math.floor(1e9 + Math.random() * 9e9)), `${first}-${randomUUID().slice(0, 8)}@test.local`, phone],
+            ))[0].id;
+            await db.query('INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)', [groupId, ids[first]]);
+            await db.query(
+                `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status) VALUES ($1, $2, 'fee', 20, '2027-03-16T04:59:59.999Z', '2027-03', 'pending')`,
+                [groupId, ids[first]],
+            );
+        }
+        await db.query(`UPDATE group_members SET family_head_id = $1, notification_mode = 'head_only' WHERE group_id = $2 AND user_id = ANY($3::uuid[])`,
+            [ids.Rosa, groupId, [ids.Teo, ids.Uma]]);
+    });
+    afterAll(async () => { await db.getPool().end(); });
+
+    it('un solo mensaje a la jefa con lo de los tres, y no se repite', async () => {
+        const now = new Date('2027-03-20T15:00:00Z');
+        expect(await service.notifyGroup(groupId, now)).toEqual({ memberMessages: 1, adminMessages: 0 });
+        expect(enqueue).toHaveBeenCalledTimes(1);
+        const [phone, text, , options] = (enqueue.mock.calls as unknown[][])[0] as [string, string, unknown, { logIds: string[] }];
+        expect(phone).toBe(rosaPhone);
+        expect(text).toContain('Hola, Rosa. Te escribimos por tus pagos y los de Teo y Uma');
+        expect(text).toContain('*Tú · marzo*');
+        expect(text).toContain('*Teo · marzo*');
+        expect(options.logIds).toHaveLength(3);
+        expect(await service.notifyGroup(groupId, now)).toEqual({ memberMessages: 0, adminMessages: 0 });
+    });
+});

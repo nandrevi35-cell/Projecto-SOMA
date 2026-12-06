@@ -1,8 +1,8 @@
 import { toCents } from '../common/money';
-import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title, noticeGreeting, type NoticeReader } from '../messaging/message-catalog';
 import { CloseoutMember, closeoutEntitlementCents } from './annual-closeout-calculator';
 
-type PayoutMessage = {
+type PayoutMessage = NoticeReader & {
   groupName: string;
   year: number;
   member: CloseoutMember;
@@ -46,7 +46,7 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
     title(`Cierre anual ${input.year}`),
     `Grupo: ${safeInline(input.groupName)}`,
     '',
-    `Hola, ${safeInline(closeoutFirstNames(member.fullName), 'socio')}.`,
+    noticeGreeting({ ...input, firstName: closeoutFirstNames(member.fullName) }),
     ...(input.isDraft ? ['Vista previa: los montos pueden cambiar hasta que el cierre se apruebe.'] : []),
     '',
     `*Te corresponden ${format(entitlement)} en total:*`,
@@ -229,7 +229,7 @@ function interestExplanation(member: CloseoutMember): string[] {
 }
 
 /** Aviso al socio cuando la administración revierte una entrega del cierre anual. */
-export function buildAnnualCloseoutCorrectionMessage(input: {
+export function buildAnnualCloseoutCorrectionMessage(input: NoticeReader & {
   fullName: string;
   groupName: string;
   year: number;
@@ -240,7 +240,7 @@ export function buildAnnualCloseoutCorrectionMessage(input: {
   return [
     title(`Corrección del cierre anual ${input.year}`),
     `Grupo: ${safeInline(input.groupName)}`,
-    `Hola, ${safeInline(closeoutFirstNames(input.fullName), 'socio')}.`,
+    noticeGreeting({ ...input, firstName: closeoutFirstNames(input.fullName) }),
     `La entrega de *${format(input.amount)}* (referencia ${safeInline(input.reference)}) fue anulada por la administración, así que ya no cuenta como dinero que recibiste.`,
     `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
     'La administración te confirmará cuánto falta entregarte.',

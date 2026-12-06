@@ -38,6 +38,29 @@ export const title = (label: string): string => `*SOMA · ${label}*`;
 export const hello = (firstName: string): string =>
   `Hola, ${safeInline(firstName, 'socio')}.`;
 
+/**
+ * Quién lee un aviso sobre un socio (messaging/recipients.ts): sin `recipientName` es el
+ * propio socio; con él, su jefe de familia; con `isSoma`, el responsable de SOMA.
+ */
+export interface NoticeReader {
+  recipientName?: string | null;
+  isSoma?: boolean;
+}
+
+/** «Hola, Eva.» · «Hola, Ana. Te escribimos por Eva.» · «… como responsable de SOMA…». */
+export function noticeGreeting(input: { firstName: string } & NoticeReader): string {
+  if (input.isSoma) {
+    return `Hola, ${safeInline(input.recipientName || '', 'responsable')}. Te escribimos como responsable de SOMA, que ahorra en el grupo.`;
+  }
+  if (input.recipientName) {
+    return `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${safeInline(input.firstName, 'tu familiar')}.`;
+  }
+  return hello(input.firstName);
+}
+
+/** El aviso lo lee otra persona (jefe o responsable de SOMA), no el socio. */
+export const readByOther = (reader: NoticeReader): boolean => !!reader.isSoma || !!reader.recipientName;
+
 export type AccessMessageType =
   'success' | 'verified' | 'notfound' | 'approval' | 'recovery' | 'activation' | 'phone_mismatch';
 
@@ -325,11 +348,11 @@ export function buildVoucherReversalMessage(input: {
   amount: number;
   reason?: string;
   groupName?: string;
-}): string {
+} & NoticeReader): string {
   return [
     title('Pago anulado'),
     input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
-    hello(input.firstName),
+    noticeGreeting(input),
     `La administración anuló el registro de un pago de *${money(input.amount)}*. Ese dinero ya no cuenta como pagado en tu cuenta, así que los valores que cubría vuelven a aparecer como pendientes.`,
     `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
     'Revisa tu saldo actualizado en SOMA. Si necesitas aclararlo, responde a este mensaje.',

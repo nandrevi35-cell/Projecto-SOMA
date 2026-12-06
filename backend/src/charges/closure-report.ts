@@ -4,7 +4,7 @@ import { roundMoney } from '../common/money';
 // se extrajo acá para poder testearla aislada y adelgazar charges.service.ts. El
 // servicio solo hace las queries y le pasa los datos ya leídos -- ver
 // buildClosureReportText. Los importes se mantienen; el texto prioriza el resultado.
-import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title, noticeGreeting, readByOther, type NoticeReader } from '../messaging/message-catalog';
 
 // Redondeo a centavos local (evita un import circular con charges.service, que a su vez
 // importa este módulo). Misma fórmula que ChargesService.roundCents.
@@ -44,7 +44,7 @@ export interface ClosurePendingRow {
     dueDate: string | Date;
 }
 
-export interface ClosureReportInput {
+export interface ClosureReportInput extends NoticeReader {
     firstName: string;
     groupName: string;
     ahorroPropio: number | string;
@@ -108,7 +108,9 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
     const fecha = longDate(now);
 
     let text = `${title('Cierre de cuenta')}\nGrupo: ${safeInline(input.groupName)}\n${fecha}\n\n`;
-    text += `Hola, ${firstName}. Este es el resultado de tu cierre:\n\n`;
+    text += readByOther(input)
+        ? `${noticeGreeting(input)} Este es el resultado de su cierre:\n\n`
+        : `Hola, ${firstName}. Este es el resultado de tu cierre:\n\n`;
     text += `💰 Ahorro que tenías: ${money(ahorroPropio)}\n`;
     text += `✅ Total condonado: ${money(totalCondonado)}\n`;
     text += `✅ Cubierto con tu ahorro: ${money(totalCubiertoConAhorro)}\n`;
