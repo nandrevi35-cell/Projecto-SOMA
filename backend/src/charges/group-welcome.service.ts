@@ -9,27 +9,23 @@ import { extraSavingsConfig } from '../capital/extra-savings.service';
 import { usesCapitalBooks } from '../capital/capital-funding';
 import {
     buildGroupWelcomeDocumentCaption,
+    buildGroupWelcomeFamilyMessage,
     buildGroupWelcomeMessage,
     parseWelcomeDocument,
     summarizeWelcomeCharges,
     welcomeConfig,
     welcomeDocumentKey,
-    welcomeRecipients,
     welcomeWindowOpen,
     type WelcomeCharge,
+    type WelcomeSummary,
 } from './group-welcome';
+import { greetingFields, groupByPhone, loadNoticeRecipients, type NoticeRecipient } from '../messaging/recipients';
 
 interface GroupRow { id: string; name: string; cycle_year: number; modules_config: GroupConfig | null; capital_books: boolean }
-interface MemberRow {
-    user_id: string;
-    first_name: string;
-    is_soma: boolean;
-    phone: string | null;
-    notification_mode: string | null;
-    head_first_name: string | null;
-    head_phone: string | null;
-}
-interface Outgoing { key: string; phone: string; text: string; userId: string; memberName: string; withDocument?: boolean }
+interface WelcomeCommon { groupName: string; skipsDecember: boolean; extraSavingsMin: number | null }
+interface WelcomePart { key: string; userId: string; memberName: string; reader: NoticeRecipient; summary: WelcomeSummary }
+/** Un WhatsApp: a un teléfono, por una o varias personas (sus partes). */
+interface Outgoing { phone: string; text: string; parts: WelcomePart[] }
 interface WelcomeDocument { file_name: string; content: Buffer; file_size: number; uploaded_at: Date }
 
 /**
@@ -64,10 +60,12 @@ export class GroupWelcomeService {
         if (!welcomeConfig(group.modules_config).enabled || !welcomeWindowOpen(group.cycle_year, now)) return { sent: 0 };
         const document = await this.document(group.id, true);
         let sent = 0;
-        for (const message of await this.compose(group, onlyUserId)) {
+        const { parts, common } = await this.compose(group, onlyUserId);
+        const pending = await this.pendingKeys(group.id, parts.map((p) => p.key));
+        for (const message of this.messages(parts.filter((p) => pending.has(p.key)), common)) {
             if (await this.send(group.id, message)) sent++;
             // El PDF va justo después, como otro mensaje de la misma cola (20–90 s de espacio).
-            if (document && message.withDocument !== false) await this.sendDocument(group, message, document);
+            if (document) await this.sendDocument(group, message, document);
         }
         if (sent) this.logger.log(`Bienvenida ${group.name}: ${sent} mensajes`);
         return { sent };
@@ -76,19 +74,20 @@ export class GroupWelcomeService {
     /** Estado para la tarjeta de Configuración, con el mensaje de un socio real como muestra. */
     async getStatus(groupId: string) {
         const group = await this.group(groupId);
-        const messages = await this.compose(group);
+        const { parts, common } = await this.compose(group);
+        const messages = this.messages(parts, common);
         const sentRes = await this.db.query(
             `SELECT count(DISTINCT user_id)::int AS n FROM notification_logs WHERE receipt_key LIKE $1`, [`welcome:${group.id}:%`]);
         const withoutCharges = await this.db.query(
             `SELECT count(*)::int AS n FROM group_members gm
               WHERE gm.group_id = $1 AND gm.status NOT IN ('suspended', 'settled')
                 AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.group_id = gm.group_id AND c.user_id = gm.user_id)`, [group.id]);
-        const pending = await this.pendingKeys(group.id, messages.map((m) => m.key));
+        const pending = await this.pendingKeys(group.id, parts.map((p) => p.key));
         return {
             enabled: welcomeConfig(group.modules_config).enabled,
             cycleYear: group.cycle_year,
             sent: (sentRes.rows[0] as { n: number }).n,
-            waiting: new Set(messages.filter((m) => pending.has(m.key)).map((m) => m.userId)).size,
+            waiting: new Set(parts.filter((p) => pending.has(p.key)).map((p) => p.userId)).size,
             withoutCharges: (withoutCharges.rows[0] as { n: number }).n,
             preview: messages[0]?.text ?? null,
             document: await this.document(group.id, false).then((d) => d
@@ -166,16 +165,17 @@ export class GroupWelcomeService {
         return group;
     }
 
-    /** Un mensaje por destinatario (own / head_only / both, como los recordatorios). */
-    private async compose(group: GroupRow, onlyUserId?: string): Promise<Outgoing[]> {
+    /**
+     * Una parte por socio y teléfono que recibe sus avisos (messaging/recipients.ts: él, su jefe
+     * de familia o los dos; SOMA, su responsable). Cada parte tiene su clave: nunca se repite.
+     */
+    private async compose(group: GroupRow, onlyUserId?: string): Promise<{ parts: WelcomePart[]; common: WelcomeCommon }> {
         const params: unknown[] = [group.id];
         if (onlyUserId) params.push(onlyUserId);
         const membersRes = await this.db.query(
-            `SELECT gm.user_id, u.first_name, u.is_soma, soma_contact_phone(gm.group_id, gm.user_id) AS phone,
-                    gm.notification_mode, h.first_name AS head_first_name, h.telefono AS head_phone
+            `SELECT gm.user_id
                FROM group_members gm
                JOIN users u ON u.id = gm.user_id
-               LEFT JOIN users h ON h.id = gm.family_head_id
               WHERE gm.group_id = $1 AND gm.status NOT IN ('suspended', 'settled')
                 ${onlyUserId ? 'AND gm.user_id = $2' : ''}
               ORDER BY u.first_name`, params);
@@ -188,39 +188,48 @@ export class GroupWelcomeService {
         }
         const config = group.modules_config || {};
         const extra = extraSavingsConfig(config);
-        const common = {
+        const common: WelcomeCommon = {
             groupName: group.name,
             skipsDecember: skipsDecemberFee(config),
             extraSavingsMin: usesCapitalBooks(group.capital_books) && extra.enabled && !extra.depositsPaused ? extra.minDeposit : null,
         };
-        const out: Outgoing[] = [];
-        for (const member of membersRes.rows as MemberRow[]) {
-            const charges = byUser.get(member.user_id);
+        const contacts = await loadNoticeRecipients(this.db, group.id, onlyUserId ? [onlyUserId] : undefined);
+        const parts: WelcomePart[] = [];
+        for (const { user_id: userId } of membersRes.rows as Array<{ user_id: string }>) {
+            const charges = byUser.get(userId);
             if (!charges?.length) continue; // sin cuotas asignadas todavía: espera
             const summary = summarizeWelcomeCharges(charges);
-            const base = `welcome:${group.id}:${member.user_id}`;
-            const own = (member.phone || '').trim();
-            if (member.is_soma) {
-                if (own) out.push({
-                    key: base, phone: own, userId: member.user_id, memberName: 'SOMA',
-                    text: buildGroupWelcomeMessage({ ...common, firstName: 'SOMA', summary, isSoma: true, recipientName: member.head_first_name }),
+            const base = `welcome:${group.id}:${userId}`;
+            for (const reader of contacts.get(userId) ?? []) {
+                parts.push({
+                    // SOMA conserva su clave de siempre (solo tiene la ruta de su responsable).
+                    key: reader.route === 'head' && !reader.isSoma ? `${base}:head` : base,
+                    userId, reader, summary,
+                    memberName: reader.isSoma ? 'SOMA' : reader.memberFirstName,
                 });
-                continue;
-            }
-            const head = (member.head_phone || '').trim();
-            for (const to of welcomeRecipients({ mode: member.notification_mode, own, head })) {
-                out.push(to === 'own'
-                    ? {
-                        key: base, phone: own, userId: member.user_id, memberName: member.first_name,
-                        text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary }),
-                    }
-                    : {
-                        key: `${base}:head`, phone: head, userId: member.user_id, memberName: member.first_name,
-                        text: buildGroupWelcomeMessage({ ...common, firstName: member.first_name, summary, recipientName: member.head_first_name }),
-                    });
             }
         }
-        return out;
+        return { parts, common };
+    }
+
+    /**
+     * Agrupa las partes por teléfono: quien responde por varias personas (jefe con sus
+     * dependientes, responsable de SOMA) recibe UNA bienvenida con lo de todas.
+     */
+    private messages(parts: WelcomePart[], common: WelcomeCommon): Outgoing[] {
+        return groupByPhone(parts).map((batch) => {
+            const [only] = batch.items;
+            const text = batch.items.length === 1
+                ? buildGroupWelcomeMessage({ ...common, ...greetingFields(only.reader), summary: only.summary })
+                : buildGroupWelcomeFamilyMessage({
+                    ...common,
+                    recipientName: batch.recipientFirstName,
+                    people: batch.items.map((p) => ({
+                        firstName: p.reader.memberFirstName, own: p.reader.route === 'own' && !p.reader.isSoma, isSoma: p.reader.isSoma, summary: p.summary,
+                    })),
+                });
+            return { phone: batch.phone, text, parts: batch.items };
+        });
     }
 
     private async pendingKeys(groupId: string, keys: string[]): Promise<Set<string>> {
@@ -230,17 +239,22 @@ export class GroupWelcomeService {
         return new Set(keys.filter((k) => !done.has(k)));
     }
 
-    // notification_logs primero, con clave única: repetir la corrida nunca duplica una bienvenida.
+    // notification_logs primero, una fila por persona con su clave única: repetir la corrida
+    // nunca duplica una bienvenida. Un solo WhatsApp las cubre a todas (la cola las marca juntas).
     private async send(groupId: string, message: Outgoing): Promise<boolean> {
         if (!this.queue) return false;
-        const log = await this.db.query(
-            `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
-             VALUES ($1, $2, $3, $4, 'custom', 'group_welcome', $5, 'queued', $6)
-             ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING
-             RETURNING id`,
-            [groupId, message.userId, message.memberName, message.phone, message.text, message.key]);
-        if (!log.rows.length) return false;
-        await this.queue.enqueue(message.phone, message.text, async () => { }, { logIds: [(log.rows[0] as { id: string }).id] });
+        const logIds: string[] = [];
+        for (const part of message.parts) {
+            const log = await this.db.query(
+                `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
+                 VALUES ($1, $2, $3, $4, 'custom', 'group_welcome', $5, 'queued', $6)
+                 ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING
+                 RETURNING id`,
+                [groupId, part.userId, part.memberName, message.phone, message.text, part.key]);
+            if (log.rows.length) logIds.push((log.rows[0] as { id: string }).id);
+        }
+        if (!logIds.length) return false;
+        await this.queue.enqueue(message.phone, message.text, async () => { }, { logIds });
         return true;
     }
 
@@ -255,7 +269,7 @@ export class GroupWelcomeService {
              VALUES ($1, $2, $3, $4, 'custom', 'group_welcome_document', $5, 'queued', $6)
              ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING
              RETURNING id`,
-            [group.id, message.userId, message.memberName, message.phone, caption, welcomeDocumentKey(group.id, message.phone)]);
+            [group.id, message.parts[0].userId, message.parts[0].memberName, message.phone, caption, welcomeDocumentKey(group.id, message.phone)]);
         if (!log.rows.length) return false;
         await this.queue.enqueueMedia(message.phone, caption,
             { content: document.content, mimeType: 'application/pdf', fileName: document.file_name },

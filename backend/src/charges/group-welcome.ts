@@ -4,6 +4,7 @@
 import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
 import { fromCents, toCents } from '../common/money';
 import { ecuadorYMD } from '../notifications/fine-utils';
+import { joinNames, noticeRoutes } from '../messaging/recipients';
 
 /** Lo que guarda `modules_config.welcome`. Apagado salvo que la administración lo encienda. */
 export function welcomeConfig(modulesConfig: unknown): { enabled: boolean } {
@@ -161,7 +162,64 @@ export function buildGroupWelcomeMessage(input: {
     return parts.join('\n\n');
 }
 
-/** Texto que acompaña al PDF del ciclo (ficha y reglamento), justo después de la bienvenida. */
+export interface WelcomePerson {
+    firstName: string;
+    /** Es quien lee el mensaje (el dueño del teléfono). */
+    own: boolean;
+    isSoma?: boolean;
+    summary: WelcomeSummary;
+}
+
+const cycleLines = (summary: WelcomeSummary) => summary.concepts.map(conceptLine).join('\n');
+
+/**
+ * UNA bienvenida para quien responde por varias personas (jefe de familia con sus
+ * dependientes, responsable de SOMA): lo del primer vencimiento de cada una y el ciclo una
+ * sola vez si todas pagan lo mismo. Ver messaging/recipients.ts → groupByPhone.
+ */
+export function buildGroupWelcomeFamilyMessage(input: {
+    recipientName: string;
+    groupName: string;
+    people: WelcomePerson[];
+    skipsDecember?: boolean;
+    extraSavingsMin?: number | null;
+}): string {
+    const label = (p: WelcomePerson) => (p.own ? 'Tú' : p.isSoma ? 'SOMA' : safeInline(p.firstName, 'Tu familiar'));
+    const others = input.people.filter((p) => !p.own).map((p) => (p.isSoma ? 'SOMA (como su responsable)' : safeInline(p.firstName, 'tu familiar')));
+    const hasOwn = input.people.some((p) => p.own);
+    const name = safeInline(input.recipientName, 'socio');
+    const greeting = hasOwn
+        ? `Hola, ${name}. Te damos la bienvenida al nuevo ciclo de ahorro. Te escribimos también por ${joinNames(others)}, porque sus avisos te llegan a ti.`
+        : `Hola, ${name}. Te escribimos por ${joinNames(others)}, que empiezan el ciclo en el grupo.`;
+    const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
+
+    const withDue = input.people.filter((p) => p.summary.firstDue);
+    if (withDue.length) {
+        const sameDate = new Set(withDue.map((p) => ecDate(p.summary.firstDue!))).size === 1;
+        const total = fromCents(withDue.reduce((sum, p) => sum + toCents(p.summary.firstDueTotal), 0));
+        parts.push(sameDate
+            ? [`*Para el ${ecDate(withDue[0].summary.firstDue!)}:* ${money(total)} en total`,
+                ...withDue.map((p) => `• ${label(p)}: ${money(p.summary.firstDueTotal)}`)].join('\n')
+            : ['*Primer pago de cada uno:*',
+                ...withDue.map((p) => `• ${label(p)}: ${money(p.summary.firstDueTotal)} para el ${ecDate(p.summary.firstDue!)}`)].join('\n'));
+        const sameCycle = new Set(withDue.map((p) => `${cycleLines(p.summary)}|${p.summary.total}`)).size === 1;
+        if (sameCycle) {
+            parts.push([`*Lo que paga cada ${withDue.length === input.people.length ? 'uno' : 'persona'} en el ciclo:*`, cycleLines(withDue[0].summary), `Total por persona: ${money(withDue[0].summary.total)}`].join('\n'));
+        } else {
+            for (const p of withDue) parts.push([`*${label(p)} en el ciclo:*`, cycleLines(p.summary), `Total: ${money(p.summary.total)}`].join('\n'));
+        }
+    }
+    const without = input.people.filter((p) => !p.summary.firstDue);
+    if (without.length) parts.push(`Por ahora sin valores por pagar: ${joinNames(without.map(label))}.`);
+    if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
+    parts.push('*Cómo pagar:* transfiere y envía la foto del comprobante a este número. Si el pago es por otra persona o por varias, escríbelo en el mensaje (por ejemplo «cuota de Eva»). SOMA lo registra y te confirma.');
+    if (input.extraSavingsMin) {
+        parts.push(`*Ahorro extra:* si quieres ahorrar más, desde ${money(input.extraSavingsMin)}, envía el comprobante y escribe «ahorro extra».`);
+    }
+    parts.push('En la app ven lo que deben y lo que llevan ahorrado: bancasoma.online');
+    return parts.join('\n\n');
+}
+
 /**
  * A qué teléfono va la bienvenida de un socio, como los recordatorios (own / head_only / both).
  * `own`: el socio, saludado por su nombre; `head`: su jefe de familia, «te escribimos por…».
@@ -170,18 +228,14 @@ export function buildGroupWelcomeMessage(input: {
  * jefe por tener el mismo número). Con `both` y el mismo número, un solo mensaje propio.
  */
 export function welcomeRecipients(input: { mode: string | null | undefined; own: string | null | undefined; head: string | null | undefined }): Array<'own' | 'head'> {
-    const own = (input.own || '').trim();
-    const head = (input.head || '').trim();
-    const mode = input.mode || 'own';
-    const toOwn = !!own && (mode !== 'head_only' || !head);
-    const toHead = !!head && (mode === 'head_only' || mode === 'both') && (head !== own || !toOwn);
-    return [...(toOwn ? ['own' as const] : []), ...(toHead ? ['head' as const] : [])];
+    return noticeRoutes(input);
 }
 
 /** Clave del PDF: uno por teléfono y grupo, aunque a ese teléfono le lleguen varias bienvenidas. */
 export const welcomeDocumentKey = (groupId: string, phone: string): string =>
     `welcome-doc:${groupId}:${phone.replace(/\D/g, '')}`;
 
+/** Texto que acompaña al PDF del ciclo (ficha y reglamento), justo después de la bienvenida. */
 export function buildGroupWelcomeDocumentCaption(input: { groupName: string }): string {
     return [
         title('Ficha y reglamento del grupo'),

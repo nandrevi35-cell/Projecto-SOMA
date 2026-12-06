@@ -17,6 +17,7 @@ import {
     buildExtraSavingsWithdrawalApprovedMessage,
     buildExtraSavingsWithdrawalRejectedMessage,
 } from './extra-savings-message-builder';
+import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
 
 export interface ExtraSavingsConfig {
     enabled: boolean;
@@ -609,23 +610,38 @@ export class ExtraSavingsService {
 
     private async member(userId: string, groupId: string) {
         const res = await this.db.query(
-            `SELECT u.first_name, u.second_name, soma_contact_phone(g.id, u.id) AS telefono, g.name AS group_name
+            `SELECT u.first_name, u.second_name, g.name AS group_name
              FROM users u, savings_groups g WHERE u.id = $1 AND g.id = $2`,
             [userId, groupId],
         );
-        const [row] = rowsOf<{ first_name: string; second_name: string | null; telefono: string | null; group_name: string }>(res);
-        if (!row) return null;
-        return { ...row, phone: (row.telefono || '').trim() };
+        const [row] = rowsOf<{ first_name: string; second_name: string | null; group_name: string }>(res);
+        return row ?? null;
+    }
+
+    /**
+     * Un aviso del socio a quien recibe sus avisos (él, su jefe de familia o los dos; ver
+     * messaging/recipients.ts). La clave del socio no cambia; la del jefe lleva «:head».
+     */
+    private async notifyMember(input: {
+        key: string; subtype: string; groupId: string; userId: string;
+        text: (reader: { firstName: string; recipientName: string | null; isSoma: boolean; groupName: string }) => string;
+    }) {
+        const member = await this.member(input.userId, input.groupId);
+        if (!member) return;
+        for (const reader of await noticeRecipientsFor(this.db, input.groupId, input.userId)) {
+            await this.send({
+                key: reader.route === 'head' ? `${input.key}:head` : input.key,
+                phone: reader.phone, subtype: input.subtype, groupId: input.groupId, userId: input.userId, memberName: member.first_name,
+                text: input.text({ ...greetingFields(reader), groupName: member.group_name }),
+            });
+        }
     }
 
     private async notifyDeposit(groupId: string, userId: string, voucherId: string, amount: number, date: Date) {
-        const member = await this.member(userId, groupId);
-        if (!member?.phone) return;
         const balance = await this.extraBalanceCents(this.db, groupId, userId);
-        await this.send({
-            key: `extra-savings:deposit:${voucherId}`, phone: member.phone, subtype: 'extra_savings_deposit',
-            groupId, userId, memberName: member.first_name,
-            text: buildExtraSavingsDepositMessage({ firstName: member.first_name, groupName: member.group_name, amount, date, extraBalance: fromCents(balance.total) }),
+        await this.notifyMember({
+            key: `extra-savings:deposit:${voucherId}`, subtype: 'extra_savings_deposit', groupId, userId,
+            text: (reader) => buildExtraSavingsDepositMessage({ ...reader, amount, date, extraBalance: fromCents(balance.total) }),
         });
     }
 
@@ -643,36 +659,28 @@ export class ExtraSavingsService {
     }
 
     private async notifyApproved(row: WithdrawalRow, amount: number, freeNow: number, note: string | null) {
-        const member = await this.member(row.user_id, row.group_id);
-        if (!member?.phone) return;
         const group = await this.group(this.db, row.group_id);
-        await this.send({
-            key: `extra-savings:withdrawal:${row.id}:approved`, phone: member.phone, subtype: 'extra_savings_withdrawal_approved',
-            groupId: row.group_id, userId: row.user_id, memberName: member.first_name,
-            text: buildExtraSavingsWithdrawalApprovedMessage({
-                firstName: member.first_name, groupName: member.group_name, amount, freeNow,
-                deliveryDate: nextCutDate(new Date(), extraSavingsConfig(group.modules_config).cutDay), note,
-            }),
+        const deliveryDate = nextCutDate(new Date(), extraSavingsConfig(group.modules_config).cutDay);
+        await this.notifyMember({
+            key: `extra-savings:withdrawal:${row.id}:approved`, subtype: 'extra_savings_withdrawal_approved',
+            groupId: row.group_id, userId: row.user_id,
+            text: (reader) => buildExtraSavingsWithdrawalApprovedMessage({ ...reader, amount, freeNow, deliveryDate, note }),
         });
     }
 
     private async notifyRejected(row: WithdrawalRow, reason: string) {
-        const member = await this.member(row.user_id, row.group_id);
-        if (!member?.phone) return;
-        await this.send({
-            key: `extra-savings:withdrawal:${row.id}:rejected`, phone: member.phone, subtype: 'extra_savings_withdrawal_rejected',
-            groupId: row.group_id, userId: row.user_id, memberName: member.first_name,
-            text: buildExtraSavingsWithdrawalRejectedMessage({ firstName: member.first_name, groupName: member.group_name, amount: Number(row.requested_amount), reason }),
+        await this.notifyMember({
+            key: `extra-savings:withdrawal:${row.id}:rejected`, subtype: 'extra_savings_withdrawal_rejected',
+            groupId: row.group_id, userId: row.user_id,
+            text: (reader) => buildExtraSavingsWithdrawalRejectedMessage({ ...reader, amount: Number(row.requested_amount), reason }),
         });
     }
 
     private async notifyDelivered(row: WithdrawalRow, amount: number, date: Date, remaining: number, extraBalance: number) {
-        const member = await this.member(row.user_id, row.group_id);
-        if (!member?.phone) return;
-        await this.send({
-            key: `extra-savings:withdrawal:${row.id}:delivery:${date.toISOString()}:${amount}`, phone: member.phone,
-            subtype: 'extra_savings_delivery', groupId: row.group_id, userId: row.user_id, memberName: member.first_name,
-            text: buildExtraSavingsDeliveryMessage({ firstName: member.first_name, groupName: member.group_name, amount, date, remaining, extraBalance }),
+        await this.notifyMember({
+            key: `extra-savings:withdrawal:${row.id}:delivery:${date.toISOString()}:${amount}`, subtype: 'extra_savings_delivery',
+            groupId: row.group_id, userId: row.user_id,
+            text: (reader) => buildExtraSavingsDeliveryMessage({ ...reader, amount, date, remaining, extraBalance }),
         });
     }
 }

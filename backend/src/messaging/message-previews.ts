@@ -1,8 +1,8 @@
 import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from '../charges/annual-closeout-message';
 import type { CloseoutMember } from '../charges/annual-closeout-calculator';
 import { buildClosureReportMessage } from '../charges/closure-report';
-import { buildFailedMonthMessage, buildFailedMonthsAdminMessage } from '../charges/failed-months-message';
-import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeMessage, summarizeWelcomeCharges, type WelcomeCharge } from '../charges/group-welcome';
+import { buildFailedMonthMessage, buildFailedMonthsAdminMessage, buildFailedMonthsFamilyMessage } from '../charges/failed-months-message';
+import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeFamilyMessage, buildGroupWelcomeMessage, summarizeWelcomeCharges, type WelcomeCharge } from '../charges/group-welcome';
 import {
   buildExtraSavingsDeliveryMessage,
   buildExtraSavingsDepositMessage,
@@ -267,6 +267,23 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'loan_head',
+      category: 'Préstamos',
+      label: 'Plan de préstamo (al jefe de familia)',
+      message: buildLoanPlanMessage({
+        firstName: 'Mateo',
+        recipientName: firstName,
+        amount: 100,
+        interestRate: 5,
+        termMonths: 2,
+        groupSlug: 'grupo-de-ejemplo',
+        installments: [
+          { period: '2026-10', capital: 50, interest: 5, dueDate: '2026-10-16T04:59:59.999Z' },
+          { period: '2026-11', capital: 50, interest: 5, dueDate: '2026-11-16T04:59:59.999Z' },
+        ],
+      }),
+    },
+    {
       id: 'group_welcome',
       category: 'Normativa',
       label: 'Bienvenida al ciclo',
@@ -283,6 +300,36 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       category: 'Normativa',
       label: 'Bienvenida al ciclo (al responsable de la familia)',
       message: buildGroupWelcomeMessage({ firstName: 'Mateo', recipientName: firstName, groupName, summary: summarizeWelcomeCharges(welcomeExample), skipsDecember: true }),
+    },
+    {
+      id: 'group_welcome_household',
+      category: 'Normativa',
+      label: 'Bienvenida al ciclo (una sola para quien responde por varios)',
+      message: buildGroupWelcomeFamilyMessage({
+        recipientName: firstName,
+        groupName,
+        skipsDecember: true,
+        extraSavingsMin: 20,
+        people: [
+          { firstName, own: true, summary: summarizeWelcomeCharges(welcomeExample) },
+          { firstName: 'Mateo', own: false, summary: summarizeWelcomeCharges(welcomeExample) },
+          { firstName: 'SOMA', own: false, isSoma: true, summary: summarizeWelcomeCharges(welcomeExample.filter((c) => c.type !== 'adminFee')) },
+        ],
+      }),
+    },
+    {
+      id: 'failed_month_family',
+      category: 'Normativa',
+      label: 'Meses con atraso (una sola para quien responde por varios)',
+      message: buildFailedMonthsFamilyMessage({
+        recipientName: firstName,
+        groupName,
+        limit: 3,
+        entries: [
+          { firstName, own: true, period: '2027-03', count: 1, items: [{ type: 'fee', amount: 20, dueDate: '2027-03-13T04:59:59.999Z', paidAt: '2027-03-15T15:00:00.000Z', daysLate: 2 }] },
+          { firstName: 'Mateo', own: false, period: '2027-03', count: 2, items: [{ type: 'fee', amount: 20, dueDate: '2027-03-13T04:59:59.999Z', paidAt: null, daysLate: 3 }] },
+        ],
+      }),
     },
     {
       id: 'failed_month',
