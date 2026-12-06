@@ -36,21 +36,21 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
     const member = books.members.find((m) => m.userId === memberId) ?? null;
 
     return (
-        <div className="grid items-start gap-5 lg:grid-cols-2 lg:gap-6 [&>*]:min-w-0">
+        <div className="grid items-start gap-5 lg:grid-cols-2 lg:items-stretch lg:gap-6 [&>*]:min-w-0">
             {books.cycleClosed && (
                 <p className="rounded-2xl bg-[#F5ECD3] p-3 text-sm font-semibold text-[#5B430C] lg:col-span-2">
                     El cierre del ciclo ya se aprobó. Estas cifras son las de antes de las entregas; lo que falta entregar a cada socio está en Resumen → Cierre del ciclo.
                 </p>
             )}
-            <section className={`${heroClass} bg-[#1E4D2B] p-5 sm:p-6`}>
+            <section className={`${heroClass} flex flex-col bg-[#1E4D2B] p-5 sm:p-6`}>
                 <DotTexture />
                 <p className="relative text-xs font-bold uppercase tracking-[0.08em] text-[#C9A24A]">La caja, por dueño</p>
-                <div className="relative mt-3 flex flex-col items-center gap-5 sm:flex-row">
+                <div className="relative my-auto flex flex-col items-center gap-5 py-3 sm:flex-row sm:gap-8">
                     <Donut parts={donut} label={`Caja de ${money(books.cash)}: ${donut.map((d) => `${d.label} ${money(d.value)}`).join(', ')}`}>
                         <span className="font-display text-3xl font-extrabold leading-none">{moneyShort(Math.round(books.cash))}</span>
                         <span className="mt-1 text-xs text-[#D9E5DC]">en caja hoy</span>
                     </Donut>
-                    <ul className="grid w-full flex-1 grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-1">
+                    <ul className="grid w-full flex-1 grid-cols-2 gap-x-4 gap-y-4">
                         {donut.map((d) => (
                             <li key={d.key} className="flex flex-col">
                                 <span className="flex items-center gap-2 text-xs text-[#D9E5DC]"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: d.color }} />{d.label}</span>
@@ -59,7 +59,7 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
                         ))}
                     </ul>
                 </div>
-                <div className="relative mt-5 grid grid-cols-2 gap-3">
+                <div className="relative mt-4 grid grid-cols-2 gap-3">
                     <div className="rounded-[18px] border border-white/15 bg-white/[0.08] p-3">
                         <p className="text-xs text-[#D9E5DC]">Afuera, trabajando</p>
                         <p className="mt-0.5 font-display text-2xl font-bold">{money(outside)}</p>
@@ -77,9 +77,18 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
                 )}
             </section>
 
-            <section className={`${panelClass} p-5`}>
+            <section className={`${panelClass} flex flex-col p-5`}>
                 <h2 className="font-display text-xl font-extrabold">Las tres bolsas</h2>
                 <p className="mt-1 text-sm text-[#4B5A50]">Abajo lo aportado, en dorado lo ganado, rayado lo que está afuera.</p>
+                {columns.every((c) => c.total <= 0) ? (
+                    // Sin dinero todavía: en vez de 220 px de gráfico vacío, un aviso del mismo alto visual que la caja.
+                    <div className="mt-4 flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#E4E1D6] px-4 py-6 text-center">
+                        <div className="flex gap-3" aria-hidden="true">
+                            {columns.map((c) => <span key={c.bucket} className="h-10 w-7 rounded-t-lg rounded-b-sm opacity-35" style={{ background: BUCKET_STYLE[c.bucket].color }} />)}
+                        </div>
+                        <p className="max-w-xs text-sm text-[#4B5A50]">Las bolsas se llenan con las cuotas, el agasajo y el ahorro extra que paguen los socios.</p>
+                    </div>
+                ) : (
                 <div className="mt-4 grid h-[220px] grid-cols-3 items-end gap-4 border-b-2 border-[#E4E1D6] px-2">
                     {columns.map((c) => {
                         const s = BUCKET_STYLE[c.bucket];
@@ -93,6 +102,7 @@ export default function CapitalOverview({ books, onChanged }: { books: GroupBook
                         );
                     })}
                 </div>
+                )}
                 <div className="grid grid-cols-3 gap-4 px-2 pt-2 text-center">
                     {columns.map((c) => (
                         <div key={c.bucket} className="flex flex-col gap-0.5">

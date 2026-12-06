@@ -37,7 +37,9 @@ interface RosterMember {
     id?: string;
     user_id?: string;
     first_name?: string;
+    middle_name?: string;
     last_name?: string;
+    second_last_name?: string;
     status?: string;
     is_soma?: boolean;
 }
@@ -60,7 +62,7 @@ export default function CycleChargesPanel({ groupSlug, cycleYear, groupConfig, r
     const members = useMemo<PlanMember[]>(() => roster
         .map((m) => ({
             id: m.user_id || m.id || '',
-            name: formatMemberName({ first_name: m.first_name ?? '', last_name: m.last_name ?? '' }).toLowerCase(),
+            name: formatMemberName({ first_name: m.first_name ?? '', middle_name: m.middle_name, last_name: m.last_name ?? '', second_last_name: m.second_last_name }).toLowerCase(),
             isSoma: m.is_soma === true,
             inactive: m.status === 'suspended' || m.status === 'settled',
         }))

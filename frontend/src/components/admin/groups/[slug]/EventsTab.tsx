@@ -54,14 +54,8 @@ export default function EventsTab({ groupId, selectedMonthDate, navigateMonth, r
     };
 
     return (
+        // El título «Eventos» lo pone el modal (EventsModal); aquí iba repetido.
         <div className="space-y-6">
-            <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-black text-slate-800 tracking-tighter flex items-center gap-3">
-                    <Activity className="w-8 h-8 text-emerald-600" />
-                    Eventos
-                </h2>
-            </div>
-
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
                     <button

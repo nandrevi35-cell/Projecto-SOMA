@@ -542,7 +542,7 @@ export default function ReceiptReviewPage() {
       {/* Celular: los indicadores se pliegan para que la lista de casos quede arriba. */}
       {(health || (calibration && calibration.resolved > 0)) && <div className="mb-4 sm:mb-0"><MobileDisclosure title="Indicadores de los últimos 7 días">
       {health && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
           {METRIC_TILES.map((tile) => (
             <div
               key={tile.key}

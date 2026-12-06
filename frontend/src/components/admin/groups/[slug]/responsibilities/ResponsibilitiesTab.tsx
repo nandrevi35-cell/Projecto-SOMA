@@ -155,7 +155,7 @@ export default function ResponsibilitiesTab({ groupSlug, onChanged }: { groupSlu
                                 <div className="flex items-center gap-3">
                                     <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#D3E8DA] text-[#174A2D]"><BellRing size={18} /></span>
                                     <div className="min-w-0">
-                                        <p className="truncate font-display text-lg font-extrabold capitalize">{'outside' in head ? head.name.toLowerCase() : shortName(head)}</p>
+                                        <p className="font-display text-lg font-extrabold capitalize leading-tight">{'outside' in head ? head.name.toLowerCase() : shortName(head)}</p>
                                         <p className="text-xs text-[#4B5A50]">{'outside' in head ? 'No es socio de este grupo' : `Recibe los avisos de ${dependents.length} ${dependents.length === 1 ? 'persona' : 'personas'}`}</p>
                                     </div>
                                 </div>
@@ -211,7 +211,7 @@ export default function ResponsibilitiesTab({ groupSlug, onChanged }: { groupSlu
                                 <div className="flex items-center gap-3">
                                     <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#F5ECD3] text-[#7A5B12]"><ShieldCheck size={18} /></span>
                                     <div className="min-w-0">
-                                        <p className="truncate font-display text-lg font-extrabold capitalize">{shortName(g)}</p>
+                                        <p className="font-display text-lg font-extrabold capitalize leading-tight">{shortName(g)}</p>
                                         <p className="text-xs text-[#4B5A50]">Avala a {list.length} {list.length === 1 ? 'persona' : 'personas'}</p>
                                     </div>
                                 </div>

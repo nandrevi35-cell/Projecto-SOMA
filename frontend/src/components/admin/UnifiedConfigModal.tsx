@@ -138,13 +138,13 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
     return (
         <div className="soma-config-dialog fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-md font-sans antialiased">
             <div role="dialog" aria-modal="true" aria-label="Configuración del grupo" className={`bg-white rounded-none sm:rounded-[2rem] shadow-2xl w-full overflow-hidden animate-in fade-in zoom-in duration-300 flex flex-col md:flex-row
-                ${simulation && (activeModuleConfig.fineType !== 'none') ? 'max-w-[75rem]' : 'max-w-4xl'} transition-all ease-in-out border border-white/20`}
+                ${simulation && (activeModuleConfig.fineType !== 'none') ? 'max-w-[84rem]' : 'max-w-4xl'} transition-all ease-in-out border border-white/20`}
                 style={{ maxHeight: '85vh' }}>
 
                 {/* Left Side: Sidebar + Config Content */}
                 <div className="flex flex-1 min-h-0 min-w-0 bg-white">
                     {/* Sidebar Tabs */}
-                    <div className="w-64 bg-slate-50 border-r border-slate-100 overflow-y-auto p-4 space-y-2 z-10 shrink-0 hidden md:block">
+                    <div className="w-56 bg-slate-50 border-r border-slate-100 overflow-y-auto p-4 space-y-2 z-10 shrink-0 hidden md:block">
                         <div className="mb-6 mt-2 ml-2">
                             <span className="text-[10px] uppercase font-black text-slate-400 tracking-widest">Módulos del Grupo</span>
                         </div>
@@ -299,15 +299,15 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
 
                         {/* Footer */}
                         <div className="px-8 py-5 bg-white border-t border-slate-100 flex justify-between items-center mt-auto shrink-0 z-10">
-                            <span className="hidden sm:block text-xs font-bold tracking-tight text-slate-500 truncate max-w-[150px]">Editando: <span className="text-slate-700">{activeModule.title}</span></span>
+                            <span className="hidden sm:block text-xs font-bold tracking-tight text-slate-500">Editando: <span className="text-slate-700">{activeModule.title}</span></span>
                             <div className="flex w-full sm:w-auto justify-end gap-2 sm:gap-4">
-                                <button onClick={onClose} className="text-slate-400 hover:text-slate-800 font-bold px-4 transition-colors text-sm">
+                                <button onClick={onClose} className="min-h-11 text-slate-400 hover:text-slate-800 font-bold px-4 transition-colors text-sm">
                                     Cancelar
                                 </button>
                                 <button
                                     onClick={handleSave}
                                     disabled={saving}
-                                    className="px-4 sm:px-8 py-3 bg-slate-900 hover:bg-black text-white font-bold rounded-xl shadow-lg shadow-slate-900/20 transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 text-sm"
+                                    className="px-4 sm:px-8 py-3 bg-slate-900 hover:bg-black text-white font-bold rounded-xl shadow-lg shadow-slate-900/20 transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap text-sm"
                                 >
                                     {saving ? 'Guardando...' : <><Save className="w-4 h-4" /> Guardar Cambios</>}
                                 </button>
@@ -320,7 +320,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                 {simulation && (activeModuleConfig.fineType !== 'none') && (
                     <div className="md:contents">
                     <button type="button" aria-expanded={showPreview} aria-controls="soma-config-preview" onClick={() => setShowPreview(value => !value)} className="flex min-h-12 w-full items-center justify-between border-t border-slate-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900 md:hidden"><span>{showPreview ? 'Ocultar cálculo de multa' : 'Ver cálculo de multa'}</span><span>${simulation.fine.toFixed(2)}</span></button>
-                    <div id="soma-config-preview" className={`${showPreview ? 'flex' : 'hidden'} md:flex max-h-[35dvh] md:max-h-none md:w-[460px] bg-slate-900 text-white flex-col relative overflow-hidden bg-[url('/noise.png')] shrink-0`}>
+                    <div id="soma-config-preview" className={`${showPreview ? 'flex' : 'hidden'} md:flex max-h-[35dvh] md:max-h-none md:w-[400px] bg-slate-900 text-white flex-col relative overflow-hidden bg-[url('/noise.png')] shrink-0`}>
                         {/* Decorative Gradient Blob */}
                         <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/20 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 pointer-events-none"></div>
                         <div className="absolute bottom-0 left-0 w-64 h-64 bg-indigo-500/20 rounded-full blur-3xl translate-y-1/3 -translate-x-1/3 pointer-events-none"></div>

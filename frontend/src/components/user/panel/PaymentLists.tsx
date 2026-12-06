@@ -129,8 +129,8 @@ export function YearClock({ months, year }: { months: MonthCell[]; year: number 
     const legend = yearLegend(months);
     const r = 60;
     return (
-        <Card className="!p-4">
-            <div className="flex items-center gap-3">
+        <Card className="!p-4 md:flex md:items-center md:gap-6 md:!p-5">
+            <div className="flex items-center gap-3 md:flex-1">
                 <svg viewBox="-80 -80 160 160" width="150" height="150" className="shrink-0" role="img" aria-label={`Tu año: ${paid} de ${withCharges.length} meses al día`}>
                     {months.map((m) => (
                         <g key={m.period}>
@@ -166,7 +166,7 @@ export function YearClock({ months, year }: { months: MonthCell[]; year: number 
                 </div>
             </div>
             {/* Botones de mes para quien no apunta al arco (y para lectores de pantalla). */}
-            <div className="mt-3 grid grid-cols-6 gap-1.5">
+            <div className="mt-3 grid grid-cols-6 gap-1.5 md:mt-0 md:w-[300px] md:shrink-0 md:grid-cols-4">
                 {months.map((m) => (
                     <button
                         key={m.period}

@@ -299,7 +299,7 @@ export default function SuspensionTab({
                                         {(m.first_name?.[0] || '').toUpperCase()}{(m.last_name?.[0] || '').toUpperCase()}
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-bold text-slate-700 capitalize truncate">{displayName(m)}</p>
+                                        <p className="text-sm font-bold leading-snug text-slate-700 capitalize">{displayName(m)}</p>
                                         <MemberStatusBadge status={m.status} isActive={m.is_active} />
                                     </div>
                                     <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />

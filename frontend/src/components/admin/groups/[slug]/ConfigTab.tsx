@@ -18,7 +18,9 @@ interface ConfigTabProps {
     capitalCard?: ReactNode;
 }
 
-export const cardGridClass = 'grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3';
+// Filas completas: hasta 3 tarjetas por fila y la última fila se reparte el ancho (2 tarjetas
+// = mitad y mitad, 5 = 3 + 2), así ninguna sección deja un hueco a la derecha.
+export const cardGridClass = 'flex flex-wrap gap-3 sm:gap-4 [&>*]:min-w-[260px] [&>*]:flex-1 [&>*]:basis-[calc(33.333%-1rem)]';
 
 // Una sola puerta a configuración: cada módulo muestra su estado, pero todos abren el
 // mismo UnifiedConfigModal (que ahora incluye Préstamos y Actividad Extra). Antes esos

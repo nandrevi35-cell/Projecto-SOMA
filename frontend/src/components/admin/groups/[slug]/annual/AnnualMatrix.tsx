@@ -391,7 +391,7 @@ export default function AnnualMatrix({
                                             <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-[11px] shadow-sm border border-white shrink-0 ${getAvatarColor(r.first, r.last)}`}>
                                                 {r.first[0]}{r.last[0]}
                                             </div>
-                                            <span className="font-bold text-slate-800 text-xs capitalize group-hover/name:text-emerald-600 transition-colors truncate max-w-[150px]">
+                                            <span className="font-bold text-slate-800 text-xs capitalize group-hover/name:text-emerald-600 transition-colors line-clamp-2 max-w-[190px] leading-snug">
                                                 {r.name.toLowerCase()}
                                             </span>
                                         </button>

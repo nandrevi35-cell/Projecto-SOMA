@@ -61,9 +61,7 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
         navItems.push({ name: 'Mi gestión personal', path: '/dashboard/personal', icon: Wallet });
     }
 
-    const sidebarClass = isGroupContext
-        ? `fixed left-0 top-0 h-screen bg-[#1E4D2B] text-[#F6F5F0] z-50 flex flex-col transition-all duration-300 ${collapsed ? 'w-[80px]' : 'w-[280px]'}`
-        : `fixed left-0 top-0 h-screen bg-emerald-950 text-white z-50 flex flex-col transition-all duration-300 ${collapsed ? 'w-[80px]' : 'w-[280px]'}`;
+    const sidebarClass = `fixed left-0 top-0 h-screen bg-[#1E4D2B] text-[#F6F5F0] z-50 flex flex-col transition-all duration-300 ${collapsed ? 'w-[80px]' : 'w-[280px]'}`;
 
     return (
         <motion.div
@@ -71,7 +69,7 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
             initial={false}
         >
             {/* Logo Area */}
-            <div className={`h-20 flex items-center justify-between px-6 border-b ${isGroupContext ? 'border-white/10' : 'border-emerald-900'}`}>
+            <div className={`h-20 flex items-center justify-between px-6 border-b border-white/10`}>
                 <AnimatePresence mode="wait">
                     {!collapsed && (
                         <motion.div
@@ -81,7 +79,7 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
                             className="flex items-center gap-2"
                         >
                             <span className="font-display font-extrabold text-xl tracking-tight uppercase">Soma</span>
-                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold tracking-widest ${isGroupContext ? 'bg-[#C9A24A]/20 text-[#F5ECD3] border border-[#C9A24A]/30' : 'bg-emerald-500/20 text-emerald-400'}`}>
+                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold tracking-widest bg-[#C9A24A]/20 text-[#F5ECD3] border border-[#C9A24A]/30`}>
                                 {isGroupContext ? 'GRUPO' : 'USUARIO'}
                             </span>
                         </motion.div>
@@ -114,13 +112,11 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
                                 key={item.name}
                                 href={item.path}
                                 className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all duration-300 group relative overflow-hidden ${isActive
-                                    ? (isGroupContext
-                                        ? 'bg-[#F5ECD3] text-[#1E4D2B] shadow-xl'
-                                        : 'bg-emerald-500/10 text-emerald-400 shadow-xl border border-emerald-500/20')
-                                    : (isGroupContext ? 'text-[#CFE0D2] hover:bg-white/10 hover:text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white')
+                                    ? 'bg-[#F5ECD3] text-[#1E4D2B] shadow-xl'
+                                    : 'text-[#CFE0D2] hover:bg-white/10 hover:text-white'
                                     }`}
                             >
-                                <item.icon className={`w-5 h-5 transition-transform duration-300 ${isActive ? (isGroupContext ? 'text-[#1E4D2B] scale-110' : 'text-emerald-400 scale-110') : (isGroupContext ? 'text-[#9FBBA6] group-hover:text-[#F5ECD3]' : 'text-slate-500 group-hover:text-emerald-300')}`} />
+                                <item.icon className={`w-5 h-5 transition-transform duration-300 ${isActive ? 'text-[#1E4D2B] scale-110' : 'text-[#9FBBA6] group-hover:text-[#F5ECD3]'}`} />
                                 {!collapsed && (
                                     <span className={`font-bold text-sm tracking-wide transition-all ${isActive ? 'translate-x-1' : ''}`}>
                                         {item.name}
@@ -129,7 +125,7 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
                                 {isActive && (
                                     <motion.div
                                         layoutId="active-pill"
-                                        className={`absolute left-0 w-1 h-6 rounded-r-full ${isGroupContext ? 'bg-[#C9A24A]' : 'bg-emerald-400'}`}
+                                        className={`absolute left-0 w-1 h-6 rounded-r-full bg-[#C9A24A]`}
                                     />
                                 )}
                             </Link>
@@ -139,7 +135,7 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
             </nav>
 
             {/* User Footer / Back to Dashboard */}
-            <div className={`p-6 border-t space-y-2 ${isGroupContext ? 'border-white/10' : 'border-emerald-900/50'}`}>
+            <div className={`p-6 border-t space-y-2 border-white/10`}>
                 {isGroupContext && (
                     <Link
                         href="/dashboard"

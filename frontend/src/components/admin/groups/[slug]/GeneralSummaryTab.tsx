@@ -414,7 +414,8 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
                             </div>
                         </div>
                         <p className="-mt-2 mb-4 text-xs text-slate-600">Comprobantes {fmt(monthlyCash)} · Ahorro previo {fmt(totalSettled)}</p>
-                        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
+                        {/* Filas completas: la última fila se reparte el ancho (5 tarjetas = 3 + 2, nunca un hueco). */}
+                        <div className="flex flex-wrap gap-3 [&>*]:min-w-[240px] [&>*]:flex-1 [&>*]:basis-[calc(33.333%-0.5rem)]">
                             {conceptVisible('fees', cuotas.coll, cuotas.proj) && <CompactMetric icon={DollarSign} label="Cuotas" proj={cuotas.proj} coll={cuotas.coll} cash={cuotas.cash} settled={cuotas.settled} color={{ bg: 'bg-emerald-50', text: 'text-emerald-500', bar: 'bg-emerald-400' }} />}
                             {conceptVisible('loans', capital.coll, capital.proj, displayedInterestMonth, displayedInterestExpectedMonth) && <CompactMetric icon={Landmark} label="Capital Préstamos" proj={capital.proj} coll={capital.coll} cash={capital.cash} settled={capital.settled} color={{ bg: 'bg-sky-50', text: 'text-sky-500', bar: 'bg-sky-400' }} />}
                             {conceptVisible('loans', capital.coll, capital.proj, displayedInterestMonth, displayedInterestExpectedMonth) && <CompactMetric icon={Percent} label="Interés Préstamos" proj={displayedInterestExpectedMonth} coll={displayedInterestMonth} cash={interes.cash} settled={interes.settled} color={{ bg: 'bg-amber-50', text: 'text-amber-500', bar: 'bg-amber-400' }} onClick={() => setShowInterestAdjustments(true)} simulation={hasMonthlySimulation} showBreakdown={false} />}
@@ -475,7 +476,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
                                 <Icon className={`w-3.5 h-3.5 ${color}`} />
                                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</span>
                             </div>
-                            <div className="flex items-baseline gap-1.5">
+                            <div className="flex flex-wrap items-baseline gap-x-1.5">
                                 <span className={`text-lg font-black tracking-tight ${color}`}>{fmt(collected)}</span>
                                 <span className="text-xs font-bold text-slate-300">/</span>
                                 <span className="text-xs font-bold text-slate-400">{fmt(expected)}</span>
@@ -491,12 +492,12 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
 
                 return (
                     <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                        <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <Wallet className="w-4 h-4 text-indigo-600" />
+                        <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                            <div className="flex min-w-0 items-center gap-2">
+                                <Wallet className="w-4 h-4 shrink-0 text-indigo-600" />
                                 <h3 className="text-sm font-black text-slate-700 tracking-tight">Cargos cubiertos {selectedDate.getFullYear()}</h3>
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">|</span>
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Sin capital de préstamos ni gestión</span>
+                                <span className="hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider sm:inline">|</span>
+                                <span className="hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider sm:inline">Sin capital de préstamos ni gestión</span>
                             </div>
                             <div className="flex items-baseline gap-1.5">
                                 <span className="text-lg font-black text-slate-800 tracking-tighter">{fmt(yTotal)}</span>
@@ -504,7 +505,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
                                 <span className="text-xs font-bold text-slate-400">{fmt(yTotalExp)}</span>
                             </div>
                         </div>
-                        <div className="p-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
+                        <div className="flex flex-wrap gap-3 p-4 [&>*]:min-w-[150px] [&>*]:flex-1 [&>*]:basis-[calc(20%-0.75rem)]">
                             {conceptVisible('fees', yCuotas, yCuotasExp) && <YearlyCard icon={DollarSign} label="Cuotas" collected={yCuotas} expected={yCuotasExp} cash={yCuotasCash} settled={yCuotasSettled} color="text-emerald-600" />}
                             {conceptVisible('loans', displayedInterestYear, displayedInterestExpectedYear) && <YearlyCard icon={Percent} label="Intereses" collected={displayedInterestYear} expected={displayedInterestExpectedYear} cash={yInteresCash} settled={yInteresSettled} color="text-amber-600" onClick={() => setShowInterestAdjustments(true)} simulation={hasYearlySimulation} showBreakdown={false} />}
                             {conceptVisible('agasajo', yAgasajos, yAgasajosExp) && <YearlyCard icon={Gift} label="Agasajos" collected={yAgasajos} expected={yAgasajosExp} cash={yAgasajosCash} settled={yAgasajosSettled} color="text-violet-600" />}

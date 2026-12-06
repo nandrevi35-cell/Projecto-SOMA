@@ -177,14 +177,9 @@ export default function VoucherHistory({ groupId, refreshTrigger, onVoucherDelet
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <h3 className="text-lg font-bold text-slate-700 flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-emerald-600" />
-                    Historial de Comprobantes
-                    <span className="text-[10px] bg-slate-100 text-slate-400 px-1.5 py-0.5 rounded ml-1 font-mono uppercase">
-                        Total: {vouchers.length}
-                    </span>
-                </h3>
+            {/* El título lo pone el modal (VoucherHistoryModal); aquí solo el conteo y el buscador. */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-sm font-bold text-slate-500">{vouchers.length} {vouchers.length === 1 ? 'comprobante' : 'comprobantes'}</p>
 
                 <div className="relative w-full sm:w-72">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />

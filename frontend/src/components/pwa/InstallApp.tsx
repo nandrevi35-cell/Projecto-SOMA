@@ -82,13 +82,14 @@ export function InstallBanner() {
     const [closed, setClosed] = useState(() => { try { return typeof window !== 'undefined' && localStorage.getItem('soma_install_banner') === 'cerrado'; } catch { return false; } });
     if (platform !== 'prompt' || closed) return null;
     const close = () => { setClosed(true); try { localStorage.setItem('soma_install_banner', 'cerrado'); } catch { /* sin almacenamiento */ } };
-    return <div className="flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-        <Image src="/icons/icon-192.png" alt="" width={48} height={48} className="h-12 w-12 rounded-xl" />
-        <div className="min-w-0 flex-1">
-            <p className="font-bold text-emerald-900">Instala SOMA en tu celular</p>
-            <p className="text-sm text-emerald-800">Ábrela desde tu pantalla de inicio, como una app.</p>
+    // En el celular el botón baja a su propia fila: antes el texto quedaba en una columna de 3 palabras.
+    return <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[22px] bg-white p-4 pr-12 shadow-[0_1px_0_rgba(19,37,26,0.06),0_8px_20px_-12px_rgba(19,37,26,0.25)]">
+        <Image src="/icons/icon-192.png" alt="" width={48} height={48} className="h-12 w-12 shrink-0 rounded-xl" />
+        <div className="min-w-[180px] flex-1">
+            <p className="font-bold text-[#13251A]">Instala SOMA en tu celular</p>
+            <p className="text-sm text-[#4B5A50]">Ábrela desde tu pantalla de inicio, como una app.</p>
         </div>
-        <button type="button" onClick={install} className="shrink-0 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800">Instalar</button>
-        <button type="button" onClick={close} aria-label="Cerrar" className="shrink-0 rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-100"><X size={18} /></button>
+        <button type="button" onClick={install} className="press min-h-11 w-full rounded-2xl bg-[#1E4D2B] px-5 text-sm font-extrabold text-[#F6F5F0] hover:bg-[#10301B] sm:w-auto">Instalar</button>
+        <button type="button" onClick={close} aria-label="Cerrar" className="absolute right-1.5 top-1.5 flex h-11 w-11 items-center justify-center rounded-xl text-[#4B5A50] hover:bg-[#F6F5F0]"><X size={18} /></button>
     </div>;
 }

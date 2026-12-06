@@ -540,7 +540,8 @@ export default function PagosTab({
                                 </button>
                             )}
                         </div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 w-full">
+                        {/* Tantas columnas como conceptos activos: 3 conceptos llenan la fila en vez de dejar un hueco. */}
+                        <div className="flex w-full flex-wrap gap-2.5 [&>*]:min-w-[160px] [&>*]:flex-1 [&>*]:basis-0">
                             {([
                                 { on: groupConfig?.fees?.enabled, label: 'Aportes', icon: Wallet, onClick: () => setShowAportesModal(true) },
                                 { on: groupConfig?.adminFee?.enabled, label: 'Gestión', icon: Briefcase, onClick: () => setShowGestionModal(true) },
