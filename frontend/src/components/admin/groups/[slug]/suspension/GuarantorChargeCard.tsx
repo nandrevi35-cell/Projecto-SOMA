@@ -54,13 +54,13 @@ export default function GuarantorChargeCard({ groupId, memberId, onDone, refresh
                 <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#F5ECD3] text-[#7A5B12]"><ShieldCheck size={20} /></span>
                 <div className="min-w-0 flex-1">
                     <h3 id="guarantor-charge-title" className="font-display text-lg font-extrabold text-[#13251A]">Aval: {name(preview.guarantorName)}</h3>
-                    <p className="text-sm text-[#5B4A1E]">Responde con su ahorro por lo que {name(preview.memberName)} deje sin pagar.</p>
+                    <p className="text-sm text-[#5B4A1E]">Responde con su ahorro por lo que {name(preview.memberName)} deje vencido sin pagar.</p>
                 </div>
             </div>
-            {preview.debt <= 0 ? <p className="mt-3 text-sm text-[#5B4A1E]">No tiene deudas pendientes: no hay nada que cobrar.</p> : <>
+            {preview.debt <= 0 ? <p className="mt-3 text-sm text-[#5B4A1E]">No tiene pagos vencidos: no hay nada que cobrar. Lo que aún no vence no se cobra al aval.</p> : <>
                 <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {[
-                        ['Debe', preview.debt],
+                        ['Vencido', preview.debt],
                         ['De su ahorro', preview.fromMember],
                         ['Del aval', preview.fromGuarantor],
                         ['Seguiría debiendo', preview.stillOwed],
@@ -74,7 +74,7 @@ export default function GuarantorChargeCard({ groupId, memberId, onDone, refresh
                 {preview.lentSavings > 0 && <p className="mt-2 text-xs text-[#6B5A2E]">{fmt(preview.lentSavings)} de ahorro están prestados y se podrán usar cuando vuelvan.</p>}
                 {covered > 0 && (confirming ? (
                     <div className="mt-4 flex flex-col gap-2 rounded-xl bg-white p-3 sm:flex-row sm:items-center">
-                        <p className="flex-1 text-sm text-[#13251A]">Se cubren {fmt(covered)} de sus deudas{preview.fromGuarantor > 0 ? <> y se le avisa por WhatsApp a {name(preview.guarantorName)}</> : ''}. Se puede deshacer desde el historial.</p>
+                        <p className="flex-1 text-sm text-[#13251A]">Se cubren {fmt(covered)} de sus pagos vencidos{preview.fromGuarantor > 0 ? <> y se le avisa por WhatsApp a {name(preview.guarantorName)}</> : ''}. Se puede deshacer desde el historial.</p>
                         <div className="flex gap-2">
                             <button type="button" disabled={busy} onClick={() => void apply()} className="min-h-11 flex-1 rounded-xl bg-[#1E4D2B] px-4 text-sm font-extrabold text-[#F6F5F0] disabled:opacity-50 sm:flex-none">{busy ? 'Cobrando…' : 'Confirmar'}</button>
                             <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="min-h-11 rounded-xl px-4 text-sm font-bold text-[#4B5A50] hover:bg-[#EEF4EF]">Cancelar</button>
