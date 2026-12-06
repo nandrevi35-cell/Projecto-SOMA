@@ -1,6 +1,8 @@
 # 🚀 Guía de Trabajo - Proyecto SOMA
 
-Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves) **no están aquí** — viven en `Vital/SECRETS_VAULT.md`. La carpeta `Vital/` (raíz del repo, ignorada por git) reúne todo lo que no se puede perder: el vault, la clave de firma de Android (`Vital/android-firma/`) y una copia de la llave SSH del servidor (`Vital/ssh/`). **El usuario la respalda a mano**; nunca se sube al repo.
+Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves) **no están aquí** — viven en `Vital/SECRETS_VAULT.md`. La carpeta `Vital/` (raíz del repo, ignorada por git) reúne todo lo que no se puede perder: el vault, la clave de firma de Android (`Vital/android-firma/`) y una copia de la llave SSH del servidor (`Vital/ssh/`). **El usuario la respalda a mano**; nunca se sube al repo. **El repositorio de GitHub es público**: ningún secreto, dato real de socios ni cuenta bancaria puede llegar a un commit.
+
+¿PC nueva o reinstalada? Sigue [docs/nueva-computadora.md](docs/nueva-computadora.md): qué copiar de `Vital/`, qué instalar y cómo levantar SOMA en local.
 
 ---
 
@@ -75,6 +77,14 @@ Otros datos persistentes en el host: comprobantes y APK en `/var/lib/soma/receip
 
 El portátil `soma-server.local` (Ubuntu 26.04, red WiFi de la casa) quedó como respaldo para volver atrás: servicios de Swarm en 0 réplicas, contenedores del compose detenidos, las tareas de SOMA del crontab de root comentadas con `# MIGRADO-A-CONTABO` y su runner `soma-local` deshabilitado. **Nunca levantar ahí `evolution-api` ni `cloudflared` mientras el VPS esté en producción**: el primero le roba la sesión de WhatsApp y el segundo le quita tráfico.
 
+### Claude Code en el VPS (personal, no es parte de SOMA)
+
+Desde el 2026-11-25 el VPS tiene Claude Code instalado para el usuario `nixjo` (`~/.local/bin/claude`), con dos scripts cuya copia está en `Vital/claude-vps/`:
+
+- `claude-sesion` abre o retoma la sesión de Claude dentro de `tmux` (sesión `claude`), así que sobrevive a cortes de SSH. Para salir sin cerrarla se usa `Ctrl-b d`.
+- `~/claude-hola/claude-hola.sh` corre en el cron de `nixjo` a las 06:00, 11:00, 16:00 y 21:00. Le escribe «Hola» a Claude con el modelo más barato y avisa por WhatsApp (directo por Evolution, sin pasar por el backend ni por las tablas de SOMA) si la sesión necesita reconectarse. También avisa 14 días antes de que venza el token. El registro queda en `~/claude-hola/hola.log`.
+- La configuración está en `~/.config/claude-hola/env` (permisos 600). Contiene el token de `claude setup-token`, que vence el **2027-11-25**. El token no se guarda en el vault; si vence o se pierde, se genera otro con `claude setup-token`.
+
 ---
 
 ## 🛠️ 2. Despliegue
@@ -85,6 +95,8 @@ Diferencia importante respecto al VPS: el job tiene `needs: [backend, frontend]`
 
 **Flujo acordado con el usuario:** al terminar cada trabajo y sus verificaciones, crear commits enfocados y hacer push a `origin dev` sin volver a pedir confirmación. Añadir únicamente los archivos de ese trabajo, conservar cambios ajenos y comprobar CI y el autodespliegue. Informar cualquier bloqueo o fallo; un push exitoso por sí solo no acredita que el despliegue haya terminado.
 
+Desde noviembre de 2026 casi todo el trabajo llega por **ramas `claude/<tema>` con su PR** (las sesiones de Claude trabajan en worktrees bajo `.claude/worktrees/`). Hacer merge del PR en `dev` despliega igual que un push. Antes de dar algo por desplegado, comprobar que el contenedor nuevo ya está corriendo: Dokploy compila primero el backend y luego el frontend, y el navegador puede mostrar la versión anterior hasta recargar con Ctrl+Shift+R.
+
 ```bash
 git add <archivos-del-trabajo>
 git commit -m "<tipo>(<alcance>): <descripción>"
@@ -94,7 +106,7 @@ gh run watch          # CI + job "Deploy (VPS)"
 
 Para ver el build o los logs en vivo: panel de Dokploy (`http://localhost:3000` con el túnel SSH de la sección 1; logs de compilación también en `/etc/dokploy/logs/<servicio>/`) → servicio → Deployments / Logs, o por SSH `sudo docker service logs -f soma-backend-bzwric`. Si el runner está caído (VPS apagado o sin red), el job `deploy` queda en cola hasta que vuelva; también se puede redesplegar a mano desde el panel de Dokploy.
 
-**Versión de Node:** ambos servicios corren en **Node 24 LTS** (verificado: v24.21.0, desde el 2026-10-24; antes 20.18.1, ya sin soporte), fijado por `nixpacks.toml` en cada carpeta con `nixPkgs = ["nodejs_24"]` y `nixpkgsArchive` apuntando a un commit de la rama estable nixos-26.05 (el nixpkgs que trae el Nixpacks de Dokploy es de enero de 2025 y no tiene Node 24). Para actualizar Node, cambiar ese commit en los dos archivos. El backend arranca con `npm run start:prod` (`node dist/main`), sin recompilar en cada arranque. Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en un contenedor Node-20 linux real **antes** de desplegar (los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma).
+**Versión de Node:** ambos servicios corren en **Node 24 LTS** (verificado: v24.21.0, desde el 2026-10-24; antes 20.18.1, ya sin soporte), fijado por `nixpacks.toml` en cada carpeta con `nixPkgs = ["nodejs_24"]` y `nixpkgsArchive` apuntando a un commit de la rama estable nixos-26.05 (el nixpkgs que trae el Nixpacks de Dokploy es de enero de 2025 y no tiene Node 24). Para actualizar Node, cambiar ese commit en los dos archivos. El backend arranca con `npm run start:prod` (`node dist/main`), sin recompilar en cada arranque. Sin ese archivo, Nixpacks pone Node 18 por defecto — y `sharp` (backend, OCR de recibos) requiere Node ≥20.9, así que en Node 18 el backend no arranca (crash-loop con *"Could not load the sharp module"*). Al subir una dependencia que pida más Node, revisa que el `nixpacks.toml` lo cubra, y verifica las deps nativas (`sharp`/`bcrypt`/`pg`) en una imagen construida con el mismo Nixpacks en el servidor **antes** de desplegar; el procedimiento está en `CLAUDE.md` → Deployment. Los tests locales usan los binarios de tu máquina y no atrapan un desajuste de plataforma.
 
 **CI:** `.github/workflows/ci.yml` corre build+test de backend y frontend, pruebas del backend contra un Postgres real con todas las migraciones aplicadas desde cero, el trinquete de lint, y lint+tipos+tests+exportación web de `mobile/`, en cada push/PR a `dev`/`main`; en push a `dev` con backend, Postgres real y frontend en verde, despliega. El trabajo móvil usa Node 22; los servicios web y backend, Node 24. El APK se compila, firma y publica por separado; un push no genera un instalador nuevo.
 
@@ -127,7 +139,9 @@ npm run migrate:down    # revertir la última
 ssh nixjo@45.81.4.48
 sudo docker exec -it $(sudo docker ps -qf name=soma-backend) npm run migrate:up:prod
 ```
-(o panel Dokploy → soma-backend → Terminal). Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Estado al 2026-10-24: **53 aplicadas, igual a los 53 archivos** del repo (última `1788300000000_reconcile-schema-drift`, aplicada tras un `pg_dump` en `/root/backups/SOMAdb_pre-1788300000000_*.dump`).
+(o panel Dokploy → soma-backend → Terminal). Compila las migraciones `.ts` a JS al vuelo (el contenedor no tiene ts-node) y las aplica con node-pg-migrate, que registra en `pgmigrations` solo. Arma `DATABASE_URL` desde las vars `DB_*`. Es idempotente: si no hay nada pendiente dice *"No migrations to run!"*. Estado al 2026-12-06: **75 archivos y los 75 aplicados** (última `1789180000000_user-sexo`, aplicada por la sesión que la creó). La comprobación completa anterior fue de 53/53 el 2026-10-24.
+
+**Número de una migración nueva:** tiene que ser mayor que el de todas las ya aplicadas en producción. Si no, `migrate:up:prod` se niega con *"Not run migration X is preceding already run migration Y"*. Crearla siempre con `npm run migrate:create` sobre un `dev` actualizado. Si dos ramas agregan migraciones al mismo tiempo, renumerar la segunda antes del merge (así se hizo en el PR #77). Hoy `1789150000000` está repetido en `group-link-code` y `group-welcome-document`; no causa problemas porque las dos ya están aplicadas, pero no hay que repetirlo.
 
 **Ciclo anual (commit `83a6274`):** la migración `1787400000000_group-cycle-year.ts` añade `savings_groups.cycle_year`; cada grupo va de enero a diciembre de ese mismo año. No modifica cargos, comprobantes ni pagos. Ya está aplicada en producción.
 
@@ -138,7 +152,7 @@ ssh nixjo@45.81.4.48
 sudo docker exec -it soma-postgres psql -U nixjosue -d SOMAdb
 ```
 
-(el contenedor ya tiene nombre fijo, no aleatorio como en el VPS).
+(`soma-postgres` tiene nombre fijo porque vive en el compose, fuera de Dokploy).
 
 ### Respaldo (automatizado)
 **Desde el 2026-10-18** un respaldo **completo** corre solo todos los días a las 03:00 (cron de root): `/usr/local/sbin/soma-backup` (fuente: `scripts/soma-backup.sh`). Guarda, cifrado con restic, las 4 bases (SOMAdb, Evolution, n8n y Dokploy), los comprobantes, la configuración de Dokploy, el túnel, las variables de entorno reales y los secretos de Dokploy, en un repositorio local (`/var/backups/soma-restic`) **y** en Backblaze B2. Conserva **14 copias diarias y una mensual de los últimos 6 meses** (antes una sola), y una prueba automática restaura `SOMAdb` cada mes (`scripts/soma-restore-test.sh`). Detalle, destino remoto y cómo restaurar: [docs/respaldo-y-restauracion.md](docs/respaldo-y-restauracion.md). La clave de cifrado está en `Vital/SECRETS_VAULT.md` y **sin ella el respaldo no se puede abrir**.
@@ -170,6 +184,32 @@ La verificación de cédula por WhatsApp funciona así:
 2. Evolution reenvía el mensaje al webhook de n8n (`/webhook/SOMA`) por la red interna de Docker.
 3. El workflow **"Verificación Humanizada SOMA (Fixed)"** en n8n extrae la cédula, consulta `SOMAdb`, genera una respuesta humanizada (vía el backend), espera un delay aleatorio, y responde por WhatsApp.
 
+**Webhooks del backend que llama n8n** (todos `@Public`, protegidos con el secreto compartido `WHATSAPP_RECEIPT_WEBHOOK_SECRET` en el header `x-webhook-secret`):
+
+| Endpoint | Para qué |
+| --- | --- |
+| `POST /webhooks/whatsapp-receipt` | foto de un comprobante de pago |
+| `POST /webhooks/whatsapp-text` | texto suelto que acompaña al comprobante (pistas de a quién o qué paga) |
+| `POST /webhooks/whatsapp-status` | acuses de Evolution (`delivered` / `read`) |
+| `POST /webhooks/whatsapp-verification` | verificación del número al registrarse: el backend solo verifica si el mensaje llega desde el teléfono registrado |
+
+**Parches del flujo de n8n.** El flujo vive en la base de n8n, no en el repo. Cada cambio se aplica con un script de `backend/scripts/` y siempre con el mismo procedimiento:
+
+1. Exportar el flujo.
+2. Guardar ese respaldo fuera de Git, con permisos privados, porque contiene secretos.
+3. Correr `node backend/scripts/<script>.cjs respaldo.json parcheado.json`.
+4. Importar el resultado, publicarlo y reiniciar n8n.
+
+**Siempre se despliega antes el backend**: uno viejo rechaza los campos nuevos.
+
+| Script | Qué agrega |
+| --- | --- |
+| `n8n-receipt-reliability.cjs` | reintentos HTTP, filtro de mensajes propios y rama de acuses (`MESSAGES_UPDATE`) |
+| `n8n-whatsapp-verification.cjs` | la verificación de cédula pasa por el backend en vez de marcarse directo por SQL |
+| `n8n-chat-jid.cjs` | el chat de origen (`chatJid`) para vincular un grupo de WhatsApp a su grupo de ahorro ([docs/comprobantes-varios-grupos.md](docs/comprobantes-varios-grupos.md)). En el plan de arranque 2027 está pendiente aplicarlo antes del 28 de diciembre ([docs/arranque-ciclo-2027.md](docs/arranque-ciclo-2027.md), paso 5) |
+
+Para saber si un parche está aplicado, exportar el flujo y buscar la URL o el campo que agrega (`whatsapp-verification`, `chatJid`).
+
 Si el número de WhatsApp se desvincula (expiración de sesión, cambio de teléfono, etc.):
 1. Abrir el túnel SSH de la sección 1 y entrar a `http://localhost:8080/manager/` con la API key (ver vault).
 2. Seleccionar la instancia **SOMA** → Conectar → escanear el QR con el número correspondiente.
@@ -189,16 +229,26 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 ```
 
 ---
-**Última actualización:** 2026-11-09 — mudanza al VPS de Contabo (`45.81.4.48`): sección 1 reescrita, accesos por SSH y túnel SSH, runner `soma-contabo`, firewall `DOCKER-USER`; verificado por SSH contra el VPS. Anteriores: 2026-10-23 — secciones 1–4 reescritas para el servidor local (`192.168.1.9`), despliegue por runner self-hosted, contenedores con nombre fijo en `/opt/soma`, túnel `bancasoma.online`; verificado por SSH contra el servidor. Anteriores: SOMA Android 0.3.1 (2026-10-01); ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+
+## 📅 5. Estado actual (2026-12-06)
+
+- **Dos grupos en producción:** el del ciclo 2026, que cierra en diciembre (guía del cierre: [docs/cierre-anual-entregas-y-comunicacion.md](docs/cierre-anual-entregas-y-comunicacion.md)), y el **Grupo de Ahorro y Crédito 2027**, con 27 socios y las felicitaciones de cumpleaños activadas. Lo que falta para arrancar el 2027, con fechas y responsables, está en [docs/arranque-ciclo-2027.md](docs/arranque-ciclo-2027.md). Según el último reporte de la sesión de planificación, todavía faltaba crear los valores del año, poner los días de aviso en 1 y 12 y activar la bienvenida; comprobarlo en el panel antes de darlo por hecho.
+- **Socios con la app web instalable (PWA)**, no con el APK (ver "Aplicación móvil").
+- **`bancasoma.site`** vence el 2026-12-07 y no tenemos acceso a su DNS. No hace falta renovarlo: las APK 0.3.3 y la web usan `bancasoma.online`.
+
+---
+**Última actualización:** 2026-12-06 — revisión general: Claude en el VPS, webhooks y parches de n8n, migraciones (75/75) y su numeración, flujo por PR, PWA en lugar del APK, estado actual y guía para una PC nueva. Los datos de producción vienen de las sesiones que aplicaron cada cambio; esta revisión no entró al servidor. Anteriores: 2026-11-09 — mudanza al VPS de Contabo (`45.81.4.48`): sección 1 reescrita, accesos por SSH y túnel SSH, runner `soma-contabo`, firewall `DOCKER-USER`; verificado por SSH contra el VPS. Anteriores: 2026-10-23 — secciones 1–4 reescritas para el servidor local (`192.168.1.9`), despliegue por runner self-hosted, contenedores con nombre fijo en `/opt/soma`, túnel `bancasoma.online`; verificado por SSH contra el servidor. Anteriores: SOMA Android 0.3.1 (2026-10-01); ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-10-01)
+
+> **Reemplazada por la web instalable (PWA) desde el 2026-11-24.** `/descargar` ya no ofrece el APK: enseña a instalar SOMA desde el navegador (detalles en `CLAUDE.md` → "Installable web app (PWA)"). Las APK ya instaladas siguen funcionando, porque los endpoints `mobile-release` y `/api/mobile/*` siguen activos. No publicar APK nuevas salvo que se revise esa decisión. Lo que sigue es la historia de la app Android.
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
 ### Versión publicada
 
-La versión Android actual está disponible en [bancasoma.online/descargar](https://bancasoma.online/descargar), también accesible desde el inicio de sesión. A partir de la 0.3.3, las versiones nuevas se descargan con **Menú → Actualizar aplicación**. Quien tenga la 0.3.2 o una anterior debe desinstalarla e instalar la 0.3.3 a mano (ver el aviso de arriba).
+La última versión Android publicada es la 0.3.3. Ya no se ofrece en `/descargar`; quien la tiene instalada recibiría versiones nuevas con **Menú → Actualizar aplicación**. Quien tenga la 0.3.2 o una anterior debe desinstalarla e instalar la 0.3.3 a mano (ver el aviso de arriba).
 
 | Dato | Valor |
 | --- | --- |

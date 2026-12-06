@@ -37,7 +37,7 @@ Automation lives in `backend/src/receipts/` and uses `charges/allocation.service
 
 ## Savings-Group Cycle
 
-Each group has one calendar-year cycle: January through December of `savings_groups.cycle_year`. Read it from group metadata; do not infer the cycle from today's date or add year-switching controls to group reports. Regular fees, agasajo, and admin charges must use a period within that year; loan installments may mature later. Keep existing charges and payments untouched when changing cycle behavior. Migration `1787400000000_group-cycle-year.ts` adds and backfills the column; review ambiguous historical groups before applying it in production.
+Each group has one calendar-year cycle: January through December of `savings_groups.cycle_year`. Read it from group metadata; do not infer the cycle from today's date or add year-switching controls to group reports. Regular fees, agasajo, admin charges and loan installments must all fall within that year: no installment may mature after December (`assertLoanWithinCycle`, confirmed 2026-10-28). Keep existing charges and payments untouched when changing cycle behavior. Migration `1787400000000_group-cycle-year.ts` adds and backfills the column; review ambiguous historical groups before applying it in production.
 
 ## Commits, Pull Requests, and Safety
 

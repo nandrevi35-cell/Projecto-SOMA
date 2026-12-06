@@ -2,6 +2,8 @@
 
 Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
 
+> **Reemplazada por la web instalable (PWA) desde el 2026-11-24.** `bancasoma.online/descargar` ya no ofrece el APK: enseña a instalar SOMA desde el navegador. Las APK instaladas siguen funcionando, porque los endpoints de `mobile-release` y `/api/mobile/*` no se tocaron. No publicar APK nuevas salvo que se revise esa decisión (ver `CLAUDE.md` → "Installable web app (PWA)").
+
 ## Estado de la entrega — 2026-10-23
 
 **SOMA Android 0.3.3** (`versionCode: 9`, paquete `site.bancasoma.app`) cambia el dominio de `bancasoma.site` (el VPS, ya apagado) a `bancasoma.online`: API, descarga de actualizaciones y enlace de acceso. Sin cambios de interfaz respecto a 0.3.2.
