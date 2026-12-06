@@ -85,6 +85,26 @@ describe('bienvenida al ciclo', () => {
         expect(family.match(/Cambio importante/g)).toHaveLength(1);
     });
 
+    it('el agasajo se pide desde enero y se puede pagar hasta su vencimiento', () => {
+        const summary = summarizeWelcomeCharges(year);
+        expect(summary.firstDueItems.map((i) => i.label)).toEqual(['Cuota mensual', 'Cuota de gestión']);
+        expect(summary.flexibleItems).toEqual([expect.objectContaining({ label: 'Agasajo', amount: 20, from: '2027-01' })]);
+        const text = buildGroupWelcomeMessage({ firstName: 'Ana', groupName: 'G', summary, hasDocument: true });
+        expect(text).toContain('*Agasajo:* $20.00, se pide desde enero; si no puedes en enero, en febrero, marzo o, a más tardar, el 15/04/2027.');
+    });
+
+    it('con el PDF no repite los valores del año, el ahorro extra ni lo de diciembre', () => {
+        const text = buildGroupWelcomeMessage({ firstName: 'Ana', groupName: 'G', summary: summarizeWelcomeCharges(year), hasDocument: true, skipsDecember: true, extraSavingsMin: 20 });
+        expect(text).toContain('Enseguida te enviamos la ficha y el reglamento');
+        expect(text).not.toMatch(/en el ciclo:|Ahorro extra|En diciembre/);
+        const family = buildGroupWelcomeFamilyMessage({
+            recipientName: 'Nixon', groupName: 'G', hasDocument: true,
+            people: [{ firstName: 'Nixon', own: true, summary: summarizeWelcomeCharges(year) }, { firstName: 'SOMA', own: false, isSoma: true, summary: summarizeWelcomeCharges(year.filter((c) => c.type !== 'adminFee')) }],
+        });
+        expect(family).toContain('*Agasajo:* $20.00 cada uno (Tú y SOMA), se pide desde enero; si no pueden en enero');
+        expect(family).not.toMatch(/en el ciclo:/);
+    });
+
     it('sale desde el 1 de enero del ciclo, de 8:30 a 20:00 de Ecuador', () => {
         expect(welcomeWindowOpen(2027, new Date('2027-01-01T13:29:00Z'))).toBe(false); // 8:29
         expect(welcomeWindowOpen(2027, new Date('2027-01-01T13:30:00Z'))).toBe(true); // 8:30

@@ -129,7 +129,9 @@ describeDb('Cuotas del socio nuevo y bienvenida (Postgres real)', () => {
         expect(String(toCarla[1])).not.toContain('Agasajo');
         const toAna = (enqueue.mock.calls as unknown[][]).find((c) => c[0] === phones[ana])!;
         expect(String(toAna[1])).toContain('*Para el 15/01/2027:* $20.50');
-        expect(String(toAna[1])).toContain('• Agasajo: $20.00, hasta el 15/04/2027.');
+        expect(String(toAna[1])).toContain('*Agasajo:* $20.00, se pide desde enero; si no puedes en enero, en febrero, marzo o, a más tardar, el 15/04/2027.');
+        // Con el PDF cargado, el texto no repite los valores del año.
+        expect(String(toAna[1])).not.toContain('en el ciclo:');
 
         expect(await welcome.sendForGroup(groupId, new Date('2027-01-01T15:00:00Z'))).toEqual({ sent: 0 });
         expect(sends).toHaveLength(6); // ni el texto ni el PDF se repiten

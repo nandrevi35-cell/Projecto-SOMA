@@ -51,6 +51,11 @@ export interface WelcomeSummary {
     firstDue: string | null;
     firstDueItems: { label: string; amount: number }[];
     firstDueTotal: number;
+    /**
+     * Lo que ya se pide pero vence más adelante (el agasajo: período enero, vence el 12 de
+     * abril). Se cobra desde su mes y se puede pagar en cualquiera hasta el vencimiento.
+     */
+    flexibleItems: { label: string; amount: number; from: string; until: string }[];
     concepts: WelcomeConcept[];
     total: number;
 }
@@ -76,17 +81,23 @@ const monthKey = (due: Date | string) => {
     const { y, m } = ecuadorYMD(new Date(due));
     return y * 12 + m;
 };
+const periodKey = (period: string) => Number(period.slice(0, 4)) * 12 + Number(period.slice(5, 7)) - 1;
+/** Vence después del mes al que pertenece: se paga en partes o en cualquier mes hasta su vencimiento. */
+const isFlexible = (c: WelcomeCharge) => /^\d{4}-\d{2}/.test(c.period || '') && monthKey(c.due_date) > periodKey(c.period);
 
 /** Agrupa los cargos pendientes por concepto y separa lo del primer vencimiento. */
 export function summarizeWelcomeCharges(charges: WelcomeCharge[]): WelcomeSummary {
     const open = charges
         .filter((c) => c.status !== 'paid' && pendingCents(c) > 0 && c.type !== 'extra_savings')
         .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
-    if (!open.length) return { firstDue: null, firstDueItems: [], firstDueTotal: 0, concepts: [], total: 0 };
+    if (!open.length) return { firstDue: null, firstDueItems: [], firstDueTotal: 0, flexibleItems: [], concepts: [], total: 0 };
 
-    const firstMonth = monthKey(open[0].due_date);
-    const first = open.filter((c) => monthKey(c.due_date) === firstMonth);
-    const firstDue = new Date(Math.max(...first.map((c) => new Date(c.due_date).getTime()))).toISOString();
+    // El primer mes es el del primer vencimiento «normal»; lo flexible (agasajo) no lo decide.
+    const fixed = open.filter((c) => !isFlexible(c));
+    const firstMonth = monthKey((fixed[0] ?? open[0]).due_date);
+    const first = fixed.filter((c) => monthKey(c.due_date) === firstMonth);
+    const firstDue = first.length ? new Date(Math.max(...first.map((c) => new Date(c.due_date).getTime()))).toISOString() : null;
+    const flexible = open.filter((c) => isFlexible(c) && periodKey(c.period) <= firstMonth);
 
     const byType = new Map<string, WelcomeCharge[]>();
     for (const c of open) byType.set(c.type, [...(byType.get(c.type) || []), c]);
@@ -109,6 +120,9 @@ export function summarizeWelcomeCharges(charges: WelcomeCharge[]): WelcomeSummar
         firstDue,
         firstDueItems: first.map((c) => ({ label: LABELS[c.type] || 'Otro cargo', amount: fromCents(pendingCents(c)) })),
         firstDueTotal: fromCents(first.reduce((sum, c) => sum + pendingCents(c), 0)),
+        flexibleItems: flexible.map((c) => ({
+            label: LABELS[c.type] || 'Otro cargo', amount: fromCents(pendingCents(c)), from: c.period, until: new Date(c.due_date).toISOString(),
+        })),
         concepts,
         total: fromCents(open.reduce((sum, c) => sum + pendingCents(c), 0)),
     };
@@ -124,6 +138,19 @@ const conceptLine = (c: WelcomeConcept): string => {
     const each = c.each !== null ? `${money(c.each)} al mes` : `${money(c.total)} en total`;
     return `• ${c.label}: ${each}, ${c.count} pagos (${range}), el día ${dayOf(c.firstDue)}.`;
 };
+
+/**
+ * «se pide desde enero; si no se paga en enero, en febrero, marzo o, a más tardar, el 12/04/2027»
+ * (así lo explica la administración).
+ */
+export function flexibleWhen(item: { from: string; until: string }, plural = false): string {
+    const start = Number(item.from.slice(5, 7)) - 1;
+    const end = ecuadorYMD(new Date(item.until)).m;
+    const middle = MONTHS.slice(start + 1, end);
+    const startName = MONTHS[start];
+    const alternatives = middle.length ? `en ${middle.length > 1 ? `${middle.slice(0, -1).join(', ')}, ${middle[middle.length - 1]}` : middle[0]} o, a más tardar, el ${ecDate(item.until)}` : `a más tardar el ${ecDate(item.until)}`;
+    return `se pide desde ${startName}; si no ${plural ? 'pueden' : 'puedes'} en ${startName}, ${alternatives}.`;
+}
 
 /** El día máximo de pago cambió respecto del ciclo anterior del socio (p. ej. del 15 al 12). */
 export interface DueDayChange { from: number; to: number }
@@ -144,6 +171,8 @@ export function buildGroupWelcomeMessage(input: {
     extraSavingsMin?: number | null;
     /** Solo a quien estuvo en el ciclo anterior con otro día de pago. */
     dueDayChange?: DueDayChange | null;
+    /** Va seguido del PDF del ciclo: entonces no repite los valores del año. */
+    hasDocument?: boolean;
 }): string {
     const { summary } = input;
     const greeting = input.isSoma
@@ -159,13 +188,18 @@ export function buildGroupWelcomeMessage(input: {
             `*Para el ${ecDate(summary.firstDue)}:* ${money(summary.firstDueTotal)}`,
             ...summary.firstDueItems.map((item) => `• ${item.label}: ${money(item.amount)}`),
         ].join('\n'));
-        parts.push(['*Lo que tienes por pagar en el ciclo:*', ...summary.concepts.map(conceptLine), `Total: ${money(summary.total)}`].join('\n'));
-    } else {
-        parts.push('Por ahora no tienes valores por pagar en el grupo.');
     }
-    if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
+    for (const item of summary.flexibleItems) parts.push(`*${item.label}:* ${money(item.amount)}, ${flexibleWhen(item)}`);
+    if (!summary.firstDue && !summary.flexibleItems.length) parts.push('Por ahora no tienes valores por pagar en el grupo.');
+    if (input.hasDocument) {
+        // El PDF (ficha y reglamento) ya trae todos los valores del año: no se repiten aquí.
+        parts.push('Enseguida te enviamos la ficha y el reglamento del grupo, con todos los valores del año.');
+    } else {
+        if (summary.concepts.length) parts.push(['*Lo que tienes por pagar en el ciclo:*', ...summary.concepts.map(conceptLine), `Total: ${money(summary.total)}`].join('\n'));
+        if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
+    }
     parts.push('*Cómo pagar:* transfiere y envía la foto del comprobante a este número. SOMA lo registra y te confirma.');
-    if (input.extraSavingsMin) {
+    if (input.extraSavingsMin && !input.hasDocument) {
         parts.push(`*Ahorro extra:* si quieres ahorrar más, desde ${money(input.extraSavingsMin)}, envía el comprobante y escribe «ahorro extra».`);
     }
     parts.push('En la app ves lo que debes y lo que llevas ahorrado: bancasoma.online');
@@ -194,6 +228,7 @@ export function buildGroupWelcomeFamilyMessage(input: {
     skipsDecember?: boolean;
     extraSavingsMin?: number | null;
     dueDayChange?: DueDayChange | null;
+    hasDocument?: boolean;
 }): string {
     const label = (p: WelcomePerson) => (p.own ? 'Tú' : p.isSoma ? 'SOMA' : safeInline(p.firstName, 'Tu familiar'));
     const others = input.people.filter((p) => !p.own).map((p) => (p.isSoma ? 'SOMA (como su responsable)' : safeInline(p.firstName, 'tu familiar')));
@@ -214,18 +249,32 @@ export function buildGroupWelcomeFamilyMessage(input: {
                 ...withDue.map((p) => `• ${label(p)}: ${money(p.summary.firstDueTotal)}`)].join('\n')
             : ['*Primer pago de cada uno:*',
                 ...withDue.map((p) => `• ${label(p)}: ${money(p.summary.firstDueTotal)} para el ${ecDate(p.summary.firstDue!)}`)].join('\n'));
+    }
+    // Lo flexible (agasajo): una línea si todos tienen lo mismo; si no, una por persona.
+    const flexible = input.people.flatMap((p) => p.summary.flexibleItems.map((item) => ({ p, item })));
+    const flexKinds = new Set(flexible.map(({ item }) => `${item.label}|${item.amount}|${item.from}|${ecDate(item.until)}`));
+    if (flexible.length && flexKinds.size === 1) {
+        const { item } = flexible[0];
+        const who = flexible.length > 1 ? ` cada uno (${joinNames(flexible.map(({ p }) => label(p)))})` : ` (${label(flexible[0].p)})`;
+        parts.push(`*${item.label}:* ${money(item.amount)}${who}, ${flexibleWhen(item, flexible.length > 1)}`);
+    } else {
+        for (const { p, item } of flexible) parts.push(`*${item.label} (${label(p)}):* ${money(item.amount)}, ${flexibleWhen(item)}`);
+    }
+    const without = input.people.filter((p) => !p.summary.firstDue && !p.summary.flexibleItems.length);
+    if (without.length) parts.push(`Por ahora sin valores por pagar: ${joinNames(without.map(label))}.`);
+    if (input.hasDocument) {
+        parts.push('Enseguida te enviamos la ficha y el reglamento del grupo, con todos los valores del año.');
+    } else {
         const sameCycle = new Set(withDue.map((p) => `${cycleLines(p.summary)}|${p.summary.total}`)).size === 1;
-        if (sameCycle) {
+        if (withDue.length && sameCycle) {
             parts.push([`*Lo que paga cada ${withDue.length === input.people.length ? 'uno' : 'persona'} en el ciclo:*`, cycleLines(withDue[0].summary), `Total por persona: ${money(withDue[0].summary.total)}`].join('\n'));
         } else {
             for (const p of withDue) parts.push([`*${label(p)} en el ciclo:*`, cycleLines(p.summary), `Total: ${money(p.summary.total)}`].join('\n'));
         }
+        if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
     }
-    const without = input.people.filter((p) => !p.summary.firstDue);
-    if (without.length) parts.push(`Por ahora sin valores por pagar: ${joinNames(without.map(label))}.`);
-    if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
     parts.push('*Cómo pagar:* transfiere y envía la foto del comprobante a este número. Si el pago es por otra persona o por varias, escríbelo en el mensaje (por ejemplo «cuota de Eva»). SOMA lo registra y te confirma.');
-    if (input.extraSavingsMin) {
+    if (input.extraSavingsMin && !input.hasDocument) {
         parts.push(`*Ahorro extra:* si quieres ahorrar más, desde ${money(input.extraSavingsMin)}, envía el comprobante y escribe «ahorro extra».`);
     }
     parts.push('En la app ven lo que deben y lo que llevan ahorrado: bancasoma.online');
