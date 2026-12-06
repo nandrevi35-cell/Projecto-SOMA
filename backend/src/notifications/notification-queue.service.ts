@@ -17,13 +17,7 @@ export interface EnqueueOptions {
   reconcileSince?: Date;
   client?: PoolClient;
   deferDispatch?: boolean;
-  /** Clave de origen propia (idempotencia). Con el prefijo `admin-login:` el mensaje no
-   * espera al día siguiente por el tope diario: es el código de ingreso del administrador. */
-  sourceKey?: string;
 }
-
-/** Entregas que no se aplazan por el tope diario (sin ellas el admin no podría entrar). */
-export const CAP_EXEMPT_SOURCE_PREFIX = 'admin-login:';
 type Media = {
   content: Buffer;
   mimeType: 'image/jpeg' | 'image/png' | 'application/pdf';
@@ -108,11 +102,9 @@ export class NotificationQueueService
     try {
       const runner = options.client || this.db;
       const logIds = options.logIds || [];
-      const sourceKey = options.sourceKey
-        ? options.sourceKey
-        : logIds.length
-          ? `log:${[...logIds].sort()[0]}`
-          : `message:${randomUUID()}`;
+      const sourceKey = logIds.length
+        ? `log:${[...logIds].sort()[0]}`
+        : `message:${randomUUID()}`;
       const result = await runner.query(
         `WITH delivery AS (
         INSERT INTO notification_deliveries(source_key,phone,message,media,priority,created_at,attempts)
@@ -307,9 +299,7 @@ export class NotificationQueueService
     const job = claimed.rows[0];
     if (!job) return;
     await this.restoreDailyCount();
-    const sourceKey = (job as { source_key?: string | null }).source_key ?? '';
-    const capExempt = sourceKey.startsWith(CAP_EXEMPT_SOURCE_PREFIX);
-    if (this.sentToday >= 100 && !capExempt) {
+    if (this.sentToday >= 100) {
       await this.db.query(
         `UPDATE notification_deliveries SET state='queued',attempts=attempts-1,lease_until=NULL,
         next_attempt_at=((NOW() AT TIME ZONE 'America/Guayaquil')::date+1+TIME '09:00') AT TIME ZONE 'America/Guayaquil',

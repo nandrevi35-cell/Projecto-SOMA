@@ -361,17 +361,6 @@ export function buildVoucherReversalMessage(input: {
     .join('\n\n');
 }
 
-/** Código de ingreso del administrador (segundo factor, auth/admin-second-factor.ts). */
-export function buildAdminLoginCodeMessage(input: { code: string; minutes: number }): string {
-  if (!/^\d{6}$/.test(input.code)) throw new Error('El código debe tener 6 dígitos');
-  return [
-    title('Ingreso de administración'),
-    `Tu código para entrar a SOMA es *${input.code}*. Vence en ${input.minutes} minutos.`,
-    'No lo compartas con nadie: SOMA nunca te lo va a pedir por mensaje ni por llamada.',
-    'Si no estabas entrando al panel, alguien tiene la contraseña del administrador: cámbiala cuanto antes.',
-  ].join('\n\n');
-}
-
 export function buildAdminReceiptAlertMessage(input: {
   memberName: string;
   amount?: number;

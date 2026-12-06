@@ -1,4 +1,4 @@
-import { IsString, IsUUID, Matches, MinLength } from 'class-validator';
+import { IsString, MinLength } from 'class-validator';
 
 export class LoginDto {
     @IsString()
@@ -7,13 +7,4 @@ export class LoginDto {
     @IsString()
     @MinLength(1)
     password: string;
-}
-
-/** Segundo paso del ingreso del administrador (código de WhatsApp). */
-export class AdminLoginVerifyDto {
-    @IsUUID()
-    challengeId: string;
-
-    @Matches(/^\d{6}$/)
-    code: string;
 }
