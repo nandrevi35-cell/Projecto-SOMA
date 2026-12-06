@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { Toaster } from "sonner";
 import { SuccessCheck } from "@/components/ui/SuccessCheck";
 import { VersionWatcher } from "@/components/VersionWatcher";
@@ -7,21 +7,28 @@ import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { InteractionMarker } from "@/components/ui/InteractionMarker";
 import "./globals.css";
 
-const geistSans = Geist({
+// Fuentes dentro del repo (src/app/fonts, licencia OFL junto a cada una), no
+// `next/font/google`: el build descargaba de Google en cada compilación y, cuando esa
+// descarga fallaba, el build del frontend se caía y el deploy quedaba bloqueado.
+// Son los mismos archivos woff2 (subset latin) que servía Google Fonts.
+const geistSans = localFont({
+  src: "./fonts/Geist-latin.woff2",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "./fonts/GeistMono-latin.woff2",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
-// Cifras grandes de las pantallas de capital (2027): clase `font-display`.
-const bricolage = Bricolage_Grotesque({
+// Cifras grandes y títulos de marca: clase `font-display`. El archivo es variable
+// (wght 200–800); se limita a 600–800 como antes, cuando se pedían 600/700/800.
+const bricolage = localFont({
+  src: "./fonts/BricolageGrotesque-latin.woff2",
   variable: "--font-bricolage",
-  subsets: ["latin"],
-  weight: ["600", "700", "800"],
+  weight: "600 800",
 });
 
 export const metadata: Metadata = {
