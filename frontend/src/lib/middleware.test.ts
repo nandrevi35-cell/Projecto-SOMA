@@ -28,3 +28,16 @@ describe('middleware: proxies del panel', () => {
         expect(res.headers.get('x-middleware-next')).toBe('1');
     });
 });
+
+describe('middleware: videos tutoriales', () => {
+    it('reescribe el video y su portada directo al backend (conserva Content-Length y Range)', () => {
+        const res = middleware(request('/api/tutoriales/prestamo.mp4'));
+        expect(res.headers.get('x-middleware-rewrite')).toMatch(/\/tutorials\/prestamo\.mp4$/);
+        expect(middleware(request('/api/tutoriales/prestamo.jpg')).headers.get('x-middleware-rewrite')).toMatch(/\/tutorials\/prestamo\.jpg$/);
+    });
+
+    it('no reescribe otros nombres', () => {
+        expect(middleware(request('/api/tutoriales/prestamo.exe')).headers.get('x-middleware-rewrite')).toBeNull();
+        expect(middleware(request('/api/tutoriales/..%2Fsecreto.mp4')).headers.get('x-middleware-rewrite')).toBeNull();
+    });
+});

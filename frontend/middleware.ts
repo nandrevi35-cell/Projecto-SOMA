@@ -25,6 +25,11 @@ function isTokenExpired(token: string | undefined): boolean {
     }
 }
 
+/** El backend (mismo valor por defecto que `lib/backendFetch.ts`). */
+function tutorialsBackend(): string {
+    return process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+}
+
 export function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
@@ -32,6 +37,15 @@ export function middleware(request: NextRequest) {
     // medio, unas pocas peticiones de decenas de MB llenaban la memoria del servidor).
     if (pathname.startsWith('/api/') && declaredLengthExceeds(request.headers.get('content-length'), bodyLimitFor(pathname))) {
         return NextResponse.json({ message: 'El contenido enviado es demasiado grande.' }, { status: 413 });
+    }
+
+    // Videos tutoriales (`prestamo.mp4` y su portada `.jpg`): se reescriben DIRECTO al backend
+    // (`GET /tutorials/:archivo`, público). Una ruta de API de Next no sirve: Next 16 quita el
+    // Content-Length de sus respuestas, y sin él Cloudflare no atiende los pedidos por rango y
+    // el iPhone no reproduce el video. La reescritura externa pasa las cabeceras tal cual.
+    const tutorial = /^\/api\/tutoriales\/([a-z]{1,20}\.(?:mp4|jpg))$/.exec(pathname);
+    if (tutorial) {
+        return NextResponse.rewrite(new URL(`/tutorials/${tutorial[1]}`, tutorialsBackend()));
     }
 
     // Segunda barrera para los proxies del panel: una sesión que no es de admin no llega al
