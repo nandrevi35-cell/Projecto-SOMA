@@ -14,13 +14,21 @@ solo se resolvía a mano en Revisar Pagos. Ahora SOMA elige el grupo así, en es
    ciclo («cuota de enero 2027»), el código o el nombre completo del grupo, o «a nombre de
    SOMA» / «de parte de SOMA». Solo cuenta si coincide con UN grupo; «el pago de soma» no
    cuenta (SOMA suele ser la caja).
-5. **El único grupo donde tiene algo por pagar.** Un pago de cuotas no puede ir a un grupo donde no
-   debe nada: en diciembre el grupo nuevo todavía no tiene cargos, así que el comprobante va al grupo
-   que sí los tiene, sin preguntar (`group_choice_source = 'pending'`). Cuentan los cargos pendientes
-   o parciales del remitente y de quienes pagan con su teléfono. Por lo mismo, el chat vinculado no
-   manda un pago a un grupo donde no debe nada si en el otro sí debe. Lo que escribió sigue mandando:
-   «cuota de enero 2027» va al grupo 2027 aunque ahí no deba nada todavía (y queda en revisión). Un
-   depósito de «ahorro extra» no paga cargos, así que para él esta regla no cuenta.
+5. **El grupo donde debe algo ahora.** Un pago de cuotas va donde hoy tiene algo vencido o que
+   vence en el mes del comprobante (hora de Ecuador), sin preguntar (`group_choice_source =
+   'pending'`). Un grupo que todavía no empieza (en diciembre, el del año siguiente, con valores
+   que vencen desde enero) nunca le gana a uno donde hoy debe algo. Si en ningún grupo vence nada
+   este mes, va al del vencimiento más próximo. Cuentan los cargos pendientes o parciales del
+   remitente y de quienes pagan con su teléfono. Por lo mismo, el chat vinculado no manda un pago
+   a un grupo donde hoy no debe nada si en otro sí debe. Lo que escribió sigue mandando: «cuota de
+   enero 2027» va al grupo 2027 (y queda en revisión). Un depósito de «ahorro extra» no paga
+   cargos, así que para él esta regla no cuenta.
+   - **El monto, si debe ahora en varios.** Va al único grupo donde el monto es justo lo que debe
+     ahí: uno de esos cargos (sin multa) o su total (`group_choice_source = 'amount'`).
+
+   Caso real (7 dic 2026): un comprobante de $1,00 de alguien que debía $1 en el 2026 y es
+   responsable de SOMA en el 2027 (valores desde enero) preguntaba «¿Para qué grupo?»; antes
+   contaba como deuda cualquier cargo pendiente, también los del año que no empezaba.
 6. Si nada alcanza: **SOMA le pregunta por WhatsApp**, una sola vez por comprobante,
    «¿Para qué grupo es este pago?» con las opciones numeradas (la de SOMA dice «a nombre de
    SOMA»). Se responde con el número, el año o «SOMA». La respuesta vale 3 días y reprocesa el
@@ -58,8 +66,8 @@ rechaza los campos nuevos.
 
 ## Dónde está
 
-- Pura: `backend/src/receipts/group-choice.ts` (`chooseGroup`, `groupFromText`,
-  `parseGroupAnswer`, `parseLinkCommand`).
+- Pura: `backend/src/receipts/group-choice.ts` (`chooseGroup`, `pendingFocus`, `groupByAmount`,
+  `groupFromText`, `parseGroupAnswer`, `parseLinkCommand`).
 - `ReceiptGroupChoiceService` (`resolve`, `ask`, `tryAnswer`, `tryLinkCommand`), llamado
   desde `ShadowModeService.processClaimedIntake` y `ReceiptsTextWebhookService.ingest`.
 - Migración `1789150000000_group-link-code`: el código único y el trigger que lo crea.

@@ -3,7 +3,7 @@ import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { buildReceiptGroupQuestionMessage, buildWhatsappGroupLinkMessage } from '../messaging/message-catalog';
 import { getContextText } from './context-text';
-import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGroupAnswer, parseLinkCommand } from './group-choice';
+import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGroupAnswer, parseLinkCommand, PendingCharge } from './group-choice';
 import { PhoneMatch, toLocalEcuadorPhone } from './phone-resolution.service';
 
 /** Lo que hace falta de un comprobante para decidir su grupo. */
@@ -24,7 +24,7 @@ const QUESTION_TTL = '3 days';
  * A qué grupo va un comprobante cuando el teléfono está en más de un grupo
  * (docs/comprobantes-varios-grupos.md): la respuesta del socio a la pregunta de SOMA, el
  * grupo de WhatsApp de donde llegó (vinculado con «vincular <grupo>»), lo que escribió o
- * el único grupo donde tiene algo por pagar.
+ * el grupo donde debe algo ahora (o lo más próximo) y el monto.
  * Si nada alcanza, le pregunta por WhatsApp una sola vez por comprobante.
  */
 @Injectable()
@@ -56,7 +56,7 @@ export class ReceiptGroupChoiceService {
     }
 
     /** Elige el grupo si hay cómo saberlo, y deja anotado de dónde salió. */
-    async resolve(intake: GroupChoiceIntake, matches: PhoneMatch[]): Promise<{ groupId: string; source: GroupChoiceSource } | null> {
+    async resolve(intake: GroupChoiceIntake, matches: PhoneMatch[], amount?: number | null): Promise<{ groupId: string; source: GroupChoiceSource } | null> {
         if (!ReceiptGroupChoiceService.spansGroups(matches)) return null;
         const options = await this.options(matches);
         const chatRes = intake.chat_jid
@@ -64,8 +64,11 @@ export class ReceiptGroupChoiceService {
             : null;
         const chatGroupId = (chatRes?.rows[0] as { id: string } | undefined)?.id ?? null;
         const text = await getContextText(this.db, intake.phone, intake.received_at, intake.caption);
-        const pendingGroupIds = await this.groupsWithPending(matches);
-        const choice = chooseGroup({ options, answeredGroupId: intake.chosen_group_id, chatGroupId, text, pendingGroupIds });
+        const pendingCharges = await this.pendingCharges(matches);
+        const choice = chooseGroup({
+            options, answeredGroupId: intake.chosen_group_id, chatGroupId, text,
+            pendingCharges, receivedAt: new Date(intake.received_at), amount,
+        });
         if (choice) {
             await this.db.query(
                 'UPDATE whatsapp_receipt_intakes SET chosen_group_id = $2, group_choice_source = $3 WHERE id = $1',
@@ -74,18 +77,21 @@ export class ReceiptGroupChoiceService {
         return choice;
     }
 
-    /** Grupos donde el remitente (o alguien que paga con su teléfono) tiene cargos por pagar. */
-    async groupsWithPending(matches: PhoneMatch[]): Promise<string[]> {
+    /** Cargos por pagar del remitente (o de quien paga con su teléfono) en cada uno de sus grupos. */
+    async pendingCharges(matches: PhoneMatch[]): Promise<PendingCharge[]> {
         const pairs = matches.flatMap((m) => [m.userId, ...m.dependentUserIds].map((userId) => [m.groupId, userId] as const));
         if (!pairs.length) return [];
         const res = await this.db.query(
-            `SELECT DISTINCT c.group_id::text AS group_id
+            `SELECT c.group_id::text AS group_id, c.due_date,
+                    GREATEST(c.amount - (COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0)), 0) AS pending
                FROM charges c
-               JOIN unnest($1::uuid[], $2::uuid[]) AS p(group_id, user_id)
+               JOIN (SELECT DISTINCT * FROM unnest($1::uuid[], $2::uuid[])) AS p(group_id, user_id)
                  ON p.group_id = c.group_id AND p.user_id = c.user_id
-              WHERE c.status IN ('pending', 'partial')`,
+              WHERE c.status IN ('pending', 'partial') AND c.due_date IS NOT NULL`,
             [pairs.map(([g]) => g), pairs.map(([, u]) => u)]);
-        return (res.rows as Array<{ group_id: string }>).map((r) => r.group_id);
+        return (res.rows as Array<{ group_id: string; due_date: Date; pending: string | number }>).map((r) => ({
+            groupId: r.group_id, dueDate: new Date(r.due_date), pending: Number(r.pending),
+        }));
     }
 
     /** Le pregunta al socio a qué grupo va el pago. Una sola vez por comprobante. */
