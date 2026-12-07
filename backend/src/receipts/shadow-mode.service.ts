@@ -402,12 +402,13 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 intakeId: intake.id, userId: matches[0].userId, groupId: matches[0].groupId,
                 amount: parsed.amount, transactionId: parsed.transactionId,
             }, 'reversed_direction');
-        } else if (matches.length === 1 && parsed.amount === undefined) {
-            // El teléfono SÍ resuelve a un único miembro pero el OCR no logró extraer
-            // un monto -- falla de procesamiento genuina (no un problema de identidad,
-            // así que hay a quién avisarle). Si un número no matchea a nadie o es
-            // ambiguo, deliberadamente no se notifica nada -- no hay una identidad
-            // clara y evita filtrarle información de la app a un número desconocido.
+        } else if (matches.length >= 1 && parsed.amount === undefined) {
+            // El teléfono SÍ resuelve a un miembro pero el OCR no logró extraer un monto --
+            // falla de procesamiento genuina (no un problema de identidad, así que hay a quién
+            // avisarle). También si está en dos grupos: es la misma persona, y antes no se le
+            // decía nada (la pregunta «¿Para qué grupo?» necesita el monto, así que tampoco
+            // salía). Si un número no matchea a nadie, deliberadamente no se notifica nada:
+            // evita filtrarle información de la app a un número desconocido.
             await this.notifyProcessingFailure(intake.phone, matches[0].userId, matches[0].groupId, intake.id);
         }
 

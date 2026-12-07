@@ -4,7 +4,7 @@ import type { FineConfig } from './fine-utils';
 
 const GREETINGS = [
     'Hola, {name}.',
-    '{name}, te compartimos el estado de tu cuenta.',
+    '{name}, te compartimos lo que está pendiente.',
 ];
 
 export type DayContext = 'day1' | 'day15' | 'other';
@@ -121,6 +121,13 @@ const renderDebtList = (items: DebtLine[]): { text: string; total: number } => {
 export interface FamilyContributor {
     label: string;        // nombre de pila; se ignora si es el único aportante del mensaje
     items: DebtLine[];
+    /**
+     * Es la deuda de quien lee el mensaje. Sin el campo se deduce de la etiqueta (igual al
+     * nombre de quien lee, o «Tu cuenta»).
+     */
+    own?: boolean;
+    /** La deuda es de SOMA y quien lee es su responsable. */
+    isSoma?: boolean;
 }
 
 export interface BuildFamilyMessageArgs {
@@ -141,27 +148,43 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
     const { recipientFirstName, contributors } = args;
     const s = args.seed + args.variant;
 
-    const greeting = pick(GREETINGS, s).replace('{name}', safeInline(recipientFirstName, 'socio'));
+    // De quién es cada deuda. Antes el servicio etiquetaba la propia como «Tu cuenta» y eso
+    // convertía TODOS los recordatorios de una sola persona en «lo que tiene por pagar cada
+    // persona» + «*Tu cuenta:*».
+    const isOwn = (c: FamilyContributor) => c.own ?? (c.label === recipientFirstName || c.label === 'Tu cuenta');
+    const withDebt = contributors.filter(c => c.items.length > 0);
+    const onlyOther = withDebt.length === 1 && !isOwn(withDebt[0]) ? withDebt[0] : null;
+    const labeled = withDebt.length > 1;
+
+    // Si solo trae la deuda de otra persona (jefe de familia, responsable de SOMA), se dice
+    // por quién se escribe; antes le decía «te compartimos el estado de tu cuenta».
+    const greeting = onlyOther
+        ? noticeGreeting({ firstName: onlyOther.label, recipientName: recipientFirstName, isSoma: onlyOther.isSoma })
+        : pick(GREETINGS, s).replace('{name}', safeInline(recipientFirstName, 'socio'));
 
     let grandTotal = 0;
     let fineCount = 0;
     let dailyFine = false;
     const sections: string[] = [];
-    const labeled = contributors.length > 1 || contributors.some(c => c.label !== recipientFirstName);
-    for (const c of contributors) {
+    for (const c of withDebt) {
         const { text, total } = renderDebtList(c.items);
         if (!text) continue;
         grandTotal += total;
         fineCount += c.items.filter(i => i.fine > 0).length;
         if (c.items.some(i => i.fine > 0 && i.fineGrowsDaily)) dailyFine = true;
-        sections.push(labeled ? `*${safeInline(c.label)}:*\n${text}` : text);
+        const label = isOwn(c) ? 'Tu cuenta' : c.label;
+        sections.push(labeled ? `*${safeInline(label)}:*\n${text}` : text);
     }
 
     const blocks: string[] = [title('Valores pendientes')];
     if (args.groupName) blocks.push(`Grupo: ${safeInline(args.groupName)}`);
     // «Esto es lo que…» vale para un valor o para varios (antes: «Estos son tus valores»
     // aunque hubiera uno solo).
-    blocks.push(greeting, labeled ? 'Esto es lo que tiene por pagar cada persona:' : 'Esto es lo que tienes por pagar:');
+    blocks.push(greeting, labeled
+        ? 'Esto es lo que tiene por pagar cada persona:'
+        : onlyOther
+            ? `Esto es lo que tiene por pagar *${safeInline(onlyOther.label)}*:`
+            : 'Esto es lo que tienes por pagar:');
     blocks.push(sections.join('\n\n'));
     blocks.push(`*Total pendiente: ${money(grandTotal)}*`);
     if (fineCount > 0) {
@@ -169,7 +192,9 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
         blocks.push(`⚠️ El total incluye ${one ? 'una multa' : 'multas'} por pagar después de la fecha límite.` +
             (dailyFine ? ` ${one ? 'Esa multa sube' : 'Esas multas suben'} cada día hasta que se pague.` : ''));
     }
-    blocks.push('Revisa el detalle en SOMA. Si ya pagaste, envía tu comprobante; si algún valor no coincide, responde a este mensaje.');
+    blocks.push(onlyOther
+        ? 'Revisa el detalle en SOMA. Si ya se pagó, envía el comprobante; si algún valor no coincide, responde a este mensaje.'
+        : 'Revisa el detalle en SOMA. Si ya pagaste, envía tu comprobante; si algún valor no coincide, responde a este mensaje.');
 
     return blocks.join('\n\n').trim();
 }
