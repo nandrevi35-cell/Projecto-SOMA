@@ -134,6 +134,8 @@ npm run migrate:up      # aplicar pendientes en LOCAL (necesita ts-node)
 npm run migrate:down    # revertir la última
 ```
 
+**Pausa por intentos fallidos (dic. 2026):** cinco contraseñas fallidas seguidas pausan el ingreso de esa cuenta 15 minutos, también la del administrador (tabla `auth_login_failures`; para liberarla antes: `DELETE FROM auth_login_failures WHERE subject = 'admin';`). El ingreso del administrador es solo con contraseña: el código por WhatsApp que se probó el 2026-12-06 se quitó ese mismo día.
+
 **Aplicar migraciones en PRODUCCIÓN:** las migraciones NO se corren solas en el deploy. Tras desplegar el código nuevo, entra al contenedor del backend y corre `npm run migrate:up:prod`:
 ```bash
 ssh nixjo@45.81.4.48
@@ -189,7 +191,7 @@ La verificación de cédula por WhatsApp funciona así:
 | Endpoint | Para qué |
 | --- | --- |
 | `POST /webhooks/whatsapp-receipt` | foto de un comprobante de pago |
-| `POST /webhooks/whatsapp-text` | texto suelto que acompaña al comprobante (pistas de a quién o qué paga) |
+| `POST /webhooks/whatsapp-text` | texto suelto: pistas de a quién o qué paga un comprobante, y pedidos de préstamo («quiero un préstamo», por privado o en un grupo), que se responden por privado con el enlace al video ([docs/solicitudes-de-prestamo.md](docs/solicitudes-de-prestamo.md) → «Pedidos por WhatsApp») |
 | `POST /webhooks/whatsapp-status` | acuses de Evolution (`delivered` / `read`) |
 | `POST /webhooks/whatsapp-verification` | verificación del número al registrarse: el backend solo verifica si el mensaje llega desde el teléfono registrado |
 
@@ -232,12 +234,14 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 ## 📅 5. Estado actual (2026-12-06)
 
+- **Videos tutoriales en el servidor:** «Pide un préstamo» se ve en `https://bancasoma.online/ayuda/prestamo` y es el enlace que SOMA manda a quien pide un préstamo por WhatsApp. El archivo **no está en el repo**: vive en `/var/lib/soma/receipts/tutorials/prestamo.mp4` (y su portada `prestamo.jpg`), dentro del volumen del backend (`TUTORIALS_PATH`, por defecto `RECEIPTS_STORAGE_PATH/tutorials`). Para reemplazarlo: subir el archivo nuevo con el mismo nombre (pasos en [docs/tutorial-video/README.md](docs/tutorial-video/README.md)) y subir el `?v=` de `frontend/src/app/ayuda/prestamo/page.tsx`, porque Cloudflare guarda el mp4 en caché una hora.
+
 - **Dos grupos en producción:** el del ciclo 2026, que cierra en diciembre (guía del cierre: [docs/cierre-anual-entregas-y-comunicacion.md](docs/cierre-anual-entregas-y-comunicacion.md)), y el **Grupo de Ahorro y Crédito 2027**, con 27 socios y las felicitaciones de cumpleaños activadas. Lo que falta para arrancar el 2027, con fechas y responsables, está en [docs/arranque-ciclo-2027.md](docs/arranque-ciclo-2027.md). Según el último reporte de la sesión de planificación, todavía faltaba crear los valores del año, poner los días de aviso en 1 y 12 y activar la bienvenida; comprobarlo en el panel antes de darlo por hecho.
 - **Socios con la app web instalable (PWA)**, no con el APK (ver "Aplicación móvil").
 - **`bancasoma.site`** vence el 2026-12-07 y no tenemos acceso a su DNS. No hace falta renovarlo: las APK 0.3.3 y la web usan `bancasoma.online`.
 
 ---
-**Última actualización:** 2026-12-06 — revisión general: Claude en el VPS, webhooks y parches de n8n, migraciones (75/75) y su numeración, flujo por PR, PWA en lugar del APK, estado actual y guía para una PC nueva. Los datos de producción vienen de las sesiones que aplicaron cada cambio; esta revisión no entró al servidor. Anteriores: 2026-11-09 — mudanza al VPS de Contabo (`45.81.4.48`): sección 1 reescrita, accesos por SSH y túnel SSH, runner `soma-contabo`, firewall `DOCKER-USER`; verificado por SSH contra el VPS. Anteriores: 2026-10-23 — secciones 1–4 reescritas para el servidor local (`192.168.1.9`), despliegue por runner self-hosted, contenedores con nombre fijo en `/opt/soma`, túnel `bancasoma.online`; verificado por SSH contra el servidor. Anteriores: SOMA Android 0.3.1 (2026-10-01); ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
+**Última actualización:** 2026-12-06 (tarde) — auditoría de seguridad (#97–#99: Next 16.4.6, límites de acceso, CSP, pausa por intentos fallidos), solicitudes de préstamo con historial, pedidos por WhatsApp y video tutorial en el servidor (#100–#102); migraciones 79/79. Antes, el mismo día: revisión general: Claude en el VPS, webhooks y parches de n8n, migraciones (75/75) y su numeración, flujo por PR, PWA en lugar del APK, estado actual y guía para una PC nueva. Los datos de producción vienen de las sesiones que aplicaron cada cambio; esta revisión no entró al servidor. Anteriores: 2026-11-09 — mudanza al VPS de Contabo (`45.81.4.48`): sección 1 reescrita, accesos por SSH y túnel SSH, runner `soma-contabo`, firewall `DOCKER-USER`; verificado por SSH contra el VPS. Anteriores: 2026-10-23 — secciones 1–4 reescritas para el servidor local (`192.168.1.9`), despliegue por runner self-hosted, contenedores con nombre fijo en `/opt/soma`, túnel `bancasoma.online`; verificado por SSH contra el servidor. Anteriores: SOMA Android 0.3.1 (2026-10-01); ciclo enero–diciembre por grupo y migración `cycle_year` (2026-09-27); healthcheck `start-first`+`rollback`, pipeline de recibos y `npm run migrate:up:prod` (2026-08-03).
 
 
 ## Aplicación móvil (2026-10-01)

@@ -5,6 +5,7 @@ import { ReceiptReviewService } from './receipt-review.service';
 import { AdminCommandsService } from '../notifications/admin-commands.service';
 import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
 import { ShadowModeService } from './shadow-mode.service';
+import { LoanInquiryService } from './loan-inquiry.service';
 
 // Ventana de correlación entre un mensaje de texto suelto y un comprobante del mismo
 // teléfono -- cubre tanto "mando la foto y después aclaro" como "aclaro antes y mando
@@ -29,6 +30,7 @@ export class ReceiptsTextWebhookService {
         private readonly adminCommands: AdminCommandsService,
         private readonly groupChoice: ReceiptGroupChoiceService,
         private readonly shadowMode: ShadowModeService,
+        private readonly loanInquiry?: LoanInquiryService,
     ) { }
 
     // chat_jid llega con la migración 1789130000000; hasta aplicarla se guarda sin él.
@@ -119,6 +121,14 @@ export class ReceiptsTextWebhookService {
         }
 
         const textMessageId = inserted.rows[0].id;
+
+        // «Quiero un préstamo» (por privado o en un grupo de WhatsApp), sin comprobante cerca:
+        // se le responde por privado con el enlace y el video para pedirlo en SOMA
+        // (LoanInquiryService). En segundo plano: la respuesta a n8n no espera, y un fallo
+        // nunca frena la ingesta.
+        if (!linkedIntakeId) {
+            void this.loanInquiry?.handle({ phone: dto.phone, text: dto.text, textMessageId, chatJid: dto.chatJid ?? null });
+        }
         this.logger.log(
             `Mensaje de texto ingerido: ${dto.messageId} (${dto.phone})` +
             (linkedIntakeId ? ` -> vinculado a intake ${linkedIntakeId}` : ' -> sin comprobante cercano para vincular'),

@@ -64,6 +64,9 @@
 <div class="card" id="tip2" style="left:70px;top:640px;width:940px"><h3>🔒 Tu código es secreto</h3><p>Nadie de SOMA te lo va a pedir.</p></div>
 <div class="card" id="tip3" style="left:70px;top:950px;width:940px"><h3>🔁 ¿Cambiaste de número?</h3><p>Avisa a la administración para actualizarlo.</p></div>
 
+<div class="card" id="tip4" style="left:70px;top:330px;width:940px"><h3>❌ ¿Cambiaste de idea?</h3><p>Cancela la solicitud mientras esté en revisión.</p></div>
+<div class="card" id="tip5" style="left:70px;top:640px;width:940px"><h3>💬 ¿Hoy no puedes pedir?</h3><p>SOMA te dice por qué, ahí mismo.</p></div>
+
 <div class="badge" id="safe" style="left:150px;top:1080px;width:780px">🔒 No compartas tu código<small>Nadie de SOMA te lo va a pedir</small></div>
 <div class="badge" id="same" style="left:120px;top:980px;width:840px">Registraste: 0991234547<br>Envías desde: 0991234547 ✅<small>Tiene que ser el mismo número</small></div>
 
@@ -85,7 +88,7 @@
 <script src="../marca/mascota-soma/rig2/soma2.js"></script>
 <script>
 const TL = window.TIMELINE;
-document.getElementById('titleH').innerHTML = TL.video === 'registro' ? 'Regístrate<br>en <span>SOMA</span>' : 'Activa tu cuenta<br>en <span>SOMA</span>';
+document.getElementById('titleH').innerHTML = { registro: 'Regístrate<br>en <span>SOMA</span>', instalar: 'Instala <span>SOMA</span><br>en tu celular', prestamo: 'Pide un<br><span>préstamo</span>' }[TL.video] || 'Activa tu cuenta<br>en <span>SOMA</span>';
 const K = 560 / 390;
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -95,6 +98,13 @@ const lerp = (a, b, x) => a + (b - a) * x;
 
 // Coordenadas en píxeles CSS de la pantalla capturada (390 de ancho).
 const RX = {
+  // Video "Instala SOMA" (ilustraciones il-*: instalar.html, posiciones en shots/rects-il.json; instA: shots/rects-inst.json)
+  iLoginBtn: [80, 731, 231, 46], iBtnA: [57, 704, 276, 60], iPromptOk: [259, 768, 107, 46], iDots: [344, 41, 36, 36], iMenuInst: [116, 379, 268, 48],
+  iShare: [164, 801, 40, 40], iAgregar: [16, 691, 358, 54], iAgregarOk: [304, 60, 68, 23], iSoma: [289, 382, 79, 85],
+  // Video "Pide un préstamo" (capturas p-*: capture.mjs ONLY=prestamo, posiciones en shots/rects-pre.json)
+  pLoginBtn: [32, 543, 326, 60], pGrupo: [16, 264, 358, 202], pNeed: [16, 585, 358, 96], pTab: [195, 788, 98, 56], pNueva: [36, 204, 159, 44],
+  pAmount: [20, 155, 350, 104], pTerm4: [199, 306, 52, 38], pTermNote: [20, 396, 350, 48], pReason: [20, 464, 350, 88],
+  pPlan: [20, 408, 350, 356], pSend: [202, 788, 168, 40], pStatus: [36, 281, 318, 158], pChat: [12, 133, 315, 330],
   activa: [217, 636, 113, 18], olvido: [207, 437, 151, 16], registrate: [206, 664, 105, 18], loginFields: [32, 336, 326, 183],
   cedIn: [24, 516, 342, 62], cedBtn: [24, 602, 342, 60], codeIn: [24, 551, 342, 66], codeBtn: [24, 641, 342, 60], resend: [208, 725, 158, 20],
   pwIn: [24, 399, 342, 184], checks: [24, 600, 342, 78], pwBtn: [24, 695, 342, 60], doneBtn: [24, 577, 342, 60],
@@ -122,6 +132,24 @@ const S = {
   a_forgot: { ch: 'Activa tu cuenta', step: ['Tip', '¿Olvidaste tu contraseña?'], sc: [[0, 'login']], hl: [[.3, 1, 'olvido']] },
   b_start: { ch: 'Regístrate', step: ['Paso 1', 'Abre el registro'], sc: [[0, 'login']], hl: [[.5, 1, 'registrate']] },
   b_form: { ch: 'Regístrate', step: ['Paso 2', 'Tus datos'], sc: [[0, 'reg0'], [.14, 'reg1']], hl: [[.08, .48, 'names'], [.5, .72, 'date'], [.72, 1, 'ced']] },
+  intro_inst: { mode: 'big' },
+  i_open: { ch: 'Instala SOMA', step: ['Paso 1', 'Abre SOMA'], sc: [[0, 'il-chromeLogin']], hl: [[.6, 1, 'iLoginBtn']] },
+  i_android: { ch: 'Instala SOMA', step: ['Android', 'Toca «Instalar»'], sc: [[0, 'instA'], [.53, 'il-chromePrompt']], hl: [[.36, .53, 'iBtnA'], [.7, 1, 'iPromptOk']] },
+  i_menu: { ch: 'Instala SOMA', step: ['Android', 'Desde el menú'], sc: [[0, 'il-chromeLogin'], [.6, 'il-chromeMenu']], hl: [[.2, .6, 'iDots'], [.7, 1, 'iMenuInst']] },
+  i_ios: { ch: 'Instala SOMA', step: ['iPhone', 'Agregar a inicio'], sc: [[0, 'il-safariPage'], [.5, 'il-safariShare'], [.76, 'il-iosAdd']], hl: [[.3, .5, 'iShare'], [.58, .76, 'iAgregar'], [.84, 1, 'iAgregarOk']] },
+  i_home: { ch: 'Instala SOMA', step: ['¡Lista!', 'Ábrela como app'], sc: [[0, 'il-homeAndroid'], [.62, 'il-appOpen']], hl: [[.12, .62, 'iSoma']] },
+  i_tip: { ch: 'Instala SOMA', step: ['Tip', 'Siempre al día'], sc: [[0, 'il-appOpen']] },
+  intro_pre: { mode: 'big' },
+  p_enter: { ch: 'Pide un préstamo', step: ['Paso 1', 'Entra a tu grupo'], sc: [[0, 'p-login'], [.42, 'p-dash']], hl: [[.12, .42, 'pLoginBtn'], [.62, 1, 'pGrupo']] },
+  p_go: { ch: 'Pide un préstamo', step: ['Paso 2', 'Ve a «Préstamo»'], sc: [[0, 'p-inicio']], hl: [[.08, .5, 'pNeed'], [.6, 1, 'pTab']] },
+  p_new: { ch: 'Pide un préstamo', step: ['Paso 3', 'Nueva solicitud'], sc: [[0, 'p-card']], hl: [[.45, 1, 'pNueva']] },
+  p_amount: { ch: 'Pide un préstamo', step: ['Paso 4', '¿Cuánto necesitas?'], sc: [[0, 'p-form0'], [.22, 'p-form1']], hl: [[.3, 1, 'pAmount']] },
+  p_term: { ch: 'Pide un préstamo', step: ['Paso 5', '¿En cuántos meses?'], sc: [[0, 'p-form1'], [.28, 'p-form2']], hl: [[.06, .4, 'pTerm4'], [.45, 1, 'pTermNote']] },
+  p_reason: { ch: 'Pide un préstamo', step: ['Paso 6', '¿Para qué es?'], sc: [[0, 'p-form2'], [.2, 'p-form3']], hl: [[.08, 1, 'pReason']] },
+  p_plan: { ch: 'Pide un préstamo', step: ['Paso 7', 'Así pagarías'], sc: [[0, 'p-form3'], [.1, 'p-form4']], hl: [[.18, 1, 'pPlan']] },
+  p_send: { ch: 'Pide un préstamo', step: ['Paso 8', 'Envía tu solicitud'], sc: [[0, 'p-form4'], [.5, 'p-sent']], hl: [[.18, .5, 'pSend'], [.6, 1, 'pStatus']] },
+  p_answer: { ch: 'Pide un préstamo', step: ['Paso 9', 'Te responden por WhatsApp'], sc: [[0, 'p-sent2'], [.4, 'chatP']], hl: [[.5, 1, 'pChat']] },
+  p_tips: { mode: 'tips', tips: [['tip4', 3], ['tip5', 9]] },
   b_open: { ch: 'Regístrate', step: ['Paso 1', 'Abre el registro'], sc: [[0, 'login']], hl: [[.55, 1, 'registrate']] },
   b_pass_reg: { ch: 'Regístrate', step: ['Paso 3', 'Contraseña y celular'], sc: [[0, 'reg1']], scroll: [0, .14, 0, 304], hl: [[.14, .45, 'pw'], [.45, .78, 'phone'], [.8, 1, 'create']] },
   b_pass: { ch: 'Regístrate', step: ['Paso 3', 'Contraseña y celular'], sc: [[0, 'reg1']], scroll: [0, .14, 0, 304], hl: [[.14, .45, 'pw'], [.45, .78, 'phone'], [.8, 1, 'create']] },
@@ -184,11 +212,30 @@ const SOMA_PLAN = {
   b_open: [[0, 0, 'senalar', 'feliz'], [1, 0, 'senalar']],
   b_pass_reg: [[0, 0, 'senalar'], [1, 0, 'idea'], [2, 0, 'heroe']],
   tips_act: [[0, 0, 'idea'], [0, 4, 'cool'], [0, 8, 'idea']],                      // nunca… · y si…
-  tips_reg: [[0, 0, 'idea'], [0, 4, 'senalar'], [0, 10, 'idea']],                  // usa… · y si…
+  tips_reg: [[0, 0, 'idea'], [0, 4, 'senalar'], [0, 10, 'idea']],
+  intro_inst: [[0, 0, 'senalar'], [0, 9, 'idea']],                                 // "para abrirla como una app"
+  i_open: [[0, 0, 'senalar'], [1, 0, 'senalar', 'feliz']],
+  i_android: [[0, 0, 'idea'], [1, 0, 'senalar']],
+  i_menu: [[0, 0, 'pensar'], [0, 5, 'idea']],                                      // "toca los tres puntitos"
+  i_ios: [[0, 0, 'senalar'], [1, 0, 'idea']],
+  i_home: [[0, 0, 'celebrar'], [1, 0, 'heroe'], [2, 0, 'senalar', 'feliz']],
+  i_tip: [[0, 0, 'cool'], [1, 0, 'senalar']],
+  intro_pre: [[0, 0, 'senalar', 'feliz'], [0, 6, 'idea']],                         // "un préstamo"
+  p_enter: [[0, 0, 'senalar']],
+  p_go: [[0, 0, 'senalar'], [1, 0, 'idea']],
+  p_new: [[0, 0, 'senalar', 'feliz'], [1, 0, 'senalar']],
+  p_amount: [[0, 0, 'senalar'], [1, 0, 'idea']],
+  p_term: [[0, 0, 'pensar'], [1, 0, 'idea']],
+  p_reason: [[0, 0, 'senalar', 'feliz']],
+  p_plan: [[0, 0, 'idea'], [0, 9, 'senalar']],                                     // "la cuota de cada mes"
+  p_send: [[0, 0, 'senalar'], [1, 0, 'idea']],
+  p_answer: [[0, 0, 'idea'], [1, 0, 'pensar'], [1, 2, 'celebrar']],                // "si la aprueba"
+  p_tips: [[0, 0, 'idea'], [1, 0, 'senalar'], [2, 0, 'pensar'], [2, 8, 'idea']],   // "ahí mismo te dice por qué"
 };
+const sideMode = (dd) => !!(dd && (dd.sc || dd.mode === 'anim'));   // SOMA abajo a la izquierda y viñeta al lado
 const SOMA_CUES = [];
 for (const sc of TL.scenes) {
-  const look = S[sc.id].sc ? LOOK_PHONE : (S[sc.id].mode === 'paths' || S[sc.id].mode === 'tips') ? LOOK_CARDS : [0, 0];
+  const look = sideMode(S[sc.id]) ? LOOK_PHONE : (S[sc.id].mode === 'paths' || S[sc.id].mode === 'tips') ? LOOK_CARDS : [0, 0];
   const sents = (TL.sentences || []).filter((x) => x.s >= sc.start && x.s < sc.start + sc.dur);
   for (const [si, wi, pose, expr, extra] of SOMA_PLAN[sc.id] || []) {
     const st = sents[si], w = st ? TL.words[st.w[0] + wi] : null;
@@ -208,7 +255,7 @@ const somaRig = SomaRig2.mount($('soma'));
 window.render = function (t) {
   const i = sceneAt(t), sc = TL.scenes[i], d = S[sc.id], lt = t - sc.start, f = lt / sc.dur;
   const prev = TL.scenes[i - 1], pd = prev ? S[prev.id] : null;
-  const phoneMode = !!d.sc, prevPhone = !!(pd && pd.sc);
+  const phoneMode = !!d.sc, prevPhone = !!(pd && pd.sc), sideNow = sideMode(d), sidePrev = sideMode(pd);
   const enter = ease(lt / .6);
   // Fondo vivo
   $('b1').style.transform = `translate(${Math.sin(t / 3) * 40}px, ${Math.cos(t / 4) * 30}px)`;
@@ -243,12 +290,12 @@ window.render = function (t) {
   // Encabezado de paso
   const head = phoneMode ? enter : 0;
   $('chapter').textContent = d.ch || ''; $('chapter').style.opacity = d.ch ? 1 : 0;
-  $('step').innerHTML = d.step ? `<span class="num">${d.step[0]} ·</span> ${d.step[1]}` : '';
-  $('step').style.opacity = phoneMode ? ease(lt / .5) : 0;
+  $('step').innerHTML = d.step ? (d.step[0] ? `<span class="num">${d.step[0]} ·</span> ${d.step[1]}` : d.step[1]) : '';
+  $('step').style.opacity = sideNow ? ease(lt / .5) : 0;
   $('step').style.transform = `translateY(${(1 - ease(lt / .5)) * 20}px)`;
 
   // Pantallas completas
-  const titleOn = sc.id === 'intro' || sc.id === 'intro2' || sc.id === 'intro_act' || sc.id === 'intro_reg';
+  const titleOn = sc.id === 'intro' || sc.id === 'intro2' || sc.id.startsWith('intro_');
   $('title').style.opacity = titleOn ? (sc.id === 'intro' ? ease((lt - .3) / .8) : 1) : 0;
   $('title').style.transform = `translateY(${titleOn ? 0 : -30}px)`;
   $('url').style.opacity = d.outro ? ease((lt - .5) / .6) : 0;
@@ -257,7 +304,7 @@ window.render = function (t) {
   show('cardA', d.mode === 'paths', 2.0); show('cardB', d.mode === 'paths', 5.2);
   // Consejos: solo las tarjetas de este video, apiladas desde arriba, cada una al decir su frase.
   const tipList = d.tips || [];
-  for (const id of ['tip1', 'tip2', 'tip3']) {
+  for (const id of ['tip1', 'tip2', 'tip3', 'tip4', 'tip5']) {
     const k = tipList.findIndex((x) => x[0] === id);
     if (k < 0) { $(id).style.opacity = 0; continue; }
     const st = (TL.sentences || []).find((x) => x.s >= sc.start && x.s < sc.start + sc.dur), w = st && TL.words[st.w[0] + tipList[k][1]];
@@ -267,7 +314,7 @@ window.render = function (t) {
   show('safe', d.badge === 'safe', .8); show('same', d.badge === 'same', .6);
 
   // SOMA: grande al centro, a la derecha junto a las tarjetas o pequeña abajo a la izquierda junto al teléfono.
-  const place = (dd) => !dd ? PLACE.big : dd.sc ? PLACE.phone : (dd.mode === 'paths' || dd.mode === 'tips') ? PLACE.cards : dd.outro ? PLACE.outro : PLACE.big;
+  const place = (dd) => !dd ? PLACE.big : sideMode(dd) ? PLACE.phone : (dd.mode === 'paths' || dd.mode === 'tips') ? PLACE.cards : dd.outro ? PLACE.outro : PLACE.big;
   const from = place(pd), to = place(d), m = i === 0 ? 1 : ease(lt / .7);
   const fx = lerp(from.x, to.x, m), fy = lerp(from.y, to.y, m), fh = lerp(from.h, to.h, m);
   $('soma').style.transform = `translate(${fx - 1150}px, ${fy - 2150}px) scale(${(fh / SOMA_ALTO).toFixed(4)})`;
@@ -278,11 +325,12 @@ window.render = function (t) {
   const started = sc.subs.filter((s) => lt >= s.start - .05);
   const sub = started.length ? started[started.length - 1] : (prev ? prev.subs[prev.subs.length - 1] : null);
   const text = sub ? quote(sub.text) : '';
-  const inBubble = phoneMode || d.mode === 'paths' || d.mode === 'tips';
-  const bubOp = inBubble ? (prevPhone || pd && (pd.mode === 'paths' || pd.mode === 'tips') ? 1 : enter) : 0;
+  const inBubble = sideNow || d.mode === 'paths' || d.mode === 'tips';
+  const bubOp = inBubble ? (sidePrev || pd && (pd.mode === 'paths' || pd.mode === 'tips') ? 1 : enter) : 0;
   $('bubble').style.opacity = bubOp; $('bubbleBg').style.opacity = bubOp;
   if ($('caption').dataset.t !== text) { $('caption').innerHTML = text; $('caption').dataset.t = text; }
-  if (bubOp > 0) placeBubble(i, phoneMode, m, to, from);
+  if (bubOp > 0) placeBubble(i, sideNow, m, to, from);
+
   $('bigcap').style.opacity = inBubble ? 0 : 1;
   if ($('bigcap').dataset.t !== text) { $('bigcap').innerHTML = text; $('bigcap').dataset.t = text; }
   $('bigcap').style.top = d.outro ? '1500px' : '1560px';
@@ -309,7 +357,7 @@ function bubbleSide(k, phone, soma) {
 function placeBubble(k, phone, m, to, from) {
   // Se calcula con el lugar al que va SOMA en esta escena (no con su posición a mitad de camino); si la escena
   // anterior también tenía viñeta del mismo lado, se desliza entre los dos lugares.
-  const soma = to, prevPhone = k > 0 && !!S[TL.scenes[k - 1].id].sc;
+  const soma = to, prevPhone = k > 0 && sideMode(S[TL.scenes[k - 1].id]);
   const a = bubbleSide(k, phone, to), b = k > 0 ? bubbleSide(k - 1, prevPhone, from) : a;
   const prevBub = k > 0 && (prevPhone || ['paths', 'tips'].includes(S[TL.scenes[k - 1].id].mode));
   const edge = prevBub && b.side === a.side ? lerp(b.edge, a.edge, m) : a.edge, gap = 46;
@@ -337,7 +385,7 @@ function placeBubble(k, phone, m, to, from) {
   $('bubblePath').setAttribute('d', d);
 }
 window.preload = async function () {
-  const keys = ['login', 'login2', 'act1', 'act1b', 'act2', 'act2b', 'act3', 'act3a', 'act3b', 'act4', 'reg0', 'reg1', 'reg2', 'reg3', 'chatA', 'chatB1', 'chatB2'];
+  const keys = [...new Set(screenEvents.map((e) => e.key))];   // solo las pantallas de este video
   await Promise.all(keys.map((k) => { const im = new Image(); im.src = 'shots/' + k + '.png'; return im.decode(); }));
   await somaRig.ready; await document.fonts.ready; return keys.length;
 };

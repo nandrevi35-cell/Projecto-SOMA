@@ -6,6 +6,7 @@ import UserSidebar from '@/components/user/UserSidebar';
 import MobileHeader, { memberGroupSlug } from '@/components/user/MobileHeader';
 import { TimeProvider } from '@/context/TimeContext';
 import { AutoLogoutProvider } from '@/components/auth/AutoLogoutProvider';
+import { storedUserFrom } from '@/lib/loginResponse';
 
 export default function UserLayout({ children }: { children: React.ReactNode }) {
     const [collapsed, setCollapsed] = useState(false);
@@ -22,12 +23,15 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
         }
 
         try {
-            const userData = JSON.parse(storedUser);
-            if (!userData || !userData.id) {
+            const userData = storedUserFrom(JSON.parse(storedUser));
+            if (!userData) {
                 localStorage.removeItem('soma_user');
                 router.replace('/login?reason=invalid');
                 return;
             }
+            // Ingresos anteriores guardaban la fila completa (cédula, teléfono…): se recorta.
+            const trimmed = JSON.stringify(userData);
+            if (trimmed !== storedUser) localStorage.setItem('soma_user', trimmed);
         } catch (e) {
             localStorage.removeItem('soma_user');
             router.replace('/login?reason=invalid');

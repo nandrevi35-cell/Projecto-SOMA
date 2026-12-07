@@ -2,11 +2,19 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { backendFetch } from '@/lib/backendFetch';
 import { sessionCookieOptions } from '@/lib/sessionCookie';
+import { bodyErrorResponse, readJsonLimited } from '@/lib/requestBody';
+import { loginResponseForBrowser } from '@/lib/loginResponse';
 
 export async function POST(request: Request) {
+    let body: unknown;
     try {
-        const body = await request.json();
-
+        body = await readJsonLimited(request);
+    } catch (error) {
+        const response = bodyErrorResponse(error);
+        if (response) return response;
+        throw error;
+    }
+    try {
         const res = await backendFetch('/auth/login', {
             method: 'POST',
             body: JSON.stringify(body),
@@ -31,7 +39,8 @@ export async function POST(request: Request) {
             });
         }
 
-        return NextResponse.json(data, { status: res.status });
+        // El JWT vive solo en la cookie httpOnly: el JavaScript del navegador no lo necesita.
+        return NextResponse.json(loginResponseForBrowser(data), { status: res.status });
     } catch (error) {
         console.error('[auth/login] Error:', error);
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

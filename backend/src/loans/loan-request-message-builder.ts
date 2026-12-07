@@ -82,3 +82,38 @@ export function buildLoanRequestAdjustedMessage(input: {
         .filter(Boolean)
         .join('\n\n');
 }
+
+/** Enlace público del video «Pide un préstamo» (frontend/src/app/ayuda/prestamo). */
+export const LOAN_TUTORIAL_URL = 'https://bancasoma.online/ayuda/prestamo';
+export const SOMA_URL = 'https://bancasoma.online';
+
+/**
+ * Respuesta a quien pide un préstamo por WhatsApp: los préstamos se piden desde SOMA. Si ya
+ * tiene una solicitud en revisión, se le recuerda esa en vez de mandarlo a pedir otra.
+ */
+export function buildLoanInquiryReplyMessage(input: {
+    firstName: string;
+    pending?: { amount: number; termMonths: number; groupName: string } | null;
+    /** Si lo pidió en un grupo de WhatsApp: el nombre del grupo de SOMA vinculado a ese chat. */
+    fromGroupChat?: string | null;
+}): string {
+    const hello = input.fromGroupChat
+        ? `Hola, ${safeInline(input.firstName, 'socio')}. Vi tu mensaje en el grupo de ${safeInline(input.fromGroupChat)} y te escribo por aquí.`
+        : `Hola, ${safeInline(input.firstName, 'socio')}.`;
+    if (input.pending) {
+        return [
+            title('Tu solicitud de préstamo'),
+            hello,
+            `Ya tienes una solicitud de ${money(input.pending.amount)} a ${months(input.pending.termMonths)} *en revisión* en ${safeInline(input.pending.groupName)}. La administración te responde por aquí apenas la revise.`,
+            `Puedes verla o cancelarla en SOMA, en la sección *Préstamo*: ${SOMA_URL}`,
+        ].join('\n\n');
+    }
+    return [
+        title('¿Necesitas un préstamo?'),
+        hello,
+        'Los préstamos se piden desde SOMA, no por mensaje: así queda todo registrado y ves tu plan de pago antes de enviarla.',
+        `1. Entra a ${SOMA_URL} con tu cédula y tu contraseña.\n2. Abre tu grupo y toca *Préstamo*.\n3. Toca *Nueva solicitud*, elige el monto y los meses, y envíala.`,
+        `Mira este video corto que te muestra cómo hacerlo: ${LOAN_TUTORIAL_URL}`,
+        'La administración revisa tu solicitud y te responde por aquí.',
+    ].join('\n\n');
+}

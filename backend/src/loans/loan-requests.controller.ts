@@ -30,6 +30,12 @@ export class LoanRequestsController {
     }
 
     @Roles('admin')
+    @Get('group/:groupId/history')
+    history(@Param('groupId', ParseUUIDPipe) groupId: string) {
+        return this.loanRequests.getHistory(groupId);
+    }
+
+    @Roles('admin')
     @Get('group/:groupId')
     listForGroup(@Param('groupId', ParseUUIDPipe) groupId: string) {
         return this.loanRequests.listForGroup(groupId);

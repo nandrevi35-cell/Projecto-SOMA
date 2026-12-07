@@ -38,6 +38,26 @@ Todos los textos están en `backend/src/loans/loan-request-message-builder.ts`, 
 
 Sin teléfono registrado no se envía nada al socio; sin `ADMIN_WHATSAPP_PHONE`, no se avisa a la administración.
 
+## Historial (administración)
+
+En **Caja → Préstamos → Solicitudes**, debajo de las pendientes, está el historial completo del ciclo (`components/admin/groups/[slug]/loan-requests/LoanRequestsHistory.tsx`, lógica pura en `lib/loanRequestHistory.ts`, datos de `GET /loan-requests/group/:groupId/history`):
+
+- **Cifras del ciclo:** % aprobadas (sobre las que se decidieron), monto prestado desde solicitudes frente a lo pedido, respuesta típica (mediana de horas entre pedir y aprobar/rechazar) y pedidos por WhatsApp.
+- **Barras por mes** (Ene–Dic, día de Ecuador) por cómo terminaron, con los pedidos por WhatsApp rayados; tocar un mes filtra la lista.
+- **Filtros** por estado y búsqueda por socio, motivo o nota (sin importar tildes).
+- **Cada solicitud** muestra cómo va el préstamo que creó (pagado de capital + interés sin multas, cuotas vencidas, próxima cuota). Al abrirla, su **línea de tiempo**: pedido, aviso a la administración, respuesta (con motivo o nota), avisos al socio con su estado de entrega (`notification_logs.receipt_key = loan-request:<id>:…`), plan de pago enviado (`loans.notified_at`) y avance del préstamo.
+- **Descargar CSV** de lo filtrado (UTF-8 con BOM para Excel; las celdas que empiezan con `= + - @` se escapan para que no se ejecuten como fórmula).
+
+## Pedidos por WhatsApp
+
+Los préstamos se piden desde SOMA. Si un socio escribe al número de SOMA algo como «quiero un préstamo», «me pueden prestar 100?» o «cómo pido un préstamo», SOMA le responde con los pasos y el enlace al video tutorial `https://bancasoma.online/ayuda/prestamo` (`buildLoanInquiryReplyMessage`, con ejemplo en la galería). Si ya tiene una solicitud en revisión, se le recuerda esa en vez del enlace.
+
+- **Detección** (`backend/src/loans/loan-request-intent.ts`, pura): exige intención de *pedir* y descarta los mensajes sobre pagar un préstamo existente (pago, cuota, abono, comprobante, transferencia, deuda, interés…), que son la mayoría de los que mencionan «préstamo».
+- **Cuándo responde** (`receipts/loan-inquiry.service.ts`, desde `POST /webhooks/whatsapp-text`): por privado o en un grupo de WhatsApp donde está SOMA, solo si el texto no acompaña a un comprobante (ventana de correlación) y solo a números de socios. Al mismo número se le responde como máximo una vez cada 72 h; los demás pedidos se registran igual.
+- **En un grupo de WhatsApp:** n8n manda como remitente al participante que escribió (`participantAlt`, o `participant`), no el chat. Si el chat está vinculado a un grupo de SOMA (`savings_groups.whatsapp_chat_jid`, el mismo vínculo de los comprobantes), el socio se busca **en ese grupo** (quien no es socio de él no recibe respuesta) y la solicitud en revisión se busca ahí; si no está vinculado, se busca en todos sus grupos. La respuesta va **por privado**, para no llenar el chat del grupo, y empieza con «Vi tu mensaje en el grupo de …». Si WhatsApp oculta el número del participante (solo llega un identificador `@lid`), no se lo puede identificar y no se responde.
+- **Registro:** `loan_whatsapp_inquiries` (migración `1789220000000`) con el resultado (`replied`, `already_pending`, `repeated`, `unknown_sender`); aparecen en el historial. La respuesta pasa por la cola durable con `receipt_key = loan-inquiry:<mensaje>`, así un reenvío de n8n no responde dos veces.
+- **El video** no está en el repositorio: se sirve desde el volumen del servidor (`TUTORIALS_PATH`, por defecto `RECEIPTS_STORAGE_PATH/tutorials`, en el host `/var/lib/soma/receipts/tutorials/prestamo.mp4` y su portada `prestamo.jpg`) por `GET /tutorials/:archivo` (público, con `Range` para los reproductores del celular); `/api/tutoriales/:archivo` lo reescribe el middleware de Next directo al backend (una ruta de API no sirve: Next 16 quita el `Content-Length`, y sin él Cloudflare no atiende rangos y el iPhone no reproduce) → la página `/ayuda/prestamo`. Para reemplazarlo basta con subir el archivo nuevo; no hace falta desplegar. Cómo se genera: `docs/tutorial-video/README.md`.
+
 ## Implementación
 
 - **Tabla** `loan_requests` (migración `1788800000000_loan-requests.ts`): monto, plazo y tasa pedidos; `approved_amount`/`approved_term_months`; `resolution_note` (motivo del rechazo o nota de aprobación); `resolved_by` (texto: `'admin'` o el id del socio que canceló); `loan_id`. Índice único parcial `(group_id, user_id) WHERE status = 'pending'` y CHECKs de coherencia (pendiente ⇔ sin `resolved_at`, rechazo con motivo, aprobación con monto y plazo).
@@ -49,4 +69,4 @@ Sin teléfono registrado no se envía nada al socio; sin `ADMIN_WHATSAPP_PHONE`,
 
 ## Despliegue
 
-La migración **no** se aplica sola: después de desplegar el código, `npm run migrate:up:prod` dentro del contenedor del backend (ver CLAUDE.md → Deployment). Mientras no se aplique, el Resumen del socio no muestra la tarjeta (la consulta falla y la tarjeta no se dibuja) y la bandeja del admin queda vacía; el resto de la app no se ve afectado.
+La migración **no** se aplica sola: después de desplegar el código, `npm run migrate:up:prod` dentro del contenedor del backend (ver CLAUDE.md → Deployment). Sin `1789220000000` el historial sale igual (sin los pedidos por WhatsApp) y los pedidos por WhatsApp no se responden. Mientras no se aplique, el Resumen del socio no muestra la tarjeta (la consulta falla y la tarjeta no se dibuja) y la bandeja del admin queda vacía; el resto de la app no se ve afectado.

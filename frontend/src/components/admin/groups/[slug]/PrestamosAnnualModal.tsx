@@ -110,6 +110,7 @@ export default function PrestamosAnnualModal({
                     />
                 ) : view === 'requests' ? (
                     <LoanRequestsInbox
+                        groupId={groupId}
                         requests={loanRequests}
                         groupConfig={groupConfig}
                         liquidity={liquidity}

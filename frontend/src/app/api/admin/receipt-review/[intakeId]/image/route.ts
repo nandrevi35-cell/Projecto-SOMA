@@ -12,7 +12,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ int
             return NextResponse.json({ error: 'No se pudo obtener la imagen' }, { status: res.status });
         }
         const contentType = res.headers.get('content-type') || 'application/octet-stream';
-        return new NextResponse(res.body, { headers: { 'Content-Type': contentType } });
+        // El backend solo devuelve tipos de imagen conocidos; igual se impide que el navegador
+        // lo interprete como otra cosa si alguien abre la URL directamente.
+        return new NextResponse(res.body, {
+            headers: {
+                'Content-Type': contentType,
+                'Content-Disposition': 'inline',
+                'X-Content-Type-Options': 'nosniff',
+                'Content-Security-Policy': "default-src 'none'; sandbox",
+            },
+        });
     } catch (error) {
         console.error(`[receipt-review image proxy] falló para ${intakeId}:`, error);
         return NextResponse.json({ error: 'Error de conexión con el backend' }, { status: 502 });

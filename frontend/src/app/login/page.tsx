@@ -4,6 +4,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import { User, Lock, ArrowRight, AlertCircle, Loader2, Shield, ChevronLeft, Eye, EyeOff } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { storedUserFrom } from '@/lib/loginResponse';
 
 const SESSION_END_MESSAGES: Record<string, string> = {
     timeout: 'Tu sesión se cerró por inactividad. Vuelve a ingresar.',
@@ -56,7 +57,9 @@ function LoginPageInner() {
 
             if (data.success) {
                 // Save user info for dashboard usage
-                localStorage.setItem('soma_user', JSON.stringify(data.user));
+                const stored = storedUserFrom(data.user);
+                if (stored) localStorage.setItem('soma_user', JSON.stringify(stored));
+                else localStorage.removeItem('soma_user');
 
                 if (data.role === 'admin') {
                     router.push('/admin');

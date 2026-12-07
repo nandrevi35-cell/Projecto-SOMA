@@ -1,4 +1,5 @@
-import { Body, Controller, Headers, Post, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Headers, Post } from '@nestjs/common';
+import { assertWebhookSecret } from '../common/webhook-secret';
 import { Public } from '../common/decorators/public.decorator';
 import { WhatsappTextWebhookDto } from './dto/whatsapp-text-webhook.dto';
 import { ReceiptsTextWebhookService } from './receipts-text-webhook.service';
@@ -15,10 +16,7 @@ export class ReceiptsTextWebhookController {
         @Body() dto: WhatsappTextWebhookDto,
         @Headers('x-webhook-secret') secret: string,
     ) {
-        const expected = process.env.WHATSAPP_RECEIPT_WEBHOOK_SECRET;
-        if (!expected || secret !== expected) {
-            throw new UnauthorizedException('Secreto de webhook inválido');
-        }
+        assertWebhookSecret(secret);
 
         return this.receiptsTextWebhookService.ingest(dto);
     }

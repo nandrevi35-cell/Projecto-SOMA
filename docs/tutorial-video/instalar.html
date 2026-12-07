@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=390">
+<!-- Ilustraciones del video "Instala SOMA": lo que muestra el sistema del teléfono (barra y menú de Chrome,
+     cuadro de instalación, Compartir de Safari, "Agregar a inicio", pantalla de inicio), que no se puede
+     capturar. Debajo van las capturas reales de SOMA (shots/). Uso: instalar.html?v=<variante>;
+     instcap.mjs las captura a shots/il-<variante>.png con la posición de cada [data-hl]. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 390px; height: 844px; overflow: hidden; position: relative; background: #fff;
+    font-family: 'Roboto', 'Segoe UI', system-ui, sans-serif; color: #1F1F1F; }
+  .ios { font-family: -apple-system, 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif; }
+  .page { position: absolute; left: 0; width: 390px; overflow: hidden; }
+  .page img { width: 390px; display: block; }
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.42); }
+  /* Android / Chrome */
+  .status { height: 30px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; font-size: 13px; font-weight: 600; }
+  .chrome { height: 58px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; background: #fff; border-bottom: 1px solid #E3E3E3; }
+  .omni { flex: 1; height: 42px; border-radius: 21px; background: #F1F3F4; display: flex; align-items: center; gap: 10px; padding: 0 16px; font-size: 16px; color: #1F1F1F; }
+  .lock { width: 14px; height: 14px; border: 2px solid #5F6368; border-radius: 3px; position: relative; top: 2px; }
+  .lock::before { content: ''; position: absolute; left: 1px; top: -8px; width: 8px; height: 8px; border: 2px solid #5F6368; border-bottom: 0; border-radius: 5px 5px 0 0; }
+  .tabs { width: 24px; height: 24px; border: 2.2px solid #444; border-radius: 5px; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .dots { width: 36px; height: 36px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3.5px; }
+  .dots i { width: 4.5px; height: 4.5px; border-radius: 50%; background: #444; }
+  .menu { position: absolute; right: 6px; top: 34px; width: 268px; background: #fff; border-radius: 14px; padding: 8px 0;
+    box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 16px; }
+  .menu .icons { display: flex; justify-content: space-around; padding: 6px 12px 12px; border-bottom: 1px solid #EEE; color: #555; font-size: 19px; }
+  .menu div.item { padding: 13px 20px; display: flex; align-items: center; gap: 16px; }
+  .menu .ic { width: 22px; text-align: center; color: #555; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 26px 26px 0 0; padding: 26px 24px 30px; }
+  .sheet h2 { font-size: 22px; font-weight: 500; margin-bottom: 22px; }
+  .app { display: flex; align-items: center; gap: 16px; }
+  .app img { width: 56px; height: 56px; border-radius: 14px; }
+  .app b { display: block; font-size: 17px; font-weight: 600; }
+  .app span { font-size: 14px; color: #5F6368; }
+  .btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 28px; }
+  .btn { padding: 12px 22px; border-radius: 22px; font-size: 16px; font-weight: 600; }
+  .btn.txt { color: #0B57D0; }
+  .btn.fill { background: #0B57D0; color: #fff; }
+  /* iPhone / Safari */
+  .istatus { height: 46px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 30px 8px; font-size: 16px; font-weight: 600; }
+  .sbar { position: absolute; left: 0; right: 0; bottom: 0; height: 92px; background: rgba(249,249,249,.96); border-top: 1px solid #DDD; }
+  .surl { margin: 8px 12px 0; height: 40px; border-radius: 12px; background: #E9E9EB; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+  .stools { display: flex; justify-content: space-around; align-items: center; height: 40px; color: #0A7AFF; font-size: 24px; }
+  .share { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+  .isheet { position: absolute; left: 0; right: 0; bottom: 0; background: #F2F2F7; border-radius: 14px 14px 0 0; padding: 14px 16px 34px; }
+  .ihead { display: flex; align-items: center; gap: 12px; padding: 4px 4px 14px; border-bottom: 1px solid #DDD; margin-bottom: 14px; }
+  .ihead img { width: 46px; height: 46px; border-radius: 10px; }
+  .ihead b { font-size: 15px; display: block; } .ihead span { font-size: 13px; color: #8A8A8E; }
+  .circles { display: flex; gap: 18px; padding: 0 4px 16px; }
+  .circles div { text-align: center; font-size: 11px; color: #555; }
+  .circles i { display: block; width: 58px; height: 58px; border-radius: 16px; margin-bottom: 6px; }
+  .group { background: #fff; border-radius: 12px; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 13px 16px; font-size: 17px; border-bottom: 1px solid #EEE; }
+  .row:last-child { border-bottom: 0; } .row .ic { color: #333; font-size: 20px; }
+  .add { position: absolute; inset: 0; background: #F2F2F7; }
+  .addbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; font-size: 17px; }
+  .addbar .a { color: #0A7AFF; } .addbar b { font-weight: 600; }
+  .addcard { margin: 18px 16px; background: #fff; border-radius: 12px; display: flex; gap: 14px; padding: 14px; align-items: center; }
+  .addcard img { width: 64px; height: 64px; border-radius: 14px; }
+  .addcard .f { flex: 1; } .addcard .n { font-size: 17px; padding: 8px 0; border-bottom: 1px solid #EEE; } .addcard .u { font-size: 15px; color: #8A8A8E; padding-top: 8px; }
+  .note { margin: 0 32px; font-size: 13px; color: #8A8A8E; line-height: 1.35; }
+  /* Pantalla de inicio */
+  .home { position: absolute; inset: 0; background: linear-gradient(170deg, #CFE8D8 0%, #8CC7A3 45%, #2F7A4E 100%); }
+  .home.ios { background: linear-gradient(165deg, #D8E7F5 0%, #9CC3E4 45%, #3D6FA3 100%); }
+  .clock { text-align: center; color: #fff; font-size: 64px; font-weight: 300; margin-top: 70px; text-shadow: 0 2px 8px rgba(0,0,0,.2); }
+  .date { text-align: center; color: #fff; font-size: 16px; font-weight: 500; margin-top: 2px; text-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px 10px; padding: 60px 22px 0; }
+  .icon { text-align: center; color: #fff; font-size: 12.5px; font-weight: 500; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+  .icon i { display: flex; align-items: center; justify-content: center; width: 62px; height: 62px; margin: 0 auto 6px; border-radius: 50%; font-style: normal; font-size: 26px; color: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.15); }
+  .home.ios .icon i { border-radius: 15px; }
+  .icon img { width: 62px; height: 62px; display: block; margin: 0 auto 6px; border-radius: 50%; box-shadow: 0 3px 8px rgba(0,0,0,.2); }
+  .home.ios .icon img { border-radius: 15px; }
+  .dock { position: absolute; left: 16px; right: 16px; bottom: 26px; height: 90px; border-radius: 30px; background: rgba(255,255,255,.28); display: flex; justify-content: space-around; align-items: center; }
+  .dock i { width: 60px; height: 60px; border-radius: 50%; display: block; opacity: .9; }
+  .home.ios .dock i { border-radius: 15px; }
+  /* SOMA abierta como app: sin barra del navegador */
+  .appbar { height: 30px; background: #fff; }
+</style></head>
+<body>
+<script>
+  const v = new URLSearchParams(location.search).get('v');
+  const ICON = '../../frontend/public/icons/icon-192.png';
+  const H = (html) => document.body.insertAdjacentHTML('beforeend', html);
+  const page = (shot, top, scroll = 0, height = 844 - top) => `<div class="page" style="top:${top}px;height:${height}px"><img src="shots/${shot}.png" style="margin-top:${-scroll}px"></div>`;
+  const chromeTop = `<div class="status"><span>10:24</span><span>▾ ▴ 5G ▮</span></div>
+    <div class="chrome"><div class="omni"><span class="lock"></span>bancasoma.online</div><div class="tabs">1</div><div class="dots" data-hl="dots"><i></i><i></i><i></i></div></div>`;
+  const safariBottom = `<div class="sbar"><div class="surl">bancasoma.online</div>
+    <div class="stools"><span>‹</span><span style="opacity:.35">›</span><span class="share" data-hl="share">
+      <svg width="26" height="30" viewBox="0 0 26 30" fill="none" stroke="#0A7AFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3v16M7 9l6-6 6 6"/><path d="M8 13H4v14h18V13h-4"/></svg></span><span>▢</span><span>⧉</span></div></div>`;
+
+  if (v === 'chromeLogin') {             // la página de SOMA abierta en Chrome
+    H(chromeTop + page('login', 88, 60));
+  } else if (v === 'chromePrompt') {     // tocó "Instalar SOMA": Chrome pregunta
+    H(chromeTop + page('instA', 88, 420) + `<div class="dim"></div>
+      <div class="sheet"><h2>¿Instalar app?</h2><div class="app"><img src="${ICON}"><div><b>SOMA · Caja de ahorro</b><span>bancasoma.online</span></div></div>
+      <div class="btns"><div class="btn txt">Cancelar</div><div class="btn fill" data-hl="instalar">Instalar</div></div></div>`);
+  } else if (v === 'chromeMenu') {       // sin botón: el menú ⋮ de Chrome
+    H(chromeTop + page('login', 88, 60) + `<div class="menu">
+      <div class="icons"><span>→</span><span>☆</span><span>⤓</span><span>ⓘ</span><span>↻</span></div>
+      <div class="item"><span class="ic">＋</span>Nueva pestaña</div><div class="item"><span class="ic">🕘</span>Historial</div>
+      <div class="item"><span class="ic">⤓</span>Descargas</div><div class="item"><span class="ic">★</span>Favoritos</div>
+      <div class="item"><span class="ic">⤴</span>Compartir…</div><div class="item"><span class="ic">⌕</span>Buscar en la página</div>
+      <div class="item" data-hl="menuInstalar"><span class="ic">⊕</span>Instalar aplicación</div>
+      <div class="item"><span class="ic">⚙</span>Configuración</div></div>`);
+  } else if (v === 'safariPage') {       // la página de SOMA en Safari, con Compartir abajo
+    document.body.classList.add('ios');
+    H(`<div class="istatus"><span>10:24</span><span>5G ▮</span></div>` + page('instI', 46, 560, 706) + safariBottom);
+  } else if (v === 'safariShare') {      // menú Compartir
+    document.body.classList.add('ios');
+    H(`<div class="istatus"><span>10:24</span><span>5G ▮</span></div>` + page('instI', 46, 560, 706) + safariBottom + `<div class="dim"></div>
+      <div class="isheet"><div class="ihead"><img src="${ICON}"><div><b>SOMA · Caja de ahorro</b><span>bancasoma.online</span></div></div>
+      <div class="circles"><div><i style="background:#5AC8FA"></i>Contacto</div><div><i style="background:#34C759"></i>Mensajes</div><div><i style="background:#007AFF"></i>Correo</div><div><i style="background:#FFCC00"></i>Notas</div></div>
+      <div class="group"><div class="row">Copiar<span class="ic">⧉</span></div><div class="row">Agregar a favoritos<span class="ic">☆</span></div>
+      <div class="row" data-hl="agregar">Agregar a pantalla de inicio<span class="ic">⊞</span></div><div class="row">Buscar en la página<span class="ic">⌕</span></div></div></div>`);
+  } else if (v === 'iosAdd') {          // "Agregar a inicio"
+    document.body.classList.add('ios');
+    H(`<div class="add"><div class="istatus"><span>10:24</span><span>5G ▮</span></div>
+      <div class="addbar"><span class="a">Cancelar</span><b>Agregar a inicio</b><span class="a" data-hl="agregarOk"><b>Agregar</b></span></div>
+      <div class="addcard"><img src="${ICON}"><div class="f"><div class="n">SOMA</div><div class="u">bancasoma.online</div></div></div>
+      <p class="note">Se agregará un ícono a tu pantalla de inicio para que puedas acceder rápidamente a este sitio web.</p></div>`);
+  } else if (v === 'homeAndroid' || v === 'homeIos') {   // SOMA en la pantalla de inicio
+    const ios = v === 'homeIos';
+    const apps = [['Reloj', '#4E7AC7', '◷'], ['Calendario', '#E46C5B', '▦'], ['Fotos', '#E8A33D', '✿'], ['Cámara', '#5B6670', '◉'],
+      ['Notas', '#D9B43B', '✎'], ['Clima', '#3D9BD6', '☁'], ['Ajustes', '#7D8790', '⚙']];
+    H(`<div class="home ${ios ? 'ios' : ''}"><div class="${ios ? 'istatus' : 'status'}" style="color:#fff"><span>10:26</span><span>5G ▮</span></div>
+      <div class="clock">10:26</div><div class="date">martes, 25 de noviembre</div>
+      <div class="grid">${apps.map(([n, c, g]) => `<div class="icon"><i style="background:${c}">${g}</i>${n}</div>`).join('')}
+        <div class="icon" data-hl="soma"><img src="${ICON}">SOMA</div></div>
+      <div class="dock"><i style="background:#34A853"></i><i style="background:#4285F4"></i><i style="background:#EA4335"></i><i style="background:#FBBC04"></i></div></div>`);
+  } else if (v === 'appOpen') {          // SOMA abierta desde su ícono: pantalla completa, sin barra
+    H(`<div class="status"><span>10:26</span><span>▾ ▴ 5G ▮</span></div>` + page('login', 30, 0));
+  }
+</script>
+</body></html>

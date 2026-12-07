@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { bodyLimitFor, declaredLengthExceeds } from './src/lib/requestBody';
 
 // Routes that require authentication
 const protectedRoutes = ['/dashboard', '/groups'];
@@ -24,8 +25,28 @@ function isTokenExpired(token: string | undefined): boolean {
     }
 }
 
+/** El backend (mismo valor por defecto que `lib/backendFetch.ts`). */
+function tutorialsBackend(): string {
+    return process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+}
+
 export function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
+
+    // Cuerpos enormes se cortan antes de que cualquier ruta los parsee (sin sesión de por
+    // medio, unas pocas peticiones de decenas de MB llenaban la memoria del servidor).
+    if (pathname.startsWith('/api/') && declaredLengthExceeds(request.headers.get('content-length'), bodyLimitFor(pathname))) {
+        return NextResponse.json({ message: 'El contenido enviado es demasiado grande.' }, { status: 413 });
+    }
+
+    // Videos tutoriales (`prestamo.mp4` y su portada `.jpg`): se reescriben DIRECTO al backend
+    // (`GET /tutorials/:archivo`, público). Una ruta de API de Next no sirve: Next 16 quita el
+    // Content-Length de sus respuestas, y sin él Cloudflare no atiende los pedidos por rango y
+    // el iPhone no reproduce el video. La reescritura externa pasa las cabeceras tal cual.
+    const tutorial = /^\/api\/tutoriales\/([a-z]{1,20}\.(?:mp4|jpg))$/.exec(pathname);
+    if (tutorial) {
+        return NextResponse.rewrite(new URL(`/tutorials/${tutorial[1]}`, tutorialsBackend()));
+    }
 
     // Segunda barrera para los proxies del panel: una sesión que no es de admin no llega al
     // backend por /api/admin/*. El backend sigue siendo quien autoriza (este JWT no se
@@ -124,7 +145,7 @@ export const config = {
         '/dashboard/:path*',
         '/groups/:path*',
         '/admin/:path*',
-        '/api/admin/:path*',
+        '/api/:path*',
         '/login',
     ],
 };

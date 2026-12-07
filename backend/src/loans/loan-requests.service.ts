@@ -200,6 +200,73 @@ export class LoanRequestsService {
         return res.rows as Array<Record<string, unknown>>;
     }
 
+    /**
+     * Historial completo del grupo para el panel de administración: cada solicitud con lo que
+     * pasó después (el préstamo que creó y cómo va: pagado, cuotas vencidas, próxima fecha) y
+     * los avisos de WhatsApp que generó; y los pedidos que llegaron por WhatsApp. Solo lectura.
+     */
+    async getHistory(groupId: string) {
+        const requests = await this.db.query(
+            `SELECT r.id, r.user_id, r.amount::float AS amount, r.term_months, r.interest_rate::float AS interest_rate,
+                    r.reason, r.status, r.approved_amount::float AS approved_amount, r.approved_term_months,
+                    r.resolution_note, r.resolved_by, r.resolved_at, r.loan_id, r.created_at,
+                    u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name,
+                    gm.status AS member_status,
+                    l.notified_at AS loan_notified_at,
+                    lp.total::float AS loan_total, lp.paid::float AS loan_paid,
+                    COALESCE(lp.overdue, 0)::int AS loan_overdue, lp.next_due AS loan_next_due,
+                    COALESCE(lp.installments, 0)::int AS loan_installments, COALESCE(lp.settled, 0)::int AS loan_settled,
+                    COALESCE(n.notices, '[]'::json) AS notices
+             FROM loan_requests r
+             JOIN users u ON u.id = r.user_id
+             LEFT JOIN group_members gm ON gm.group_id = r.group_id AND gm.user_id = r.user_id
+             LEFT JOIN loans l ON l.id = r.loan_id
+             LEFT JOIN LATERAL (
+                 SELECT SUM(c.amount) AS total,
+                        SUM(LEAST(c.amount, GREATEST(COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0), 0))) AS paid,
+                        COUNT(*) FILTER (WHERE c.status <> 'paid' AND c.due_date < NOW()) AS overdue,
+                        MIN(c.due_date) FILTER (WHERE c.status <> 'paid') AS next_due,
+                        COUNT(DISTINCT c.period) AS installments,
+                        COUNT(DISTINCT c.period) - COUNT(DISTINCT c.period) FILTER (WHERE c.status <> 'paid') AS settled
+                 FROM charges c WHERE r.loan_id IS NOT NULL AND c.loan_id = r.loan_id
+             ) lp ON true
+             LEFT JOIN LATERAL (
+                 SELECT json_agg(json_build_object(
+                            'kind', split_part(nl.receipt_key, ':', 3),
+                            'status', COALESCE(d.state, nl.status),
+                            'at', nl.created_at) ORDER BY nl.created_at) AS notices
+                 FROM notification_logs nl
+                 LEFT JOIN notification_deliveries d ON d.id = nl.delivery_id
+                 WHERE nl.receipt_key LIKE 'loan-request:' || r.id::text || ':%'
+             ) n ON true
+             WHERE r.group_id = $1
+             ORDER BY r.created_at DESC
+             LIMIT 1000`,
+            [groupId],
+        );
+        let inquiries: Array<Record<string, unknown>> = [];
+        try {
+            const res = await this.db.query(
+                `SELECT i.id, i.user_id, i.outcome, i.created_at,
+                        u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name,
+                        COALESCE(d.state, nl.status) AS delivery_status
+                 FROM loan_whatsapp_inquiries i
+                 LEFT JOIN users u ON u.id = i.user_id
+                 LEFT JOIN notification_logs nl ON nl.id = i.notification_log_id
+                 LEFT JOIN notification_deliveries d ON d.id = nl.delivery_id
+                 WHERE i.group_id = $1
+                 ORDER BY i.created_at DESC
+                 LIMIT 500`,
+                [groupId],
+            );
+            inquiries = res.rows as Array<Record<string, unknown>>;
+        } catch (error) {
+            // Sin la migración 1789220000000 el historial sale igual, sin los pedidos por WhatsApp.
+            if ((error as { code?: string }).code !== '42P01') throw error;
+        }
+        return { requests: requests.rows as Array<Record<string, unknown>>, inquiries };
+    }
+
     async approve(requestId: string, resolvedBy: string, dto: { amount?: number; termMonths?: number; note?: string }) {
         const note = dto.note?.trim() || null;
         const client = await this.db.getPool().connect();

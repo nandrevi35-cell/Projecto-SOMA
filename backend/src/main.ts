@@ -2,12 +2,19 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { jsonBodyParsers } from './common/body-limits';
+import { assertStartupSecrets } from './common/startup-checks';
 
 // No hace falta polyfill de `crypto` para @nestjs/schedule: producción y CI corren en
 // Node 20 (fijado en nixpacks.toml), donde `crypto.randomUUID()` ya es global.
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // Sin JWT_SECRET (o con el de ejemplo) cualquiera podría firmar tokens de admin: no arranca.
+  assertStartupSecrets();
+
+  // El cuerpo lo parsea jsonBodyParsers() con un límite por ruta (ver más abajo), no el
+  // parser por defecto de Nest.
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
 
   // Headers de seguridad estándar (HSTS, X-Content-Type-Options, anti-clickjacking,
   // etc.). Se desactiva CSP (esta API sirve JSON, no HTML a un navegador -- una CSP acá
@@ -15,14 +22,12 @@ async function bootstrap() {
   // proxy de Next server-side, no el navegador contra este backend directo).
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
 
-  // CORS restringible por env: en producción, CORS_ORIGIN='https://tu-frontend' (o una
-  // lista separada por comas) limita el acceso cross-origin del navegador a ese/esos
-  // dominios. Sin la var seteada mantiene el comportamiento previo (permisivo) para no
-  // romper nada -- el frontend real llama al backend server-side vía sus rutas /api, así
-  // que el navegador no hace CORS directo, pero dejar la puerta abierta es innecesario.
+  // CORS: el navegador nunca llama a este backend directo (todo pasa por las rutas /api de
+  // Next, del lado del servidor), así que sin CORS_ORIGIN no se permite ningún origen. Antes
+  // el valor por defecto era permisivo (cualquier origen, con credenciales).
   const corsOrigin = process.env.CORS_ORIGIN
     ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
-    : true;
+    : false;
   app.enableCors({ origin: corsOrigin, credentials: true });
 
   // Confía en 1 hop de proxy (Traefik) para que req.ip sea la IP REAL del cliente y no
@@ -40,12 +45,9 @@ async function bootstrap() {
   // quedó cortada a mitad de camino por el redeploy.
   app.enableShutdownHooks();
 
-  // Límite alto: los comprobantes llegan en base64 dentro del JSON (webhook de recibos de
-  // WhatsApp, constancias de entrega del cierre anual).
-  // @ts-ignore
-  const express = require('express');
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.urlencoded({ limit: '50mb', extended: true }));
+  // 1 MB en general; más solo en las rutas que reciben archivos en base64 (webhook de
+  // comprobantes, constancias del cierre, PDF de bienvenida). Ver common/body-limits.ts.
+  app.use(...jsonBodyParsers());
 
   app.useGlobalPipes(new ValidationPipe({
     whitelist: true,

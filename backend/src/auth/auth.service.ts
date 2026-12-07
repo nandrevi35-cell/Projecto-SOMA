@@ -8,15 +8,15 @@ import { WhatsAppService } from '../whatsapp.service';
 import { TimeService } from '../time/time.service';
 import { HumanizationService } from '../humanization/humanization.service';
 import { MessageQueueService } from '../humanization/message-queue.service';
+import {
+    INVALID_CREDENTIALS_MESSAGE, MAX_RECOVERY_ATTEMPTS, RECOVERY_COOLDOWN_SECONDS, RECOVERY_MAX_PER_DAY,
+    RECOVERY_MAX_PER_USER_PER_DAY, assertPasswordNotCedula, clearLoginFailures, ecuadorDay, isLoginLocked,
+    isMissingSchema, recordLoginFailure,
+} from './auth-limits';
 
 // Flag to disable WhatsApp message sending (verification logic still works)
 const DISABLE_WHATSAPP_MESSAGES = false;
 
-// Intentos fallidos permitidos por código de recuperación antes de invalidarlo. El límite
-// por IP (@Throttle) no basta contra alguien que rota IPs; esto acota las adivinanzas por
-// cuenta. En memoria a propósito: hay una sola instancia del backend y, si se reinicia, lo
-// peor que pasa es que el contador vuelve a cero para un código que igual caduca en 15 min.
-const MAX_RECOVERY_ATTEMPTS = 5;
 
 /**
  * Lleva un número de WhatsApp a la forma internacional de un celular ecuatoriano
@@ -31,6 +31,28 @@ export function normalizeEcuadorMobile(value: string | null | undefined): string
     return /^5939\d{8}$/.test(digits) ? digits : null;
 }
 
+// Columnas que nunca salen en una respuesta (hash de contraseña y estado de los códigos).
+const SECRET_USER_COLUMNS = [
+    'password', 'recovery_token', 'recovery_expires_at', 'recovery_requested_at',
+    'recovery_sends_day', 'recovery_sends_count', 'recovery_failures',
+];
+
+export function withoutSecrets<T extends Record<string, unknown> | undefined>(row: T): T {
+    if (!row) return row;
+    const copy: Record<string, unknown> = { ...row };
+    for (const column of SECRET_USER_COLUMNS) delete copy[column];
+    return copy as T;
+}
+
+export interface LoginUser extends Record<string, unknown> {
+    id: string;
+    password: string;
+    is_soma?: boolean;
+    password_set_at?: unknown;
+    whatsapp_verified: boolean;
+    is_active: boolean;
+}
+
 interface RecoveryUser {
     id: string;
     telefono: string | null;
@@ -39,6 +61,11 @@ interface RecoveryUser {
     recovery_token: string | null;
     recovery_expires_at: string | Date | null;
     password_set_at?: string | Date | null;
+    // Columnas de 1789190000000_auth-hardening (undefined si la migración aún no se aplicó).
+    recovery_requested_at?: string | Date | null;
+    recovery_sends_day?: string | Date | null;
+    recovery_sends_count?: number;
+    recovery_failures?: number;
 }
 
 @Injectable()
@@ -52,6 +79,8 @@ export class AuthService {
         private sessions: SessionService,
     ) { }
 
+    // Respaldo en memoria del contador de intentos por código, solo mientras la migración
+    // 1789190000000 no esté aplicada (con ella el contador vive en users.recovery_failures).
     private readonly recoveryFailures = new Map<string, number>();
 
     /**
@@ -108,6 +137,7 @@ export class AuthService {
     async register(data: any) {
         // ... (existing register logic) ...
         const { cedula, email, password } = data;
+        assertPasswordNotCedula(password, cedula);
 
         try {
             // Check if user exists
@@ -158,8 +188,9 @@ export class AuthService {
             if (error instanceof BadRequestException) {
                 throw error;
             }
+            // El detalle (restricciones, columnas) queda en el log, no en la respuesta pública.
             console.error('Error en registro:', error.message);
-            throw new BadRequestException('Error al registrar usuario: ' + error.message);
+            throw new BadRequestException('No pudimos completar el registro. Revisa tus datos e inténtalo de nuevo.');
         }
     }
 
@@ -192,31 +223,37 @@ export class AuthService {
         // ... (existing login logic) ...
         const { identifier, password } = body;
 
+        // Cualquier fallo de credenciales responde lo mismo (INVALID_CREDENTIALS_MESSAGE): antes
+        // «Credenciales de administrador incorrectas» confirmaba el usuario del admin y
+        // «Usuario no encontrado» / «Contraseña incorrecta» qué cédulas existen. Además, cada
+        // cuenta se pausa 15 min tras 5 fallos seguidos (auth-limits.ts), aunque el atacante
+        // rote IPs; durante la pausa ni la contraseña correcta entra.
+        const invalid = () => new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+
         // 1. Admin Login
-        if (identifier === process.env.ADMIN_USERNAME) {
+        if (process.env.ADMIN_USERNAME && identifier === process.env.ADMIN_USERNAME) {
+            if (await isLoginLocked(this.db, 'admin')) throw invalid();
             const isAdminMatch = await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH || '');
-            if (isAdminMatch) {
-                const token = await this.sessions.issue('admin', 'admin');
-                return { success: true, role: 'admin', token };
-            } else {
-                throw new BadRequestException('Credenciales de administrador incorrectas');
+            if (!isAdminMatch) {
+                await recordLoginFailure(this.db, 'admin');
+                throw invalid();
             }
+            await clearLoginFailures(this.db, 'admin');
+            const token = await this.sessions.issue('admin', 'admin');
+            return { success: true, role: 'admin', token };
         }
 
         // 2. User Login
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [identifier]);
-        const user = result.rows[0];
+        const user = result.rows[0] as LoginUser | undefined;
 
-        if (!user) {
-            throw new BadRequestException('Usuario no encontrado');
-        }
         // SOMA como socio no tiene sesión: lo maneja su responsable.
-        if ((user as { is_soma?: boolean }).is_soma) throw new BadRequestException('Usuario no encontrado');
+        if (!user || user.is_soma) throw invalid();
 
         // Cuenta pendiente de activar (password_set_at NULL): ninguna contraseña sirve; el
         // frontend usa `code` para llevar al socio a "Activar mi cuenta" (código por WhatsApp).
         // `undefined` = la columna aún no existe (migración sin aplicar): se ignora.
-        if ((user as { password_set_at?: unknown }).password_set_at === null) {
+        if (user.password_set_at === null) {
             throw new BadRequestException({
                 message: 'Tu cuenta necesita activarse. Entra a bancasoma.online/activar con tu cédula: te enviaremos un código por WhatsApp para que crees tu contraseña.',
                 code: 'ACTIVATION_REQUIRED',
@@ -224,10 +261,13 @@ export class AuthService {
         }
 
         // Verify Password
+        if (await isLoginLocked(this.db, user.id)) throw invalid();
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) {
-            throw new BadRequestException('Contraseña incorrecta');
+            await recordLoginFailure(this.db, user.id);
+            throw invalid();
         }
+        await clearLoginFailures(this.db, user.id);
 
         // Check Verifications
         if (!user.whatsapp_verified) {
@@ -239,7 +279,7 @@ export class AuthService {
         }
 
         const token = await this.sessions.issue(user.id, 'user');
-        return { success: true, role: 'user', token, user: { ...user, password: undefined, recovery_token: undefined, recovery_expires_at: undefined } };
+        return { success: true, role: 'user', token, user: withoutSecrets(user) };
     }
 
     async getPendingUsers() {
@@ -294,7 +334,7 @@ export class AuthService {
             void this.messageQueue.enqueue(user.telefono, humanResponse.text);
         }
 
-        return { success: true, user: result.rows[0] };
+        return { success: true, user: withoutSecrets(result.rows[0]) };
     }
 
     async suspendUser(id: string) {
@@ -302,7 +342,14 @@ export class AuthService {
             'UPDATE users SET is_active = false WHERE id = $1 RETURNING *',
             [id]
         );
-        return { success: true, user: result.rows[0] };
+        // Desactivar también cierra la sesión: antes la cuenta seguía entrando hasta 12 h.
+        await this.revokeSessions([id]);
+        return { success: true, user: withoutSecrets(result.rows[0]) };
+    }
+
+    private async revokeSessions(ids: string[]) {
+        if (!ids.length) return;
+        await this.db.query('DELETE FROM auth_active_sessions WHERE subject = ANY($1::text[])', [ids]);
     }
 
     async updateUser(id: string, data: any) {
@@ -321,7 +368,7 @@ export class AuthService {
             await this.db.query('UPDATE users SET sexo = $1 WHERE id = $2', [sexo, id])
                 .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
         }
-        return { success: true, user: result.rows[0] };
+        return { success: true, user: withoutSecrets(result.rows[0]) };
     }
 
     async bulkApproveUsers(ids: string[]) {
@@ -346,6 +393,7 @@ export class AuthService {
             'UPDATE users SET is_active = false WHERE id = ANY($1) RETURNING id',
             [ids]
         );
+        await this.revokeSessions(ids);
         return { success: true, updated: result.rowCount };
     }
 
@@ -371,12 +419,8 @@ export class AuthService {
         // reloj simulado, mover el Reloj Global dejaba códigos que no caducaban nunca o que
         // nacían caducados.
         const expiresAt = new Date(Date.now() + 15 * 60000);
+        await this.storeRecoveryCode(user, this.hashRecoveryCode(user.id, otp), expiresAt);
         this.recoveryFailures.delete(user.id);
-
-        await this.db.query(
-            'UPDATE users SET recovery_token = $1, recovery_expires_at = $2 WHERE id = $3',
-            [this.hashRecoveryCode(user.id, otp), expiresAt, user.id]
-        );
 
         // Send Humanized WhatsApp message
         if (!DISABLE_WHATSAPP_MESSAGES) {
@@ -416,7 +460,7 @@ export class AuthService {
 
         // Validate Token
         if (!this.recoveryCodeMatches(user.id, user.recovery_token, otp)) {
-            const failures = (this.recoveryFailures.get(user.id) || 0) + 1;
+            const failures = await this.countRecoveryFailure(user);
             if (user.recovery_token && failures >= MAX_RECOVERY_ATTEMPTS) {
                 this.recoveryFailures.delete(user.id);
                 await this.db.query(
@@ -425,7 +469,6 @@ export class AuthService {
                 );
                 throw new BadRequestException('Demasiados intentos. Solicita un código nuevo.');
             }
-            this.recoveryFailures.set(user.id, failures);
             throw new BadRequestException('Código inválido.');
         }
 
@@ -434,6 +477,8 @@ export class AuthService {
             throw new BadRequestException('El código ha expirado.');
         }
         this.recoveryFailures.delete(user.id);
+
+        assertPasswordNotCedula(newPassword, cedula);
 
         // Update Password
         const salt = await bcrypt.genSalt(10);
@@ -448,8 +493,85 @@ export class AuthService {
         await this.db.query('UPDATE users SET password_set_at = NOW() WHERE id = $1', [user.id])
             .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
         await this.db.query('DELETE FROM auth_active_sessions WHERE subject = $1', [user.id]);
+        // Quien demostró tener su WhatsApp ya no debe esperar la pausa por intentos fallidos.
+        await clearLoginFailures(this.db, user.id);
 
         return { success: true, message: 'Contraseña actualizada correctamente.' };
+    }
+
+    /**
+     * Guarda el código nuevo respetando los límites (auth-limits.ts): uno por minuto y 5 al día
+     * por cédula, y 40 al día en todo SOMA. Antes no había límite por cédula: pedir códigos sin
+     * parar agotaba el tope diario de WhatsApp (los códigos van con prioridad alta y cuentan en
+     * el mismo tope de 100) y cada pedido reemplazaba el código del socio, que nunca podía
+     * activar su cuenta. Sin la migración 1789190000000 se guarda como antes, sin límites.
+     */
+    private async storeRecoveryCode(user: RecoveryUser, token: string, expiresAt: Date) {
+        if (user.recovery_sends_count === undefined) {
+            await this.db.query(
+                'UPDATE users SET recovery_token = $1, recovery_expires_at = $2 WHERE id = $3',
+                [token, expiresAt, user.id],
+            );
+            return;
+        }
+
+        const today = ecuadorDay();
+        const sentToday = await this.db.query(
+            'SELECT COALESCE(SUM(recovery_sends_count), 0)::int AS total FROM users WHERE recovery_sends_day = $1::date',
+            [today],
+        );
+        if (Number(sentToday.rows[0]?.total || 0) >= RECOVERY_MAX_PER_DAY) {
+            throw new BadRequestException('Hoy ya se enviaron muchos códigos. Inténtalo de nuevo mañana o escribe a la administración.');
+        }
+
+        // Una sola sentencia comprueba la espera y el máximo diario y guarda el código: dos
+        // pedidos simultáneos no pueden pasar los dos. El día va en su propio parámetro para
+        // la asignación ($4) y para las comparaciones ($5).
+        const stored = await this.db.query(
+            `UPDATE users SET
+                recovery_token = $1,
+                recovery_expires_at = $2,
+                recovery_requested_at = NOW(),
+                recovery_failures = 0,
+                recovery_sends_count = CASE WHEN recovery_sends_day = $5::date THEN recovery_sends_count + 1 ELSE 1 END,
+                recovery_sends_day = $4::date
+             WHERE id = $3
+               AND (recovery_requested_at IS NULL OR recovery_requested_at <= NOW() - make_interval(secs => $6::int))
+               AND (recovery_sends_day IS DISTINCT FROM $5::date OR recovery_sends_count < $7::int)
+             RETURNING id`,
+            [token, expiresAt, user.id, today, today, RECOVERY_COOLDOWN_SECONDS, RECOVERY_MAX_PER_USER_PER_DAY],
+        );
+        if (stored.rowCount === 0) {
+            // La comparación de fechas la hace Postgres (una columna DATE llega a JS como Date
+            // en la zona del proceso, y en producción esa zona es UTC, no Ecuador).
+            const limit = await this.db.query(
+                'SELECT (recovery_sends_day = $2::date AND recovery_sends_count >= $3::int) AS daily FROM users WHERE id = $1',
+                [user.id, today, RECOVERY_MAX_PER_USER_PER_DAY],
+            );
+            const reachedDailyLimit = limit.rows[0]?.daily === true;
+            throw new BadRequestException(reachedDailyLimit
+                ? 'Ya pediste 5 códigos hoy. Usa el último que te llegó o inténtalo mañana.'
+                : 'Ya te enviamos un código hace menos de un minuto. Revisa tu WhatsApp antes de pedir otro.');
+        }
+    }
+
+    /** Suma un intento fallido al código vigente; en la base si la migración está aplicada. */
+    private async countRecoveryFailure(user: RecoveryUser): Promise<number> {
+        if (user.recovery_failures !== undefined) {
+            try {
+                const result = await this.db.query(
+                    'UPDATE users SET recovery_failures = recovery_failures + 1 WHERE id = $1 RETURNING recovery_failures',
+                    [user.id],
+                );
+                const failures = Number(result.rows[0]?.recovery_failures);
+                if (Number.isFinite(failures)) return failures;
+            } catch (error) {
+                if (!isMissingSchema(error)) throw error;
+            }
+        }
+        const failures = (this.recoveryFailures.get(user.id) || 0) + 1;
+        this.recoveryFailures.set(user.id, failures);
+        return failures;
     }
 
     // Un socio con historial de dinero (pagos aplicados, ahorro reclasificado o préstamos)
@@ -500,7 +622,8 @@ export class AuthService {
             await client.query('DELETE FROM group_members WHERE user_id = $1', [id]);
 
             // 4. Delete User
-            const result = await client.query('DELETE FROM users WHERE id = $1 RETURNING *', [id]);
+            const result = await client.query('DELETE FROM users WHERE id = $1 RETURNING id', [id]);
+            await client.query('DELETE FROM auth_active_sessions WHERE subject = $1', [id]);
 
             if (result.rowCount === 0) {
                 throw new BadRequestException('Usuario no encontrado');
@@ -535,6 +658,7 @@ export class AuthService {
 
             // 4. Delete Users
             const result = await client.query('DELETE FROM users WHERE id = ANY($1)', [ids]);
+            await client.query('DELETE FROM auth_active_sessions WHERE subject = ANY($1::text[])', [ids]);
 
             await client.query('COMMIT');
             return {

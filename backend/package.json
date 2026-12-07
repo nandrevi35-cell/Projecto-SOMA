@@ -88,7 +88,7 @@
     "testEnvironment": "node"
   },
   "overrides": {
-    "multer": "2.4.0",
+    "multer": "2.5.0",
     "proxy-addr": "2.0.8"
   }
 }
