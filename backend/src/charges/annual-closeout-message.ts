@@ -1,5 +1,5 @@
 import { toCents } from '../common/money';
-import { ecDate, money, safeInline, title, noticeGreeting, type NoticeReader } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title, noticeGreeting, readByOther, type NoticeReader } from '../messaging/message-catalog';
 import { CloseoutMember, closeoutEntitlementCents } from './annual-closeout-calculator';
 
 type PayoutMessage = NoticeReader & {
@@ -40,6 +40,11 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
   const lostOf = (bucket: 'fee' | 'agasajo' | 'extra') =>
     capital ? Math.max(0, (toCents(capital.buckets[bucket].lost) - toCents(capital.buckets[bucket].covered)) / 100) : 0;
   const remaining = Math.max(0, (toCents(entitlement) - toCents(input.paidTotal)) / 100);
+  // Lo lee el jefe de familia o el responsable de SOMA: se habla del socio en tercera persona
+  // («A Eva le corresponden…», «Sus cuotas…»), no como si el dinero fuera de quien lee.
+  const other = readByOther(input);
+  const name = safeInline(closeoutFirstNames(member.fullName), 'tu familiar');
+  const v = (own: string, third: string) => (other ? third : own);
   const lostNote = (bucket: 'fee' | 'agasajo' | 'extra') =>
     hasAmount(lostOf(bucket)) ? ` (menos ${format(lostOf(bucket))} de un préstamo o actividad que no se pagó)` : '';
   const lines: string[] = [
@@ -49,16 +54,16 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
     noticeGreeting({ ...input, firstName: closeoutFirstNames(member.fullName) }),
     ...(input.isDraft ? ['Vista previa: los montos pueden cambiar hasta que el cierre se apruebe.'] : []),
     '',
-    `*Te corresponden ${format(entitlement)} en total:*`,
-    `• Tus cuotas mensuales ahorradas: ${format(member.feeRefund)}${lostNote('fee')}`,
+    v(`*Te corresponden ${format(entitlement)} en total:*`, `*A ${name} le corresponden ${format(entitlement)} en total:*`),
+    `• ${v('Tus', 'Sus')} cuotas mensuales ahorradas: ${format(member.feeRefund)}${lostNote('fee')}`,
     ...(hasAmount(member.agasajoRefund)
-      ? [`• Agasajo que se te devuelve: ${format(member.agasajoRefund)}${lostNote('agasajo')}`]
+      ? [`• Agasajo que se ${v('te', 'le')} devuelve: ${format(member.agasajoRefund)}${lostNote('agasajo')}`]
       : []),
     ...(hasAmount(member.extraRefund)
-      ? [`• Tu ahorro extra con lo que ganó: ${format(member.extraRefund!)}${lostNote('extra')}`]
+      ? [`• ${v('Tu', 'Su')} ahorro extra con lo que ganó: ${format(member.extraRefund!)}${lostNote('extra')}`]
       : []),
     ...(hasAmount(member.interestRefund)
-      ? [`• Tu parte de los intereses del grupo: ${format(member.interestRefund)}`]
+      ? [`• ${v('Tu', 'Su')} parte de los intereses del grupo: ${format(member.interestRefund)}`]
       : []),
     ...(hasAmount(member.rewardAmount)
       ? [`• 🏆 Premio por buen desempeño: ${format(member.rewardAmount!)}`]
@@ -69,7 +74,7 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
   ];
   if (capital && hasAmount(capital.rewardContribution)) {
     lines.push(
-      `De lo que ganó tu dinero, aportaste ${format(capital.rewardContribution)} al fondo de premios del grupo (todos aportan el mismo porcentaje).`,
+      `De lo que ganó ${v('tu', 'su')} dinero, ${v('aportaste', 'aportó')} ${format(capital.rewardContribution)} al fondo de premios del grupo (todos aportan el mismo porcentaje).`,
     );
   }
 
@@ -84,42 +89,45 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
     ];
     lines.push(
       '',
-      `*Te transferimos ${format(input.amount)}* el ${ecDate(input.paidAt)} (referencia ${safeInline(input.reference)}). Comprobante adjunto.`,
+      `*${v('Te transferimos', 'Transferimos')} ${format(input.amount)}* el ${ecDate(input.paidAt)} (referencia ${safeInline(input.reference)}). Comprobante adjunto.`,
       ...(components.length > 1 ? [`Incluye: ${components.join(' · ')}.`] : []),
       hasAmount(remaining)
-        ? `Hasta hoy recibiste ${format(input.paidTotal)}; *falta entregarte ${format(remaining)}*.`
-        : '✅ Con esto recibiste todo lo que te corresponde.',
+        ? v(`Hasta hoy recibiste ${format(input.paidTotal)}; *falta entregarte ${format(remaining)}*.`,
+          `Hasta hoy ${name} recibió ${format(input.paidTotal)}; *falta entregarle ${format(remaining)}*.`)
+        : v('✅ Con esto recibiste todo lo que te corresponde.', `✅ Con esto ${name} recibió todo lo que le corresponde.`),
     );
   }
 
   if (hasAmount(member.outstandingDebt)) {
     lines.push(
       '',
-      `*Además, debes al grupo ${format(member.outstandingDebt!)}.*`,
-      'Esa deuda es aparte: no se descontó de lo que te corresponde.',
+      v(`*Además, debes al grupo ${format(member.outstandingDebt!)}.*`, `*Además, ${name} debe al grupo ${format(member.outstandingDebt!)}.*`),
+      `Esa deuda es aparte: no se descontó de lo que ${v('te', 'le')} corresponde.`,
     );
   }
-  lines.push(...interestExplanation(member));
+  lines.push(...interestExplanation(member, other ? name : null));
 
   const finesRegistered = member.finesRegistered || 0;
   const finesPaid = member.finesPaid || 0;
   const activity = [
     ...((member.loanCount || 0) > 0
       ? [
-          `Préstamos que recibiste: ${member.loanCount}, por ${format(member.loanCapitalDisbursed || 0)} en total`,
+          member.loanCount === 1
+            ? `${v('Recibiste', 'Recibió')} 1 préstamo por ${format(member.loanCapitalDisbursed || 0)}`
+            : `${v('Recibiste', 'Recibió')} ${member.loanCount} préstamos por ${format(member.loanCapitalDisbursed || 0)} en total`,
         ]
       : []),
     ...(hasAmount(member.interestGenerated) &&
     (!member.interestBreakdown ||
       member.interestBreakdown.attributedInterest <= 0)
-      ? [`Intereses que pagaste por tus préstamos: ${format(member.interestGenerated!)}`]
+      ? [`Intereses que ${v('pagaste', 'pagó')} por ${member.loanCount === 1 ? v('tu préstamo', 'su préstamo') : v('tus préstamos', 'sus préstamos')}: ${format(member.interestGenerated!)}`]
       : []),
     ...(hasAmount(finesPaid) ? [`Multas pagadas: ${format(finesPaid)}`] : []),
     ...(finesRegistered - finesPaid >= 0.005
       ? [`Multas sin pagar: ${format(finesRegistered - finesPaid)}`]
       : []),
   ];
-  if (activity.length) lines.push('', '*Tu año en el grupo*', ...activity);
+  if (activity.length) lines.push('', v('*Tu año en el grupo*', `*El año de ${name} en el grupo*`), ...activity);
 
   const group = input.groupMembers.reduce(
     (total, item) => ({
@@ -161,7 +169,7 @@ export function closeoutInterestLines(member: CloseoutMember): string[] {
  * 65 %", "redistribución del interés no asignado" y "promedio del fondo" sin decir qué
  * significaba cada cosa.
  */
-function interestExplanation(member: CloseoutMember): string[] {
+function interestExplanation(member: CloseoutMember, otherName: string | null = null): string[] {
   const detail = member.interestBreakdown;
   // Older approved closures did not retain this evidence. Do not reconstruct
   // a historical explanation from today's rules or balances.
@@ -171,25 +179,34 @@ function interestExplanation(member: CloseoutMember): string[] {
     bonusPercent: 10,
     suspensionRetentionPercent: 50,
   };
+  // Con `otherName` lo lee el jefe de familia o el responsable de SOMA: tercera persona.
+  const other = otherName !== null;
+  const v = (own: string, third: string) => (other ? third : own);
   const lines = [
     '',
-    `*¿De dónde salen tus ${format(member.interestRefund)} de interés?*`,
+    v(`*¿De dónde salen tus ${format(member.interestRefund)} de interés?*`, `*¿De dónde salen los ${format(member.interestRefund)} de interés de ${otherName}?*`),
     ...(member.capital
       ? [
-          'Tus cuotas y tu agasajo se prestaron a socios y se invirtieron en actividades del grupo.',
-          `• Lo que ganaron, ya sin tu aporte al fondo de premios: ${format(detail.attributedInterest)}.`,
+          `${v('Tus', 'Sus')} cuotas y ${v('tu', 'su')} agasajo se prestaron a socios y se invirtieron en actividades del grupo.`,
+          `• Lo que ganaron, ya sin ${v('tu', 'su')} aporte al fondo de premios: ${format(detail.attributedInterest)}.`,
         ]
       : [
           'Los intereses que se pagan por los préstamos se reparten entre los socios.',
-          `• Por lo que ahorraste te tocaban ${format(detail.attributedInterest)}.`,
+          `• Por lo que ${v('ahorraste te tocaban', 'ahorró le tocaban')} ${format(detail.attributedInterest)}.`,
         ]),
   ];
 
   if (detail.calculationMode === 'standard') {
-    const rule = `tus propios préstamos debían generar al menos ${format(detail.personalThreshold)} de interés (el ${policy.thresholdPercent} % de ${format(detail.attributedInterest)})`;
+    // Un préstamo, varios o ninguno: la regla se dice en singular, plural o «no tuvo».
+    const loans = member.loanCount;
+    const minimum = `al menos ${format(detail.personalThreshold)} de interés (el ${policy.thresholdPercent} % de ${format(detail.attributedInterest)})`;
+    const rule = loans === 1
+      ? `${v('tu', 'su')} préstamo debía generar ${minimum}`
+      : `${v('tus', 'sus')} propios préstamos debían generar ${minimum}`;
+    const generated = loans === 1 ? 'Generó' : 'Generaron';
     if (detail.reachesThreshold) {
       lines.push(
-        `• Para recibir esa parte completa, ${rule}. Generaron ${format(detail.ownInterest)}, así que cumpliste ✅`,
+        `• Para recibir esa parte completa, ${rule}. ${generated} ${format(detail.ownInterest)}, así que ${v('cumpliste', 'cumplió')} ✅`,
       );
       if (hasAmount(detail.thresholdExtra)) {
         lines.push(
@@ -198,11 +215,17 @@ function interestExplanation(member: CloseoutMember): string[] {
       }
     } else {
       lines.push(
-        `• Para recibir esa parte completa, ${rule}. Generaron ${format(detail.ownInterest)}, menos de lo necesario.`,
-        `• Por eso recibes el interés que generaron tus préstamos (${format(detail.ownInterest)})` +
-          (hasAmount(detail.bonus)
-            ? ` más una bonificación de ${format(detail.bonus)} (el ${policy.bonusPercent} % de lo que en promedio le toca a cada socio).`
-            : '.'),
+        loans === 0
+          ? `• Para recibir esa parte completa, ${v('necesitabas', 'necesitaba')} préstamos propios que generaran ${minimum}. Este año no ${v('tuviste', 'tuvo')} préstamos.`
+          : `• Para recibir esa parte completa, ${rule}. ${generated} ${format(detail.ownInterest)}, menos de lo necesario.`,
+        loans === 0
+          ? hasAmount(detail.bonus)
+            ? `• Por eso ${v('recibes', 'recibe')} una bonificación de ${format(detail.bonus)} (el ${policy.bonusPercent} % de lo que en promedio le toca a cada socio).`
+            : `• Por eso este año no ${v('recibes', 'recibe')} interés por esta parte.`
+          : `• Por eso ${v('recibes', 'recibe')} el interés que ${loans === 1 ? `generó ${v('tu', 'su')} préstamo` : `generaron ${v('tus', 'sus')} préstamos`} (${format(detail.ownInterest)})` +
+            (hasAmount(detail.bonus)
+              ? ` más una bonificación de ${format(detail.bonus)} (el ${policy.bonusPercent} % de lo que en promedio le toca a cada socio).`
+              : '.'),
       );
     }
   } else if (detail.calculationMode === 'proportional-fallback') {
@@ -216,7 +239,7 @@ function interestExplanation(member: CloseoutMember): string[] {
 
   if (hasAmount(member.suspensionWithheld)) {
     lines.push(
-      `• −${format(member.suspensionWithheld!)}: como tu cuenta está suspendida, se retiene el ${policy.suspensionRetentionPercent} % de tu interés.`,
+      `• −${format(member.suspensionWithheld!)}: como ${v('tu', 'su')} cuenta está suspendida, se retiene el ${policy.suspensionRetentionPercent} % de ${v('tu', 'su')} interés.`,
     );
   }
   if (hasAmount(member.suspensionRedistribution)) {
@@ -224,7 +247,7 @@ function interestExplanation(member: CloseoutMember): string[] {
       `• +${format(member.suspensionRedistribution!)} extra: parte del interés retenido a socios suspendidos, repartido entre los socios activos que cumplieron.`,
     );
   }
-  lines.push(`*Total de interés para ti: ${format(member.interestRefund)}*`);
+  lines.push(v(`*Total de interés para ti: ${format(member.interestRefund)}*`, `*Total de interés para ${otherName}: ${format(member.interestRefund)}*`));
   return lines;
 }
 
@@ -241,8 +264,10 @@ export function buildAnnualCloseoutCorrectionMessage(input: NoticeReader & {
     title(`Corrección del cierre anual ${input.year}`),
     `Grupo: ${safeInline(input.groupName)}`,
     noticeGreeting({ ...input, firstName: closeoutFirstNames(input.fullName) }),
-    `La entrega de *${format(input.amount)}* (referencia ${safeInline(input.reference)}) fue anulada por la administración, así que ya no cuenta como dinero que recibiste.`,
+    `La entrega de *${format(input.amount)}* (referencia ${safeInline(input.reference)}) fue anulada por la administración, así que ya no cuenta como dinero ${readByOther(input) ? `que recibió ${safeInline(closeoutFirstNames(input.fullName), 'tu familiar')}` : 'que recibiste'}.`,
     `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
-    'La administración te confirmará cuánto falta entregarte.',
+    readByOther(input)
+      ? 'La administración te confirmará cuánto falta entregarle.'
+      : 'La administración te confirmará cuánto falta entregarte.',
   ].join('\n\n');
 }

@@ -27,7 +27,7 @@ describe('buildConsolidatedMessage', () => {
 
     it('incluye el aviso de multa cuando hay mora', () => {
         const msg = buildConsolidatedMessage({ firstName: 'Juan', items, seed: 1, variant: 0 });
-        expect(msg).toContain('⚠️ El total incluye multas por pagar después de la fecha límite.');
+        expect(msg).toContain('⚠️ El total incluye una multa por pagar después de la fecha límite.');
         expect(msg).not.toContain('suben cada día'); // la multa de estos ítems no es diaria
     });
 
@@ -39,7 +39,7 @@ describe('buildConsolidatedMessage', () => {
         ] });
         expect(msg).toContain('   Fecha límite: 15/10');
         expect(msg).toContain('   Multa de Oct: $28.00 (5 días de atraso: 12.5 % de $140.00 al pasar la fecha límite, más 2.5 % por cada día siguiente)');
-        expect(msg).toContain('Esas multas suben cada día hasta que pagues.');
+        expect(msg).toContain('Esa multa sube cada día hasta que se pague.');
         expect(msg).not.toContain('venc.');
     });
 

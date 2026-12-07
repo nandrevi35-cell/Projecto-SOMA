@@ -106,41 +106,48 @@ export function buildClosureReportMessage(input: ClosureReportInput): string {
 
     const totalCondonado = roundCents(input.deletedFeesTotal + input.waivedInterestTotal);
     const fecha = longDate(now);
+    // Lo lee el jefe de familia o el responsable de SOMA: todo en tercera persona («su ahorro»).
+    const other = readByOther(input);
+    const your = other ? 'su' : 'tu';
+    const Your = other ? 'Su' : 'Tu';
 
     let text = `${title('Cierre de cuenta')}\nGrupo: ${safeInline(input.groupName)}\n${fecha}\n\n`;
-    text += readByOther(input)
+    text += other
         ? `${noticeGreeting(input)} Este es el resultado de su cierre:\n\n`
         : `Hola, ${firstName}. Este es el resultado de tu cierre:\n\n`;
-    text += `💰 Ahorro que tenías: ${money(ahorroPropio)}\n`;
+    text += `💰 Ahorro que ${other ? 'tenía' : 'tenías'}: ${money(ahorroPropio)}\n`;
     text += `✅ Total condonado: ${money(totalCondonado)}\n`;
-    text += `✅ Cubierto con tu ahorro: ${money(totalCubiertoConAhorro)}\n`;
+    text += `✅ Cubierto con ${your} ahorro: ${money(totalCubiertoConAhorro)}\n`;
     text += `📌 Saldo final pendiente: *${money(totalPendiente)}*\n\n`;
 
-    if (totalCondonado > 0) text += `*Condonado* significa que el grupo eliminó esa parte de la deuda; ya no tienes que pagarla.\n\n`;
+    if (totalCondonado > 0) text += `*Condonado* significa que el grupo eliminó esa parte de la deuda; ya no ${other ? 'tiene' : 'tienes'} que pagarla.\n\n`;
 
     if (input.deletedFeesCount > 0 || input.waivedInterestTotal > 0) {
-        text += `*Se te perdonó:*\n`;
+        text += `*Se ${other ? 'le' : 'te'} perdonó:*\n`;
         if (input.deletedFeesCount > 0) text += `- ${input.deletedFeesCount} ${input.deletedFeesCount === 1 ? 'cuota mensual' : 'cuotas mensuales'}: ${money(input.deletedFeesTotal)}\n`;
-        if (input.waivedInterestTotal > 0) text += `- Interés futuro del préstamo: ${money(input.waivedInterestTotal)} → quedó en $0, nunca lo vas a pagar\n`;
-        if (input.consolidated) text += `- Tu capital pendiente se consolidó en una sola cuota final\n`;
+        if (input.waivedInterestTotal > 0) text += `- Interés futuro del préstamo: ${money(input.waivedInterestTotal)} → quedó en $0, nunca ${other ? 'lo va' : 'lo vas'} a pagar\n`;
+        if (input.consolidated) text += `- ${Your} capital pendiente se consolidó en una sola cuota final\n`;
         text += `\n`;
     }
 
     if (loanLines.length > 0) {
-        text += `*Tu préstamo, pagado con tu ahorro:*\n${loanLines.join('\n')}\n\n`;
+        text += `*${Your} préstamo, pagado con ${your} ahorro:*\n${loanLines.join('\n')}\n\n`;
     }
     if (otherLines.length > 0) {
-        text += `*También se cubrió con tu ahorro:*\n${otherLines.join('\n')}\n\n`;
+        text += `*También se cubrió con ${your} ahorro:*\n${otherLines.join('\n')}\n\n`;
     }
     if (excedenteFamiliar > 0) {
-        text += `El excedente de tu ahorro (${money(excedenteFamiliar)}) se usó para ayudar a cubrir la deuda de tu familiar en el grupo.\n\n`;
+        text += `El excedente de ${your} ahorro (${money(excedenteFamiliar)}) se usó para ayudar a cubrir la deuda de ${other ? 'un' : 'tu'} familiar en el grupo.\n\n`;
     }
 
     if (pendingLines.length > 0) {
-        text += `*Lo que SÍ te queda por pagar* (solo capital, sin interés ni mora):\n${pendingLines.join('\n')}\n\n`;
-        text += `Este saldo es solo capital y *no genera multa por mora*.\n\n`;
+        const one = pendingLines.length === 1;
+        text += `*Lo que SÍ ${other ? 'le' : 'te'} queda por pagar* (solo capital, sin interés ni mora):\n${pendingLines.join('\n')}\n\n`;
+        text += `${one ? 'Este saldo es' : 'Estos saldos son'} solo capital y *no ${one ? 'genera' : 'generan'} multa por mora*.\n\n`;
     } else {
-        text += `✅ No tienes ningún saldo pendiente ni cuotas por pagar. Tu cuenta queda cerrada sin deuda.\n\n`;
+        text += other
+            ? `✅ No tiene ningún saldo pendiente. Su cuenta queda cerrada sin deuda.\n\n`
+            : `✅ No tienes ningún saldo pendiente. Tu cuenta queda cerrada sin deuda.\n\n`;
     }
 
     text += `Revisa el detalle en SOMA. Si algo no coincide, responde a este mensaje para que la administración lo revise.`;

@@ -86,7 +86,7 @@ describe('buildClosureReportMessage', () => {
             ahorroPropio: 0, deletedFeesCount: 0, deletedFeesTotal: 0, waivedInterestTotal: 0, consolidated: false,
             paid: [], pending: [],
         });
-        expect(t).toContain('No tienes ningún saldo pendiente ni cuotas por pagar');
+        expect(t).toContain('No tienes ningún saldo pendiente. Tu cuenta queda cerrada sin deuda.');
         expect(t).not.toContain('Se te perdonó:');
     });
 });

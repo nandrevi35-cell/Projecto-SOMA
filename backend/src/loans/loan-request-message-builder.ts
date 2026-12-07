@@ -98,7 +98,7 @@ export function buildLoanInquiryReplyMessage(input: {
     fromGroupChat?: string | null;
 }): string {
     const hello = input.fromGroupChat
-        ? `Hola, ${safeInline(input.firstName, 'socio')}. Vi tu mensaje en el grupo de ${safeInline(input.fromGroupChat)} y te escribo por aquí.`
+        ? `Hola, ${safeInline(input.firstName, 'socio')}. Vimos tu mensaje en el chat del grupo «${safeInline(input.fromGroupChat)}» y te escribimos por aquí.`
         : `Hola, ${safeInline(input.firstName, 'socio')}.`;
     if (input.pending) {
         return [
@@ -111,7 +111,7 @@ export function buildLoanInquiryReplyMessage(input: {
     return [
         title('¿Necesitas un préstamo?'),
         hello,
-        'Los préstamos se piden desde SOMA, no por mensaje: así queda todo registrado y ves tu plan de pago antes de enviarla.',
+        'Los préstamos se piden desde SOMA, no por mensaje: así queda todo registrado y ves tu plan de pago antes de enviar la solicitud.',
         `1. Entra a ${SOMA_URL} con tu cédula y tu contraseña.\n2. Abre tu grupo y toca *Préstamo*.\n3. Toca *Nueva solicitud*, elige el monto y los meses, y envíala.`,
         `Mira este video corto que te muestra cómo hacerlo: ${LOAN_TUTORIAL_URL}`,
         'La administración revisa tu solicitud y te responde por aquí.',

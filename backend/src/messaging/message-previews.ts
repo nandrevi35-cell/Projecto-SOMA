@@ -143,6 +143,15 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       label: 'Pago registrado (al día)',
       message: buildReceiptConfirmationMessage({
         firstName, groupName, reference: '0045821736', amount: 25, people: [{ name: 'Ana Pérez', amount: 25 }], pendingAmount: 0,
+        nextDue: { amount: 20.5, dueDate: '2026-11-13T04:59:59.999Z' },
+      }),
+    },
+    {
+      id: 'receipt_done',
+      category: 'Comprobantes',
+      label: 'Pago registrado (ya no debe nada)',
+      message: buildReceiptConfirmationMessage({
+        firstName, groupName, reference: '0045821736', amount: 1, people: [{ name: 'Ana Pérez', amount: 1 }], pendingAmount: 0, nextDue: null,
       }),
     },
     {
@@ -161,6 +170,7 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       message: buildReceiptConfirmationMessage({
         firstName, groupName, reference: '0045821799', amount: 41.5, fineAmount: 1.5,
         people: [{ name: 'Ana Pérez', amount: 20 }, { name: 'Sofía Pérez', amount: 21.5 }], pendingAmount: 0,
+        nextDue: { amount: 41, dueDate: '2026-11-13T04:59:59.999Z' },
       }),
     },
     {

@@ -70,7 +70,7 @@ describe('annual closeout member message', () => {
     });
     expect(message).toContain('se devuelven $200.00 de cuotas');
     expect(message).toContain('Se dio 1 préstamo por $100.00.');
-    expect(message).toContain('Préstamos que recibiste: 1, por $100.00 en total');
+    expect(message).toContain('Recibiste 1 préstamo por $100.00');
     expect(message).toContain('Multas pagadas: $6.50');
     expect(message).toContain('*Te corresponden $145.50 en total:*');
     expect(message).toContain('*Te transferimos $50.00* el 20/12/2026 (referencia TR-1). Comprobante adjunto.');
