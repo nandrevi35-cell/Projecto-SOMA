@@ -122,11 +122,12 @@ export class ReceiptsTextWebhookService {
 
         const textMessageId = inserted.rows[0].id;
 
-        // «Quiero un préstamo» en un chat privado, sin comprobante cerca: se le responde con
-        // el enlace y el video para pedirlo en SOMA (LoanInquiryService). En segundo plano:
-        // la respuesta a n8n no espera, y un fallo nunca frena la ingesta.
-        if (!linkedIntakeId && !String(dto.chatJid ?? '').endsWith('@g.us')) {
-            void this.loanInquiry?.handle({ phone: dto.phone, text: dto.text, textMessageId });
+        // «Quiero un préstamo» (por privado o en un grupo de WhatsApp), sin comprobante cerca:
+        // se le responde por privado con el enlace y el video para pedirlo en SOMA
+        // (LoanInquiryService). En segundo plano: la respuesta a n8n no espera, y un fallo
+        // nunca frena la ingesta.
+        if (!linkedIntakeId) {
+            void this.loanInquiry?.handle({ phone: dto.phone, text: dto.text, textMessageId, chatJid: dto.chatJid ?? null });
         }
         this.logger.log(
             `Mensaje de texto ingerido: ${dto.messageId} (${dto.phone})` +

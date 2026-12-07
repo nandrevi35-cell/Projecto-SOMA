@@ -94,8 +94,12 @@ export const SOMA_URL = 'https://bancasoma.online';
 export function buildLoanInquiryReplyMessage(input: {
     firstName: string;
     pending?: { amount: number; termMonths: number; groupName: string } | null;
+    /** Si lo pidió en un grupo de WhatsApp: el nombre del grupo de SOMA vinculado a ese chat. */
+    fromGroupChat?: string | null;
 }): string {
-    const hello = `Hola, ${safeInline(input.firstName, 'socio')}.`;
+    const hello = input.fromGroupChat
+        ? `Hola, ${safeInline(input.firstName, 'socio')}. Vi tu mensaje en el grupo de ${safeInline(input.fromGroupChat)} y te escribo por aquí.`
+        : `Hola, ${safeInline(input.firstName, 'socio')}.`;
     if (input.pending) {
         return [
             title('Tu solicitud de préstamo'),

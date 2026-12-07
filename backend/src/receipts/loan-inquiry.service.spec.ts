@@ -6,20 +6,21 @@ import { LOAN_TUTORIAL_URL } from '../loans/loan-request-message-builder';
 
 type Row = Record<string, unknown>;
 
-function setup(opts: { member?: boolean; recent?: boolean; pending?: Row | null; logInserted?: boolean } = {}) {
+function setup(opts: { member?: boolean; recent?: boolean; pending?: Row | null; logInserted?: boolean; linked?: Row | null; matches?: Row[] } = {}) {
     const calls: Array<[string, unknown[]]> = [];
     const db = {
         query: jest.fn((sql: string, params: unknown[] = []) => {
             calls.push([sql, params]);
             let rows: Row[] = [];
-            if (sql.includes('FROM loan_whatsapp_inquiries')) rows = opts.recent ? [{ '?column?': 1 }] : [];
+            if (sql.includes('whatsapp_chat_jid')) rows = opts.linked ? [opts.linked] : [];
+            else if (sql.includes('FROM loan_whatsapp_inquiries')) rows = opts.recent ? [{ '?column?': 1 }] : [];
             else if (sql.includes('FROM loan_requests')) rows = opts.pending ? [opts.pending] : [];
             else if (sql.startsWith('INSERT INTO notification_logs')) rows = opts.logInserted === false ? [] : [{ id: 'log-1' }];
             return Promise.resolve({ rows, rowCount: rows.length });
         }),
     };
     const phones = {
-        findByPhone: jest.fn().mockResolvedValue(opts.member === false ? [] : [{ userId: 'u1', groupId: 'g1', firstName: 'ana maría', lastName: 'Pérez' }]),
+        findByPhone: jest.fn().mockResolvedValue(opts.matches ?? (opts.member === false ? [] : [{ userId: 'u1', groupId: 'g1', firstName: 'ana maría', lastName: 'Pérez' }])),
     };
     const queue = { enqueue: jest.fn().mockResolvedValue(true) };
     const service = new LoanInquiryService(db as never, phones as never, queue as never);
@@ -76,6 +77,37 @@ describe('pedidos de préstamo por WhatsApp', () => {
         const { service, queue } = setup({ logInserted: false });
         await service.handle(ask);
         expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('en un grupo de WhatsApp vinculado, identifica al socio de ESE grupo y le responde por privado', async () => {
+        const { service, queue, recorded, calls } = setup({
+            linked: { id: 'g2', name: 'Ahorro Familiar' },
+            matches: [
+                { userId: 'u1', groupId: 'g1', firstName: 'Ana', lastName: 'Pérez' },
+                { userId: 'u9', groupId: 'g2', firstName: 'ana', lastName: 'Pérez' },
+            ],
+        });
+        await expect(service.handle({ ...ask, chatJid: '120363000000000000@g.us' })).resolves.toBe('replied');
+        const [phone, text] = queue.enqueue.mock.calls[0] as [string, string];
+        expect(phone).toBe('593991234567'); // al participante que escribió, no al chat del grupo
+        expect(text).toContain('Vi tu mensaje en el grupo de Ahorro Familiar');
+        expect(text).toContain(LOAN_TUTORIAL_URL);
+        const inquiry = calls.find(([sql]) => sql.startsWith('INSERT INTO loan_whatsapp_inquiries'));
+        expect(inquiry?.[1].slice(2, 4)).toEqual(['u9', 'g2']);
+        expect(recorded()).toEqual(['replied']);
+    });
+
+    it('en un grupo vinculado, quien no es socio de ese grupo no recibe respuesta', async () => {
+        const { service, queue, recorded } = setup({ linked: { id: 'g2', name: 'Ahorro Familiar' } }); // socio solo de g1
+        await expect(service.handle({ ...ask, chatJid: '120363000000000000@g.us' })).resolves.toBe('unknown_sender');
+        expect(queue.enqueue).not.toHaveBeenCalled();
+        expect(recorded()).toEqual(['unknown_sender']);
+    });
+
+    it('en un grupo sin vincular, busca al socio en todos sus grupos', async () => {
+        const { service, queue } = setup({ linked: null });
+        await expect(service.handle({ ...ask, chatJid: '120363000000000000@g.us' })).resolves.toBe('replied');
+        expect((queue.enqueue.mock.calls[0] as [string, string])[1]).not.toContain('Vi tu mensaje en el grupo de');
     });
 
     it('un fallo de la base nunca rompe la ingesta', async () => {

@@ -5,6 +5,16 @@ import { isLoanRequestMessage } from '../loans/loan-request-intent';
 import { buildLoanInquiryReplyMessage } from '../loans/loan-request-message-builder';
 import { PhoneResolutionService } from './phone-resolution.service';
 
+export interface InquiryInput {
+    phone: string;
+    text: string;
+    textMessageId: string | null;
+    /** remoteJid del chat: termina en @g.us si el mensaje se escribió en un grupo. */
+    chatJid?: string | null;
+}
+
+export const isGroupChat = (chatJid: string | null | undefined): boolean => String(chatJid ?? '').endsWith('@g.us');
+
 export type LoanInquiryOutcome = 'replied' | 'already_pending' | 'repeated' | 'unknown_sender';
 
 /** No se le vuelve a responder al mismo número antes de este tiempo (sigue registrándose). */
@@ -12,7 +22,8 @@ export const LOAN_INQUIRY_REPLY_EVERY_HOURS = 72;
 
 /**
  * Pedidos de préstamo por WhatsApp (docs/solicitudes-de-prestamo.md → «Pedidos por
- * WhatsApp»). Si un socio escribe «quiero un préstamo» al número de SOMA, se le responde que
+ * WhatsApp»). Si un socio escribe «quiero un préstamo» al número de SOMA o en un grupo de
+ * WhatsApp donde está SOMA, se le responde por privado que
  * se pide desde la página, con los pasos y el enlace al video tutorial; si ya tiene una
  * solicitud en revisión, se le recuerda esa. Cada pedido queda en `loan_whatsapp_inquiries`
  * para el historial del grupo. Números que no son de ningún socio no reciben respuesta.
@@ -28,7 +39,7 @@ export class LoanInquiryService {
     ) { }
 
     /** `null` si el texto no pide un préstamo (lo sigue procesando el flujo de comprobantes). */
-    async handle(input: { phone: string; text: string; textMessageId: string | null }): Promise<LoanInquiryOutcome | null> {
+    async handle(input: InquiryInput): Promise<LoanInquiryOutcome | null> {
         if (!isLoanRequestMessage(input.text)) return null;
         try {
             return await this.respond(input);
@@ -40,8 +51,14 @@ export class LoanInquiryService {
         }
     }
 
-    private async respond(input: { phone: string; text: string; textMessageId: string | null }): Promise<LoanInquiryOutcome> {
-        const matches = await this.phones.findByPhone(input.phone);
+    private async respond(input: InquiryInput): Promise<LoanInquiryOutcome> {
+        // Escrito en un grupo de WhatsApp: el socio se busca en el grupo de SOMA vinculado a ese
+        // chat (savings_groups.whatsapp_chat_jid). n8n manda como `phone` al participante que
+        // escribió (participantAlt/participant), no el chat. La respuesta va por privado: no
+        // llena el chat del grupo. Un grupo sin vincular busca al socio en todos sus grupos.
+        const chatGroup = isGroupChat(input.chatJid) ? await this.linkedGroup(input.chatJid as string) : null;
+        const allMatches = await this.phones.findByPhone(input.phone);
+        const matches = chatGroup ? allMatches.filter((match) => match.groupId === chatGroup.id) : allMatches;
         const member = matches[0];
         if (!member) {
             await this.record(input, null, null, 'unknown_sender', null);
@@ -65,8 +82,9 @@ export class LoanInquiryService {
             `SELECT r.amount::float AS amount, r.term_months, g.name AS group_name, r.group_id, r.user_id
              FROM loan_requests r JOIN savings_groups g ON g.id = r.group_id
              WHERE r.user_id = ANY($1::uuid[]) AND r.status = 'pending'
+               AND ($2::uuid IS NULL OR r.group_id = $2::uuid)
              ORDER BY r.created_at DESC LIMIT 1`,
-            [userIds],
+            [userIds, chatGroup?.id ?? null],
         );
         const pending = pendingRes.rows[0] as
             { amount: number; term_months: number; group_name: string; group_id: string; user_id: string } | undefined;
@@ -77,6 +95,7 @@ export class LoanInquiryService {
         const text = buildLoanInquiryReplyMessage({
             firstName,
             pending: pending ? { amount: pending.amount, termMonths: pending.term_months, groupName: pending.group_name } : null,
+            fromGroupChat: chatGroup ? chatGroup.name : null,
         });
         const groupId = pending?.group_id ?? member.groupId;
         const userId = pending?.user_id ?? member.userId;
@@ -96,6 +115,11 @@ export class LoanInquiryService {
             await this.queue.enqueue(input.phone, text, async () => { }, { priority: 'normal', logIds: [logId] });
         }
         return outcome;
+    }
+
+    private async linkedGroup(chatJid: string): Promise<{ id: string; name: string } | null> {
+        const res = await this.db.query('SELECT id, name FROM savings_groups WHERE whatsapp_chat_jid = $1 LIMIT 1', [chatJid]);
+        return (res.rows[0] as { id: string; name: string } | undefined) ?? null;
     }
 
     private async record(
