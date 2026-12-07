@@ -11,11 +11,13 @@ import { TimeModule } from '../time/time.module';
 import { PersonalReminderService } from './personal-reminder.service';
 import { BirthdayService } from './birthday.service';
 import { BirthdayController } from './birthday.controller';
+import { GroupChatService } from './group-chat.service';
+import { GroupChatController } from './group-chat.controller';
 
 @Module({
     imports: [TimeModule],
-    controllers: [NotificationsController, SuspendedReminderController, WhatsappStatusController, BirthdayController],
-    providers: [OperationalMonitorService, NotificationsService, NotificationAutomationService, PersonalReminderService, BirthdayService, NotificationQueueService, AdminCommandsService, WhatsAppService],
+    controllers: [NotificationsController, SuspendedReminderController, WhatsappStatusController, BirthdayController, GroupChatController],
+    providers: [OperationalMonitorService, NotificationsService, NotificationAutomationService, PersonalReminderService, BirthdayService, GroupChatService, NotificationQueueService, AdminCommandsService, WhatsAppService],
     exports: [NotificationQueueService, AdminCommandsService],
 })
 export class NotificationsModule { }

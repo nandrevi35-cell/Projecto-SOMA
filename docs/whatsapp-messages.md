@@ -70,6 +70,7 @@ Cada persona conserva su fila y su clave en `notification_logs`. Así no se repi
   - Respuestas a solicitudes de préstamo: las pidió el propio socio.
   - Avisos al aval: van al aval mismo.
   - Respuestas a un comprobante: van a quien lo envió.
+  - Mensajes al grupo de WhatsApp: van al chat del grupo, no a un socio ([mensajes-al-grupo.md](mensajes-al-grupo.md)). Nombran a socios (préstamos entregados, quién no pagó a tiempo) delante de todos: por eso solo salen si el administrador los encendió y los pasó de prueba al grupo.
 
 ## Implementación y revisión
 

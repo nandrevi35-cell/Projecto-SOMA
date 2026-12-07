@@ -28,6 +28,7 @@ import ReceiptAutomationSettings from '@/components/admin/groups/[slug]/ReceiptA
 import { SectionLabel } from '@/components/admin/groups/[slug]/config/brand';
 import WelcomeMessageSetting from '@/components/admin/groups/[slug]/WelcomeMessageSetting';
 import BirthdaySetting from '@/components/admin/groups/[slug]/BirthdaySetting';
+import GroupChatMessagesSetting from '@/components/admin/groups/[slug]/GroupChatMessagesSetting';
 import MemberChargesModal from '@/components/admin/groups/[slug]/MemberChargesModal';
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
@@ -218,6 +219,7 @@ export default function GroupDetailPage() {
                                     <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
                                     <WelcomeMessageSetting groupId={group.id} />
                                     <BirthdaySetting groupId={group.id} />
+                                    <GroupChatMessagesSetting groupId={group.id} />
                                     <ResponsibilitiesSetting groupSlug={group.slug} onChanged={fetchGroupDetails} />
                                 </div>
                             </section>

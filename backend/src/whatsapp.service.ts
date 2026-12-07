@@ -13,7 +13,13 @@ export class WhatsAppService {
   private readonly apiKey = process.env.EVOLUTION_API_KEY ?? '';
   private readonly instanceName = process.env.EVOLUTION_INSTANCE_NAME || 'SOMA';
 
+  /** Chat de un grupo de WhatsApp (`…@g.us`): se envía tal cual, sin normalizar como teléfono. */
+  static isGroupJid(number: string | null | undefined): boolean {
+    return /^[0-9]+(-[0-9]+)?@g\.us$/.test((number || '').trim());
+  }
+
   formatNumber(number: string): string {
+    if (WhatsAppService.isGroupJid(number)) return number.trim();
     let clean = (number || '').replace(/\D/g, '');
     if (clean.startsWith('09') && clean.length === 10)
       clean = '593' + clean.substring(1);
@@ -42,6 +48,8 @@ export class WhatsAppService {
   async numberExists(number: string): Promise<boolean> {
     const clean = this.formatNumber(number);
     if (!clean) return false;
+    // Un grupo no es un número: Evolution no lo valida con whatsappNumbers.
+    if (WhatsAppService.isGroupJid(clean)) return true;
     try {
       const data = await this.request('chat/whatsappNumbers', {
         numbers: [clean],
@@ -68,7 +76,7 @@ export class WhatsAppService {
     // Query failure throws: unknown outcome is never evidence that a resend is safe.
     for (let page = 1; page <= 10; page++) {
       const data = await this.request('chat/findMessages', {
-        where: { key: { remoteJid: `${clean}@s.whatsapp.net`, fromMe: true } },
+        where: { key: { remoteJid: WhatsAppService.isGroupJid(clean) ? clean : `${clean}@s.whatsapp.net`, fromMe: true } },
         page,
         offset: 100,
       });
