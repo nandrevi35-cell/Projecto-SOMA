@@ -57,8 +57,8 @@ export default function LoanTutorialPage() {
                     <div className="overflow-hidden rounded-[32px] bg-[#13251A] p-2 shadow-[0_30px_60px_-30px_rgba(19,37,26,0.8)] ring-4 ring-[#C9A24A]/40">
                         <video
                             className="aspect-[9/16] w-full rounded-[26px] bg-[#1E4D2B]"
-                            src="/api/tutoriales/prestamo.mp4"
-                            poster="/api/tutoriales/prestamo.jpg"
+                            src="/api/tutoriales/prestamo.mp4?v=2"
+                            poster="/api/tutoriales/prestamo.jpg?v=2"
                             controls
                             playsInline
                             preload="metadata"
