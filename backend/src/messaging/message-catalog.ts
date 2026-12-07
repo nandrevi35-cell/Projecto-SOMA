@@ -1,5 +1,5 @@
 /** Copy shared by WhatsApp flows. Financial facts are supplied by their owning service. */
-import { roundMoney } from '../common/money';
+import { fromCents, roundMoney, toCents } from '../common/money';
 
 // Formato ÚNICO de dinero en WhatsApp: punto decimal y coma de miles ($4,800.50), igual
 // que el panel del socio y los comprobantes bancarios. Antes el cierre anual usaba
@@ -186,11 +186,33 @@ export interface ReceiptConfirmationInput {
   /** Parte del total que fue depósito de ahorro extra (grupos 2027+, docs/ahorro-extra.md). */
   extraSavingsAmount?: number;
   /**
+   * Lo próximo que vence después de este mes (la fecha más cercana y lo que vence ese día),
+   * para quien quedó al día. `null` = ya no le queda nada por pagar en el grupo; sin el
+   * campo no se dice nada del futuro (nunca se inventan «cuotas de los próximos meses»).
+   */
+  nextDue?: { amount: number; dueDate: Date | string } | null;
+  /**
    * Solo para un socio suspendido: meses que quedan hasta diciembre, contando el actual
    * (`suspendedMonthsLeft`). Entonces `pendingAmount` es TODO lo que le falta, no solo
    * hasta este mes, y el cierre del mensaje habla de terminar de pagar la deuda.
    */
   suspendedMonthsLeft?: number;
+}
+
+/**
+ * El próximo vencimiento de una lista de cargos por pagar: el día más cercano (en Ecuador) y
+ * lo que falta de todo lo que vence ese día. `null` si no queda nada.
+ */
+export function nextDueFrom(charges: Array<{ dueDate: Date; pending: number }>): { amount: number; dueDate: Date } | null {
+  const open = charges.filter((c) => c.pending > 0.004);
+  if (!open.length) return null;
+  const day = (d: Date) => ecDate(d).split('/').reverse().join('-');
+  const first = open.reduce((min, c) => (day(c.dueDate) < min ? day(c.dueDate) : min), day(open[0].dueDate));
+  const same = open.filter((c) => day(c.dueDate) === first);
+  return {
+    amount: fromCents(same.reduce((sum, c) => sum + toCents(c.pending), 0)),
+    dueDate: same.reduce((max, c) => (c.dueDate > max ? c.dueDate : max), same[0].dueDate),
+  };
 }
 
 /** Meses que quedan hasta diciembre contando el actual (mismo divisor que el recordatorio semanal). */
@@ -228,7 +250,7 @@ export function buildReceiptConfirmationMessage(
       ['Se repartió así:', ...input.people.map((p, i) => `• ${names[i]}: ${money(p.amount)}`)].join('\n'),
     );
   if (input.fineAmount && input.fineAmount > 0.004)
-    lines.push(`De ese monto, ${money(input.fineAmount)} fueron para multas por pagos atrasados.`);
+    lines.push(`De ese monto, ${money(input.fineAmount)} fue de multa por atraso.`);
   const who = several ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : null;
   if (input.suspendedMonthsLeft !== undefined) {
     // Socio suspendido: su deuda no tiene cuotas por mes, así que se dice el total que le
@@ -240,7 +262,7 @@ export function buildReceiptConfirmationMessage(
       lines.push(
         `*${who ? `Entre ${who} todavía falta` : 'Todavía te falta'} pagar ${money(input.pendingAmount)} en total.*` +
           (input.pendingFineAmount && input.pendingFineAmount > 0.004
-            ? ` Incluye ${money(input.pendingFineAmount)} de multas por atraso.`
+            ? ` Incluye ${money(input.pendingFineAmount)} de multa por atraso.`
             : ''),
         months > 1
           ? `Para terminar hasta diciembre, son unos *${money(roundMoney(input.pendingAmount / months))}* por mes en los ${months} meses que quedan, contando este.`
@@ -249,15 +271,22 @@ export function buildReceiptConfirmationMessage(
       );
     return lines.filter(Boolean).join('\n\n');
   }
-  if (settled)
-    lines.push(
-      `✅ ${who ? `${who} quedan` : 'Quedas'} al día hasta este mes. Las cuotas de los próximos meses se cobran en su fecha.`,
-    );
+  if (settled) {
+    // Solo se habla del futuro con datos: el próximo vencimiento real o que ya no queda nada.
+    const next = input.nextDue;
+    if (next === null)
+      lines.push(`✅ ${who ? `${who} ya no tienen` : 'Ya no tienes'} nada más por pagar en este grupo.`);
+    else if (next && next.amount > 0.004)
+      lines.push(
+        `✅ ${who ? `${who} quedan` : 'Quedas'} al día. ${who ? 'Su' : 'Tu'} próximo pago es de ${money(next.amount)} y vence el ${ecDate(next.dueDate)}.`,
+      );
+    else lines.push(`✅ ${who ? `${who} quedan` : 'Quedas'} al día.`);
+  }
   else
     lines.push(
       `*${who ? `Entre ${who} todavía queda` : 'Todavía te queda'} por pagar hasta este mes: ${money(input.pendingAmount)}.*` +
         (input.pendingFineAmount && input.pendingFineAmount > 0.004
-          ? ` Incluye ${money(input.pendingFineAmount)} de multas por atraso.`
+          ? ` Incluye ${money(input.pendingFineAmount)} de multa por atraso.`
           : ''),
       'Puedes ver el detalle de cada valor en SOMA.',
     );
@@ -371,9 +400,9 @@ export function buildVoucherReversalMessage(input: {
     title('Pago anulado'),
     input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
     noticeGreeting(input),
-    `La administración anuló el registro de un pago de *${money(input.amount)}*. Ese dinero ya no cuenta como pagado en tu cuenta, así que los valores que cubría vuelven a aparecer como pendientes.`,
+    `La administración anuló el registro de un pago de *${money(input.amount)}*. Ese dinero ya no cuenta como pagado en ${readByOther(input) ? `la cuenta de ${safeInline(input.firstName, 'tu familiar')}` : 'tu cuenta'}, así que los valores que cubría vuelven a aparecer como pendientes.`,
     `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
-    'Revisa tu saldo actualizado en SOMA. Si necesitas aclararlo, responde a este mensaje.',
+    `Revisa ${readByOther(input) ? 'el' : 'tu'} saldo actualizado en SOMA. Si necesitas aclararlo, responde a este mensaje.`,
   ]
     .filter(Boolean)
     .join('\n\n');

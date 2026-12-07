@@ -149,20 +149,22 @@ const conceptLine = (c: WelcomeConcept): string => {
  * explica la administración: «Si no puedes pagar el agasajo en enero, puedes hacerlo en
  * febrero, marzo o, a más tardar, el 12/04/2027.»
  */
-export function flexibleNote(item: { short: string; from: string; until: string }, plural = false): string {
+export function flexibleNote(item: { short: string; from: string; until: string }, plural: boolean | string = false): string {
     const start = Number(item.from.slice(5, 7)) - 1;
     const end = ecuadorYMD(new Date(item.until)).m;
     const middle = MONTHS.slice(start + 1, end);
     const when = middle.length
         ? `en ${middle.length > 1 ? `${middle.slice(0, -1).join(', ')}, ${middle[middle.length - 1]}` : middle[0]} o, a más tardar, el ${ecDate(item.until)}`
         : `a más tardar el ${ecDate(item.until)}`;
+    // `plural`: varias personas; un texto: el nombre de la única persona de la que se habla.
+    if (typeof plural === 'string') return `Si ${plural} no puede pagar el ${item.short} en ${MONTHS[start]}, puede hacerlo ${when}.`;
     return plural
         ? `Si no pueden pagar el ${item.short} en ${MONTHS[start]}, pueden hacerlo ${when}.`
         : `Si no puedes pagar el ${item.short} en ${MONTHS[start]}, puedes hacerlo ${when}.`;
 }
 
 /** Una nota por cada valor flexible distinto (no una por persona). */
-const flexibleNotes = (items: WelcomeSummary['flexibleItems'], plural: boolean): string[] => {
+const flexibleNotes = (items: WelcomeSummary['flexibleItems'], plural: boolean | string): string[] => {
     const seen = new Map<string, WelcomeSummary['flexibleItems'][number]>();
     for (const item of items) seen.set(`${item.short}|${item.from}|${ecDate(item.until)}`, item);
     return [...seen.values()].map((item) => flexibleNote(item, plural));
@@ -196,6 +198,9 @@ export function buildGroupWelcomeMessage(input: {
     hasDocument?: boolean;
 }): string {
     const { summary } = input;
+    // Lo lee el jefe de familia o el responsable de SOMA: se habla del socio, no de «lo que tienes».
+    const other = !!input.isSoma || !!input.recipientName;
+    const who = input.isSoma ? 'SOMA' : safeInline(input.firstName, 'tu familiar');
     const greeting = input.isSoma
         ? `Hola, ${safeInline(input.recipientName || '', 'responsable')}. Te escribimos como responsable de SOMA, que ahorra en el grupo.`
         : input.recipientName
@@ -209,23 +214,25 @@ export function buildGroupWelcomeMessage(input: {
         parts.push([
             `*Para el ${ecDate(date)}:* ${money(firstMonthTotal(summary))}`,
             ...firstMonthItems(summary).map((item) => `• ${item.label}: ${money(item.amount)}`),
-            ...flexibleNotes(summary.flexibleItems, false),
+            ...flexibleNotes(summary.flexibleItems, other ? who : false),
         ].join('\n'));
     } else {
-        parts.push('Por ahora no tienes valores por pagar en el grupo.');
+        parts.push(other ? `Por ahora ${who} no tiene valores por pagar en el grupo.` : 'Por ahora no tienes valores por pagar en el grupo.');
     }
     if (input.hasDocument) {
         // El PDF (ficha y reglamento) ya trae todos los valores del año: no se repiten aquí.
         parts.push('Enseguida te enviamos la ficha y el reglamento del grupo, con todos los valores del año.');
     } else {
-        if (summary.concepts.length) parts.push(['*Lo que tienes por pagar en el ciclo:*', ...summary.concepts.map(conceptLine), `Total: ${money(summary.total)}`].join('\n'));
+        if (summary.concepts.length) parts.push([other ? `*Lo que ${who} tiene por pagar en el ciclo:*` : '*Lo que tienes por pagar en el ciclo:*', ...summary.concepts.map(conceptLine), `Total: ${money(summary.total)}`].join('\n'));
         if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
     }
     parts.push('*Cómo pagar:* transfiere y envía la foto del comprobante a este número. SOMA lo registra y te confirma.');
     if (input.extraSavingsMin && !input.hasDocument) {
         parts.push(`*Ahorro extra:* si quieres ahorrar más, desde ${money(input.extraSavingsMin)}, envía el comprobante y escribe «ahorro extra».`);
     }
-    parts.push('En la app ves lo que debes y lo que llevas ahorrado: bancasoma.online');
+    parts.push(other
+        ? `En la app ves lo que ${input.isSoma ? 'SOMA debe y lo que lleva' : `${who} debe y lo que lleva`} ahorrado: bancasoma.online`
+        : 'En la app ves lo que debes y lo que llevas ahorrado: bancasoma.online');
     return parts.join('\n\n');
 }
 
@@ -259,7 +266,7 @@ export function buildGroupWelcomeFamilyMessage(input: {
     const name = safeInline(input.recipientName, 'socio');
     const greeting = hasOwn
         ? `Hola, ${name}. Te damos la bienvenida al nuevo ciclo de ahorro. Te escribimos también por ${joinNames(others)}, porque sus avisos te llegan a ti.`
-        : `Hola, ${name}. Te escribimos por ${joinNames(others)}, que empiezan el ciclo en el grupo.`;
+        : `Hola, ${name}. Te escribimos por ${joinNames(others)}, que ${others.length === 1 ? 'empieza' : 'empiezan'} el ciclo en el grupo.`;
     const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
     if (input.dueDayChange) parts.push(dueDayChangeLine(input.dueDayChange));
 
@@ -276,7 +283,7 @@ export function buildGroupWelcomeFamilyMessage(input: {
                     ...withDue.map((p) => `• ${label(p)}: ${money(firstMonthTotal(p.summary))} (${breakdown(p)})`)]
                 : ['*Primer pago de cada uno:*',
                     ...withDue.map((p) => `• ${label(p)}: ${money(firstMonthTotal(p.summary))} (${breakdown(p)}) para el ${ecDate(firstMonthDate(p.summary))}`)]),
-            ...flexibleNotes(withDue.flatMap((p) => p.summary.flexibleItems), withDue.length > 1),
+            ...flexibleNotes(withDue.flatMap((p) => p.summary.flexibleItems), withDue.length > 1 || (withDue[0].own ? false : label(withDue[0]))),
         ].join('\n'));
     }
     const without = input.people.filter((p) => !p.summary.firstDue && !p.summary.flexibleItems.length);

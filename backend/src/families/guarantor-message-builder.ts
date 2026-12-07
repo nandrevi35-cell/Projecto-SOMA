@@ -28,7 +28,7 @@ export function buildGuarantorChargedMessage(input: {
   const lines = [
     title('Se usó tu ahorro como aval'),
     hello(input.firstName),
-    `*${member}*, a quien avalaste en *${safeInline(input.groupName, 'tu grupo')}*, dejó pagos vencidos sin pagar.`,
+    `*${member}*, a quien avalaste en *${safeInline(input.groupName, 'tu grupo')}*, dejó valores vencidos sin pagar.`,
   ];
   if (input.fromMember > 0) lines.push(`Primero se usó su propio ahorro: *${money(input.fromMember)}*.`);
   lines.push(`Como no alcanzó, se cubrieron *${money(input.fromGuarantor)}* con tu ahorro: ese valor se descuenta de lo que tienes ahorrado en el grupo.`);

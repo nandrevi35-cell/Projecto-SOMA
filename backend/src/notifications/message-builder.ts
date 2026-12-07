@@ -144,7 +144,7 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
     const greeting = pick(GREETINGS, s).replace('{name}', safeInline(recipientFirstName, 'socio'));
 
     let grandTotal = 0;
-    let hasFine = false;
+    let fineCount = 0;
     let dailyFine = false;
     const sections: string[] = [];
     const labeled = contributors.length > 1 || contributors.some(c => c.label !== recipientFirstName);
@@ -152,20 +152,24 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
         const { text, total } = renderDebtList(c.items);
         if (!text) continue;
         grandTotal += total;
-        if (c.items.some(i => i.fine > 0)) hasFine = true;
+        fineCount += c.items.filter(i => i.fine > 0).length;
         if (c.items.some(i => i.fine > 0 && i.fineGrowsDaily)) dailyFine = true;
         sections.push(labeled ? `*${safeInline(c.label)}:*\n${text}` : text);
     }
 
     const blocks: string[] = [title('Valores pendientes')];
     if (args.groupName) blocks.push(`Grupo: ${safeInline(args.groupName)}`);
-    blocks.push(greeting, labeled ? 'Estos son los valores por pagar de cada persona:' : 'Estos son tus valores por pagar:');
+    // «Esto es lo que…» vale para un valor o para varios (antes: «Estos son tus valores»
+    // aunque hubiera uno solo).
+    blocks.push(greeting, labeled ? 'Esto es lo que tiene por pagar cada persona:' : 'Esto es lo que tienes por pagar:');
     blocks.push(sections.join('\n\n'));
     blocks.push(`*Total pendiente: ${money(grandTotal)}*`);
-    if (hasFine) blocks.push(dailyFine
-        ? '⚠️ El total incluye multas por pagar después de la fecha límite. Esas multas suben cada día hasta que pagues.'
-        : '⚠️ El total incluye multas por pagar después de la fecha límite.');
-    blocks.push('Revisa los vencimientos en SOMA. Si ya pagaste, envía tu comprobante; si algún valor no coincide, responde a este mensaje.');
+    if (fineCount > 0) {
+        const one = fineCount === 1;
+        blocks.push(`⚠️ El total incluye ${one ? 'una multa' : 'multas'} por pagar después de la fecha límite.` +
+            (dailyFine ? ` ${one ? 'Esa multa sube' : 'Esas multas suben'} cada día hasta que se pague.` : ''));
+    }
+    blocks.push('Revisa el detalle en SOMA. Si ya pagaste, envía tu comprobante; si algún valor no coincide, responde a este mensaje.');
 
     return blocks.join('\n\n').trim();
 }
@@ -203,11 +207,21 @@ export function buildSuspendedDebtReminderMessage(args: BuildSuspendedDebtRemind
     // No se enumeran las cuotas originales: para un socio suspendido el monto exigido
     // se recalcula cada mes con el saldo real y los meses que faltan hasta diciembre
     // (suspendedMonthlyMinimum). Se dice eso mismo, sin la palabra "regularización".
+    // Lo lee el jefe de familia o el responsable de SOMA: se habla del socio, no de «tu cuenta».
+    const other = readByOther(args);
+    const who = safeInline(firstName, 'tu familiar');
+    // Si el mínimo ya es todo lo que falta (diciembre, o un saldo chico), no hay «próximos
+    // meses» de los que hablar.
+    const lastMonth = monthlyMinimum >= totalPending - 0.004;
     return [
-        title('Tu deuda pendiente'),
+        title(other ? 'Deuda pendiente' : 'Tu deuda pendiente'),
         greeting,
-        `Tu cuenta en el grupo está suspendida y todavía debes *${money(totalPending)}*. Esta deuda no genera multas ni intereses.`,
-        `Para terminar de pagarla hasta diciembre, este mes (${safeInline(monthName)}) paga al menos *${money(monthlyMinimum)}*. Si pagas más, el mínimo de los próximos meses baja.`,
-        'Cuando pagues, envía la foto del comprobante a este número. Puedes ver tu saldo en SOMA.',
+        other
+            ? `La cuenta de ${who} en el grupo está suspendida y todavía debe *${money(totalPending)}*. Esta deuda no genera multas ni intereses.`
+            : `Tu cuenta en el grupo está suspendida y todavía debes *${money(totalPending)}*. Esta deuda no genera multas ni intereses.`,
+        lastMonth
+            ? `Para terminar de pagarla, este mes (${safeInline(monthName)}) ${other ? 'tiene que pagar' : 'paga'} *${money(totalPending)}*.`
+            : `Para terminar de pagarla hasta diciembre, este mes (${safeInline(monthName)}) ${other ? 'tiene que pagar' : 'paga'} al menos *${money(monthlyMinimum)}*. Si ${other ? 'paga' : 'pagas'} más, el mínimo de los próximos meses baja.`,
+        `Cuando ${other ? 'pague' : 'pagues'}, envía la foto del comprobante a este número. Puedes ver ${other ? 'su' : 'tu'} saldo en SOMA.`,
     ].join('\n\n').trim();
 }

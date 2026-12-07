@@ -90,7 +90,7 @@ describe('pedidos de préstamo por WhatsApp', () => {
         await expect(service.handle({ ...ask, chatJid: '120363000000000000@g.us' })).resolves.toBe('replied');
         const [phone, text] = queue.enqueue.mock.calls[0] as [string, string];
         expect(phone).toBe('593991234567'); // al participante que escribió, no al chat del grupo
-        expect(text).toContain('Vi tu mensaje en el grupo de Ahorro Familiar');
+        expect(text).toContain('Vimos tu mensaje en el chat del grupo «Ahorro Familiar»');
         expect(text).toContain(LOAN_TUTORIAL_URL);
         const inquiry = calls.find(([sql]) => sql.startsWith('INSERT INTO loan_whatsapp_inquiries'));
         expect(inquiry?.[1].slice(2, 4)).toEqual(['u9', 'g2']);
@@ -107,7 +107,7 @@ describe('pedidos de préstamo por WhatsApp', () => {
     it('en un grupo sin vincular, busca al socio en todos sus grupos', async () => {
         const { service, queue } = setup({ linked: null });
         await expect(service.handle({ ...ask, chatJid: '120363000000000000@g.us' })).resolves.toBe('replied');
-        expect((queue.enqueue.mock.calls[0] as [string, string])[1]).not.toContain('Vi tu mensaje en el grupo de');
+        expect((queue.enqueue.mock.calls[0] as [string, string])[1]).not.toContain('Vimos tu mensaje en el chat del grupo');
     });
 
     it('un fallo de la base nunca rompe la ingesta', async () => {

@@ -9,7 +9,7 @@ describe('galería de mensajes', () => {
     const ids = previews.map((item) => item.id);
     for (const required of [
       'verification', 'not_found', 'approval', 'recovery', 'activation', 'phone_mismatch',
-      'receipt_full', 'receipt_partial', 'receipt_family', 'receipt_suspended_partial', 'receipt_suspended_full', 'receipt_group_question', 'receipt_review', 'receipt_dismissed',
+      'receipt_full', 'receipt_done', 'receipt_partial', 'receipt_family', 'receipt_suspended_partial', 'receipt_suspended_full', 'receipt_group_question', 'receipt_review', 'receipt_dismissed',
       'receipt_unreadable', 'receipt_escalated', 'receipt_technical', 'voucher_reversed',
       'debt', 'debt_family', 'suspended', 'loan', 'loan_request_rejected', 'loan_request_adjusted',
       'receipt_extra_savings', 'extra_savings_deposit', 'extra_savings_withdrawal_approved', 'extra_savings_withdrawal_rejected', 'extra_savings_delivery', 'closure', 'annual_closeout', 'annual_closeout_2027', 'annual_correction',

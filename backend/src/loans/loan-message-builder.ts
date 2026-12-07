@@ -8,7 +8,9 @@ const GREETINGS = [
     '{name}, este es el resumen de tu préstamo registrado.',
 ];
 
-const CLOSING = 'Revisa tu plan en SOMA y envía el comprobante cada vez que pagues. Si una condición no coincide, responde a este mensaje.';
+// Cierre según quién lee (el socio o quien recibe sus avisos) y si es un pago único.
+const closingText = (other: boolean, single: boolean): string =>
+    `Revisa ${other ? 'el' : 'tu'} plan en SOMA y envía el comprobante ${single ? 'cuando' : 'cada vez que'} ${other ? 'pague' : 'pagues'}. Si una condición no coincide, responde a este mensaje.`;
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
@@ -64,9 +66,11 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     const greeting = readByOther(data)
         ? `${noticeGreeting(data)} Su préstamo quedó registrado.`
         : pick(GREETINGS, seed).replace('{name}', name);
+    const other = readByOther(data);
+    const closingBase = closingText(other, rows.length === 1);
     const closing = data.groupSlug
-        ? `${CLOSING}\nhttps://bancasoma.online/groups/${encodeURIComponent(data.groupSlug)}`
-        : CLOSING;
+        ? `${closingBase}\nhttps://bancasoma.online/groups/${encodeURIComponent(data.groupSlug)}`
+        : closingBase;
 
     // Préstamo de UNA sola cuota (pago único): el "resumen de pago" (cuota mensual =
     // total), el calendario y el "desde/hasta" repetirían el mismo número tres veces y
@@ -80,7 +84,7 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
             '• Plazo: 1 mes (pago único)',
         ].join('\n');
         const pagoUnico = [
-            '💵 *Tu pago*',
+            other ? '💵 *El pago*' : '💵 *Tu pago*',
             `• A pagar: ${money(cuotaMensual)} (${money(capitalPerMonth)} de lo prestado + ${money(interestPerMonth)} de interés)`,
             `• Fecha límite: ${dueText(first)}`,
         ].join('\n');
@@ -128,7 +132,7 @@ export function buildLoanPlanMessage(data: LoanPlanData): string {
     // "el día 15" fijo podía ser falso.
     const days = [...new Set(rows.map(r => dueText(r).slice(0, 2)))];
     const rango = rows.length > 0
-        ? `\nPagas desde ${periodLabel(rows[0].period)} hasta ${periodLabel(rows[rows.length - 1].period)}.` +
+        ? `\nLas cuotas van desde ${periodLabel(rows[0].period)} hasta ${periodLabel(rows[rows.length - 1].period)}.` +
             (days.length === 1 ? ` Cada cuota vence el día ${Number(days[0])} del mes.` : '')
         : '';
     const omitted = rows.length > 4 ? `\n… y ${rows.length - 3} cuotas intermedias. El calendario completo está en SOMA.` : '';

@@ -8,7 +8,7 @@ import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
 import { CapitalBooksService } from '../capital/capital-books.service';
-import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, suspendedMonthsLeft, type NoticeReader } from '../messaging/message-catalog';
+import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, nextDueFrom, suspendedMonthsLeft, type NoticeReader } from '../messaging/message-catalog';
 import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
@@ -1034,6 +1034,22 @@ export class ChargesService implements OnApplicationBootstrap {
     // socio": no hay remitente, así que avisa a cada dueño de los cargos según su
     // notification_mode. A un socio SUSPENDIDO se le dice todo lo que le falta (no solo hasta
     // este mes), porque su deuda ya no tiene calendario de cuotas.
+    /**
+     * Lo próximo que vence después del mes actual para estas personas: la fecha más cercana
+     * (día de Ecuador) y lo que falta de todo lo que vence ese día, sin multa. `null` si ya no
+     * tienen nada por pagar en el grupo.
+     */
+    async nextDueAfter(groupId: string, userIds: string[], currentPeriodKey: string): Promise<{ amount: number; dueDate: Date } | null> {
+        const res = await this.db.query(
+            `SELECT c.due_date, GREATEST(c.amount - (COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0)), 0) AS pending
+               FROM charges c
+              WHERE c.group_id = $1 AND c.user_id = ANY($2::uuid[]) AND c.status IN ('pending', 'partial')
+                AND c.period > $3 AND c.due_date IS NOT NULL`,
+            [groupId, userIds, currentPeriodKey]);
+        return nextDueFrom((res.rows as Array<{ due_date: Date; pending: string | number }>)
+            .map((row) => ({ dueDate: new Date(row.due_date), pending: Number(row.pending) })));
+    }
+
     async notifyReceiptStatus(intakeId: string | null, groupId: string, voucherId: string): Promise<void> {
         try {
             let senderId: string | null = null;
@@ -1134,6 +1150,10 @@ export class ChargesService implements OnApplicationBootstrap {
                     if (live) pendingFine=roundCents(pendingFine+live.outstanding);
                 }
                 const pendingAmount=roundCents(pendingBase+pendingFine);
+                // Quien quedó al día lee su próximo vencimiento real, o que ya no le queda nada
+                // (antes decía siempre «las cuotas de los próximos meses se cobran en su fecha»,
+                // también en diciembre sin nada por delante).
+                const nextDue = suspended ? undefined : await this.nextDueAfter(groupId, contributions.map((row: { user_id: string }) => row.user_id), currentPeriodKey);
                 const text=buildReceiptConfirmationMessage({
                     firstName: recipient.firstName?.trim() || 'socio',
                     groupName: String(groupName || ''),
@@ -1149,6 +1169,7 @@ export class ChargesService implements OnApplicationBootstrap {
                     pendingFineAmount: pendingFine,
                     extraSavingsAmount: roundCents((contributions as Array<{ extra_total?: string | null }>).reduce((sum, row) => sum + Number(row.extra_total || 0), 0)),
                     suspendedMonthsLeft: suspended ? suspendedMonthsLeft(currentPeriodKey) : undefined,
+                    nextDue,
                 });
                 const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,member_name,phone,category,message,status,subtype,period,receipt_key)
                     VALUES ($1,$2,$3,$4,'receipt_status',$5,'queued',$6,$7,$8)

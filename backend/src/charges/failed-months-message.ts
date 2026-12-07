@@ -1,6 +1,6 @@
 // Textos de WhatsApp de los meses fallados (docs/meses-fallados.md). Constructores puros: los
 // usa FailedMonthsService para enviar y message-previews.ts para la galería.
-import { ecDate, money, safeInline, title, noticeGreeting, type NoticeReader } from '../messaging/message-catalog';
+import { ecDate, money, safeInline, title, noticeGreeting, readByOther, type NoticeReader } from '../messaging/message-catalog';
 import type { FailedItem } from './failed-months';
 import { joinNames } from '../messaging/recipients';
 
@@ -24,6 +24,13 @@ const itemLine = (item: FailedItem): string => {
   return `• ${concept} de ${money(item.amount)}: ${state}.`;
 };
 
+const months = (n: number): string => `${n} ${n === 1 ? 'mes' : 'meses'}`;
+
+/** «Este pago de marzo no se completó…» o «Estos pagos de marzo no se completaron…». */
+const failedLead = (period: string, count: number): string => count === 1
+  ? `Este pago de *${monthName(period)}* no se completó hasta su fecha de vencimiento:`
+  : `Estos pagos de *${monthName(period)}* no se completaron hasta su fecha de vencimiento:`;
+
 /** Al socio: un mes quedó fallado, cuántos lleva y qué pasa al llegar al límite. */
 export function buildFailedMonthMessage(input: NoticeReader & {
   firstName: string;
@@ -33,20 +40,27 @@ export function buildFailedMonthMessage(input: NoticeReader & {
   count: number;
   limit: number;
 }): string {
+  // Lo lee el jefe de familia o el responsable de SOMA: se habla del socio en tercera persona.
+  const other = readByOther(input);
+  const name = safeInline(input.firstName, 'tu familiar');
+  const carries = other ? `${name} lleva` : 'Llevas';
+  const account = other ? `la cuenta de ${name}` : 'tu cuenta';
   const remaining = input.limit - input.count;
   const consequence = remaining > 0
     ? remaining === 1
-      ? `Llevas *${input.count} de ${input.limit}* meses con atraso este año. *Te queda uno:* si otro mes se paga tarde, la administración revisará la suspensión de tu cuenta.`
-      : `Llevas *${input.count} de ${input.limit}* meses con atraso este año. Al llegar a ${input.limit}, la administración revisa la suspensión de la cuenta.`
-    : `Llevas *${input.count}* meses con atraso este año y el límite del grupo es ${input.limit}. La administración revisará la suspensión de tu cuenta y se comunicará contigo.`;
+      ? `${carries} *${input.count} de ${input.limit}* meses con atraso este año. *${other ? 'Le' : 'Te'} queda uno:* si otro mes se paga tarde, la administración revisará la suspensión de ${account}.`
+      : `${carries} *${input.count} de ${input.limit}* meses con atraso este año. Al llegar a ${input.limit}, la administración revisa la suspensión de la cuenta.`
+    : `${carries} *${months(input.count)}* con atraso este año y el límite del grupo es ${input.limit}. La administración revisará la suspensión de ${account} y se comunicará contigo.`;
   return [
     title('Mes con atraso'),
     `Grupo: ${safeInline(input.groupName)}`,
     noticeGreeting(input),
-    `El pago de *${monthName(input.period)}* no se completó hasta su fecha de vencimiento:`,
+    failedLead(input.period, input.items.length),
     input.items.map(itemLine).join('\n'),
     consequence,
-    'Para no sumar más meses, paga tus cuotas hasta el día de vencimiento. Si ya pagaste a tiempo y es un error, responde a este mensaje con tu comprobante.',
+    other
+      ? 'Para no sumar más meses, las cuotas tienen que pagarse hasta el día de vencimiento. Si ya se pagó a tiempo y es un error, responde a este mensaje con el comprobante.'
+      : 'Para no sumar más meses, paga tus cuotas hasta el día de vencimiento. Si ya pagaste a tiempo y es un error, responde a este mensaje con tu comprobante.',
   ].join('\n\n');
 }
 
@@ -85,7 +99,7 @@ export function buildFailedMonthsFamilyMessage(input: {
   return [
     title('Meses con atraso'),
     `Grupo: ${safeInline(input.groupName)}`,
-    `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${about}: estos pagos no se completaron hasta su fecha de vencimiento.`,
+    `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${about}: ${input.entries.reduce((n, e) => n + e.items.length, 0) === 1 ? 'este pago no se completó' : 'estos pagos no se completaron'} hasta su fecha de vencimiento.`,
     ...blocks,
     `Al llegar a ${input.limit} meses con atraso, la administración revisa la suspensión de la cuenta.`,
     'Para no sumar más meses, paguen las cuotas hasta el día de vencimiento. Si ya se pagó a tiempo y es un error, responde a este mensaje con el comprobante.',
@@ -102,7 +116,7 @@ export function buildFailedMonthsAdminMessage(input: {
   return [
     title('Socio para suspender'),
     `Grupo: ${safeInline(input.groupName)}`,
-    `${safeInline(input.memberName, 'Un socio')} llegó a *${input.periods.length} meses con atraso* (el límite del grupo es ${input.limit}): ${input.periods.map(monthName).join(', ')}.`,
+    `${safeInline(input.memberName, 'Un socio')} llegó a *${months(input.periods.length)} con atraso* (el límite del grupo es ${input.limit}): ${input.periods.map(monthName).join(', ')}.`,
     'SOMA no suspende a nadie por su cuenta. Revisa su caso en la pestaña Suspensión: ahí ves cada atraso, puedes hacer el cierre de sus cuotas y confirmar la suspensión.',
   ].join('\n\n');
 }

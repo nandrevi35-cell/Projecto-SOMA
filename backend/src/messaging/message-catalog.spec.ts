@@ -8,8 +8,7 @@ import {
   buildVoucherReversalMessage,
   ecDate,
   money,
-  suspendedMonthsLeft,
-} from './message-catalog';
+  suspendedMonthsLeft, nextDueFrom } from './message-catalog';
 
 describe('catálogo de WhatsApp', () => {
   it('nunca confirma como registrado un comprobante ilegible', () => {
@@ -20,15 +19,49 @@ describe('catálogo de WhatsApp', () => {
     expect(text).not.toContain('$');
   });
 
-  it('confirma un pago completo sin prometer que los cargos futuros estén pagados', () => {
+  it('al quedar al día dice el próximo pago real, no «cuotas de los próximos meses»', () => {
     const text = buildReceiptConfirmationMessage({
       firstName: 'Ana', groupName: 'Ahorro 2026', reference: '0045', amount: 20,
       people: [{ name: 'Ana Vera', amount: 20 }], pendingAmount: 0,
+      nextDue: { amount: 20.5, dueDate: '2027-01-13T04:59:59.999Z' },
     });
     expect(text).toContain('*SOMA · Pago registrado*');
     expect(text).toContain('Registramos un pago de *$20.00*. Número de comprobante: 0045.');
-    expect(text).toContain('Quedas al día hasta este mes. Las cuotas de los próximos meses se cobran en su fecha.');
+    expect(text).toContain('✅ Quedas al día. Tu próximo pago es de $20.50 y vence el 12/01/2027.');
+    expect(text).not.toContain('próximos meses');
     expect(text).not.toContain('Se repartió así');
+  });
+
+  it('si ya no queda nada por pagar (diciembre), lo dice así', () => {
+    // Caso real del 7 dic 2026: pagó su último $1 del grupo 2026 y el mensaje hablaba de
+    // «las cuotas de los próximos meses», que no existían.
+    const text = buildReceiptConfirmationMessage({
+      firstName: 'Nixon', groupName: 'Grupo 2026', reference: '127149634', amount: 1,
+      people: [{ name: 'Nixon Andrade', amount: 1 }], pendingAmount: 0, nextDue: null,
+    });
+    expect(text).toContain('✅ Ya no tienes nada más por pagar en este grupo.');
+    expect(text).not.toMatch(/próxim|cuotas/);
+    const family = buildReceiptConfirmationMessage({
+      firstName: 'Ana', amount: 40, people: [{ name: 'Ana Vera', amount: 20 }, { name: 'Eva Vera', amount: 20 }],
+      pendingAmount: 0, nextDue: null,
+    });
+    expect(family).toContain('✅ Ana Vera y Eva Vera ya no tienen nada más por pagar en este grupo.');
+  });
+
+  it('sin datos del futuro no promete nada', () => {
+    const text = buildReceiptConfirmationMessage({ firstName: 'Ana', amount: 20, people: [{ name: 'Ana Vera', amount: 20 }], pendingAmount: 0 });
+    expect(text).toContain('✅ Quedas al día.');
+    expect(text).not.toMatch(/próxim/);
+  });
+
+  it('el próximo vencimiento suma lo que vence ese mismo día (hora de Ecuador)', () => {
+    expect(nextDueFrom([])).toBeNull();
+    expect(nextDueFrom([{ dueDate: new Date('2027-01-13T04:59:59Z'), pending: 0 }])).toBeNull();
+    expect(nextDueFrom([
+      { dueDate: new Date('2027-02-13T04:59:59Z'), pending: 20 },
+      { dueDate: new Date('2027-01-13T04:59:59Z'), pending: 20 },
+      { dueDate: new Date('2027-01-13T04:59:59Z'), pending: 0.5 },
+    ])).toEqual({ amount: 20.5, dueDate: new Date('2027-01-13T04:59:59Z') });
   });
 
   it('distingue lo pagado, lo que fue a multas y lo que todavía falta', () => {
@@ -37,8 +70,8 @@ describe('catálogo de WhatsApp', () => {
       people: [{ name: 'Ana Vera', amount: 20 }], pendingAmount: 7.5, pendingFineAmount: 1.5,
     });
     expect(text).toContain('*SOMA · Pago registrado · queda saldo*');
-    expect(text).toContain('De ese monto, $2.00 fueron para multas');
-    expect(text).toContain('*Todavía te queda por pagar hasta este mes: $7.50.* Incluye $1.50 de multas por atraso.');
+    expect(text).toContain('De ese monto, $2.00 fue de multa por atraso.');
+    expect(text).toContain('*Todavía te queda por pagar hasta este mes: $7.50.* Incluye $1.50 de multa por atraso.');
   });
 
   it('a un socio suspendido le dice todo lo que le falta y cuánto por mes hasta diciembre', () => {

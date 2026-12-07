@@ -380,7 +380,7 @@ describeDb('Libro de pagos contra PostgreSQL real', () => {
         expect(text).toContain('Número de comprobante: REF-');
         // Queda la cuota de enero ($10) más su multa vigente ($2).
         expect(text).toContain('Todavía te queda por pagar hasta este mes: $12.00.');
-        expect(text).toContain('Incluye $2.00 de multas por atraso.');
+        expect(text).toContain('Incluye $2.00 de multa por atraso.');
         expect(await charge(overdue)).toEqual({ status: 'pending', paid: 0, fine: 0 });
         expect(await integrity()).toEqual([]);
     });

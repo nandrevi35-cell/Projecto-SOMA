@@ -7,6 +7,7 @@ Los avisos de SOMA deben responder, en este orden: **qué ocurrió**, **a quién
 - Un comprobante recibido o ilegible **no** equivale a un pago registrado.
 - Distingue «importe declarado», «aplicado a la cuenta» y «saldo pendiente». Una respuesta de la API proveedora no prueba entrega ni lectura en WhatsApp.
 - Un saldo al día se refiere solo a los cargos registrados hasta el periodo indicado; no promete que obligaciones futuras estén pagadas.
+- **El futuro solo se nombra con datos.** Quien queda al día lee su próximo pago real («Tu próximo pago es de $20.50 y vence el 12/01/2027», `nextDueFrom`) o que ya no le queda nada («Ya no tienes nada más por pagar en este grupo»). Nunca una frase genérica como «las cuotas de los próximos meses se cobran en su fecha»: en diciembre no existen. Lo mismo con el socio suspendido en su último mes (no hay «próximos meses»).
 - En comunicaciones personales, separa dinero que el usuario debe de dinero que le deben. No lo mezcles con cargos del grupo.
 - Nunca incluyas contraseñas. Los códigos de recuperación se muestran solo al destinatario y se advierte que no debe compartirlos.
 
@@ -23,6 +24,12 @@ Escribe para un socio que no conoce términos financieros ni las reglas del grup
 - **Alertas al admin**: nombre del socio y conteos, nunca UUID.
 
 «Responde a este mensaje» es válido: además de quedar como pista para comprobantes, las respuestas las lee la administración directamente en el WhatsApp del número de SOMA.
+
+## Concordancia y persona (revisión 2026-12-07)
+
+- **Singular o plural según los datos, nunca fijo.** Un valor es «este pago», varios «estos pagos»; «1 mes», «1 préstamo», «una multa». Donde el número varía y no se cuenta, se usa una frase que sirve para los dos: «Esto es lo que tienes por pagar», «$2.00 fue de multa por atraso», «Revisa el detalle en SOMA».
+- **Tercera persona cuando lo lee otro.** Si el aviso es sobre un socio y lo recibe su jefe de familia o el responsable de SOMA (`readByOther`), después del saludo se habla del socio: «A Eva le corresponden…», «Eva lleva 2 de 3 meses…», «la cuenta de Eva», «su ahorro». Antes el plan de préstamo, los atrasos, el cierre de cuenta, el cierre anual, el ahorro extra, la bienvenida, el suspendido y el pago anulado le decían «tu cuenta» o «tus cuotas» a quien no era el dueño. «Te escribimos», «te confirmará» y los pasos («envía el comprobante») siguen hablándole a quien lee.
+- `backend/src/messaging/message-wording.spec.ts` fija estas reglas en todos los constructores: al agregar un aviso sobre un socio, añade ahí su caso con `recipientName`.
 
 ## A quién le llega cada aviso (dic 2026)
 
