@@ -93,7 +93,8 @@ describeDb('SOMA como socio ahorrador (Postgres real)', () => {
         expect(preview).toHaveLength(1);
         expect(preview[0].phone).toBe(rosaPhone);
         expect(preview[0].message).toContain('Rosa');
-        expect(preview[0].message).toContain('*SOMA:*');
+        expect(preview[0].message).toContain('Hola, Rosa. Te escribimos como responsable de SOMA');
+        expect(preview[0].message).toContain('Esto es lo que tiene por pagar *SOMA*:');
     });
 
     it('un comprobante desde el WhatsApp de la responsable se reconoce como pago de SOMA', async () => {
