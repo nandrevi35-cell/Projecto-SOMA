@@ -175,8 +175,9 @@ como se hizo el 2026-10-18.
 que el monitor interno del backend no puede ver porque cae con él: backend sin contenedor
 sano, frontend o Postgres detenidos, la web pública sin responder (túnel/Cloudflare/red),
 WhatsApp desconectado, respaldo fallido o viejo (>26 h, o sin llegar a B2), prueba de
-restauración fallida o vieja (>40 días) y disco >85 %. Avisa por WhatsApp a
-`ADMIN_WHATSAPP_PHONE` llamando a Evolution directamente, repite cada 6 h mientras siga el
+restauración fallida o vieja (>40 días) y disco >85 %. Avisa por WhatsApp al canal de
+administración (`system_config.admin_channel`, [canal-de-administracion.md](canal-de-administracion.md))
+o, si no hay, a `ADMIN_WHATSAPP_PHONE`, llamando a Evolution directamente, repite cada 6 h mientras siga el
 problema y avisa cuando se normaliza. Log en `/var/log/soma-monitor.log` (también registra
 los conteos de comprobantes y mensajes que antes guardaba `monitor-receipts-messages.sh`).
 

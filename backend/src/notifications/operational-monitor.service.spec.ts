@@ -121,3 +121,35 @@ describe('aviso de los avisos automáticos del día', () => {
     expect(sql).not.toMatch(/state IN \('failed','simulated'\)/);
   });
 });
+
+describe('monitor con canal de administración', () => {
+  const JID = '120363000@g.us';
+  const make = (rows: unknown[]) => {
+    const db = {
+      query: jest.fn((sql: string) =>
+        Promise.resolve({ rows: sql.includes('INSERT INTO notification_logs') ? [{ id: 'log-1' }] : rows }),
+      ),
+    };
+    const queue = { enqueue: jest.fn<Promise<boolean>, [string, string, unknown, unknown]>().mockResolvedValue(true) };
+    const channel = {
+      config: jest.fn().mockResolvedValue({ jid: JID, code: 'SOMA-AD9X', linkedAt: null }),
+      destination: jest.fn().mockResolvedValue(JID),
+    };
+    return { queue, service: new OperationalMonitorService(db as never, queue as never, channel as never) };
+  };
+  beforeEach(() => { process.env.ADMIN_WHATSAPP_PHONE = '0999999999'; });
+  afterEach(() => { delete process.env.ADMIN_WHATSAPP_PHONE; });
+
+  it('avisa en el canal lo que no tiene que ver con él', async () => {
+    const { queue, service } = make([{ kind: 'mensaje', id: 'd1', detail: '0988888888' }]);
+    await service.monitor();
+    expect(queue.enqueue.mock.calls[0][0]).toBe(JID);
+  });
+
+  it('si los avisos al canal no salen, avisa por privado', async () => {
+    const { queue, service } = make([{ kind: 'mensaje', id: 'd1', detail: JID }]);
+    await service.monitor();
+    expect(queue.enqueue.mock.calls[0][0]).toBe('0999999999');
+    expect(queue.enqueue.mock.calls[0][1]).toContain('canal de administración');
+  });
+});

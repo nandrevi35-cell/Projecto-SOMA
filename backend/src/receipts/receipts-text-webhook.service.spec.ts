@@ -111,9 +111,25 @@ describe('ReceiptsTextWebhookService', () => {
 
         const result = await service.ingest({ messageId: 'txt-admin', phone: '593968880017', text: 'Pendientes' });
 
-        expect(adminCommands.tryHandle).toHaveBeenCalledWith('593968880017', 'Pendientes');
+        expect(adminCommands.tryHandle).toHaveBeenCalledWith('593968880017', 'Pendientes', undefined);
         expect(result).toEqual({ textMessageId: 'text-1', deduped: false, linkedIntakeId: null });
         expect(receiptReview.retryAutoApply).not.toHaveBeenCalled(); // nunca se metió a buscar comprobante
+    });
+
+    it('un texto en el canal de administración no se guarda ni se cruza con comprobantes', async () => {
+        const db: unknown = makeDb({ linkedRows: [{ id: 'intake-1' }] });
+        const retryAutoApply = jest.fn();
+        const tryAnswer = jest.fn();
+        const adminChannel = { isChannelChat: jest.fn((jid?: string | null) => Promise.resolve(jid === '120363000@g.us')) };
+        const service = new ReceiptsTextWebhookService(
+            db as never, { retryAutoApply } as never, { tryHandle: jest.fn().mockResolvedValue(false) } as never,
+            { tryLinkCommand: jest.fn().mockResolvedValue(false), tryAnswer } as never, {} as never, undefined, adminChannel as never);
+
+        const result = await service.ingest({ messageId: 'txt-canal', phone: '593968880017', chatJid: '120363000@g.us', text: 'ya pagó Ana' });
+
+        expect(result).toEqual({ textMessageId: '', deduped: false, linkedIntakeId: null });
+        expect(tryAnswer).not.toHaveBeenCalled();
+        expect(retryAutoApply).not.toHaveBeenCalled();
     });
 
     it('una respuesta a «¿Para qué grupo es este pago?» reprocesa ese comprobante entero', async () => {

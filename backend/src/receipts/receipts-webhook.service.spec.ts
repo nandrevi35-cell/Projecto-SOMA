@@ -54,6 +54,20 @@ describe('ReceiptsWebhookService', () => {
         jest.clearAllMocks();
     });
 
+    it('una imagen en el canal de administración no se guarda ni se procesa', async () => {
+        const db = makeDb();
+        const shadowMode = makeShadowMode();
+        const adminChannel = { isChannelChat: jest.fn((jid?: string | null) => Promise.resolve(jid === '120363000@g.us')) };
+        const service = new ReceiptsWebhookService(db as unknown as DatabaseService, shadowMode as unknown as ShadowModeService, adminChannel as never);
+
+        const result = await service.ingest({ ...baseDto(), chatJid: '120363000@g.us' });
+
+        expect(result).toEqual({ intakeId: '', deduped: false, ignored: true });
+        expect(db.query).not.toHaveBeenCalled();
+        expect(writeFile).not.toHaveBeenCalled();
+        expect(shadowMode.processIntake).not.toHaveBeenCalled();
+    });
+
     it('guarda la imagen, crea la fila de ingesta y dispara el modo sombra en segundo plano', async () => {
         const db = makeDb();
         const shadowMode = makeShadowMode();

@@ -5,8 +5,8 @@ SOMA escribe en el **chat del grupo de WhatsApp** vinculado al grupo de ahorro (
 para que todos sepan cómo va la caja. Pedido del usuario el 2026-12-06.
 
 Se enciende por grupo en **Configuración → Avisos y atrasos → «Mensajes al grupo»**. Nace apagado y,
-al encenderlo, en **prueba**: cada mensaje le llega al administrador (`ADMIN_WHATSAPP_PHONE`) por
-privado, marcado «🧪 Prueba», en vez de al grupo. Para que salga al grupo se elige «Al grupo de
+al encenderlo, en **prueba**: cada mensaje le llega al administrador, a su canal de administración
+([canal-de-administracion.md](canal-de-administracion.md)) o, si no hay, por privado (`ADMIN_WHATSAPP_PHONE`), marcado «🧪 Prueba», en vez de al grupo. Para que salga al grupo se elige «Al grupo de
 WhatsApp» (solo si el chat está vinculado).
 
 ## Qué escribe y cuándo

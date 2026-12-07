@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { AdminChannelService, adminTarget } from '../notifications/admin-channel.service';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { ChargesService } from '../charges/charges.service';
@@ -103,6 +104,7 @@ export class ExtraSavingsService {
         private readonly charges: ChargesService,
         private readonly capital: CapitalBooksService,
         private readonly queue: NotificationQueueService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     private async group(q: Queryable, groupId: string, lock = false): Promise<GroupRow> {
@@ -647,7 +649,7 @@ export class ExtraSavingsService {
     }
 
     private async notifyAdminRequest(id: string, userId: string, groupId: string, amount: number, freeNow: number, groupName: string, reason: string | null) {
-        const phone = process.env.ADMIN_WHATSAPP_PHONE;
+        const phone = await adminTarget(this.adminChannel);
         if (!phone) return;
         const member = await this.member(userId, groupId);
         await this.send({

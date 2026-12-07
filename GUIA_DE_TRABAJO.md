@@ -195,6 +195,8 @@ La verificación de cédula por WhatsApp funciona así:
 | `POST /webhooks/whatsapp-status` | acuses de Evolution (`delivered` / `read`) |
 | `POST /webhooks/whatsapp-verification` | verificación del número al registrarse: el backend solo verifica si el mensaje llega desde el teléfono registrado |
 
+**Canal de administración** ([docs/canal-de-administracion.md](docs/canal-de-administracion.md)). Los avisos de administración (comprobantes por revisar, solicitudes, «para suspender», multas del día, revisión de cuentas, monitor del servidor) van a un grupo de WhatsApp propio en vez de al privado del administrador. Se vincula desde el panel: **Sistema → Canal de administración** muestra un código `SOMA-XXXX` que se escribe en ese grupo. Sin canal vinculado, todo vuelve a `ADMIN_WHATSAPP_PHONE`. En el canal, «pendientes» responde ahí mismo.
+
 **Parches del flujo de n8n.** El flujo vive en la base de n8n, no en el repo. Cada cambio se aplica con un script de `backend/scripts/` y siempre con el mismo procedimiento:
 
 1. Exportar el flujo.
@@ -208,7 +210,7 @@ La verificación de cédula por WhatsApp funciona así:
 | --- | --- |
 | `n8n-receipt-reliability.cjs` | reintentos HTTP, filtro de mensajes propios y rama de acuses (`MESSAGES_UPDATE`) |
 | `n8n-whatsapp-verification.cjs` | la verificación de cédula pasa por el backend en vez de marcarse directo por SQL |
-| `n8n-chat-jid.cjs` | el chat de origen (`chatJid`) para vincular un grupo de WhatsApp a su grupo de ahorro ([docs/comprobantes-varios-grupos.md](docs/comprobantes-varios-grupos.md)) |
+| `n8n-chat-jid.cjs` | el chat de origen (`chatJid`) para vincular un grupo de WhatsApp a su grupo de ahorro ([docs/comprobantes-varios-grupos.md](docs/comprobantes-varios-grupos.md)) y el canal de administración |
 
 **Los tres están aplicados** (verificado el 2026-12-06 sobre el flujo exportado; `chatJid` desde el 5 dic). `n8n-chat-jid.cjs` y `n8n-whatsapp-verification.cjs` son idempotentes: corridos otra vez sobre el flujo actual no cambian nada. `n8n-receipt-reliability.cjs` **no** lo es: cada pasada vuelve a anteponer el filtro de mensajes propios. No volver a correrlo sobre un flujo que ya lo tiene; para comprobarlo, mirar que «Descifrar Imagen», «Enviar a Backend» y «Enviar Texto a Backend» tengan `retryOnFail` y que existan los nodos «Detectar Estado de Entrega» y «Guardar Estado de Entrega». Los respaldos del flujo están en `~/n8n-respaldos/` del VPS (permisos 600, contienen los secretos).
 

@@ -1,7 +1,8 @@
 import { roundMoney } from '../common/money';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from './notification-queue.service';
+import { AdminChannelService } from './admin-channel.service';
 import { toLocalEcuadorPhone } from '../receipts/phone-resolution.service';
 import { normalize } from '../receipts/dependent-mention';
 import {
@@ -28,6 +29,7 @@ export class AdminCommandsService {
     constructor(
         private readonly db: DatabaseService,
         private readonly queue: NotificationQueueService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     // Mapa de comandos -> generador del texto de respuesta. Agregar uno nuevo es sumar
@@ -37,7 +39,12 @@ export class AdminCommandsService {
         pendientes: this.buildPendingReport,
     };
 
-    async tryHandle(rawPhone: string, rawText: string): Promise<boolean> {
+    /**
+     * Escrito en el canal de administración (`chatJid` = su grupo de WhatsApp), la respuesta
+     * sale en el canal; en cualquier otro chat, por privado a quien lo escribió, como siempre.
+     * Nunca se responde dentro del chat de un grupo de ahorro: lo verían los socios.
+     */
+    async tryHandle(rawPhone: string, rawText: string, chatJid?: string | null): Promise<boolean> {
         const adminPhone = process.env.ADMIN_WHATSAPP_PHONE;
         if (!adminPhone) return false; // sin configurar -- ningún comando responde, a propósito
 
@@ -48,12 +55,15 @@ export class AdminCommandsService {
         const handler = this.commands[key];
         if (!handler) return false; // no matchea ningún comando conocido
 
+        const inChannel = !!chatJid && !!this.adminChannel && await this.adminChannel.isChannelChat(chatJid);
+        const replyTo = inChannel && chatJid ? chatJid : rawPhone;
+
         try {
             const message = await handler.call(this);
-            await this.send(rawPhone, message);
+            await this.send(replyTo, message);
         } catch (err) {
             this.logger.error(`Comando de admin "${key}" falló`, err as Error);
-            await this.send(rawPhone, 'Ocurrió un error armando esa información. Revisa el panel o intenta de nuevo en un momento.');
+            await this.send(replyTo, 'Ocurrió un error armando esa información. Revisa el panel o intenta de nuevo en un momento.');
         }
         return true;
     }

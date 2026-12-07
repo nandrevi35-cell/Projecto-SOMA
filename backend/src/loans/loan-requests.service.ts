@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { AdminChannelService, adminTarget } from '../notifications/admin-channel.service';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
@@ -89,6 +90,7 @@ export class LoanRequestsService {
         private readonly loans: LoansService,
         private readonly time: TimeService,
         private readonly queue: NotificationQueueService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     // ── Socio ────────────────────────────────────────────────────────────────
@@ -447,7 +449,7 @@ export class LoanRequestsService {
     }
 
     private async notifyAdmin(requestId: string, input: { memberName: string; groupName: string; amount: number; termMonths: number; reason: string | null }) {
-        const phone = process.env.ADMIN_WHATSAPP_PHONE;
+        const phone = await adminTarget(this.adminChannel);
         if (!phone) return;
         await this.send({
             key: `loan-request:${requestId}:new`,

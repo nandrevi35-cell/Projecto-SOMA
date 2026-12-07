@@ -23,7 +23,7 @@ import {
     ScanLine,
     MoreHorizontal
 } from 'lucide-react';
-import { Coins } from 'lucide-react';
+import { Coins, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -31,6 +31,7 @@ import { motion } from '@/components/ui/motion';
 import { useTime } from '@/context/TimeContext';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import TimeConfigModal from './TimeConfigModal';
+import AdminChannelDialog from './AdminChannelDialog';
 import { logout } from '@/lib/logout';
 import {
     DndContext,
@@ -67,6 +68,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     const currentTab = searchParams.get('tab') || 'overview';
     const { currentTime, isSimulated } = useTime();
     const [showTimeModal, setShowTimeModal] = useState(false);
+    const [showAdminChannel, setShowAdminChannel] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
     const compact = collapsed && !mobileOpen;
 
@@ -160,6 +162,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     return (
         <>
             <TimeConfigModal isOpen={showTimeModal} onClose={() => setShowTimeModal(false)} />
+            {showAdminChannel && <AdminChannelDialog onClose={() => setShowAdminChannel(false)} />}
 
             {/* Celular: barra superior compacta + barra inferior con las secciones (el cajón queda para "Más"). */}
             <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-2 border-b border-emerald-800 bg-[#047857] px-2 text-white shadow-sm lg:hidden">
@@ -363,6 +366,16 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                     </div>
                                 </>
                             )}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => { setMobileOpen(false); setShowAdminChannel(true); }}
+                            aria-label="Canal de administración"
+                            className={`mt-3 flex items-center gap-2 rounded-xl border border-emerald-600/30 bg-emerald-800/40 text-left text-sm font-medium text-emerald-100 transition-all hover:bg-emerald-700/50 ${compact ? 'h-10 w-10 justify-center p-0' : 'min-h-11 w-full px-4 py-3'}`}
+                        >
+                            <ShieldCheck className={compact ? 'h-5 w-5 text-emerald-200' : 'h-4 w-4'} />
+                            {!compact && <span>Canal de administración</span>}
                         </button>
                     </div>
                 </nav>

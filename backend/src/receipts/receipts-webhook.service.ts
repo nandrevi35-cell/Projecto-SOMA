@@ -1,10 +1,11 @@
-import { Injectable, Logger, PayloadTooLargeException } from '@nestjs/common';
+import { Injectable, Logger, Optional, PayloadTooLargeException } from '@nestjs/common';
 import { createHash, randomUUID } from 'crypto';
 import { mkdir, unlink, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { DatabaseService } from '../database.service';
 import { WhatsappReceiptWebhookDto } from './dto/whatsapp-receipt-webhook.dto';
 import { ShadowModeService } from './shadow-mode.service';
+import { AdminChannelService } from '../notifications/admin-channel.service';
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB — una foto de comprobante nunca debería pesar más que esto
 
@@ -22,6 +23,8 @@ interface IntakeIdRow {
 export interface IngestResult {
     intakeId: string;
     deduped: boolean;
+    /** Imagen enviada en el canal de administración: no es un comprobante y no se guarda. */
+    ignored?: boolean;
 }
 
 @Injectable()
@@ -32,9 +35,16 @@ export class ReceiptsWebhookService {
     constructor(
         private readonly db: DatabaseService,
         private readonly shadowMode: ShadowModeService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     async ingest(dto: WhatsappReceiptWebhookDto): Promise<IngestResult> {
+        // Una imagen en el canal de administración (docs/canal-de-administracion.md) no es el
+        // pago de un socio: no se guarda ni se procesa.
+        if (await this.adminChannel?.isChannelChat(dto.chatJid)) {
+            this.logger.log(`Imagen ${dto.messageId} en el canal de administración: se ignora`);
+            return { intakeId: '', deduped: false, ignored: true };
+        }
         // Dedupe primero: si n8n reintenta el mismo mensaje (timeout, retry de webhook),
         // no queremos escribir el archivo de nuevo ni generar una segunda fila.
         const existing = await this.db.query(
