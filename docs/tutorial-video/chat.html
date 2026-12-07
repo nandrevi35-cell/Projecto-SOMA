@@ -41,6 +41,8 @@
   const v = new URLSearchParams(location.search).get('v');
   if (v === 'A') add('in', '*SOMA · Activa tu cuenta*\n\nHola, Ana.\n\nTu código para activar tu cuenta es *482913*.\n\nEscríbelo en la página de SOMA y crea tu nueva contraseña. Vence en *15 minutos*.\n\nNo lo compartas con nadie: nadie de SOMA te lo pedirá. Si no lo solicitaste, ignora este mensaje y avisa a la administración.', '10:24', 'bubble');
   if (v === 'B1' || v === 'B2') add('out', 'Hola SOMA, solicito validación. Mi cédula es: 1700000019', '10:31', 'sent');
+  // Plan de préstamo: texto real de buildLoanPlanMessage (backend/src/loans/loan-message-builder.ts), $300 a 4 meses al 2 %.
+  if (v === 'P') add('in', '*SOMA · Préstamo registrado*\n\nHola, María. Tu préstamo quedó registrado.\n\n📋 *Detalle del préstamo*\n• Monto otorgado: $300.00\n• Interés: 2% mensual ($6.00/mes)\n• Plazo: 4 meses\n\n💵 *Resumen de pago*\n• Cuota mensual: $81.00\n   ↳ $75.00 de lo prestado + $6.00 de interés\n• Total de intereses: $24.00\n• Total a pagar: $324.00\n\n🗓️ *Calendario de cuotas*\n1. Abr 2027 — vence el 12/04/2027 — $81.00\n2. May 2027 — vence el 12/05/2027 — $81.00\n3. Jun 2027 — vence el 12/06/2027 — $81.00\n4. Jul 2027 — vence el 12/07/2027 — $81.00\nPagas desde Abr 2027 hasta Jul 2027. Cada cuota vence el día 12 del mes.\n\nRevisa tu plan en SOMA y envía el comprobante cada vez que pagues. Si una condición no coincide, responde a este mensaje.\nhttps://bancasoma.online/groups/ahorro-familiar', '16:05', 'bubble');
   if (v === 'B2') add('in', '*SOMA · Número verificado*\n\nHola, María.\n\nTu número de WhatsApp quedó verificado.\n\nAhora la administración revisará tu registro. Te avisaremos por aquí cuando puedas ingresar a SOMA.', '10:32', 'reply');
 </script>
 </body></html>

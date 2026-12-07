@@ -1,9 +1,11 @@
 # Guiones de los dos tutoriales de SOMA (uno por camino, cada uno completo por sí solo):
 #   activar  → "Activa tu cuenta" (socios de un grupo que entran por primera vez al nuevo sistema)
 #   registro → "Regístrate" (personas nuevas)
+#   instalar → "Instala SOMA en tu celular" (la app web en Android y iPhone)
+#   prestamo → "Pide un préstamo" (la solicitud del socio desde la sección Préstamo)
 # Genera por video la narración (edge-tts, voz ecuatoriana), la envolvente de volumen por cuadro, el tiempo
 # de cada palabra y sílaba (para la boca y los gestos de SOMA): narration-<video>.wav y timeline-<video>.json.
-# Uso: python -I scenes.py [activar|registro] [--fresh]   (sin nombre, los dos)
+# Uso: python -I scenes.py [activar|registro|instalar|prestamo] [--fresh]   (sin nombre, los dos)
 #
 # Voz natural: cada oración se genera por separado (conserva su entonación) con ritmo y tono según si es
 # explicación, pregunta o exclamación, y entre oraciones queda una pausa de respiración variable.
@@ -70,10 +72,50 @@ ESCENAS = [
                    'Crea tu contraseña, de al menos 8 caracteres, y repítela. Luego tu celular con WhatsApp, empezando con 09, y tu correo. Toca «Crear Mi Cuenta».'),
     ('tips_reg', 'Para terminar, dos consejos: usa siempre el WhatsApp que registraste, y si cambias de número, avisa a la administración.',
                  'Dos consejos: usa siempre el WhatsApp que registraste y, si cambias de número, avisa a la administración.'),
+    # Solo del video "instalar"
+    ('intro_inst', 'Hoy te enseño a instalar Soma en tu celular, para abrirla como una app, sin descargar archivos.',
+                   'Hoy te enseño a instalar SOMA en tu celular, para abrirla como una app, sin descargar archivos.'),
+    ('i_open', 'Abre bancasoma punto online en tu celular. Abajo, toca: Instalar Soma en tu celular.',
+               'Abre bancasoma.online en tu celular. Abajo, toca «Instalar SOMA en tu celular».'),
+    ('i_android', 'Si tu celular es Android, toca el botón verde: Instalar Soma. Aparece un aviso: toca Instalar, y listo.',
+                  'Si tu celular es Android, toca el botón verde «Instalar SOMA». Aparece un aviso: toca «Instalar» y listo.'),
+    ('i_menu', 'Si no ves el botón, toca los tres puntitos de Chrome, arriba a la derecha, y elige: Instalar aplicación.',
+               'Si no ves el botón, toca los tres puntitos de Chrome, arriba a la derecha, y elige «Instalar aplicación».'),
+    ('i_ios', 'Si tienes iPhone, abre la página en Safari y toca el botón Compartir, abajo. Luego toca: Agregar a pantalla de inicio, y después: Agregar.',
+              'Si tienes iPhone, abre la página en Safari y toca el botón «Compartir», abajo. Luego toca «Agregar a pantalla de inicio» y después «Agregar».'),
+    ('i_home', '¡Listo! Soma aparece en tu pantalla de inicio, con su ícono. Tócala, y se abre como una app.',
+               '¡Listo! SOMA aparece en tu pantalla de inicio, con su ícono. Tócala y se abre como una app.'),
+    ('i_tip', 'No tienes que actualizar nada: cada vez que la abres, ya está al día. Y si tenías la aplicación anterior de Soma, ya puedes desinstalarla.',
+              'No tienes que actualizar nada: cada vez que la abres, ya está al día. Y si tenías la app anterior de SOMA, ya puedes desinstalarla.'),
+    # Solo del video "prestamo"
+    ('intro_pre', 'Hoy te enseño a pedir un préstamo a tu grupo desde Soma, en pocos pasos.',
+                  'Hoy te enseño a pedir un préstamo a tu grupo desde SOMA, en pocos pasos.'),
+    ('p_enter', 'Entra a Soma con tu cédula y tu contraseña, y toca: Entrar al grupo.',
+                'Entra a SOMA con tu cédula y tu contraseña, y toca «Entrar al Grupo».'),
+    ('p_go', 'En Inicio, toca: ¿Necesitas un préstamo? También puedes tocar Préstamo, en la barra de abajo.',
+             'En Inicio, toca «¿Necesitas un préstamo?». También puedes tocar «Préstamo», en la barra de abajo.'),
+    ('p_new', 'Aquí ves tus préstamos y tus solicitudes. Toca: Nueva solicitud.',
+              'Aquí ves tus préstamos y tus solicitudes. Toca «Nueva solicitud».'),
+    ('p_amount', 'Escribe cuánto necesitas. Debajo te dice el mínimo y el máximo que permite tu grupo.',
+                 'Escribe cuánto necesitas. Debajo te dice el mínimo y el máximo que permite tu grupo.'),
+    ('p_term', 'Elige en cuántos meses lo vas a pagar. Las cuotas empiezan el próximo mes y, como máximo, terminan en diciembre, cuando cierra el grupo.',
+               'Elige en cuántos meses lo vas a pagar. Las cuotas empiezan el próximo mes y, como máximo, terminan en diciembre, cuando cierra el grupo.'),
+    ('p_reason', 'Si quieres, cuenta para qué es. Es opcional.',
+                 'Si quieres, cuenta para qué es. Es opcional.'),
+    ('p_plan', 'Abajo ves cómo pagarías si te lo aprueban: la cuota de cada mes, lo prestado, el interés, y el total.',
+               'Abajo ves cómo pagarías si te lo aprueban: la cuota de cada mes, lo prestado, el interés y el total.'),
+    ('p_send', 'Revisa que todo esté bien, y toca: Enviar solicitud. Tu solicitud queda: En revisión.',
+               'Revisa que todo esté bien y toca «Enviar solicitud». Tu solicitud queda «En revisión».'),
+    ('p_answer', 'La administración la revisa, y te responde por WhatsApp. Si la aprueba, te llega tu plan de pago, con cada cuota y su fecha.',
+                 'La administración la revisa y te responde por WhatsApp. Si la aprueba, te llega tu plan de pago, con cada cuota y su fecha.'),
+    ('p_tips', 'Dos cosas más. Mientras esté en revisión, puedes cancelarla. Y si hoy no puedes pedir un préstamo, ahí mismo te dice por qué.',
+               'Dos cosas más: mientras esté en revisión, puedes cancelarla. Y si hoy no puedes pedir un préstamo, ahí mismo te dice por qué.'),
 ]
 ESC = {e[0]: e for e in ESCENAS}
 VIDEOS = {
     'activar': ['intro', 'intro_act', 'a_login', 'a_cedula', 'a_chat', 'a_code', 'a_safe', 'a_pass', 'a_done', 'a_forgot', 'tips_act', 'outro'],
+    'instalar': ['intro', 'intro_inst', 'i_open', 'i_android', 'i_menu', 'i_ios', 'i_home', 'i_tip', 'outro'],
+    'prestamo': ['intro', 'intro_pre', 'p_enter', 'p_go', 'p_new', 'p_amount', 'p_term', 'p_reason', 'p_plan', 'p_send', 'p_answer', 'p_tips', 'outro'],
     'registro': ['intro', 'intro_reg', 'b_open', 'b_form', 'b_pass_reg', 'b_verify', 'b_same', 'b_done', 'tips_reg', 'outro'],
 }
 

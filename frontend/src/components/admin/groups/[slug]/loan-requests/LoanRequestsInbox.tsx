@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { CheckCircle2, XCircle, Inbox, Clock, AlertTriangle } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
-import { AdminLoanRequest, LoanGroupConfig, LoanRequestStatus, STATUS_TONE_CLASSES, StatusTone, ecShortDate, monthsLabel, wasAdjusted } from '@/lib/loanRequests';
+import { AdminLoanRequest, LoanGroupConfig, ecShortDate, monthsLabel } from '@/lib/loanRequests';
 import ApproveLoanRequestModal from './ApproveLoanRequestModal';
 import RejectLoanRequestModal from './RejectLoanRequestModal';
+import LoanRequestsHistory from './LoanRequestsHistory';
 
 interface Props {
+    groupId?: string;
     requests: AdminLoanRequest[];
     groupConfig: LoanGroupConfig;
     liquidity: { availableLiquidity: number };
@@ -16,22 +18,15 @@ interface Props {
     onReject: (request: AdminLoanRequest, reason: string) => Promise<boolean>;
 }
 
-const STATUS: Record<LoanRequestStatus, { label: string; tone: StatusTone }> = {
-    pending: { label: 'Pendiente', tone: 'amber' },
-    approved: { label: 'Aprobada', tone: 'emerald' },
-    rejected: { label: 'Rechazada', tone: 'rose' },
-    cancelled: { label: 'Cancelada por el socio', tone: 'slate' },
-};
 
 const money = (n: number | null) => `$${(Number(n) || 0).toFixed(2)}`;
 
 // Bandeja de solicitudes de préstamo (Caja → Préstamos → Solicitudes): primero las
-// pendientes, con aprobar/rechazar; debajo el historial de las ya resueltas.
-export default function LoanRequestsInbox({ requests, groupConfig, liquidity, currentTime, cycleYear, getAvatarColor, onApprove, onReject }: Props) {
+// pendientes, con aprobar/rechazar; debajo el historial completo (LoanRequestsHistory).
+export default function LoanRequestsInbox({ groupId, requests, groupConfig, liquidity, currentTime, cycleYear, getAvatarColor, onApprove, onReject }: Props) {
     const [approving, setApproving] = useState<AdminLoanRequest | null>(null);
     const [rejecting, setRejecting] = useState<AdminLoanRequest | null>(null);
     const pending = requests.filter((r) => r.status === 'pending');
-    const resolved = requests.filter((r) => r.status !== 'pending');
 
     const avatar = (r: AdminLoanRequest) => (
         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(r.first_name || '', r.last_name || '')}`}>
@@ -87,30 +82,12 @@ export default function LoanRequestsInbox({ requests, groupConfig, liquidity, cu
                 )}
             </section>
 
-            {resolved.length > 0 && (
-                <section>
-                    <h3 className="mb-3 text-xs font-black uppercase tracking-widest text-slate-400">Historial</h3>
-                    <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                        {resolved.map((r) => {
-                            const s = STATUS[r.status];
-                            return (
-                                <div key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                                    <div className="min-w-0 flex-1">
-                                        <p className="truncate text-sm font-black capitalize text-slate-700">{formatMemberName(r).toLowerCase()}</p>
-                                        <p className="text-xs font-medium text-slate-500">
-                                            Pidió {money(r.amount)} a {monthsLabel(r.term_months)}
-                                            {wasAdjusted(r) ? ` · se aprobó ${money(r.approved_amount)} a ${monthsLabel(Number(r.approved_term_months))}` : ''}
-                                            {r.resolved_at ? ` · ${ecShortDate(r.resolved_at)}` : ''}
-                                        </p>
-                                        {r.resolution_note && <p className="text-xs text-slate-400">{r.status === 'rejected' ? 'Motivo' : 'Nota'}: {r.resolution_note}</p>}
-                                        {r.status === 'approved' && !r.loan_id && <p className="text-xs font-bold text-amber-600">El préstamo creado se eliminó después.</p>}
-                                    </div>
-                                    <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide ${STATUS_TONE_CLASSES[s.tone]}`}>{s.label}</span>
-                                </div>
-                            );
-                        })}
-                    </div>
-                </section>
+            {groupId && (
+                <LoanRequestsHistory
+                    groupId={groupId}
+                    cycleYear={cycleYear ?? currentTime.getFullYear()}
+                    refreshKey={requests.map((r) => `${r.id}:${r.status}`).join(',')}
+                />
             )}
 
             {approving && <ApproveLoanRequestModal
