@@ -216,7 +216,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         // vinculado o lo que escribió deciden a cuál va (docs/comprobantes-varios-grupos.md).
         if (uniqueGroups.length === 0 && ReceiptGroupChoiceService.spansGroups(matches)) {
             try {
-                const choice = await this.groupChoice.resolve(intake, matches);
+                const choice = await this.groupChoice.resolve(intake, matches, parsed.amount);
                 if (choice) matches = matches.filter((match) => match.groupId === choice.groupId);
             } catch (error) {
                 this.logger.error(`No se pudo elegir el grupo del intake ${intake.id}`, error as Error);

@@ -1,5 +1,7 @@
 import { normalize } from './dependent-mention';
 import { detectExtraSavingsIntent } from './extra-savings-intent';
+import { ecuadorPeriodKey } from '../notifications/fine-utils';
+import { toCents } from '../common/money';
 
 /** Un grupo posible para un comprobante cuyo teléfono está en más de un grupo. */
 export interface GroupOption {
@@ -11,7 +13,46 @@ export interface GroupOption {
     asSoma: boolean;
 }
 
-export type GroupChoiceSource = 'answer' | 'whatsapp_group' | 'text' | 'pending';
+export type GroupChoiceSource = 'answer' | 'whatsapp_group' | 'text' | 'pending' | 'amount';
+
+/** Un cargo pendiente o parcial del remitente (o de quien paga con su teléfono). */
+export interface PendingCharge {
+    groupId: string;
+    dueDate: Date;
+    /** Lo que falta de la base, sin multa. */
+    pending: number;
+}
+
+/**
+ * Los grupos a los que puede ir un pago de cuotas, según lo que debe: primero los que tienen
+ * algo vencido o que vence en el mes del comprobante (hora de Ecuador); si en ninguno vence
+ * nada todavía, los del vencimiento más próximo. Un grupo cuyo ciclo aún no empieza (en
+ * diciembre, el del año siguiente) solo tiene cargos que vencen después, así que nunca le
+ * gana a uno donde hoy se debe algo.
+ */
+export function pendingFocus(charges: PendingCharge[], receivedAt: Date): { groupIds: string[]; charges: PendingCharge[] } {
+    if (!charges.length) return { groupIds: [], charges: [] };
+    const month = ecuadorPeriodKey(receivedAt);
+    const keyed = charges.map((c) => ({ c, key: ecuadorPeriodKey(new Date(c.dueDate)) }));
+    const dueNow = keyed.filter((k) => k.key <= month);
+    const nearest = keyed.reduce((min, k) => (k.key < min ? k.key : min), keyed[0].key);
+    const focus = (dueNow.length ? dueNow : keyed.filter((k) => k.key === nearest)).map((k) => k.c);
+    return { groupIds: [...new Set(focus.map((c) => c.groupId))], charges: focus };
+}
+
+/**
+ * Entre varios grupos con deuda, el único donde el monto del comprobante es justo lo que
+ * debe ahí (el total de esos cargos o uno de ellos). Null si no hay uno solo.
+ */
+export function groupByAmount(focus: PendingCharge[], groupIds: string[], amount?: number | null): string | null {
+    if (amount === undefined || amount === null || !(amount > 0)) return null;
+    const target = toCents(amount);
+    const hits = groupIds.filter((groupId) => {
+        const mine = focus.filter((c) => c.groupId === groupId).map((c) => toCents(c.pending));
+        return mine.includes(target) || mine.reduce((a, b) => a + b, 0) === target;
+    });
+    return hits.length === 1 ? hits[0] : null;
+}
 
 const words = (value: string) => normalize(value).replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -63,33 +104,40 @@ export function groupOptionLabel(option: GroupOption): string {
  *
  * 1. Lo que contestó a la pregunta de SOMA.
  * 2. El grupo de WhatsApp de donde llegó, si está vinculado a uno de sus grupos y ese grupo
- *    tiene algo por cobrarle (o ninguno lo tiene).
+ *    está entre los que hoy le cobran (o ninguno le cobra nada).
  * 3. Lo que escribió junto al comprobante.
- * 4. El único grupo donde tiene algo por pagar: un pago de cuotas no puede ir a un grupo
- *    donde no debe nada (en diciembre el grupo nuevo aún no tiene cargos).
+ * 4. El único grupo donde tiene algo vencido o por vencer este mes (`pendingFocus`); si en
+ *    ninguno vence nada este mes, el del vencimiento más próximo. Un pago de cuotas no va a
+ *    un grupo que todavía no empieza mientras en otro debe algo hoy.
+ * 5. Si en varios debe algo ahora, el único donde el monto es justo lo que debe ahí.
  *
- * `pendingGroupIds` son los grupos donde el remitente o sus dependientes tienen cargos
- * pendientes o parciales. Un depósito de ahorro extra no paga cargos, así que para él no
- * cuenta. Null = sigue sin saberse.
+ * `pendingCharges` son los cargos pendientes o parciales del remitente o de quienes pagan con
+ * su teléfono. Un depósito de ahorro extra no paga cargos, así que para él no cuentan.
+ * Null = sigue sin saberse.
  */
 export function chooseGroup(input: {
     options: GroupOption[];
     answeredGroupId?: string | null;
     chatGroupId?: string | null;
     text?: string | null;
-    pendingGroupIds?: string[] | null;
+    pendingCharges?: PendingCharge[] | null;
+    receivedAt?: Date | null;
+    amount?: number | null;
 }): { groupId: string; source: GroupChoiceSource } | null {
     const has = (id?: string | null) => !!id && input.options.some((o) => o.groupId === id);
     if (has(input.answeredGroupId)) return { groupId: input.answeredGroupId!, source: 'answer' };
 
     const deposit = detectExtraSavingsIntent(input.text) !== 'none';
-    const pending = deposit ? [] : input.options.filter((o) => (input.pendingGroupIds ?? []).includes(o.groupId));
-    const owesThere = (id: string) => pending.length === 0 || pending.some((o) => o.groupId === id);
+    const charges = deposit ? [] : (input.pendingCharges ?? []).filter((c) => has(c.groupId));
+    const focus = pendingFocus(charges, input.receivedAt ?? new Date());
+    const owesThere = (id: string) => focus.groupIds.length === 0 || focus.groupIds.includes(id);
 
     if (has(input.chatGroupId) && owesThere(input.chatGroupId!)) return { groupId: input.chatGroupId!, source: 'whatsapp_group' };
     const fromText = input.text ? groupFromText(input.text, input.options) : null;
     if (fromText) return { groupId: fromText, source: 'text' };
-    if (pending.length === 1) return { groupId: pending[0].groupId, source: 'pending' };
+    if (focus.groupIds.length === 1) return { groupId: focus.groupIds[0], source: 'pending' };
+    const byAmount = groupByAmount(focus.charges, focus.groupIds, input.amount);
+    if (byAmount) return { groupId: byAmount, source: 'amount' };
     return null;
 }
 

@@ -1,4 +1,4 @@
-import { chooseGroup, groupFromText, parseGroupAnswer, parseLinkCommand, GroupOption } from './group-choice';
+import { chooseGroup, groupFromText, parseGroupAnswer, parseLinkCommand, pendingFocus, GroupOption, PendingCharge } from './group-choice';
 
 const g2026: GroupOption = { groupId: 'g26', name: 'Grupo de ahorro y crédito 2026', slug: 'grupo-2026', cycleYear: 2026, asSoma: false };
 const g2027: GroupOption = { groupId: 'g27', name: 'Grupo de Ahorro y Crédito 2027', slug: 'grupo-2027', cycleYear: 2027, asSoma: true };
@@ -57,31 +57,71 @@ describe('chooseGroup', () => {
         expect(chooseGroup({ options, chatGroupId: 'otro', text: '' })).toBeNull();
     });
 
+    // Cargos con vencimiento en hora de Ecuador (fin del día 12 o 15 = 04:59:59Z del día siguiente).
+    const due = (groupId: string, isoDay: string, pending = 20): PendingCharge => ({ groupId, dueDate: new Date(`${isoDay}T04:59:59.999Z`), pending });
+    const dec7 = new Date('2026-12-08T04:32:00Z'); // 7 dic, 23:32 en Ecuador
+    // Lo de la captura: debe $1 en el 2026 y SOMA ya tiene los valores del 2027 (vencen desde enero).
+    const decemberCase = [due('g26', '2026-12-16', 1), due('g27', '2027-01-13'), due('g27', '2027-02-13'), due('g27', '2027-04-13', 10)];
+
     it('si solo un grupo tiene algo por pagar, va ahí sin preguntar', () => {
-        // Diciembre: el grupo nuevo todavía no tiene cargos.
-        expect(chooseGroup({ options, text: '', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g26', source: 'pending' });
-        expect(chooseGroup({ options, text: null, pendingGroupIds: ['g27', 'otro'] })).toEqual({ groupId: 'g27', source: 'pending' });
+        expect(chooseGroup({ options, text: '', pendingCharges: [due('g26', '2026-12-16')], receivedAt: dec7 })).toEqual({ groupId: 'g26', source: 'pending' });
+        expect(chooseGroup({ options, text: null, pendingCharges: [due('g27', '2027-01-13'), due('otro', '2026-12-16')], receivedAt: dec7 }))
+            .toEqual({ groupId: 'g27', source: 'pending' });
     });
 
-    it('el chat vinculado no manda a un grupo donde no debe nada si en otro sí debe', () => {
-        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g26', source: 'pending' });
-        // Si en los dos debe algo, decide el chat.
-        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingGroupIds: ['g26', 'g27'] })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
+    it('un grupo que todavía no empieza no le gana al que hoy tiene una deuda', () => {
+        expect(chooseGroup({ options, text: '', pendingCharges: decemberCase, receivedAt: dec7, amount: 1 })).toEqual({ groupId: 'g26', source: 'pending' });
+        // Aunque el monto no coincida con nada: lo que vence ahora va primero.
+        expect(chooseGroup({ options, text: '', pendingCharges: decemberCase, receivedAt: dec7, amount: 20 })).toEqual({ groupId: 'g26', source: 'pending' });
+        // Una cuota atrasada de meses anteriores también cuenta como deuda de hoy.
+        expect(chooseGroup({ options, text: '', pendingCharges: [due('g26', '2026-10-16'), due('g27', '2027-01-13')], receivedAt: dec7 }))
+            .toEqual({ groupId: 'g26', source: 'pending' });
+    });
+
+    it('si en ninguno vence nada este mes, va al del vencimiento más próximo', () => {
+        const jan = [due('g26', '2027-01-16'), due('g27', '2027-02-13')];
+        expect(chooseGroup({ options, text: '', pendingCharges: jan, receivedAt: dec7 })).toEqual({ groupId: 'g26', source: 'pending' });
+    });
+
+    it('si en los dos debe algo ahora, decide el monto cuando coincide con lo que debe en uno solo', () => {
+        const both = [due('g26', '2026-12-16', 1), due('g26', '2026-11-16', 3), due('g27', '2026-12-13', 20)];
+        expect(chooseGroup({ options, text: '', pendingCharges: both, receivedAt: dec7, amount: 1 })).toEqual({ groupId: 'g26', source: 'amount' });
+        expect(chooseGroup({ options, text: '', pendingCharges: both, receivedAt: dec7, amount: 4 })).toEqual({ groupId: 'g26', source: 'amount' });
+        expect(chooseGroup({ options, text: '', pendingCharges: both, receivedAt: dec7, amount: 20 })).toEqual({ groupId: 'g27', source: 'amount' });
+        // Un monto que no es justo lo de ningún grupo, o que es lo de los dos, se pregunta.
+        expect(chooseGroup({ options, text: '', pendingCharges: both, receivedAt: dec7, amount: 7 })).toBeNull();
+        expect(chooseGroup({ options, text: '', pendingCharges: [due('g26', '2026-12-16'), due('g27', '2026-12-13')], receivedAt: dec7, amount: 20 })).toBeNull();
+    });
+
+    it('el mes se cuenta en hora de Ecuador', () => {
+        // 1 de enero a las 02:00 UTC todavía es 31 de diciembre en Ecuador: lo de enero aún no vence «este mes».
+        const newYearsEve = new Date('2027-01-01T02:00:00Z');
+        const pending = [due('g26', '2026-12-16'), due('g27', '2027-01-13')];
+        expect(chooseGroup({ options, text: '', pendingCharges: pending, receivedAt: newYearsEve })).toEqual({ groupId: 'g26', source: 'pending' });
+        expect(pendingFocus(pending, new Date('2027-01-01T06:00:00Z')).groupIds.sort()).toEqual(['g26', 'g27']);
+    });
+
+    it('el chat vinculado no manda a un grupo donde hoy no debe nada si en otro sí debe', () => {
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingCharges: decemberCase, receivedAt: dec7 })).toEqual({ groupId: 'g26', source: 'pending' });
+        // Si en los dos debe algo ahora, decide el chat.
+        const both = [due('g26', '2026-12-16'), due('g27', '2026-12-13')];
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingCharges: both, receivedAt: dec7 })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
         // Si en ninguno debe, también decide el chat.
-        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingGroupIds: [] })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: '', pendingCharges: [], receivedAt: dec7 })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
     });
 
     it('lo que escribió manda sobre los pendientes (un pago adelantado del grupo nuevo va a revisión, no al viejo)', () => {
-        expect(chooseGroup({ options, text: 'cuota de enero 2027', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g27', source: 'text' });
+        expect(chooseGroup({ options, text: 'cuota de enero 2027', pendingCharges: decemberCase, receivedAt: dec7 })).toEqual({ groupId: 'g27', source: 'text' });
     });
 
-    it('con pendientes en los dos grupos y nada más, sigue sin saberse', () => {
-        expect(chooseGroup({ options, text: '', pendingGroupIds: ['g26', 'g27'] })).toBeNull();
+    it('con deuda de hoy en los dos grupos y nada más, sigue sin saberse', () => {
+        expect(chooseGroup({ options, text: '', pendingCharges: [due('g26', '2026-12-16'), due('g27', '2026-12-13')], receivedAt: dec7 })).toBeNull();
     });
 
     it('un depósito de ahorro extra no se decide por los pendientes', () => {
-        expect(chooseGroup({ options, text: 'ahorro extra', pendingGroupIds: ['g26'] })).toBeNull();
-        expect(chooseGroup({ options, chatGroupId: 'g27', text: 'ahorro extra', pendingGroupIds: ['g26'] })).toEqual({ groupId: 'g27', source: 'whatsapp_group' });
+        expect(chooseGroup({ options, text: 'ahorro extra', pendingCharges: decemberCase, receivedAt: dec7, amount: 1 })).toBeNull();
+        expect(chooseGroup({ options, chatGroupId: 'g27', text: 'ahorro extra', pendingCharges: decemberCase, receivedAt: dec7 }))
+            .toEqual({ groupId: 'g27', source: 'whatsapp_group' });
     });
 });
 

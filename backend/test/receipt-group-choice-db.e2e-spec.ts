@@ -179,6 +179,17 @@ describeDb('Comprobantes de un teléfono en dos grupos (Postgres real)', () => {
         expect(await groups.getWhatsappChat(g27)).toMatchObject({ linked: false });
     });
 
+    it('un grupo que todavía no empieza no le gana al que hoy tiene una deuda', async () => {
+        // Como el 7 dic: el 2027 ya tiene los valores de SOMA, pero vencen desde enero.
+        await db.query("UPDATE charges SET due_date = NOW() + INTERVAL '2 months' WHERE group_id = $1 AND user_id = $2 AND status = 'pending'", [g27, somaId]);
+        enqueue.mockClear();
+        const id = await receipt();
+        expect(await decision(id)).toMatchObject({ phone_match_count: 1, matched_group_id: g26, matched_user_id: rosa });
+        expect(sentTo(rosaWa)).toHaveLength(0);
+        const [row] = rowsOf<{ group_choice_source: string }>(await db.query('SELECT group_choice_source FROM whatsapp_receipt_intakes WHERE id = $1', [id]));
+        expect(row.group_choice_source).toBe('pending');
+    });
+
     it('si solo un grupo tiene algo por pagar, el comprobante va ahí sin preguntar', async () => {
         // Como en diciembre: el grupo nuevo todavía no tiene cargos para SOMA.
         await db.query("DELETE FROM charges WHERE group_id = $1 AND user_id = $2 AND status = 'pending'", [g27, somaId]);
