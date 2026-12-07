@@ -34,7 +34,12 @@ describeDb('SOMA como socio ahorrador (Postgres real)', () => {
          VALUES ($1, 'Prueba', $2, $3, 'x', true, $4) RETURNING id`,
         [name, String(Math.floor(1e9 + Math.random() * 9e9)), `${name}-${randomUUID().slice(0, 8)}@test.local`, phone],
     ))[0].id;
-    const sentTo = (phone: string) => (enqueue.mock.calls as unknown[][]).filter((call) => call[0] === phone).map((call) => String(call[1]));
+    // Lo enviado por un pago se lee de notification_logs, no del mock: el outbox de confirmaciones es
+    // de toda la base y otro archivo de pruebas, en paralelo, puede despacharla con su propio mock.
+    const sentFor = async (voucherId: string) => rowsOf<{ phone: string; message: string; user_id: string }>(await db.query(
+        `SELECT phone, message, user_id FROM notification_logs WHERE receipt_key LIKE $1 ORDER BY created_at`, [`voucher:${voucherId}:%`]));
+    const outboxDone = async (voucherId: string) => !!rowsOf<{ completed_at: string | null }>(await db.query(
+        'SELECT completed_at FROM receipt_notification_outbox WHERE voucher_id = $1', [voucherId]))[0]?.completed_at;
 
     beforeAll(async () => {
         await db.onModuleInit();
@@ -100,19 +105,17 @@ describeDb('SOMA como socio ahorrador (Postgres real)', () => {
     it('un pago a mano de SOMA con "Avisar al socio" le llega a la responsable', async () => {
         const [fee] = rowsOf<{ id: string }>(await db.query(
             `SELECT id FROM charges WHERE group_id = $1 AND user_id = $2 AND type = 'fee' ORDER BY period LIMIT 1`, [groupId, somaId]));
-        enqueue.mockClear();
         const { voucherId } = await charges.processBatchPayment({
             charges: [{ id: fee.id, amount: 20 }], notes: '', paidAt: new Date().toISOString(), groupId, notifyMember: true,
         });
-        for (let i = 0; i < 50 && sentTo(rosaPhone).length === 0; i++) {
+        for (let i = 0; i < 50 && !(await outboxDone(voucherId)); i++) {
             await charges.dispatchReceiptNotifications();
             await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        expect(sentTo(rosaPhone)).toHaveLength(1);
-        expect(sentTo(rosaPhone)[0]).toContain('Hola, Rosa');
-        expect(sentTo(rosaPhone)[0]).toContain('Registramos un pago de *$20.00*');
-        const log = rowsOf<{ user_id: string }>(await db.query(`SELECT user_id FROM notification_logs WHERE receipt_key LIKE $1`, [`voucher:${voucherId}:%`]));
-        expect(log).toEqual([{ user_id: rosa }]);
+        const sent = await sentFor(voucherId);
+        expect(sent.map(({ phone, user_id }) => ({ phone, user_id }))).toEqual([{ phone: rosaPhone, user_id: rosa }]);
+        expect(sent[0].message).toContain('Hola, Rosa');
+        expect(sent[0].message).toContain('Registramos un pago de *$20.00*');
     });
 
     it('cambiar de responsable pasa los avisos a la nueva persona', async () => {
