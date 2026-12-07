@@ -592,6 +592,21 @@ N. de comprobante
             expect(humanization.getResponse).toHaveBeenCalledWith('receipt_processing_failed', { firstName: 'Jenny' });
         });
 
+        it('también avisa a quien está en dos grupos (antes no recibía ninguna respuesta)', async () => {
+            const db: unknown = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }], { failureHistoryRows: [] });
+            const twoGroups = [...failedOcrMatches, { ...failedOcrMatches[0], groupId: 'group-2' }];
+            const { phoneResolution, allocation } = makeCollaborators({ matches: twoGroups }) as { phoneResolution: unknown; allocation: unknown };
+            const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+            const notificationQueue = makeNotificationQueue() as { enqueue: jest.Mock };
+            const humanization = makeHumanization() as { getResponse: jest.Mock };
+            const service = new ShadowModeService(db as never, ocr as never, phoneResolution as never, allocation as never, notificationQueue as never, humanization, makeAutoApply() as never, makeGroups() as never, makeGroupChoice());
+
+            await service.processIntake('intake-1');
+
+            expect(humanization.getResponse).toHaveBeenCalledWith('receipt_processing_failed', { firstName: 'Jenny' });
+            expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'mock', expect.any(Function), expect.objectContaining({ priority: 'high' }));
+        });
+
         it('no notifica nada si el teléfono no matchea a ningún miembro (sin identidad clara a quién avisar)', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593000000000', image_path: '/x.jpg' }]);
             const { phoneResolution, allocation } = makeCollaborators({ matches: [] });

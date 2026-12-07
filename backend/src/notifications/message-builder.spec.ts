@@ -67,8 +67,10 @@ describe('buildFamilyMessage', () => {
             ],
             seed: 1, variant: 0,
         });
-        expect(msg).toContain('*Juan:*');
+        // La deuda propia se etiqueta «Tu cuenta», la del familiar con su nombre.
+        expect(msg).toContain('*Tu cuenta:*');
         expect(msg).toContain('*Maria:*');
+        expect(msg).toContain('Esto es lo que tiene por pagar cada persona:');
         expect(msg).toContain('Total pendiente: $70.00*');
     });
 
@@ -80,6 +82,37 @@ describe('buildFamilyMessage', () => {
         });
         expect(msg).not.toContain('*Ana:*'); // sin etiqueta cuando es uno solo
         expect(msg).toContain('Total pendiente: $15.00*');
+    });
+});
+
+describe('recordatorio como lo arma el servicio (la deuda propia llega como «Tu cuenta»)', () => {
+    const items = [{ concept: 'Cuota mensual', pending: 20, fine: 0, period: '2026-12', dueShort: '15/12' }];
+
+    it('una sola persona: sin «cada persona» ni etiqueta «Tu cuenta»', () => {
+        // Antes TODOS los recordatorios de una persona decían «lo que tiene por pagar cada
+        // persona» y «*Tu cuenta:*», porque el servicio etiqueta la deuda propia así.
+        for (const variant of [0, 1]) {
+            const msg = buildFamilyMessage({ recipientFirstName: 'Ana', groupName: 'G', contributors: [{ label: 'Tu cuenta', items, own: true }], seed: 1, variant });
+            expect(msg).toContain('Esto es lo que tienes por pagar:');
+            expect(msg).not.toContain('cada persona');
+            expect(msg).not.toContain('*Tu cuenta:*');
+        }
+    });
+
+    it('al responsable de SOMA le dice que escribe como responsable', () => {
+        const msg = buildFamilyMessage({ recipientFirstName: 'Nixon', contributors: [{ label: 'SOMA', items, own: false, isSoma: true }], seed: 0, variant: 1 });
+        expect(msg).toContain('Te escribimos como responsable de SOMA');
+        expect(msg).toContain('Esto es lo que tiene por pagar *SOMA*:');
+        expect(msg).not.toMatch(/estado de tu cuenta|Si ya pagaste/);
+    });
+
+    it('jefe con su deuda y la de un familiar: etiqueta cada una', () => {
+        const msg = buildFamilyMessage({ recipientFirstName: 'Rosa', contributors: [
+            { label: 'Tu cuenta', items, own: true }, { label: 'Eva', items, own: false },
+        ], seed: 0, variant: 0 });
+        expect(msg).toContain('*Tu cuenta:*');
+        expect(msg).toContain('*Eva:*');
+        expect(msg).toContain('Total pendiente: $40.00*');
     });
 });
 
@@ -135,7 +168,10 @@ describe('claridad financiera del recordatorio', () => {
     });
     it('identifica un único dependiente cuando recibe el representante', () => {
         const msg = buildFamilyMessage({ recipientFirstName: 'Ana', contributors: [{ label: 'Luis', items: [{ concept: 'Aporte', pending: 20, fine: 2, dueShort: '15/09', period: '2026-09' }] }], seed: 0, variant: 0 });
-        expect(msg).toContain('*Luis:*');
+        expect(msg).toContain('Hola, Ana. Te escribimos por Luis.');
+        expect(msg).toContain('Esto es lo que tiene por pagar *Luis*:');
+        expect(msg).toContain('Si ya se pagó, envía el comprobante');
+        expect(msg).not.toContain('tu cuenta');
         expect(msg).toContain('15/09');
         expect(msg).not.toContain('siga incrementando');
         expect(msg).toContain('$22.00');

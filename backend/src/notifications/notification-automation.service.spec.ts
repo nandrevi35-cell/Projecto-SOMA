@@ -313,6 +313,11 @@ describe('NotificationAutomationService admin fine summary', () => {
         expect(adminMessage).toContain('1 persona con multas');
         expect(adminMessage).toContain('Total calculado: $5.00');
         expect(options).toMatchObject({ priority: 'high',logIds:expect.any(Array) });
+        // El recordatorio de una sola persona no habla de «cada persona» ni de «*Tu cuenta:*».
+        const memberMessage = String(((queue as { enqueue: jest.Mock }).enqueue.mock.calls as Array<[string, string]>).find((c) => c[0] === '0999999999')?.[1]);
+        expect(memberMessage).toContain('Esto es lo que tienes por pagar:');
+        expect(memberMessage).not.toContain('cada persona');
+        expect(memberMessage).not.toContain('*Tu cuenta:*');
     });
 
     it('no manda resumen al admin si nadie tiene multa fresca hoy (solo recordatorio de pago)', async () => {

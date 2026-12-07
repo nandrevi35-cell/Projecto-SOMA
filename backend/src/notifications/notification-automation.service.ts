@@ -529,12 +529,12 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         // una sola consulta -- se necesita tanto para el dueño de la deuda como para su
         // eventual jefe de familia (que puede no tener cargos propios este mes).
         const membersRes = await runner.query(
-            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode, gm.status
+            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode, gm.status, u.is_soma
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              WHERE gm.group_id = $1`,
             [groupId]
         );
-        interface MemberInfo { firstName: string; phone: string; familyHeadId: string | null; mode: 'own' | 'head_only' | 'both'; }
+        interface MemberInfo { firstName: string; phone: string; familyHeadId: string | null; mode: 'own' | 'head_only' | 'both'; isSoma?: boolean; }
         const memberInfo = new Map<string, MemberInfo>();
         // Un socio suspendido no debe generar ni recibir notificaciones -- ver
         // group_members.status (panel de Suspensión).
@@ -545,6 +545,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                 phone: row.telefono || '',
                 familyHeadId: row.family_head_id,
                 mode: row.notification_mode || 'own',
+                isSoma: (row as { is_soma?: boolean }).is_soma === true,
             });
             if (row.status !== 'active') suspendedIds.add(row.user_id);
         }
@@ -675,7 +676,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         // es automático por tener family_head_id asignado (ese vínculo puede existir solo para
         // Préstamos, con dependientes adultos que quieren seguir recibiendo lo suyo) -- solo se
         // redirige si el modo es explícitamente 'head_only' o 'both'.
-        interface RecipientContributor { debtorUserId: string; label: string; items: DebtLine[]; }
+        interface RecipientContributor { debtorUserId: string; label: string; items: DebtLine[]; own: boolean; isSoma: boolean; }
         interface RecipientGroup { phone: string; contributors: RecipientContributor[]; }
         const groups = new Map<string, RecipientGroup>(); // key = recipientUserId
 
@@ -683,7 +684,9 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
             const recipientInfo = memberInfo.get(recipientUserId);
             if (!recipientInfo || !recipientInfo.phone) return;
             if (!groups.has(recipientUserId)) groups.set(recipientUserId, { phone: recipientInfo.phone, contributors: [] });
-            groups.get(recipientUserId)!.contributors.push({ debtorUserId, label, items });
+            groups.get(recipientUserId)!.contributors.push({
+                debtorUserId, label, items, own: recipientUserId === debtorUserId, isSoma: memberInfo.get(debtorUserId)?.isSoma === true,
+            });
         };
 
         for (const c of candidates) {
@@ -723,7 +726,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
             const message = buildFamilyMessage({
                 recipientFirstName: recipientInfo.firstName,
                 groupName,
-                contributors: contributors.map(c => ({ label: c.label, items: c.items })),
+                contributors: contributors.map(c => ({ label: c.label, items: c.items, own: c.own, isSoma: c.isSoma })),
                 seed,
                 variant,
             });
