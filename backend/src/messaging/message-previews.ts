@@ -12,6 +12,12 @@ import {
 } from '../capital/extra-savings-message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
 import { buildBirthdayMessage, buildBirthdayRelayMessage } from '../notifications/birthday';
+import {
+  buildGroupActivityMessage,
+  buildGroupCollectionSummaryMessage,
+  buildGroupLoansMessage,
+  buildGroupMonthStartMessage,
+} from '../notifications/group-chat';
 import { buildGuarantorAssignedMessage, buildGuarantorChargedMessage } from '../families/guarantor-message-builder';
 import {
   buildLoanRequestAdjustedMessage,
@@ -184,6 +190,56 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       category: 'Cumpleaños',
       label: 'A su responsable (uno o varios cumpleañeros)',
       message: buildBirthdayRelayMessage({ recipientName: 'Rosa', people: [{ firstName: 'Eva', sexo: 'F' }] }),
+    },
+    {
+      id: 'group_chat_cycle_start',
+      category: 'Grupo de WhatsApp',
+      label: 'Inicio del ciclo (1 de enero, después de las bienvenidas)',
+      message: buildGroupMonthStartMessage({ month0: 0, firstOfCycle: true, membersNotified: true, rulesSent: true, dueDay: 12 }),
+    },
+    {
+      id: 'group_chat_month_start',
+      category: 'Grupo de WhatsApp',
+      label: 'Inicio de mes (día 1, después de los recordatorios)',
+      message: buildGroupMonthStartMessage({ month0: 2, firstOfCycle: false, membersNotified: true, rulesSent: false, dueDay: 12 }),
+    },
+    {
+      id: 'group_chat_summary',
+      category: 'Grupo de WhatsApp',
+      label: 'Resumen del día siguiente al vencimiento',
+      message: buildGroupCollectionSummaryMessage({
+        month0: 2,
+        collected: [
+          { label: 'Cuotas mensuales', amount: 520 },
+          { label: 'Préstamos devueltos', amount: 245.45 },
+          { label: 'Intereses de préstamos', amount: 61.5 },
+          { label: 'Multas', amount: 7.5 },
+        ],
+        total: 834.45,
+        loans: [{ name: 'Pérez López - Ana María', amount: 300 }],
+        available: 1250.4,
+        defaulters: [{ name: 'Mora Vera - Luis Alberto', count: 2, limit: 3 }],
+      }),
+    },
+    {
+      id: 'group_chat_summary_all_paid',
+      category: 'Grupo de WhatsApp',
+      label: 'Resumen cuando todos pagaron a tiempo',
+      message: buildGroupCollectionSummaryMessage({
+        month0: 3, collected: [{ label: 'Cuotas mensuales', amount: 540 }], total: 540, loans: [], available: 980, defaulters: [],
+      }),
+    },
+    {
+      id: 'group_chat_loan',
+      category: 'Grupo de WhatsApp',
+      label: 'Préstamo nuevo',
+      message: buildGroupLoansMessage({ loans: [{ name: 'Pérez López - Ana María', amount: 300 }], available: 950.4 }),
+    },
+    {
+      id: 'group_chat_activity',
+      category: 'Grupo de WhatsApp',
+      label: 'Actividad financiada con la caja',
+      message: buildGroupActivityMessage({ activities: [{ name: 'Rifa navideña', amount: 150 }], available: 800.4 }),
     },
     {
       id: 'guarantor_assigned',
