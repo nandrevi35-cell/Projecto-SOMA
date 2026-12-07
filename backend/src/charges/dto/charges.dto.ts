@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export class BulkChargeItemDto {
     @IsUUID()
@@ -289,4 +289,25 @@ export class SetFailedMonthsLimitDto {
     @Min(0)
     @Max(12)
     limit: number;
+}
+
+/** Tarjeta «Pago de gestión al administrador» (docs/pago-de-gestion.md). */
+export class SetAdminFeePayoutDto {
+    @IsBoolean()
+    enabled: boolean;
+
+    @IsOptional()
+    @IsUUID()
+    recipientUserId?: string | null;
+
+    @IsOptional()
+    @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+    since?: string | null;
+}
+
+export class ReverseAdminFeePayoutDto {
+    @IsString()
+    @MinLength(5)
+    @MaxLength(500)
+    reason: string;
 }

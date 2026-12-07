@@ -3,6 +3,9 @@ import { DatabaseService } from '../database.service';
 import { rowsOf } from '../capital/group-cash';
 import { buildCashStatement, CashEntryInput } from './cash-statement';
 import { fullNameSql } from '../common/member-name';
+import { adminFeePayoutsReady } from '../capital/admin-fee-advances';
+import { money } from '../messaging/message-catalog';
+import { periodLabel } from './admin-fee-payout';
 
 /** Nombre corto de cada concepto, para decir qué pagó el socio. */
 const CONCEPT: Record<string, string> = {
@@ -24,6 +27,19 @@ interface SimpleRow { id: string; amount: string; month: string; day: string; at
 @Injectable()
 export class CashStatementService {
     constructor(private readonly db: DatabaseService) {}
+
+    /** Liquidaciones de gestión (docs/pago-de-gestion.md), cortadas por fecha igual que la tarjeta. */
+    private async adminFeePayouts(groupId: string, from: string, to: string) {
+        if (!(await adminFeePayoutsReady(this.db))) return [];
+        const res = await this.db.query(`SELECT p.id, p.period, p.total, p.paid_total AS paid, (p.covered_savings + p.covered_fund) AS covered,
+                ${fullName('u')} AS name,
+                to_char(p.created_at, 'YYYY-MM') AS month, to_char(p.created_at, 'YYYY-MM-DD') AS day, to_char(p.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at,
+                to_char(p.reversed_at, 'YYYY-MM') AS r_month, to_char(p.reversed_at, 'YYYY-MM-DD') AS r_day, to_char(p.reversed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS r_at
+            FROM admin_fee_payouts p LEFT JOIN users u ON u.id = p.recipient_user_id
+            WHERE p.group_id = $1 AND ((p.created_at >= $2 AND p.created_at <= $3) OR (p.reversed_at >= $2 AND p.reversed_at <= $3))`, [groupId, from, to]);
+        return res.rows as Array<{ id: string; period: string; total: string; paid: string; covered: string; name: string | null;
+            month: string; day: string; at: string; r_month: string | null; r_day: string | null; r_at: string | null }>;
+    }
 
     async getYear(groupId: string, year: number) {
         if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new BadRequestException('Año inválido');
@@ -95,6 +111,16 @@ export class CashStatementService {
                 title: p.name ? `Entrega del cierre a ${p.name}` : 'Entrega del cierre', detail: 'Cierre del ciclo' });
             if (p.r_month && inYear(p.r_month)) entries.push({ id: `r:${p.id}`, kind: 'closeout_reversal', month: p.r_month, day: p.r_day!, at: p.r_at!, amount: p.amount,
                 title: p.name ? `Reversión de la entrega a ${p.name}` : 'Reversión de una entrega', detail: 'Cierre del ciclo' });
+        }
+        for (const p of await this.adminFeePayouts(groupId, from, to)) {
+            const label = `Gestión de ${periodLabel(p.period)} a ${p.name || 'la administración'}`;
+            const detail = Number(p.covered) > 0
+                ? `Pagada por los socios ${money(Number(p.paid))}; cubierta con ahorro o caja ${money(Number(p.covered))}`
+                : 'Pagada por los socios';
+            if (inYear(p.month)) entries.push({ id: `g:${p.id}`, kind: 'admin_fee_payout', month: p.month, day: p.day, at: p.at, amount: -Number(p.total),
+                title: label, detail });
+            if (p.r_month && inYear(p.r_month)) entries.push({ id: `gr:${p.id}`, kind: 'admin_fee_reversal', month: p.r_month, day: p.r_day!, at: p.r_at!, amount: p.total,
+                title: `Reversión: ${label}`, detail: 'Vuelve a la caja' });
         }
         return buildCashStatement(entries, year);
     }

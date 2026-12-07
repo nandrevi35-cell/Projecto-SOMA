@@ -26,6 +26,7 @@ import { CapitalBooksService } from '../capital/capital-books.service';
 import { usesCapitalBooks } from '../capital/capital-funding';
 import { BucketCloseout, FrozenVenture, lateRecovery } from '../capital/closeout-capital';
 import { loadGroupCash } from '../capital/group-cash';
+import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
 import {
   rankPerformers,
   RewardSplitError,
@@ -190,7 +191,13 @@ export class AnnualCloseoutService {
     };
   }
 
+  /**
+   * Lo que cada socio todavía debe al grupo. La gestión ya cubierta con su ahorro no cuenta:
+   * su recibo ya viene con ese ahorro descontado (docs/pago-de-gestion.md); lo que puso el grupo
+   * por él sí sigue siendo deuda.
+   */
   private async outstandingDebts(groupId: string, year: number) {
+    const advances = await adminFeeAdvancesByUser(this.db, groupId);
     const result = await this.db.query(
       `SELECT c.user_id,
               COALESCE(SUM(GREATEST(
@@ -203,10 +210,11 @@ export class AnnualCloseoutService {
       [groupId, `${year}-12`],
     );
     return new Map<string, number>(
-      (result.rows as { user_id: string; outstanding: string }[]).map((row) => [
-        row.user_id,
-        money(Number(row.outstanding)),
-      ]),
+      (result.rows as { user_id: string; outstanding: string }[]).map((row) => {
+        const advance = advances.get(row.user_id);
+        const covered = advance ? advance.fee + advance.agasajo : 0;
+        return [row.user_id, money(Math.max(0, Number(row.outstanding) - covered))];
+      }),
     );
   }
 
@@ -252,6 +260,14 @@ export class AnnualCloseoutService {
       const item = savingsByMember.get(row.user_id) || { fee: 0, agasajo: 0 };
       item[row.type] = money(Number(row.refundable));
       savingsByMember.set(row.user_id, item);
+    }
+    // Gestión cubierta con el ahorro y aún no pagada (docs/pago-de-gestion.md): ese dinero ya se
+    // entregó a la administración, así que no se devuelve otra vez.
+    for (const [userId, advance] of await adminFeeAdvancesByUser(this.db, groupId)) {
+      const item = savingsByMember.get(userId) || { fee: 0, agasajo: 0 };
+      item.fee = money(Math.max(0, item.fee - advance.fee));
+      item.agasajo = money(Math.max(0, item.agasajo - advance.agasajo));
+      savingsByMember.set(userId, item);
     }
     const interestDetails = describeCloseoutInterest(distribution.current);
     return distribution.current.distribution.map((member) => {

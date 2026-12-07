@@ -597,6 +597,7 @@ export class AuthService {
                     COALESCE(c.paid_amount, 0) <> 0
                     OR EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)))
                 OR EXISTS (SELECT 1 FROM internal_transfers it WHERE it.from_user_id = u.id OR it.to_user_id = u.id)
+                OR EXISTS (SELECT 1 FROM admin_fee_payout_items ap WHERE ap.user_id = u.id)
                 OR EXISTS (SELECT 1 FROM loans l WHERE l.user_id = u.id))
              FOR UPDATE OF u`,
             [ids],

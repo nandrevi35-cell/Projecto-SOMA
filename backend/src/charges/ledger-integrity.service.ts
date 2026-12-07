@@ -27,13 +27,16 @@ export interface LedgerViolation {
 //   está financiado exactamente por su monto; un depósito de ahorro extra siempre está pagado;
 //   no se entrega más de lo aprobado en un retiro. Las bolsas en negativo se calculan aparte
 //   (LedgerIntegrityService.check), porque dependen del reparto con mayor resto.
+// - Pago de gestión (docs/pago-de-gestion.md): cada liquidación suma exactamente sus cargos de
+//   gestión del mismo grupo y socio, tiene su ingreso personal vigente por el mismo monto (o
+//   está revertida entera), y lo tomado del ahorro y aún no devuelto no supera ese ahorro.
 // Tolerancia de 1 centavo por el redondeo de roundCents.
 export const LEDGER_INTEGRITY_SQL = `
 WITH va AS (SELECT charge_id, SUM(amount) a, SUM(COALESCE(fine_amount,0)) f FROM voucher_allocations GROUP BY 1),
 it_in AS (SELECT to_charge_id id, SUM(amount) a, SUM(COALESCE(fine_amount,0)) f FROM internal_transfers GROUP BY 1),
 it_out AS (SELECT from_charge_id id, SUM(amount) a FROM internal_transfers GROUP BY 1),
 c AS (
-  SELECT ch.id, ch.type, ch.status, ch.amount, COALESCE(ch.paid_amount,0) p, COALESCE(ch.fine_amount,0) fa,
+  SELECT ch.id, ch.group_id, ch.user_id, ch.type, ch.status, ch.amount, COALESCE(ch.paid_amount,0) p, COALESCE(ch.fine_amount,0) fa,
          COALESCE(va.a,0) + COALESCE(it_in.a,0) expected_p, COALESCE(va.f,0) + COALESCE(it_in.f,0) expected_fa,
          COALESCE(it_out.a,0) given
   FROM charges ch
@@ -78,6 +81,26 @@ UNION ALL SELECT 'retiro_entregado_mayor_que_aprobado', w.id::text, format('entr
   FROM extra_savings_withdrawals w
   JOIN (SELECT withdrawal_id, SUM(amount) a FROM extra_savings_withdrawal_deliveries GROUP BY 1) d ON d.withdrawal_id = w.id
   WHERE d.a > COALESCE(w.approved_amount,0) + 0.01
+UNION ALL SELECT 'liquidacion_gestion_descuadrada', p.id::text, format('total %s, cargos %s', p.total, COALESCE(s.a,0))
+  FROM admin_fee_payouts p
+  LEFT JOIN (SELECT payout_id, SUM(amount) a FROM admin_fee_payout_items GROUP BY 1) s ON s.payout_id = p.id
+  WHERE abs(p.total - COALESCE(s.a,0)) > 0.01
+UNION ALL SELECT 'liquidacion_gestion_sin_ingreso', p.id::text, format('ingreso personal %s', COALESCE(t.amount::text, 'ninguno'))
+  FROM admin_fee_payouts p LEFT JOIN personal_transactions t ON t.id = p.personal_transaction_id
+  WHERE p.reversed_at IS NULL
+    AND (t.id IS NULL OR t.voided_at IS NOT NULL OR t.kind <> 'income' OR t.user_id <> p.recipient_user_id OR abs(t.amount - p.total) > 0.01)
+UNION ALL SELECT 'liquidacion_gestion_reversion_incompleta', i.id::text, format('cargo %s', i.charge_id)
+  FROM admin_fee_payout_items i JOIN admin_fee_payouts p ON p.id = i.payout_id
+  WHERE (p.reversed_at IS NULL) <> (i.reversed_at IS NULL)
+UNION ALL SELECT 'liquidacion_gestion_cargo_invalido', i.id::text, format('cargo %s de tipo %s', i.charge_id, ch.type)
+  FROM admin_fee_payout_items i JOIN charges ch ON ch.id = i.charge_id
+  WHERE ch.type <> 'adminFee' OR ch.group_id <> i.group_id OR ch.user_id <> i.user_id
+UNION ALL SELECT 'anticipo_gestion_mayor_que_ahorro', a.user_id::text || ':' || a.t, format('anticipo %s, ahorro %s', a.taken, COALESCE(sv.net,0))
+  FROM (SELECT group_id, user_id, 'fee' t, SUM(fee_out) taken FROM admin_fee_advances GROUP BY 1, 2
+        UNION ALL SELECT group_id, user_id, 'agasajo', SUM(agasajo_out) FROM admin_fee_advances GROUP BY 1, 2) a
+  LEFT JOIN (SELECT group_id, user_id, type, SUM(p - fa - given) net FROM c WHERE type IN ('fee', 'agasajo') GROUP BY 1, 2, 3) sv
+    ON sv.group_id = a.group_id AND sv.user_id = a.user_id AND sv.type = a.t
+  WHERE a.taken > COALESCE(sv.net,0) + 0.01
 ORDER BY 1, 2
 LIMIT 200`;
 

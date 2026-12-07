@@ -270,7 +270,8 @@ export class GroupsService {
                       WHERE c.group_id = $1 AND c.user_id = $2
                         AND (COALESCE(c.paid_amount, 0) > 0
                              OR EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)
-                             OR EXISTS (SELECT 1 FROM internal_transfers it WHERE it.from_charge_id = c.id OR it.to_charge_id = c.id)))
+                             OR EXISTS (SELECT 1 FROM internal_transfers it WHERE it.from_charge_id = c.id OR it.to_charge_id = c.id)
+                             OR EXISTS (SELECT 1 FROM admin_fee_payout_items ap WHERE ap.charge_id = c.id)))
                   OR EXISTS (SELECT 1 FROM loans l WHERE l.group_id = $1 AND l.user_id = $2)`,
                 [groupId, userId],
             );
@@ -299,7 +300,8 @@ export class GroupsService {
             `SELECT 1 WHERE EXISTS (SELECT 1 FROM vouchers WHERE group_id = $1)
                          OR EXISTS (SELECT 1 FROM loans WHERE group_id = $1)
                          OR EXISTS (SELECT 1 FROM charges WHERE group_id = $1 AND COALESCE(paid_amount, 0) > 0)
-                         OR EXISTS (SELECT 1 FROM liquidity_movements WHERE group_id = $1)`,
+                         OR EXISTS (SELECT 1 FROM liquidity_movements WHERE group_id = $1)
+                         OR EXISTS (SELECT 1 FROM admin_fee_payouts WHERE group_id = $1)`,
             [id],
         );
         if (activity.rows.length) {
@@ -401,11 +403,12 @@ export class GroupsService {
             await client.query('BEGIN');
             await client.query("SELECT set_config('soma.actor_id', $1, true)", [auditActorId(actorId)]);
             await client.query(
-                // receipts y extraSavings tienen su propio formulario y endpoint: el guardado
-                // general de módulos los conserva tal como están en la base.
-                `UPDATE savings_groups SET modules_config = ($1::jsonb - 'receipts' - 'extraSavings')
+                // receipts, extraSavings y adminFeePayout tienen su propio formulario y endpoint: el
+                // guardado general de módulos los conserva tal como están en la base.
+                `UPDATE savings_groups SET modules_config = ($1::jsonb - 'receipts' - 'extraSavings' - 'adminFeePayout')
                     || jsonb_build_object('receipts', COALESCE(modules_config->'receipts', '{}'::jsonb))
                     || CASE WHEN modules_config ? 'extraSavings' THEN jsonb_build_object('extraSavings', modules_config->'extraSavings') ELSE '{}'::jsonb END
+                    || CASE WHEN modules_config ? 'adminFeePayout' THEN jsonb_build_object('adminFeePayout', modules_config->'adminFeePayout') ELSE '{}'::jsonb END
                  WHERE id = $2`,
                 [config, groupId]
             );

@@ -7,11 +7,12 @@ import { AnnualCloseoutService } from './annual-closeout.service';
 import { LedgerIntegrityService } from './ledger-integrity.service';
 import { FailedMonthsService } from './failed-months.service';
 import { CashStatementService } from './cash-statement.service';
+import { AdminFeePayoutService } from './admin-fee-payout.service';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto } from './dto/charges.dto';
 
 @Controller('charges')
 export class ChargesController {
@@ -24,6 +25,7 @@ export class ChargesController {
         private readonly ledgerIntegrity: LedgerIntegrityService,
         private readonly failedMonths: FailedMonthsService,
         private readonly cashStatement: CashStatementService,
+        private readonly adminFeePayouts: AdminFeePayoutService,
     ) { }
 
     @Public()
@@ -91,6 +93,32 @@ export class ChargesController {
     @Get('group/:groupId/cash-statement/:year')
     getCashStatement(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.cashStatement.getYear(groupId, Number(year));
+    }
+
+    /** Pago de la gestión al administrador: configuración y liquidaciones (docs/pago-de-gestion.md). */
+    @Roles('admin')
+    @Get('group/:groupId/admin-fee-payouts')
+    getAdminFeePayouts(@Param('groupId') groupId: string) {
+        return this.adminFeePayouts.overview(groupId);
+    }
+
+    @Roles('admin')
+    @Put('group/:groupId/admin-fee-payouts/config')
+    setAdminFeePayoutConfig(@Param('groupId') groupId: string, @Body() dto: SetAdminFeePayoutDto, @CurrentUser() user: AuthUser) {
+        return this.adminFeePayouts.setConfig(groupId, dto, user?.sub);
+    }
+
+    /** Liquida ya lo que esté vencido (lo mismo que hace el corte automático). */
+    @Roles('admin')
+    @Post('group/:groupId/admin-fee-payouts/run')
+    runAdminFeePayouts(@Param('groupId') groupId: string, @CurrentUser() user: AuthUser) {
+        return this.adminFeePayouts.runGroup(groupId, new Date(), user?.sub || 'admin');
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/admin-fee-payouts/:payoutId/reverse')
+    reverseAdminFeePayout(@Param('groupId') groupId: string, @Param('payoutId') payoutId: string, @Body() dto: ReverseAdminFeePayoutDto, @CurrentUser() user: AuthUser) {
+        return this.adminFeePayouts.reverse(groupId, payoutId, dto.reason, user?.sub || 'admin');
     }
 
     @Roles('admin')

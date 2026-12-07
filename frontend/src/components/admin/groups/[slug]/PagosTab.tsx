@@ -1015,6 +1015,7 @@ export default function PagosTab({
             {setShowUnifiedConfig && (
                 <GestionAnnualModal
                     cycleYear={cycleYear}
+                    groupId={groupId}
                     isOpen={showGestionModal}
                     onClose={() => setShowGestionModal(false)}
                     members={members}

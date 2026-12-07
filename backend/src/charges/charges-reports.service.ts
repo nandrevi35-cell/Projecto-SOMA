@@ -1,5 +1,6 @@
 import { roundMoney } from '../common/money';
 import { capitalCashFlows } from '../capital/group-cash';
+import { adminFeePayoutsOut, adminFeePayoutsReady } from '../capital/admin-fee-advances';
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { calculateInterestDistribution, InterestAttribution, InterestParticipant } from './interest-distribution-calculator';
@@ -784,11 +785,14 @@ export class ChargesReportsService {
         // externas de actividades entran, hasta el fin del mes consultado. Misma fórmula que
         // LoansService.getLiquidity (capital/group-cash.ts).
         const capitalFlows = await capitalCashFlows(this.db, groupId, endDate);
+        // Gestión entregada a la administración cada mes (docs/pago-de-gestion.md): sale de la caja
+        // el día del corte (los pagos de gestión entraron con sus comprobantes).
+        const adminFeePayouts = await adminFeePayoutsOut(this.db, groupId, endDate, startDate);
         // Efectivo físico en caja = recaudado − prestado − invertido en actividades + neto de
         // movimientos no oficiales (in/out del modal de Reportes). Es el "capital disponible"
         // real para prestar o invertir hoy (no incluye lo que aún deben los socios).
         const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested + movementsNet - closeoutPayoutsAllTime
-            - capitalFlows.withdrawalsDelivered + capitalFlows.externalSales);
+            - capitalFlows.withdrawalsDelivered + capitalFlows.externalSales - adminFeePayouts.allTime);
         // Patrimonio total = efectivo + saldo pendiente de préstamos (dinero que retornará).
         const availableLiquidity = physicalCash + remainingBalance;
 
@@ -818,6 +822,8 @@ export class ChargesReportsService {
                 monthlyLiquidityNet,
                 closeoutPayoutsAllTime,
                 closeoutPayoutsMonthly,
+                adminFeePayoutsAllTime: adminFeePayouts.allTime,
+                adminFeePayoutsMonthly: adminFeePayouts.inRange,
                 extraSavingsWithdrawalsAllTime: capitalFlows.withdrawalsDelivered,
                 activityExternalSalesAllTime: capitalFlows.externalSales,
             },
@@ -1187,7 +1193,32 @@ export class ChargesReportsService {
              ORDER BY c.due_date DESC`,
             [userId, groupId]
         );
-        return result.rows;
+        return this.withAdminFeeCover(result.rows);
+    }
+
+    /**
+     * Marca cada gestión ya entregada a la administración (docs/pago-de-gestion.md):
+     * `admin_fee_settled`, y lo que de ella sigue cubierto con el ahorro de cuota del socio
+     * (`admin_fee_cover_fee`), con el de agasajo (`admin_fee_cover_agasajo`) o con dinero del
+     * grupo (`admin_fee_cover_fund`).
+     */
+    private async withAdminFeeCover<T extends { id: string; type?: string }>(rows: T[]): Promise<T[]> {
+        const ids = rows.filter((r) => r.type === 'adminFee').map((r) => r.id);
+        if (!ids.length || !(await adminFeePayoutsReady(this.db))) return rows;
+        const res = await this.db.query(
+            `SELECT charge_id, fee_out::text AS fee, agasajo_out::text AS agasajo, fund_out::text AS fund
+               FROM admin_fee_advances WHERE charge_id = ANY($1::uuid[])`, [ids]);
+        const cover = new Map((res.rows as { charge_id: string; fee: string; agasajo: string; fund: string }[]).map((r) => [r.charge_id, r]));
+        return rows.map((row) => {
+            const c = cover.get(row.id);
+            return c ? {
+                ...row,
+                admin_fee_settled: true,
+                admin_fee_cover_fee: Number(c.fee),
+                admin_fee_cover_agasajo: Number(c.agasajo),
+                admin_fee_cover_fund: Number(c.fund),
+            } : row;
+        });
     }
 
     /** Historial individual de solo lectura. Las fechas de cobro salen del comprobante,

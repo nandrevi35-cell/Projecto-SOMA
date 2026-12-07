@@ -40,6 +40,8 @@ interface MonthlyMetrics {
         remainingBalance: number;
         monthlyLiquidityNet: number;
         closeoutPayoutsMonthly?: number;
+        // Gestión entregada a la administración en el mes (docs/pago-de-gestion.md).
+        adminFeePayoutsMonthly?: number;
     };
     yearlyBreakdown: { type: string; total: string; total_fines: string }[];
     yearlySettled: { type: string; total_settled: string; total_fines: string }[];
@@ -105,9 +107,11 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
         };
         window.addEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
         window.addEventListener('annual-closeout-payouts-changed', handleInterestSimulationChange);
+        window.addEventListener('admin-fee-payouts-changed', handleInterestSimulationChange);
         return () => {
             window.removeEventListener('interest-simulation-adjustments-changed', handleInterestSimulationChange);
             window.removeEventListener('annual-closeout-payouts-changed', handleInterestSimulationChange);
+            window.removeEventListener('admin-fee-payouts-changed', handleInterestSimulationChange);
         };
     }, [groupId]);
 
@@ -119,7 +123,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
 
         const disbursed = data.global?.monthlyDisbursed || 0;
         const liquidityNet = data.global?.monthlyLiquidityNet || 0;
-        return totalCollectedLocal - disbursed + liquidityNet - (data.global?.closeoutPayoutsMonthly || 0);
+        return totalCollectedLocal - disbursed + liquidityNet - (data.global?.closeoutPayoutsMonthly || 0) - (data.global?.adminFeePayoutsMonthly || 0);
     };
 
     // Arrastre: suma neta desde Enero hasta el mes anterior (mismo año)
@@ -215,6 +219,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
     const remainingBalance = metrics?.global.remainingBalance || 0;
     const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
     const monthlyCloseoutPayouts = metrics?.global.closeoutPayoutsMonthly || 0;
+    const monthlyAdminFeePayouts = metrics?.global.adminFeePayoutsMonthly || 0;
 
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj + multasCongeladas.proj + otros.proj;
     const totalCashAssigned = cuotas.cash + agasajos.cash + capital.cash + interes.cash + gestion.cash + cashFines + otros.cash;
@@ -223,7 +228,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
     const cashReconciliation = metrics?.cashReconciliation;
     const monthlyCash = cashReconciliation?.voucherTotal ?? totalCashAssigned;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCoveredMonth / totalProjectedMonth) * 100, 100) : 0;
-    const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet - monthlyCloseoutPayouts;
+    const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet - monthlyCloseoutPayouts - monthlyAdminFeePayouts;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
     const conceptVisible = (key: string, ...values: number[]) => groupConfig === undefined || !!groupConfig[key]?.enabled || values.some(value => Math.abs(value) > 0.009);

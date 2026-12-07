@@ -208,3 +208,10 @@ export function relationshipsBatchPayload(form: { items?: unknown }) {
     const items = Array.isArray(form.items) ? form.items : [];
     return { items: items.slice(0, 10).map((item) => relationshipPayload((item ?? {}) as Record<string, unknown>)) };
 }
+
+/** Campos de SetAdminFeePayoutDto (pago de la gestión al administrador). */
+export function adminFeePayoutConfigBody(form: { enabled?: unknown; recipientUserId?: unknown; since?: unknown }) {
+    const recipient = typeof form.recipientUserId === 'string' && form.recipientUserId ? form.recipientUserId : null;
+    const since = typeof form.since === 'string' && form.since ? form.since : null;
+    return { enabled: form.enabled === true, recipientUserId: recipient, since };
+}

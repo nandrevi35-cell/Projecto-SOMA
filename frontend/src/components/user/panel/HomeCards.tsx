@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from 'react';
+import { roundMoney } from '@/utils/money';
 import Link from 'next/link';
 import { CheckCircle2, ChevronRight, TrendingUp } from 'lucide-react';
 import { JAR_PATH } from '@/components/capital/visuals';
@@ -49,6 +50,11 @@ export function SavingsHero({ firstName, goal, cuotas, agasajo, months, groupNam
     const pipColor = (m: MonthCell) => m.state === 'paid' ? ON_FOREST.paid
         : m.state === 'overdue' ? ON_FOREST.overdue
             : m.state === 'partial' ? 'rgba(201,162,74,0.55)' : ON_FOREST.empty;
+    // Gestión cubierta con su ahorro (docs/pago-de-gestion.md): ese dinero ya se entregó a la
+    // administración y vuelve cuando paga la gestión.
+    const covered = goal.adminFeeCovered;
+    const feeShown = Math.max(0, roundMoney(cuotas - (covered?.fee ?? 0)));
+    const agasajoShown = Math.max(0, roundMoney(agasajo - (covered?.agasajo ?? 0)));
     const middle = overdueMonths.length === 1 ? `${MONTH_SHORT[overdueMonths[0].index]} atrasado`
         : overdueMonths.length > 1 ? `${overdueMonths.length} meses atrasados` : 'Tu año';
     return (
@@ -62,11 +68,16 @@ export function SavingsHero({ firstName, goal, cuotas, agasajo, months, groupNam
                         {goal.target > 0 ? <>de <b className="text-[#F6F5F0]">{fmtMoney2(goal.target)}</b> que ahorras en el ciclo</> : 'ahorrado en el ciclo'}
                     </p>
                     <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#E7EFE6]">
-                        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: ON_FOREST.fee }} />Cuotas {fmtMoney2(cuotas)}</span>
-                        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: ON_FOREST.agasajo }} />Agasajo {fmtMoney2(agasajo)}</span>
+                        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: ON_FOREST.fee }} />Cuotas {fmtMoney2(feeShown)}</span>
+                        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: ON_FOREST.agasajo }} />Agasajo {fmtMoney2(agasajoShown)}</span>
                     </div>
+                    {covered && (
+                        <p className="mt-2 text-xs leading-snug text-[#F1DFAE]">
+                            −{fmtMoney2(covered.total)} cubren tu cuota de gestión pendiente. Cuando la pagues, vuelven a tu ahorro.
+                        </p>
+                    )}
                 </div>
-                <SavingsJar fee={cuotas} agasajo={agasajo} target={goal.target} pct={goal.pct} />
+                <SavingsJar fee={feeShown} agasajo={agasajoShown} target={goal.target} pct={goal.pct} />
             </div>
             <div className="mt-4 flex gap-[5px]" role="img" aria-label={`Tus 12 meses: ${months.filter((m) => m.state === 'paid').length} pagados${overdueMonths.length ? `, ${overdueMonths.length} con atraso` : ''}`}>
                 {months.map((m) => <span key={m.period} title={`${monthName(m.index)}`} className="h-1.5 flex-1 rounded-full" style={{ background: pipColor(m) }} />)}

@@ -17,6 +17,8 @@ describe('LoansService.getLiquidity', () => {
             if (sql.includes('total_invested')) return Promise.resolve({ rows: [{ total_invested: vals.invested }] });
             if (sql.includes('movements_net')) return Promise.resolve({ rows: [{ movements_net: vals.movements }] });
             if (sql.includes('annual_closeout_payouts')) return Promise.resolve({ rows: [{ total: vals.payouts || 0 }] });
+            // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
+            if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
             throw new Error(`Unexpected query: ${sql}`);
         });
         return { query } as unknown as DatabaseService;
@@ -65,6 +67,8 @@ describe('LoansService.createLoan', () => {
             if (sql.includes('FROM group_members')) return Promise.resolve({ rows: member ? [member] : [] });
             if (sql.includes('INSERT INTO loans')) return Promise.resolve({ rows: [{ id: 'loan-1', created_at: new Date('2026-07-15') }] });
             if (sql.includes('INSERT INTO charges')) { chargeInserts.push(params!); return Promise.resolve({ rows: [] }); }
+            // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
+            if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
             throw new Error(`Unexpected query: ${sql}`);
         });
         return { query, release: jest.fn(), chargeInserts };
@@ -144,6 +148,8 @@ function makeTxClient(cfg: { loan?: any; countPaid?: number; charges?: any[] }) 
         if (/^\s*DELETE FROM charges/.test(sql)) { calls.deletes.push(params!); return Promise.resolve({ rows: [] }); }
         if (sql.includes('INSERT INTO charges')) { calls.insertCharges.push(params!); return Promise.resolve({ rows: [{ id: `new-charge-${++insertChargeId}` }] }); }
         if (sql.includes('INSERT INTO member_action_log')) { calls.actionLog.push(params!); return Promise.resolve({ rows: [] }); }
+        // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
+        if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
         throw new Error(`Unexpected query: ${sql}`);
     });
     return { query, release: jest.fn(), calls };

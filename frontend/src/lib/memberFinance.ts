@@ -38,6 +38,12 @@ export interface RawCharge {
     notes?: string | null;
     loan_id?: string | null;
     interest_waived?: boolean;
+    // Gestión ya entregada a la administración (docs/pago-de-gestion.md): lo que de ella sigue
+    // cubierto con el ahorro de cuota, el de agasajo o el dinero del grupo hasta que la pague.
+    admin_fee_settled?: boolean;
+    admin_fee_cover_fee?: number;
+    admin_fee_cover_agasajo?: number;
+    admin_fee_cover_fund?: number;
 }
 
 export interface EnrichedCharge extends RawCharge {

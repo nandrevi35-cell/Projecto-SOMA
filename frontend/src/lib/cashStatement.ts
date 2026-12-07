@@ -3,7 +3,8 @@
 
 import { fromCents, toCents } from '@/utils/money';
 
-export type CashEntryKind = 'payment' | 'loan' | 'movement_in' | 'movement_out' | 'movement_recovery' | 'closeout_payout' | 'closeout_reversal';
+export type CashEntryKind = 'payment' | 'loan' | 'movement_in' | 'movement_out' | 'movement_recovery' | 'closeout_payout' | 'closeout_reversal'
+    | 'admin_fee_payout' | 'admin_fee_reversal';
 
 export interface CashEntry {
     id: string;
@@ -22,13 +23,14 @@ export interface CashMonth { month: string; opening: number; closing: number; in
 
 export interface CashStatementData { year: number; entries: CashEntry[]; months: CashMonth[]; balance: number }
 
-export type CashFilter = 'all' | 'members' | 'loans' | 'unofficial' | 'closeout';
+export type CashFilter = 'all' | 'members' | 'loans' | 'unofficial' | 'adminFee' | 'closeout';
 
 export const CASH_FILTERS: { value: CashFilter; label: string }[] = [
     { value: 'all', label: 'Todos' },
     { value: 'members', label: 'Pagos de socios' },
     { value: 'loans', label: 'Préstamos' },
     { value: 'unofficial', label: 'No oficiales' },
+    { value: 'adminFee', label: 'Gestión' },
     { value: 'closeout', label: 'Cierre' },
 ];
 
@@ -37,6 +39,7 @@ export function matchesCashFilter(entry: CashEntry, filter: CashFilter): boolean
         case 'members': return entry.kind === 'payment';
         case 'loans': return entry.kind === 'loan';
         case 'unofficial': return entry.kind === 'movement_in' || entry.kind === 'movement_out' || entry.kind === 'movement_recovery';
+        case 'adminFee': return entry.kind === 'admin_fee_payout' || entry.kind === 'admin_fee_reversal';
         case 'closeout': return entry.kind === 'closeout_payout' || entry.kind === 'closeout_reversal';
         default: return true;
     }
@@ -81,5 +84,7 @@ export function cashMonthBreakdown(entries: CashEntry[], month: string) {
         unofficialIn: sum(['movement_in', 'movement_recovery']),
         unofficialOut: sum(['movement_out']),
         closeout: fromCents(toCents(sum(['closeout_payout'])) - toCents(sum(['closeout_reversal']))),
+        // Gestión entregada a la administración (docs/pago-de-gestion.md), neta de reversiones.
+        adminFee: fromCents(toCents(sum(['admin_fee_payout'])) - toCents(sum(['admin_fee_reversal']))),
     };
 }

@@ -75,6 +75,8 @@ describe('AnnualCloseoutService preview', () => {
               { user_id: 'b', type: 'fee', refundable: '0' },
             ],
           });
+        // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
+        if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
         throw new Error(`Unexpected query: ${sql}`);
       }),
     };
@@ -336,6 +338,8 @@ describe('AnnualCloseoutService payout safeguards', () => {
           return Promise.resolve({ rows: [{ id: 'notice-1' }] });
         if (sql.includes('INSERT INTO annual_closeout_delivery_attempts'))
           return Promise.resolve({ rows: [{ id: 'attempt-1' }] });
+        // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
+        if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
         throw new Error(`Unexpected query: ${sql}`);
       }),
       release: jest.fn(),
