@@ -3,9 +3,12 @@ import { Briefcase, CalendarPlus, Settings } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import ConceptModalShell from './annual/ConceptModalShell';
 import AnnualMatrix from './annual/AnnualMatrix';
+import AdminFeePayoutPanel from './admin-fee/AdminFeePayoutPanel';
 
 interface GestionAnnualModalProps {
     cycleYear?: number;
+    /** Para el pago de la gestión a la administración (docs/pago-de-gestion.md). */
+    groupId?: string;
     isOpen: boolean;
     onClose: () => void;
     members: any[];
@@ -23,7 +26,7 @@ const GESTION_TYPES = ['adminFee', 'admin_fee', 'Gestión'];
 
 // Gestión (adminFee) se crea en «Crear valores del año», junto con cuota y agasajo.
 export default function GestionAnnualModal({
-    isOpen, onClose, members, fees, groupConfig, currentTime, cycleYear, getAvatarColor, onSelectMember, setShowUnifiedConfig, onCreateValues,
+    isOpen, onClose, members, fees, groupConfig, currentTime, cycleYear, groupId, getAvatarColor, onSelectMember, setShowUnifiedConfig, onCreateValues,
 }: GestionAnnualModalProps) {
     const actions = (
         <>
@@ -64,6 +67,11 @@ export default function GestionAnnualModal({
                 getAvatarColor={getAvatarColor}
                 onSelectMember={onSelectMember}
             />
+            {groupId && (
+                <div className="mt-6 rounded-[26px] bg-[#F6F5F0] p-3 sm:p-5">
+                    <AdminFeePayoutPanel groupId={groupId} />
+                </div>
+            )}
         </ConceptModalShell>
     );
 }

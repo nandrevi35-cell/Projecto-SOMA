@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { enrichAll, buildLoanViews, calculateFineFromDays, getFineConfig, type RawCharge } from './memberFinance';
-import { buildDueSummary, buildPaidHistory, buildYearMonths, summarizeLoan, buildGroupRules, describeFineRule, ecuadorDay, longDay, savingsGoal, fineGrowthPerDay, fineCurve, daysUntil, dueComposition, conceptsInWords, yearLegend } from './memberPanel';
+import { buildDueSummary, buildPaidHistory, buildYearMonths, summarizeLoan, buildGroupRules, describeFineRule, ecuadorDay, longDay, savingsGoal, adminFeeCoverNote, fineGrowthPerDay, fineCurve, daysUntil, dueComposition, conceptsInWords, yearLegend } from './memberPanel';
 
 // Caso real (datos de prueba locales): socio con préstamo de $500 a 5 cuotas, al día hasta
 // octubre y con la cuota de noviembre atrasada 9 días (24 nov 2026).
@@ -180,4 +180,29 @@ describe('reloj del año', () => {
       { state: 'none', label: 'Sin cargos', months: 'Feb–Sep' },
     ]);
   });
+});
+
+describe('gestión cubierta con el ahorro (pago de gestión)', () => {
+    const base = { type: 'adminFee', admin_fee_settled: true } as const;
+    it('el ahorro baja por lo que cubre la gestión y vuelve al pagarla', () => {
+        const raw = [
+            { id: 'f1', type: 'fee', amount: 20, paid_amount: 20, status: 'paid', due_date: '2027-01-13T04:59:59.999Z', period: '2027-01' },
+            { id: 'a1', type: 'agasajo', amount: 10, paid_amount: 10, status: 'paid', due_date: '2027-04-13T04:59:59.999Z', period: '2027-01' },
+            { id: 'g1', type: 'adminFee', amount: 0.5, paid_amount: 0, status: 'pending', due_date: '2027-01-13T04:59:59.999Z', period: '2027-01', admin_fee_settled: true, admin_fee_cover_fee: 0.5, admin_fee_cover_agasajo: 0, admin_fee_cover_fund: 0 },
+        ];
+        const goal = savingsGoal(enrichAll(raw, {}, new Date('2027-01-20T15:00:00Z')));
+        expect(goal.saved).toBe(29.5);
+        expect(goal.adminFeeCovered).toEqual({ fee: 0.5, agasajo: 0, total: 0.5 });
+        const paid = raw.map((c) => c.id === 'g1' ? { ...c, paid_amount: 0.5, status: 'paid', admin_fee_cover_fee: 0 } : c);
+        const after = savingsGoal(enrichAll(paid, {}, new Date('2027-01-20T15:00:00Z')));
+        expect(after.saved).toBe(30);
+        expect(after.adminFeeCovered).toBeUndefined();
+    });
+    it('explica quién cubrió la gestión', () => {
+        expect(adminFeeCoverNote({ ...base, admin_fee_cover_fee: 0.5, admin_fee_cover_agasajo: 0, admin_fee_cover_fund: 0 })).toContain('tu ahorro');
+        expect(adminFeeCoverNote({ ...base, admin_fee_cover_fee: 0, admin_fee_cover_agasajo: 0, admin_fee_cover_fund: 0.5 })).toContain('el grupo');
+        expect(adminFeeCoverNote({ ...base, admin_fee_cover_fee: 0.2, admin_fee_cover_agasajo: 0, admin_fee_cover_fund: 0.3 })).toContain('y el grupo');
+        expect(adminFeeCoverNote({ type: 'adminFee' })).toBeNull();
+        expect(adminFeeCoverNote({ ...base, type: 'fee' })).toBeNull();
+    });
 });

@@ -67,6 +67,8 @@ function makeClient(overrides: Partial<{
         if (sql.includes('INSERT INTO member_settlements')) {
             return Promise.resolve({ rows: [] });
         }
+        // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
+        if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
         throw new Error(`Unexpected query: ${sql}`);
     });
 

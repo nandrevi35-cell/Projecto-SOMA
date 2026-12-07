@@ -14,6 +14,7 @@ describe('galería de mensajes', () => {
       'debt', 'debt_family', 'suspended', 'loan', 'loan_request_rejected', 'loan_request_adjusted',
       'receipt_extra_savings', 'extra_savings_deposit', 'extra_savings_withdrawal_approved', 'extra_savings_withdrawal_rejected', 'extra_savings_delivery', 'closure', 'annual_closeout', 'annual_closeout_2027', 'annual_correction',
       'failed_month', 'failed_month_last', 'failed_month_limit', 'group_welcome', 'group_welcome_family', 'group_welcome_household', 'group_welcome_document', 'failed_month_family', 'loan_head', 'guarantor_assigned', 'guarantor_charged', 'birthday', 'birthday_relay',
+      'admin_fee_cover', 'admin_fee_cover_family', 'admin_fee_payout',
       'group_chat_cycle_start', 'group_chat_month_start', 'group_chat_summary', 'group_chat_summary_all_paid', 'group_chat_loan', 'group_chat_activity',
     ]) expect(ids).toContain(required);
     expect(new Set(previews.map((item) => item.id)).size).toBe(previews.length);

@@ -38,7 +38,18 @@ describe('estado de cuenta de la caja', () => {
     });
 
     it('resume el mes por tipo en centavos', () => {
-        expect(cashMonthBreakdown(entries, '2026-12')).toEqual({ members: 20.1, loans: 0, unofficialIn: 100, unofficialOut: 0, closeout: 0 });
+        expect(cashMonthBreakdown(entries, '2026-12')).toEqual({ members: 20.1, loans: 0, unofficialIn: 100, unofficialOut: 0, closeout: 0, adminFee: 0 });
         expect(cashMonthBreakdown(entries, '2026-11')).toMatchObject({ members: 20, loans: 500, unofficialOut: 150 });
+    });
+
+    it('separa la gestión entregada a la administración, neta de su reversión', () => {
+        const withAdmin = [
+            e('gestion-ene', 'admin_fee_payout', '2027-01-13', -14, 986, '2027-01'),
+            e('gestion-ene-r', 'admin_fee_reversal', '2027-01-20', 14, 1000, '2027-01'),
+            e('gestion-ene-2', 'admin_fee_payout', '2027-01-20', -13.5, 986.5, '2027-01'),
+        ];
+        expect(cashMonthBreakdown(withAdmin, '2027-01').adminFee).toBe(13.5);
+        expect(cashDays(withAdmin, '2027-01', 'adminFee').flatMap((d) => d.rows)).toHaveLength(3);
+        expect(cashDays(withAdmin, '2027-01', 'members')).toHaveLength(0);
     });
 });

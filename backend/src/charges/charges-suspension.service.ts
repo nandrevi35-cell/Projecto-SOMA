@@ -5,6 +5,7 @@ import { DatabaseService } from '../database.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
 import { CapitalBooksService } from '../capital/capital-books.service';
 import { usesCapitalBooks } from '../capital/capital-funding';
+import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
 
 // Panel de Suspensión: acciones para dar de baja a un socio sin corromper los totales
 // del grupo -- liquidar ahorro contra deuda (internal_transfers), omitir cuotas
@@ -156,6 +157,28 @@ export class ChargesSuspensionService {
             // puede estar PRESTADO a otros socios. Solo se cruza lo que está libre en caja; lo
             // prestado se podrá cruzar cuando vuelva. Sin este tope, la bolsa quedaba con dinero
             // libre negativo (se usaba dos veces el mismo dinero; lo encontró la simulación 2027).
+            // Gestión cubierta con el ahorro y aún no pagada (docs/pago-de-gestion.md): ese ahorro ya
+            // se entregó a la administración y no se puede volver a usar. Con bolsas de capital ya
+            // viene descontado del dinero libre; sin bolsas se descuenta aquí, de las cuotas más
+            // recientes hacia atrás.
+            if (!capitalBooks) {
+                const advances = await adminFeeAdvancesByUser(client, groupId);
+                const used = new Map<string, number>();
+                for (const [userId, advance] of advances) {
+                    used.set(`${userId}|fee`, advance.fee);
+                    used.set(`${userId}|agasajo`, advance.agasajo);
+                }
+                const newestFirst = [...sources].sort((a: any, b: any) => String(b.charge.period || '').localeCompare(String(a.charge.period || '')));
+                for (const source of newestFirst) {
+                    const key = `${source.charge.user_id}|${source.charge.type}`;
+                    const take = roundCents(Math.min(source.remaining, used.get(key) ?? 0));
+                    if (take <= 0) continue;
+                    source.remaining = roundCents(source.remaining - take);
+                    used.set(key, roundCents((used.get(key) ?? 0) - take));
+                }
+                for (let i = sources.length - 1; i >= 0; i--) if (sources[i].remaining <= 0) sources.splice(i, 1);
+            }
+
             let lentSavings = 0;
             if (capitalBooks) {
                 await this.capital!.lockGroup(client, groupId);
@@ -386,7 +409,11 @@ export class ChargesSuspensionService {
             const skipped: { id: string; period: string }[] = [];
             const toDelete: any[] = [];
             for (const row of candidatesRes.rows) {
-                const allocRes = await client.query('SELECT 1 FROM voucher_allocations WHERE charge_id = $1 LIMIT 1', [row.id]);
+                // Con pago, o gestión ya entregada a la administración (docs/pago-de-gestion.md):
+                // esa gestión la cubrió su ahorro y sigue pendiente, no se omite.
+                const allocRes = await client.query(
+                    `SELECT 1 WHERE EXISTS (SELECT 1 FROM voucher_allocations WHERE charge_id = $1)
+                                 OR EXISTS (SELECT 1 FROM admin_fee_payout_items WHERE charge_id = $1)`, [row.id]);
                 if (allocRes.rows.length > 0) {
                     skipped.push({ id: row.id, period: row.period });
                     continue;

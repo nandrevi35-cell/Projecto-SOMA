@@ -2,6 +2,8 @@
 // disponible para prestar) y para el Fondo SOMA de las bolsas de capital (efectivo − Σ bolsas
 // libres). Misma lógica que getMonthlyMetrics.physicalCash en charges-reports.service.ts.
 
+import { adminFeeAdvancesTotal } from './admin-fee-advances';
+
 export interface Queryable {
     query(sql: string, params?: unknown[]): Promise<{ rows: unknown[] }>;
 }
@@ -17,6 +19,11 @@ export interface GroupCash {
     closeoutPayouts: number;
     withdrawalsDelivered: number;
     externalSales: number;
+    /**
+     * Gestión liquidada a la administración que el socio todavía debe (docs/pago-de-gestion.md):
+     * salió de su ahorro o del grupo y vuelve a la caja cuando la paga.
+     */
+    adminFeeAdvances: number;
     /** Sin acotar a 0: puede ser negativo si se prestó más de lo que había. */
     cash: number;
 }
@@ -112,6 +119,7 @@ export async function loadGroupCash(q: Queryable, groupId: string): Promise<Grou
         q.query(closeoutPayoutsQuery, [groupId]),
         capitalCashFlows(q, groupId),
     ]);
+    const adminFeeAdvances = await adminFeeAdvancesTotal(q, groupId);
 
     const first = (res: { rows: unknown[] }) => rowsOf<Record<string, string | number | null>>(res)[0] ?? {};
     const totalCollected = Number(first(chargesRes).total_collected || 0);
@@ -120,6 +128,6 @@ export async function loadGroupCash(q: Queryable, groupId: string): Promise<Grou
     const movementsNet = Number(first(movementsRes).movements_net || 0);
     const closeoutPayouts = Number(first(payoutsRes).total || 0);
     const cash = totalCollected - totalLent - totalInvested + movementsNet - closeoutPayouts
-        - flows.withdrawalsDelivered + flows.externalSales;
-    return { totalCollected, totalLent, totalInvested, movementsNet, closeoutPayouts, ...flows, cash };
+        - flows.withdrawalsDelivered + flows.externalSales - adminFeeAdvances;
+    return { totalCollected, totalLent, totalInvested, movementsNet, closeoutPayouts, ...flows, adminFeeAdvances, cash };
 }

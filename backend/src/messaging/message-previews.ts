@@ -1,6 +1,7 @@
 import { buildAnnualCloseoutCorrectionMessage, buildAnnualCloseoutMessage } from '../charges/annual-closeout-message';
 import type { CloseoutMember } from '../charges/annual-closeout-calculator';
 import { buildClosureReportMessage } from '../charges/closure-report';
+import { buildAdminFeeCoverFamilyMessage, buildAdminFeeCoverMessage, buildAdminFeePayoutAdminMessage } from '../charges/admin-fee-payout-message';
 import { buildFailedMonthMessage, buildFailedMonthsAdminMessage, buildFailedMonthsFamilyMessage } from '../charges/failed-months-message';
 import { buildGroupWelcomeDocumentCaption, buildGroupWelcomeFamilyMessage, buildGroupWelcomeMessage, summarizeWelcomeCharges, type WelcomeCharge } from '../charges/group-welcome';
 import {
@@ -402,6 +403,25 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'admin_fee_cover',
+      category: 'Normativa',
+      label: 'Gestión cubierta con el ahorro',
+      message: buildAdminFeeCoverMessage({ firstName, groupName, period: '2027-01', dueDate: '2027-01-13T04:59:59.999Z', amount: 0.5, fromSavings: 0.5, fromFund: 0 }),
+    },
+    {
+      id: 'admin_fee_cover_family',
+      category: 'Normativa',
+      label: 'Gestión cubierta con el ahorro (una sola para quien responde por varios)',
+      message: buildAdminFeeCoverFamilyMessage({
+        recipientName: firstName,
+        groupName,
+        entries: [
+          { firstName, own: true, period: '2027-01', amount: 0.5, fromSavings: 0.5, fromFund: 0 },
+          { firstName: 'Mateo', own: false, period: '2027-01', amount: 0.5, fromSavings: 0.2, fromFund: 0.3 },
+        ],
+      }),
+    },
+    {
       id: 'failed_month_family',
       category: 'Normativa',
       label: 'Meses con atraso (una sola para quien responde por varios)',
@@ -589,6 +609,15 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       category: 'Administración',
       label: 'Socio para suspender (meses con atraso)',
       message: buildFailedMonthsAdminMessage({ memberName: 'Pérez - Ana', groupName, periods: ['2027-03', '2027-07', '2027-09'], limit: 3 }),
+    },
+    {
+      id: 'admin_fee_payout',
+      category: 'Administración',
+      label: 'Gestión del mes entregada a la administración',
+      message: buildAdminFeePayoutAdminMessage({
+        groupName, period: '2027-01', recipientName: 'Andrade Vélez - Nixon Josué',
+        total: 13.5, paid: 10, paidCount: 20, savings: 3, fund: 0.5, coveredCount: 7,
+      }),
     },
     {
       id: 'admin_loan_request',

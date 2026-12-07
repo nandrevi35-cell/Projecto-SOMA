@@ -1,5 +1,5 @@
 import { roundMoney } from '@/utils/money';
-import { CONCEPTS, type ConceptKey, type EnrichedCharge, type LiveStatus, type LoanView } from './memberFinance';
+import { CONCEPTS, fmtMoney2, type ConceptKey, type EnrichedCharge, type LiveStatus, type LoanView } from './memberFinance';
 
 // Vistas del panel del socio (Inicio, Pagos, Préstamo, Grupo). Funciones puras sobre los
 // cargos ya enriquecidos por memberFinance.enrichAll: no recalculan multas ni saldos,
@@ -278,17 +278,28 @@ export function buildGroupRules(config: any, failedMonthsLimit = 0): GroupRule[]
 // ── Diseño de marca (Dic 2026): datos para las visualizaciones del panel ───────
 
 export interface SavingsGoal {
-    saved: number;    // cuotas + agasajo ya abonados (sin multas)
+    saved: number;    // cuotas + agasajo ya abonados (sin multas), menos lo que cubrió la gestión
     target: number;   // todo lo que el socio ahorra en el ciclo (cuotas + agasajo emitidos)
     pct: number;      // 0-100, para llenar la vasija
+    /**
+     * Ahorro que hoy está cubriendo gestión no pagada (docs/pago-de-gestion.md): ya se entregó a
+     * la administración y vuelve cuando el socio paga esa gestión.
+     */
+    adminFeeCovered?: { fee: number; agasajo: number; total: number };
 }
 
 /** Cuánto lleva ahorrado frente a lo que ahorra en todo el ciclo (la vasija de Inicio). */
 export function savingsGoal(charges: EnrichedCharge[]): SavingsGoal {
     const savings = charges.filter((c) => c.type === 'fee' || c.type === 'agasajo');
-    const saved = sum(savings.map((c) => c.paidNum));
+    const covered = charges.filter((c) => c.type === 'adminFee' && c.admin_fee_settled);
+    const coveredFee = sum(covered.map((c) => Number(c.admin_fee_cover_fee) || 0));
+    const coveredAgasajo = sum(covered.map((c) => Number(c.admin_fee_cover_agasajo) || 0));
+    const coveredTotal = roundMoney(coveredFee + coveredAgasajo);
+    const saved = Math.max(0, roundMoney(sum(savings.map((c) => c.paidNum)) - coveredTotal));
     const target = sum(savings.map((c) => c.amountNum));
-    return { saved, target, pct: target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0 };
+    const goal: SavingsGoal = { saved, target, pct: target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0 };
+    if (coveredTotal > 0) goal.adminFeeCovered = { fee: coveredFee, agasajo: coveredAgasajo, total: coveredTotal };
+    return goal;
 }
 
 /**
@@ -372,4 +383,18 @@ export function yearLegend(months: MonthCell[]): YearLegendItem[] {
         items.push({ state, label: STATE_LABEL[state], months: ranges.join(', ') });
     }
     return items;
+}
+
+/**
+ * Gestión ya entregada a la administración y todavía sin pagar (docs/pago-de-gestion.md): quién
+ * la cubrió y qué pasa al pagarla. null si no aplica.
+ */
+export function adminFeeCoverNote(c: Pick<EnrichedCharge, 'type' | 'admin_fee_settled' | 'admin_fee_cover_fee' | 'admin_fee_cover_agasajo' | 'admin_fee_cover_fund'>): string | null {
+    if (c.type !== 'adminFee' || !c.admin_fee_settled) return null;
+    const savings = roundMoney((Number(c.admin_fee_cover_fee) || 0) + (Number(c.admin_fee_cover_agasajo) || 0));
+    const fund = roundMoney(Number(c.admin_fee_cover_fund) || 0);
+    if (savings > 0 && fund > 0) return `La cubrieron tu ahorro (${fmtMoney2(savings)}) y el grupo (${fmtMoney2(fund)}). Al pagarla, ese dinero vuelve.`;
+    if (savings > 0) return `La cubrió tu ahorro: al pagarla, tus ${fmtMoney2(savings)} vuelven a tu ahorro.`;
+    if (fund > 0) return 'La cubrió el grupo: al pagarla, el dinero vuelve a la caja.';
+    return null;
 }

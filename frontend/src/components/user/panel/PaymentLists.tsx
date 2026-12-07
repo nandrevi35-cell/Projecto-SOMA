@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { CONCEPTS, fmtMoney2, periodLabel, type EnrichedCharge } from '@/lib/memberFinance';
-import { longDay, monthName, shortDay, yearLegend, type DueLine, type DueSummary, type MonthCell, type MonthState, type PaidGroup } from '@/lib/memberPanel';
+import { adminFeeCoverNote, longDay, monthName, shortDay, yearLegend, type DueLine, type DueSummary, type MonthCell, type MonthState, type PaidGroup } from '@/lib/memberPanel';
 import { Card, ChargeRow, Eyebrow, Sheet } from './ui';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -41,7 +41,10 @@ export function DueList({ due, today }: { due: DueSummary; today: string }) {
                                     tag={CONCEPTS[line.concept].short}
                                     title={line.label}
                                     detail={dueDetail(line, today)}
-                                    extra={line.fine > 0 && <p className="text-[13px] font-bold text-[#C2412D]">+{fmtMoney2(line.fine)} de multa · {plural(line.daysOverdue, 'día', 'días')}</p>}
+                                    extra={<>
+                                        {line.fine > 0 && <p className="text-[13px] font-bold text-[#C2412D]">+{fmtMoney2(line.fine)} de multa · {plural(line.daysOverdue, 'día', 'días')}</p>}
+                                        {adminFeeCoverNote(line.charge) && <p className="text-[13px] font-semibold text-[#7A5B12]">{adminFeeCoverNote(line.charge)}</p>}
+                                    </>}
                                     amount={fmtMoney2(line.amount)}
                                 />
                             ))}

@@ -23,6 +23,7 @@ import {
     ventureReturns,
 } from './capital-books';
 import { Queryable, loadGroupCash, rowsOf } from './group-cash';
+import { adminFeeAdvancesByUser } from './admin-fee-advances';
 import { fullNameSql } from '../common/member-name';
 
 interface VentureLabelRow { kind: 'loan' | 'activity'; id: string; created_at: string | Date | null; user_id?: string | null; name: string | null }
@@ -115,6 +116,12 @@ export class CapitalBooksService {
         }
         for (const row of rowsOf<{ user_id: string; total: string }>(deliveriesRes)) {
             contributions.push({ userId: row.user_id, bucket: 'extra', cents: -cents(row.total) });
+        }
+        // Gestión cubierta con el ahorro y todavía no pagada (docs/pago-de-gestion.md): ese dinero
+        // ya salió hacia la administración, así que no está en la bolsa hasta que el socio la pague.
+        for (const [userId, advance] of await adminFeeAdvancesByUser(q, groupId)) {
+            if (advance.fee) contributions.push({ userId, bucket: 'fee', cents: -cents(advance.fee) });
+            if (advance.agasajo) contributions.push({ userId, bucket: 'agasajo', cents: -cents(advance.agasajo) });
         }
 
         const fundingsByVenture = new Map<string, FundingRow[]>();
