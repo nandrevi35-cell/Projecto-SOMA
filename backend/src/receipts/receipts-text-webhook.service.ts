@@ -1,8 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { WhatsappTextWebhookDto } from './dto/whatsapp-text-webhook.dto';
 import { ReceiptReviewService } from './receipt-review.service';
 import { AdminCommandsService } from '../notifications/admin-commands.service';
+import { AdminChannelService } from '../notifications/admin-channel.service';
 import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
 import { ShadowModeService } from './shadow-mode.service';
 import { LoanInquiryService } from './loan-inquiry.service';
@@ -31,6 +32,7 @@ export class ReceiptsTextWebhookService {
         private readonly groupChoice: ReceiptGroupChoiceService,
         private readonly shadowMode: ShadowModeService,
         private readonly loanInquiry?: LoanInquiryService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     // chat_jid llega con la migración 1789130000000; hasta aplicarla se guarda sin él.
@@ -80,12 +82,16 @@ export class ReceiptsTextWebhookService {
         // Un mensaje del propio número de SOMA nunca es de un socio: si no era un código de
         // grupo, no se guarda ni se cruza con comprobantes.
         if (!linked && dto.fromMe) return { textMessageId: '', deduped: false, linkedIntakeId: null };
-        if (linked || await this.adminCommands.tryHandle(dto.phone, dto.text)) {
+        if (linked || await this.adminCommands.tryHandle(dto.phone, dto.text, dto.chatJid)) {
             const inserted = await this.insertText(dto, null);
             const textMessageId = inserted.rows[0]?.id
                 ?? (await this.db.query('SELECT id FROM whatsapp_text_messages WHERE message_id = $1', [dto.messageId])).rows[0].id;
             return { textMessageId, deduped: false, linkedIntakeId: null };
         }
+
+        // El canal de administración (docs/canal-de-administracion.md) no es un chat de socios:
+        // lo que se escriba ahí no es una pista de pago ni un pedido de préstamo.
+        if (await this.adminChannel?.isChannelChat(dto.chatJid)) return { textMessageId: '', deduped: false, linkedIntakeId: null };
 
         // Respuesta a «¿Para qué grupo es este pago?» (puede llegar horas después, fuera de la
         // ventana de correlación): reprocesa ese comprobante con el grupo elegido.

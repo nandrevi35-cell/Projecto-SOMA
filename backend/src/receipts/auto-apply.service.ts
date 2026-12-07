@@ -1,6 +1,7 @@
 import { toCents } from '../common/money';
 import { receiptAllocationDate } from '../charges/payment-date';
 import { BadRequestException, ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
+import { AdminChannelService } from '../notifications/admin-channel.service';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
 import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
@@ -169,6 +170,7 @@ export class AutoApplyService {
         // Depósito automático de ahorro extra (fase 2). Opcional para los tests que construyen
         // el servicio a mano; Nest siempre lo inyecta (ReceiptsModule importa ExtraSavingsModule).
         @Optional() private readonly extraSavings?: ExtraSavingsService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     /**
@@ -575,7 +577,9 @@ export class AutoApplyService {
     }
 
     private async escalateToAdmin(input: PendingReviewInput, reason: string): Promise<void> {
-        const adminPhones = await this.groups.getGroupAdminPhones(input.groupId);
+        const groupAdminPhones = await this.groups.getGroupAdminPhones(input.groupId);
+        // El administrador de SOMA recibe en su canal de administración, si lo tiene.
+        const adminPhones = this.adminChannel ? await this.adminChannel.replaceAdminPhone(groupAdminPhones) : groupAdminPhones;
         if (adminPhones.length === 0) {
             this.logger.warn(`Grupo ${input.groupId} no tiene ningún administrador asignado -- no se pudo alertar el caso dudoso del intake ${input.intakeId}`);
             return;

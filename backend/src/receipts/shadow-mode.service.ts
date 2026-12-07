@@ -1,5 +1,6 @@
 import { receiptAllocationDate } from '../charges/payment-date';
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
+import { AdminChannelService } from '../notifications/admin-channel.service';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
@@ -49,6 +50,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         private readonly autoApply: AutoApplyService,
         private readonly groups: GroupsService,
         private readonly groupChoice: ReceiptGroupChoiceService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     // El webhook dispara processIntake fire-and-forget (no bloquea la respuesta a n8n) y
@@ -150,7 +152,9 @@ export class ShadowModeService implements OnApplicationBootstrap {
         if (!row) return;
         const adminPhones = row.matched_group_id ? await this.groups.getGroupAdminPhones(row.matched_group_id) : [];
         if (process.env.ADMIN_WHATSAPP_PHONE) adminPhones.push(process.env.ADMIN_WHATSAPP_PHONE);
-        const destinations = [...new Set(adminPhones)].map(phone => ({ phone, admin: true }));
+        // El administrador de SOMA recibe en su canal de administración, si lo tiene.
+        const adminTargets = this.adminChannel ? await this.adminChannel.replaceAdminPhone(adminPhones) : [...new Set(adminPhones)];
+        const destinations = adminTargets.map(phone => ({ phone, admin: true }));
         if (row.matched_user_id) destinations.push({ phone: row.phone, admin: false });
         const receiptKey = row.parsed_transaction_id
             ? `${row.matched_group_id}:${row.matched_user_id}:${row.parsed_bank_name || ''}:${row.parsed_transaction_id}`
@@ -614,7 +618,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
     }
 
     private async escalateToAdmin(groupId: string, userId: string, memberName: string): Promise<void> {
-        const adminPhones = await this.groups.getGroupAdminPhones(groupId);
+        const groupAdminPhones = await this.groups.getGroupAdminPhones(groupId);
+        const adminPhones = this.adminChannel ? await this.adminChannel.replaceAdminPhone(groupAdminPhones) : groupAdminPhones;
         if (adminPhones.length === 0) {
             this.logger.warn(`Grupo ${groupId} no tiene ningún administrador asignado -- no se pudo alertar la falla repetida de OCR de ${memberName}`);
             return;

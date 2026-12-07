@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { AdminChannelService, adminTarget } from '../notifications/admin-channel.service';
 import { buildReceiptGroupQuestionMessage, buildWhatsappGroupLinkMessage } from '../messaging/message-catalog';
 import { getContextText } from './context-text';
 import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGroupAnswer, parseLinkCommand, PendingCharge } from './group-choice';
@@ -34,6 +35,7 @@ export class ReceiptGroupChoiceService {
     constructor(
         private readonly db: DatabaseService,
         private readonly notificationQueue: NotificationQueueService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     static spansGroups(matches: PhoneMatch[]): boolean {
@@ -165,9 +167,14 @@ export class ReceiptGroupChoiceService {
         const fromAdmin = !!adminPhone && toLocalEcuadorPhone(rawPhone) === toLocalEcuadorPhone(adminPhone);
         if (!fromMe && !fromAdmin) return false;
 
+        // El código del canal de administración (docs/canal-de-administracion.md) vincula ese
+        // chat como canal; no es el de ningún grupo de ahorro.
+        if (await this.adminChannel?.tryLink(code, chatJid)) return true;
+
         const groupRes = await this.db.query('SELECT id, name FROM savings_groups WHERE link_code = $1', [code]);
         const group = groupRes.rows[0] as { id: string; name: string } | undefined;
         if (group) {
+            await this.adminChannel?.releaseChat(chatJid);
             const client = await this.db.getClient();
             try {
                 await client.query('BEGIN');
@@ -183,13 +190,14 @@ export class ReceiptGroupChoiceService {
         }
         this.logger.log(`Código ${code} enviado en un grupo de WhatsApp: ${group ? `vinculado a ${group.id}` : 'no corresponde a ningún grupo'}`);
 
-        // La confirmación va al administrador por privado (nunca al grupo de WhatsApp).
-        if (adminPhone) {
+        // La confirmación va al administrador: su canal o su privado, nunca al grupo de WhatsApp.
+        const adminTargetPhone = await adminTarget(this.adminChannel);
+        if (adminTargetPhone) {
             const message = buildWhatsappGroupLinkMessage(group ? { groupName: group.name } : { code });
             const log = await this.db.query(
                 `INSERT INTO notification_logs (phone, category, subtype, message, status) VALUES ($1, 'custom', 'whatsapp_group_link', $2, 'queued') RETURNING id`,
-                [adminPhone, message]);
-            await this.notificationQueue.enqueue(adminPhone, message, async () => {}, { priority: 'high', logIds: [(log.rows[0] as { id: string }).id] });
+                [adminTargetPhone, message]);
+            await this.notificationQueue.enqueue(adminTargetPhone, message, async () => {}, { priority: 'high', logIds: [(log.rows[0] as { id: string }).id] });
         }
         return true;
     }

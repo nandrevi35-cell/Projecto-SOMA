@@ -73,7 +73,7 @@ export default function GroupChatMessagesSetting({ groupId }: { groupId: string 
         : !status.enabled ? 'Apagado' : status.test ? 'En prueba' : 'Al grupo';
     const heroStatus = !status ? 'Consultando…'
         : !status.enabled ? 'Apagado: SOMA no escribe en el grupo'
-        : status.test ? 'En prueba: cada mensaje te llega a ti por privado'
+        : status.test ? 'En prueba: cada mensaje te llega a ti (canal de administración o privado)'
         : `Encendido · ${status.sentToGroup} ${status.sentToGroup === 1 ? 'mensaje enviado' : 'mensajes enviados'} al grupo`;
 
     return <>
@@ -90,7 +90,7 @@ export default function GroupChatMessagesSetting({ groupId }: { groupId: string 
                 {status && <SettingPanel label="A dónde van">
                     <div role="radiogroup" aria-label="A dónde van los mensajes" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {[
-                            { test: true, title: 'Prueba', text: 'Te llegan a ti por privado, marcados como prueba.' },
+                            { test: true, title: 'Prueba', text: 'Te llegan a ti, al canal de administración o por privado, marcados como prueba.' },
                             { test: false, title: 'Al grupo de WhatsApp', text: status.linked ? 'Los ven todos los socios en el chat del grupo.' : 'Primero vincula el grupo de WhatsApp.' },
                         ].map((option) => {
                             const selected = status.test === option.test;
@@ -134,7 +134,7 @@ export default function GroupChatMessagesSetting({ groupId }: { groupId: string 
                     Este grupo de ahorro no tiene un grupo de WhatsApp vinculado: solo se puede usar en prueba. Se vincula en la tarjeta «Grupo de WhatsApp».
                 </SettingNote>}
                 {status && status.test && !status.adminPhoneConfigured && <SettingNote tone="lock">
-                    El servidor no tiene configurado el teléfono del administrador: en prueba no llegará nada.
+                    No hay canal de administración ni teléfono del administrador configurado: en prueba no llegará nada.
                 </SettingNote>}
                 {status?.enabled && <SettingNote>
                     Los préstamos y actividades se avisan desde que se encendió o se pasó de prueba al grupo; nunca se anuncian de golpe los de antes.

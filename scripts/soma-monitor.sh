@@ -14,7 +14,8 @@
 # También registra en el log los conteos de comprobantes y mensajes (el antiguo
 # monitor-receipts-messages.sh); de alertar sobre ellos ya se encarga el backend.
 #
-# Avisa por WhatsApp a ADMIN_WHATSAPP_PHONE llamando a Evolution directamente (no depende
+# Avisa por WhatsApp al canal de administración (system_config.admin_channel) o, si no hay, a
+# ADMIN_WHATSAPP_PHONE, llamando a Evolution directamente (no depende
 # del backend). Repite el aviso cada 6 h mientras el problema siga y manda otro cuando se
 # resuelve. Si el problema es el propio WhatsApp, no hay por dónde avisar: para eso está
 # HEALTHCHECK_URL (opcional, en /etc/soma-monitor.env), un "dead man's switch" externo
@@ -111,12 +112,24 @@ if [ -n "${DRY_RUN:-}" ]; then
   exit 0
 fi
 
+admin_channel() { # chat del canal de administración (docs/canal-de-administracion.md), o vacío
+  [ -n "$PG" ] || return 0
+  docker exec "$PG" psql -U nixjosue -d SOMAdb -XqAt -c \
+    "SELECT value->>'jid' FROM system_config WHERE key='admin_channel'" 2>/dev/null | grep -E '^[0-9]+(-[0-9]+)?@g\.us$' | head -1
+}
+
 send() { # texto
-  local phone; phone=$( [ -n "$BACKEND" ] && envof "$BACKEND" ADMIN_WHATSAPP_PHONE )
-  phone=${ADMIN_WHATSAPP_PHONE:-$phone}; phone=$(printf '%s' "$phone" | tr -dc 0-9)
-  # Celular de Ecuador: 09 + 8 dígitos (10 en total). El patrón pedía 11 y nunca ponía el 593,
-  # así que Evolution rechazaba todos los avisos (HTTP 400) desde el 2026-11-09.
-  case "$phone" in 09????????) phone="593${phone#0}" ;; esac
+  # Al canal de administración si está vinculado; si no (o con ADMIN_WHATSAPP_PHONE forzado
+  # en el entorno del cron), al privado del administrador.
+  local phone=""
+  [ -z "${ADMIN_WHATSAPP_PHONE:-}" ] && phone=$(admin_channel)
+  if [ -z "$phone" ]; then
+    phone=$( [ -n "$BACKEND" ] && envof "$BACKEND" ADMIN_WHATSAPP_PHONE )
+    phone=${ADMIN_WHATSAPP_PHONE:-$phone}; phone=$(printf '%s' "$phone" | tr -dc 0-9)
+    # Celular de Ecuador: 09 + 8 dígitos (10 en total). El patrón pedía 11 y nunca ponía el 593,
+    # así que Evolution rechazaba todos los avisos (HTTP 400) desde el 2026-11-09.
+    case "$phone" in 09????????) phone="593${phone#0}" ;; esac
+  fi
   if [ "$WA_OK" != 1 ] || [ -z "$phone" ] || [ -z "$EVO_KEY" ]; then log "SIN CANAL para avisar: $1"; return 1; fi
   local body; body=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'BEGIN{ORS="\\n"} {print}')
   curl -s -o /dev/null -m 25 -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "apikey: $EVO_KEY" \

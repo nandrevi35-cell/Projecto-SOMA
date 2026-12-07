@@ -49,7 +49,8 @@ Para vincular: **desde el WhatsApp de SOMA, enviar solo el código dentro del gr
 WhatsApp** (también vale «vincular SOMA-7K3Q», y desde el número del administrador,
 `ADMIN_WHATSAPP_PHONE`). Desde entonces, lo que llegue por ese chat va a ese grupo de ahorro;
 la tarjeta de Configuración pasa sola a «Vinculado» (consulta cada 5 s mientras no lo está) y
-al administrador le llega una confirmación por privado. Un código que no existe no vincula
+al administrador le llega una confirmación en su canal de administración o, si no hay, por
+privado ([canal-de-administracion.md](canal-de-administracion.md)). Un código que no existe no vincula
 nada y también se le avisa. Un chat se vincula a un solo grupo; enviar el código de otro
 grupo lo cambia. «Desvincular» está en la misma tarjeta.
 

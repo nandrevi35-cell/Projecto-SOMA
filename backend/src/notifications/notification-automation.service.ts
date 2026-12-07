@@ -1,5 +1,6 @@
 import { roundMoney } from '../common/money';
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { AdminChannelService, adminTarget } from './admin-channel.service';
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
@@ -113,6 +114,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         private db: DatabaseService,
         private time: TimeService,
         private queue: NotificationQueueService,
+        @Optional() private adminChannel?: AdminChannelService,
     ) { }
 
     /**
@@ -418,12 +420,12 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         return { evaluated, sent, fineSummary,groupName };
     }
 
-    // Un único WhatsApp al admin (ADMIN_WHATSAPP_PHONE) el día que se generan multas
+    // Un único WhatsApp al admin (canal de administración o ADMIN_WHATSAPP_PHONE) el día que se generan multas
     // nuevas -- nunca uno por socio. Dedup por día+grupo (mismo patrón que el resto del
     // archivo) para que "Ejecutar ahora" no duplique el aviso si ya salió por el cron.
     private async sendFineSummaryToAdmin(groupId: string, groupName: string, fineSummary: FineSummaryEntry[]): Promise<void> {
         if (fineSummary.length === 0) return;
-        const adminPhone = process.env.ADMIN_WHATSAPP_PHONE;
+        const adminPhone = await adminTarget(this.adminChannel);
         if (!adminPhone) return;
 
         const now = new Date();

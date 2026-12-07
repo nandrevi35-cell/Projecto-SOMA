@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { AdminChannelService, adminTarget } from '../notifications/admin-channel.service';
 import { Cron } from '@nestjs/schedule';
 import { createHash } from 'crypto';
 import { DatabaseService } from '../database.service';
@@ -90,6 +91,7 @@ export class LedgerIntegrityService {
     private readonly db: DatabaseService,
     private readonly queue: NotificationQueueService,
     @Optional() capital?: CapitalBooksService,
+    @Optional() private readonly adminChannel?: AdminChannelService,
   ) {
     this.capital = capital ?? new CapitalBooksService(db);
   }
@@ -128,7 +130,7 @@ export class LedgerIntegrityService {
   }
 
   private async alert(violations: LedgerViolation[]): Promise<void> {
-    const phone = process.env.ADMIN_WHATSAPP_PHONE;
+    const phone = await adminTarget(this.adminChannel);
     if (!phone) return;
     const byRule = new Map<string, number>();
     for (const v of violations) byRule.set(v.rule, (byRule.get(v.rule) || 0) + 1);

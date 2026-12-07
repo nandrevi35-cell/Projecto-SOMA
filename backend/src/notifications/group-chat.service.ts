@@ -7,6 +7,7 @@ import { formatFullName } from '../common/member-name';
 import { loadGroupCash } from '../capital/group-cash';
 import { FAILED_MONTH_TYPES, failedMonths, failedMonthsLimit, type FailureCharge } from '../charges/failed-months';
 import { NotificationQueueService } from './notification-queue.service';
+import { AdminChannelService, adminTarget } from './admin-channel.service';
 import { ecuadorToday } from './birthday.service';
 import {
     buildGroupActivityMessage,
@@ -58,7 +59,7 @@ const SCHEDULED_FROM_MINUTES = 9 * 60 + 30;
  *   período, el dinero disponible y quién no pagó a tiempo ese mes.
  * - Préstamos y actividades nuevos (con dinero de la caja): un aviso con lo que queda.
  *
- * En prueba, todo le llega al administrador (`ADMIN_WHATSAPP_PHONE`) en vez de al grupo.
+ * En prueba, todo le llega al administrador (canal de administración o `ADMIN_WHATSAPP_PHONE`) en vez de al grupo.
  * Cada mensaje tiene su clave en `notification_logs.receipt_key`: repetir la corrida no duplica.
  */
 @Injectable()
@@ -69,6 +70,7 @@ export class GroupChatService {
     constructor(
         private readonly db: DatabaseService,
         @Optional() private readonly queue?: NotificationQueueService,
+        @Optional() private readonly adminChannel?: AdminChannelService,
     ) { }
 
     @Cron('*/10 8-19 * * *', { name: 'group-chat-messages', timeZone: 'America/Guayaquil' })
@@ -102,7 +104,7 @@ export class GroupChatService {
 
     private async runGroup(group: GroupRow, now: Date): Promise<number> {
         const config = groupChatConfig(group.modules_config);
-        const target = this.target(group, config);
+        const target = await this.target(group, config);
         if (!config.enabled || !target) return 0;
         const mode = config.test ? 'test' : 'live';
         const today = ecuadorToday(now);
@@ -165,7 +167,7 @@ export class GroupChatService {
             test: config.test,
             since: config.since,
             linked: !!group.whatsapp_chat_jid,
-            adminPhoneConfigured: !!(process.env.ADMIN_WHATSAPP_PHONE || '').trim(),
+            adminPhoneConfigured: !!(await adminTarget(this.adminChannel)),
             payDay,
             nextMonthStart,
             nextSummary,
@@ -364,8 +366,9 @@ export class GroupChatService {
         return Number.isInteger(day) && day >= 1 && day <= 31 ? day : 15;
     }
 
-    private target(group: GroupRow, config: GroupChatConfig): string | null {
-        if (config.test) return (process.env.ADMIN_WHATSAPP_PHONE || '').trim() || null;
+    /** En prueba, al administrador: su canal de administración o, si no hay, su privado. */
+    private async target(group: GroupRow, config: GroupChatConfig): Promise<string | null> {
+        if (config.test) return adminTarget(this.adminChannel);
         return group.whatsapp_chat_jid;
     }
 

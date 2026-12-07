@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { AdminChannelService, adminTarget } from '../notifications/admin-channel.service';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
@@ -54,6 +55,7 @@ export class FailedMonthsService {
   constructor(
     private readonly db: DatabaseService,
     @Optional() private readonly queue?: NotificationQueueService,
+    @Optional() private readonly adminChannel?: AdminChannelService,
   ) {}
 
   private async group(slugOrId: string): Promise<GroupRow> {
@@ -208,10 +210,10 @@ export class FailedMonthsService {
         batch.items.map((i) => ({ key: i.key, userId: i.userId, memberName: i.entry.firstName })));
       if (sent) memberMessages++;
     }
+    const adminPhone = views.some((v) => v.toSuspend) ? await adminTarget(this.adminChannel) : null;
     for (const view of views) {
       if (view.status === 'suspended' || view.status === 'settled' || !view.count) continue;
       const member = { user_id: view.userId };
-      const adminPhone = process.env.ADMIN_WHATSAPP_PHONE;
       if (view.toSuspend && adminPhone) {
         const sent = await this.send({
           key: `failed-months-limit:${group.id}:${member.user_id}:${group.cycle_year}`,

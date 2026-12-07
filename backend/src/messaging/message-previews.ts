@@ -35,6 +35,8 @@ import { buildOperationalAlertText, buildStaleReceiptsText } from '../notificati
 import { buildPersonalReminderMessage } from '../notifications/personal-message-builder';
 import {
   buildAccessMessage,
+  buildAdminChannelLinkedMessage,
+  buildAdminChannelTestMessage,
   buildAdminReceiptAlertMessage,
   buildReceiptConfirmationMessage,
   buildReceiptDismissedMessage,
@@ -604,6 +606,18 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
         { id: 'a', received_at: '2026-09-01T15:00:00Z', amount: '125.00' },
         { id: 'b', received_at: '2026-09-17T15:00:00Z', amount: '49.58' },
       ]),
+    },
+    {
+      id: 'admin_channel_linked',
+      category: 'Administración',
+      label: 'Canal de administración vinculado',
+      message: buildAdminChannelLinkedMessage(),
+    },
+    {
+      id: 'admin_channel_test',
+      category: 'Administración',
+      label: 'Prueba del canal de administración',
+      message: buildAdminChannelTestMessage(),
     },
     {
       id: 'personal',

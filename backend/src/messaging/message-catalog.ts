@@ -310,6 +310,24 @@ export function buildReceiptGroupQuestionMessage(input: {
   ].join('\n\n');
 }
 
+/**
+ * Primer mensaje en el canal de administración, al vincularlo con su código
+ * (docs/canal-de-administracion.md).
+ */
+export function buildAdminChannelLinkedMessage(): string {
+  return [
+    title('Canal de administración'),
+    'Desde ahora los avisos de administración llegan a este grupo: comprobantes por revisar, solicitudes de préstamo y de retiro, socios para suspender, multas del día, revisión de cuentas y el estado del servidor.',
+    'Tus recordatorios de pago como socio siguen llegando por el chat privado.',
+    'Escribe *pendientes* aquí para ver lo que falta cobrar este mes.',
+  ].join('\n\n');
+}
+
+/** Prueba del canal de administración, enviada desde el panel. */
+export function buildAdminChannelTestMessage(): string {
+  return [title('Prueba del canal'), 'Si lees esto, los avisos de administración llegan bien a este grupo.'].join('\n\n');
+}
+
 /** Confirmación al administrador cuando se envía el código de un grupo en un grupo de WhatsApp. */
 export function buildWhatsappGroupLinkMessage(input: { groupName?: string; code?: string }): string {
   if (input.groupName) {

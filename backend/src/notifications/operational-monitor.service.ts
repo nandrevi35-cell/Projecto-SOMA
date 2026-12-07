@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { createHash } from 'crypto';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from './notification-queue.service';
+import { AdminChannelService, adminTarget } from './admin-channel.service';
 import { ecDate, money } from '../messaging/message-catalog';
 
 // Un comprobante procesado pero sin resolver (sin voucher y sin descartar) más viejo que
@@ -81,6 +82,7 @@ export class OperationalMonitorService {
   constructor(
     private readonly db: DatabaseService,
     private readonly queue: NotificationQueueService,
+    @Optional() private readonly adminChannel?: AdminChannelService,
   ) {}
   @Cron('*/10 * * * *', { name: 'receipt-message-operational-alerts' })
   async monitor(): Promise<void> {
@@ -89,7 +91,7 @@ export class OperationalMonitorService {
         .query(`SELECT 'comprobante' AS kind,id::text AS id,NULL::text AS detail FROM whatsapp_receipt_intakes
         WHERE processed_at IS NULL AND voucher_id IS NULL AND dismissed_at IS NULL AND received_at<NOW()-INTERVAL '10 minutes'
         UNION ALL SELECT 'confirmación',voucher_id::text,NULL FROM receipt_notification_outbox WHERE completed_at IS NULL AND attempts>=5
-        UNION ALL SELECT 'mensaje',id::text,NULL FROM notification_deliveries WHERE state='review'
+        UNION ALL SELECT 'mensaje',id::text,phone FROM notification_deliveries WHERE state='review'
         -- Una simulación solo es problema si dejó mensajes sin salir (queued = los que habría
         -- enviado). Un grupo recién creado, sin cobros, con avisos en simulación no alerta.
         UNION ALL SELECT 'programación',r.group_id::text || ':' || r.run_day::text,
@@ -99,8 +101,14 @@ export class OperationalMonitorService {
             AND (r.state='failed' OR (r.state='simulated' AND r.queued>0))
         ORDER BY kind,id LIMIT 50`);
       if (!result.rows.length) return;
-      const text = buildOperationalAlertText(result.rows as Array<{ kind: string; id: string; detail: string | null }>);
-      await this.alertAdmin(text, `monitor:${ecuadorDay(new Date())}`, result.rows);
+      const rows = result.rows as Array<{ kind: string; id: string; detail: string | null }>;
+      // Si lo que no sale son avisos al canal de administración, avisar por ese mismo canal
+      // no serviría: este aviso va al privado (docs/canal-de-administracion.md).
+      const channel = this.adminChannel ? await this.adminChannel.config() : null;
+      const channelFailing = !!channel?.jid && rows.some((r) => r.kind === 'mensaje' && r.detail === channel.jid);
+      const text = buildOperationalAlertText(rows) +
+        (channelFailing ? '\n\nLos avisos al *canal de administración* no están saliendo: revisa que el número de SOMA siga en ese grupo de WhatsApp.' : '');
+      await this.alertAdmin(text, `monitor:${ecuadorDay(new Date())}`, rows, channelFailing);
     } catch (cause) {
       this.logger.error('No se pudo supervisar comprobantes y avisos', cause);
     }
@@ -146,18 +154,19 @@ export class OperationalMonitorService {
 
   // Un aviso por clave + contenido: receipt_key es UNIQUE, así que el mismo conjunto no se
   // repite dentro del periodo de la clave, pero uno distinto sí avisa.
-  private async alertAdmin(text: string, periodKey: string, content: unknown): Promise<void> {
-    if (!process.env.ADMIN_WHATSAPP_PHONE) return;
+  private async alertAdmin(text: string, periodKey: string, content: unknown, privateOnly = false): Promise<void> {
+    const target = privateOnly ? (process.env.ADMIN_WHATSAPP_PHONE || '').trim() || null : await adminTarget(this.adminChannel);
+    if (!target) return;
     const fingerprint = createHash('sha256').update(JSON.stringify(content)).digest('hex');
     const log = await this.db.query(
       `INSERT INTO notification_logs(phone,category,subtype,message,status,receipt_key)
       VALUES ($1,'custom','operational_alert',$2,'queued',$3)
       ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
-      [process.env.ADMIN_WHATSAPP_PHONE, text, `${periodKey}:${fingerprint}`],
+      [target, text, `${periodKey}:${fingerprint}`],
     );
     if (log.rows.length)
       await this.queue.enqueue(
-        process.env.ADMIN_WHATSAPP_PHONE,
+        target,
         text,
         async () => {},
         { priority: 'high', logIds: [(log.rows[0] as { id: string }).id] },
