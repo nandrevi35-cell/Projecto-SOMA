@@ -15,7 +15,37 @@ Qué cubre (acordado con el usuario):
 Las fechas son tentativas. Lo único fijo es que todo esté listo **antes del primer vencimiento de enero**
 (día 12 de enero, según la configuración del grupo).
 
-## Cómo está hoy (revisado en producción el 2026-12-05, solo lectura)
+## Revisión en producción del 2026-12-06 (noche, solo lectura)
+
+Comprobado por SSH contra `SOMAdb` y n8n. Varios pasos se adelantaron al plan:
+
+| Qué | Estado el 6 dic | Según el plan |
+|---|---|---|
+| Socios | **28 activos**: 27 personas y SOMA. 8 tienen responsable con aviso distinto de «own» y 6 tienen aval. **21 siguen activos también en el grupo 2026** | Paso 6 (28–29 dic) — adelantado |
+| Valores del año | **Creados el 5 dic** (19:50–19:58): 308 cuotas (28 × ene–nov, sin diciembre), 312 de gestión (26 × 12: no la pagan SOMA ni la cuenta del administrador) y 28 agasajos. Todo vence el 12 a las 23:59 de Ecuador; el agasajo, el 12/04 | Paso 6 — adelantado |
+| Días de recordatorio | **1 y 12** (cambiado el 5 dic, 19:49) | ✅ |
+| Avisos | Encendidos, en **«Solo vista previa»**, aviso de multa cada 2 días. Las corridas diarias quedan como `simulated` | Paso 9: apagar la vista previa el 2–4 ene |
+| Bienvenida por WhatsApp | **Encendida.** PDF cargado (5 dic, 499 KB). Sale el 1 de enero desde las 8:30 a los 28 | ✅ Paso 8 |
+| Cumpleaños | Encendidos | — |
+| Meses con atraso | Límite 3 | ✅ |
+| Comprobantes automáticos | **Encendidos** (tope 50 al día, sin monto máximo por comprobante) | Paso 9 — adelantado |
+| Chat de WhatsApp | Vinculado a un grupo de WhatsApp **nuevo** (no el de 2026); por él solo llegaron los 2 mensajes de vinculación | ✅ |
+| Parches de n8n | `chatJid`, verificación y confiabilidad **aplicados** (5 dic). Los scripts de `chatJid` y verificación, corridos sobre el flujo actual, no cambian nada. Ninguna ejecución de n8n con error en 3 días | ✅ Paso 5 |
+| Cuentas | **20 de las 27 personas no activaron su cuenta** (`password_set_at` vacío): para entrar a la app tienen que pasar por `/activar` | Paso 3 |
+
+**Consecuencia de haber creado los valores en diciembre.** La regla «el único grupo donde tiene algo por
+pagar» (`docs/comprobantes-varios-grupos.md`, punto 5) contaba con que en diciembre el grupo 2027 no tuviera
+cargos. Ahora los tiene (pendientes, aunque venzan en enero), así que para los 21 socios que están en los dos
+grupos:
+
+- un comprobante de diciembre enviado **por privado** y sin el año en el texto hace que SOMA le pregunte
+  «¿Para qué grupo es este pago?»;
+- uno enviado **dentro del chat vinculado al 2027** se asigna al 2027 y, con los comprobantes automáticos
+  encendidos, puede pagar la cuota de enero en vez de la de diciembre de 2026.
+
+Las cuotas de diciembre de 2026 vencen el 15 (33 cargos pendientes el 6 dic). Ver «Riesgos».
+
+## Cómo estaba el 2026-12-05 (revisado en producción, solo lectura)
 
 - **Migraciones al día:** 70 de 70. La de avisos personales se renumeró a `1789140000000` (PR #77) y quedó
   aplicada.
@@ -75,13 +105,13 @@ Las fechas son tentativas. Lo único fijo es que todo esté listo **antes del pr
 | 8 – 18 dic | **3.** Juntar las respuestas. Los socios nuevos se registran y quien tenga la cuenta pendiente la activa | Administración y socios |
 | ✅ 3 dic, y hasta el 16 dic | **4.** Grupo creado y casi configurado; cargar lo decidido en el paso 2 | Administración |
 | vie 18 dic | Fin del plazo para confirmar | Socios |
-| antes del 28 dic | **5.** Parche de n8n para el grupo de WhatsApp (`chatJid`) | Sesión técnica |
-| lun 28 – mar 29 dic | **6.** Sumar a los confirmados, armar las familias y SOMA, y generar las cuotas del año | Administración |
+| ✅ 5 dic | **5.** Parche de n8n para el grupo de WhatsApp (`chatJid`), verificado el 6 dic | Hecho |
+| ✅ 5 dic (adelantado) | **6.** Sumar a los confirmados, armar las familias y SOMA, y generar las cuotas del año. Falta revisar la matriz | Administración |
 | mar 29 dic | **7.** Probar los avisos en «Solo vista previa» | Administración |
-| antes del 31 dic | **8.** ✅ Desplegado, migración aplicada y PDF cargado (5 dic). Falta encender «Bienvenida por WhatsApp» | Administración |
+| ✅ 5 dic | **8.** Desplegado, migración aplicada, PDF cargado y «Bienvenida por WhatsApp» encendida | Hecho |
 | vie 1 ene, desde 8:30 | Bienvenida + PDF a cada socio, de a uno por la cola (≈ 1 h 30 con 40 socios) | SOMA |
 | 1 – 15 ene | Socios que entran tarde: «Cuotas del socio nuevo» al agregarlos, y su bienvenida | Administración |
-| sáb 2 – lun 4 ene | **9.** Vincular el chat de WhatsApp y encender comprobantes y avisos reales | Administración |
+| sáb 2 – lun 4 ene | **9.** Apagar «Solo vista previa» (el chat ya está vinculado y los comprobantes automáticos, encendidos) | Administración |
 | primeras 2 semanas de enero | **10.** Revisar cada día Revisar Pagos, avisos y solicitudes de préstamo | Administración |
 | mediados de enero | Mensaje 3 a los socios (opcional): guía corta con pantallas reales | Administración |
 
@@ -274,7 +304,7 @@ nunca con datos reales de socios.
 
 | Riesgo | Qué pasa | Cómo evitarlo |
 |---|---|---|
-| **Socios en dos grupos en diciembre** | Mientras un socio esté en los dos grupos, SOMA le pregunta «¿Para qué grupo es este pago?» en cada comprobante. **Ya pasa con los 2 socios cargados en 2027** | Sumar al resto recién el 28–29 dic, cuando ya pagaron diciembre. A esos 2, avisarles que respondan «2026» a la pregunta, o resolverlo en Revisar Pagos |
+| **Socios en dos grupos en diciembre** | Mientras un socio esté en los dos grupos y los dos tengan cargos pendientes, SOMA le pregunta «¿Para qué grupo es este pago?» en cada comprobante privado sin el año. **Desde el 5 dic pasa con 21 socios**, porque ya se crearon los valores del 2027. Un comprobante enviado en el chat vinculado al 2027 va al 2027 | Avisar a los 21 que manden los pagos de diciembre por privado y respondan «2026» a la pregunta (o escriban «diciembre 2026»), no en el chat del grupo nuevo. Revisar Pagos a diario hasta el 15 dic |
 | **Agasajo sin multa por accidente** | Con el tipo escalonado y sin porcentajes, la multa del agasajo da $0 | Decidirlo en el paso 2 y dejarlo explícito |
 | **Avisos de meses con atraso sin interruptor** | El aviso de «mes con atraso» sale a las 8:45 aunque los recordatorios del grupo estén apagados, apenas una cuota se vence sin pagar | Encender los recordatorios (paso 9) antes del primer vencimiento. Si algo se atrasa, poner el límite en 0 hasta tenerlo listo |
 | **Premios en 0 %** | Si no se fija, no hay fondo de premios en diciembre | Decidirlo en el paso 2 |
@@ -288,19 +318,23 @@ nunca con datos reales de socios.
 
 ## Lista de control
 
-- [x] Migraciones al día en producción (72/72, 5 dic)
+Revisada en producción el 6 dic (noche).
+
+- [x] Migraciones al día en producción (79/79, 6 dic)
 - [x] Grupo 2027 creado y con su configuración base (3 dic)
 - [x] Día de pago 12 en cuota, gestión, agasajo y préstamos (5 dic)
-- [ ] Días de recordatorio en 1 y 12 (pestaña Avisos)
-- [ ] Mensaje 1 enviado; lista de quién sigue cerrada
-- [ ] Ahorro extra, premios, multa del agasajo y SOMA decididos y cargados
-- [ ] Parche de n8n aplicado
-- [ ] Socios, familias y SOMA cargados
-- [ ] Cuotas del año generadas y revisadas en la matriz
-- [ ] Avisos probados en «Solo vista previa»
+- [x] Días de recordatorio en 1 y 12 (pestaña Avisos, 5 dic)
+- [ ] Mensaje 1 enviado; lista de quién sigue cerrada (no se puede comprobar en el servidor; ya hay 27 personas en el grupo)
+- [x] Ahorro extra, premios, multa del agasajo y SOMA decididos y cargados (5 dic)
+- [x] Parche de n8n aplicado (5 dic; verificado el 6 dic)
+- [x] Socios, familias y SOMA cargados (28, 5 dic)
+- [x] Cuotas del año generadas (5 dic). Falta revisarlas en la matriz
+- [ ] Avisos probados en «Solo vista previa» con «Ejecutar ahora» (hasta el 6 dic las corridas evaluaban 0 socios)
 - [x] Bienvenida desplegada, migración aplicada y PDF cargado (5 dic)
-- [ ] Bienvenida encendida antes del 31 dic
-- [ ] Chat vinculado; comprobantes y avisos reales encendidos antes del primer vencimiento
+- [x] Bienvenida encendida antes del 31 dic
+- [x] Chat vinculado (grupo de WhatsApp nuevo) y comprobantes automáticos encendidos
+- [ ] Avisos reales encendidos (apagar «Solo vista previa») antes del primer vencimiento, el 12 de enero
+- [ ] Las 20 personas con la cuenta pendiente, activadas en `/activar`
 
 ## Aviso del cambio al día 12 en la bienvenida (2026-12-06)
 
