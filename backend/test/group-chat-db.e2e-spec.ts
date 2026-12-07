@@ -40,7 +40,9 @@ describeDb('mensajes al grupo de WhatsApp (Postgres real)', () => {
         await db.onModuleInit();
         process.env.ADMIN_WHATSAPP_PHONE = adminPhone;
         groupId = rowsOf<{ id: string }>(await db.query(
-            `INSERT INTO savings_groups (name, slug, cycle_year, modules_config, whatsapp_chat_jid) VALUES ($1, $1, 2031, $2, $3) RETURNING id`,
+            // Sin bolsas de capital: un préstamo sin financiamiento rompería el chequeo global del libro
+            // (LEDGER_INTEGRITY_SQL) que usan otras pruebas que corren en paralelo.
+            `INSERT INTO savings_groups (name, slug, cycle_year, modules_config, whatsapp_chat_jid, capital_books) VALUES ($1, $1, 2031, $2, $3, false) RETURNING id`,
             [`grupo-chat-${tag}`, JSON.stringify({ fees: { enabled: true, amount: 150, paymentDayOfMonth: 12 } }), jid],
         ))[0].id;
         ana = await user('Ana', 'Pérez');
@@ -114,6 +116,9 @@ describeDb('mensajes al grupo de WhatsApp (Postgres real)', () => {
     it('no se puede pasar a real sin un grupo de WhatsApp vinculado', async () => {
         await db.query('UPDATE savings_groups SET whatsapp_chat_jid = NULL WHERE id = $1', [groupId]);
         await expect(service.setConfig(groupId, { enabled: true, test: false })).rejects.toThrow('vincula el grupo');
+        // Igual que antes: conserva desde cuándo se avisa. Apagar y volver a encender lo renueva.
+        expect((await service.setConfig(groupId, { enabled: true, test: true })).since).toBe('2031-01-01T00:00:00.000Z');
+        await service.setConfig(groupId, { enabled: false, test: true });
         const saved = await service.setConfig(groupId, { enabled: true, test: true });
         expect(saved.since).not.toBe('2031-01-01T00:00:00.000Z');
     });

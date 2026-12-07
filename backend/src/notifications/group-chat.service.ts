@@ -284,7 +284,7 @@ export class GroupChatService {
 
     private async loansBetween(groupId: string, fromTs: string | null, toTs: string | null): Promise<Array<{ id: string; item: NamedAmount }>> {
         const res = await this.db.query(
-            `SELECT l.id, COALESCE(l.original_amount, l.amount) AS amount, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
+            `SELECT l.id, COALESCE(NULLIF(l.original_amount, 0), l.amount) AS amount, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
                FROM loans l JOIN users u ON u.id = l.user_id
               WHERE l.group_id = $1 AND ($2::timestamp IS NULL OR l.created_at >= $2::timestamp)
                 AND ($3::timestamp IS NULL OR l.created_at < $3::timestamp)
@@ -297,7 +297,7 @@ export class GroupChatService {
     /** Préstamos creados desde que se encendió (o se pasó a real) y todavía no avisados. */
     private async newLoans(groupId: string, since: string, mode: string) {
         const res = await this.db.query(
-            `SELECT l.id, COALESCE(l.original_amount, l.amount) AS amount, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
+            `SELECT l.id, COALESCE(NULLIF(l.original_amount, 0), l.amount) AS amount, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
                FROM loans l JOIN users u ON u.id = l.user_id
               WHERE l.group_id = $1 AND l.created_at >= ($2::timestamptz AT TIME ZONE 'UTC')
                 AND NOT EXISTS (SELECT 1 FROM notification_logs n WHERE n.receipt_key = 'group-chat:' || $3 || ':loan:' || l.id::text)
