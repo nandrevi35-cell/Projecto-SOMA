@@ -396,6 +396,12 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       message: buildLoanInquiryReplyMessage({ firstName }),
     },
     {
+      id: 'loan_inquiry_group',
+      category: 'Préstamos',
+      label: 'Pide un préstamo en el grupo de WhatsApp',
+      message: buildLoanInquiryReplyMessage({ firstName, fromGroupChat: groupName }),
+    },
+    {
       id: 'loan_inquiry_pending',
       category: 'Préstamos',
       label: 'Pide un préstamo por WhatsApp con una solicitud en revisión',
