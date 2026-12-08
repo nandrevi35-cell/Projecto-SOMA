@@ -8,9 +8,10 @@ import { TimeService } from '../time/time.service';
 import { NotificationQueueService } from './notification-queue.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ChargeLike, ecuadorYMD } from './fine-utils';
 import { buildFamilyMessage, DebtLine, DayContext, buildSuspendedDebtReminderMessage, describeFine } from './message-builder';
-import { money, safeInline, title } from '../messaging/message-catalog';
+import { money, payToFromConfig, safeInline, title } from '../messaging/message-catalog';
 import { auditActorId } from '../common/audit-actor';
-import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
+import { greetingFields, joinNames, noticeRecipientsFor, phoneKey } from '../messaging/recipients';
+import { openGroupSql } from '../groups/group-closed';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
@@ -150,7 +151,9 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
 
     private async runScheduled(origin:string):Promise<void> {
         try {
-            const res=await this.db.query(`SELECT * FROM notification_automation_config WHERE enabled=true`);
+            // Un grupo cerrado (ciclo terminado o cierre anual congelado) ya no avisa nada.
+            const res=await this.db.query(`SELECT c.* FROM notification_automation_config c JOIN savings_groups g ON g.id=c.group_id
+                WHERE c.enabled=true AND ${openGroupSql('g')}`);
             for (const config of res.rows as AutomationConfig[]) {
                 const job=await this.db.query(`INSERT INTO notification_automation_runs(group_id,run_day,origin,state,lease_until)
                     VALUES ($1,(NOW() AT TIME ZONE 'America/Guayaquil')::date,$2,'running',NOW()+INTERVAL '5 minutes')
@@ -191,41 +194,58 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         return { weekStart, weekEnd };
     }
 
-    // Socios SUSPENDIDOS (group_members.status='suspended', cualquier grupo) que todavía
-    // tienen capital de préstamo pendiente -- ver Suspension panel: al liquidar el ahorro
-    // contra la deuda suele quedar un resto de capital puro sin cubrir, que nunca genera
-    // multa (checkOverdue excluye loan_capital) y no tiene automatización de recordatorio
-    // propia porque la automatización diaria excluye a los suspendidos a propósito.
+    // Socios SUSPENDIDOS (group_members.status='suspended') de grupos abiertos que todavía
+    // deben algo. Se suma TODO lo pendiente, con la multa viva de lo vencido, igual que la
+    // confirmación de pago de un suspendido (ChargesService.notifyReceiptStatus): antes solo
+    // contaba el capital de préstamo, y si al suspender quedaban cuotas o multas los dos
+    // mensajes daban totales distintos. La automatización diaria excluye a los suspendidos a
+    // propósito, así que este es su único recordatorio.
     private async getSuspendedDebtCandidates(): Promise<Array<{
         groupId: string; userId: string; firstName: string; phone: string;
-        totalPending: number;
+        totalPending: number; finePending: number; onlyCapital: boolean; modulesConfig: unknown;
     }>> {
         const res = await this.db.query(
-            `SELECT gm.group_id, gm.user_id, u.first_name,
-                    c.id AS charge_id, c.amount, c.paid_amount
+            `SELECT gm.group_id, gm.user_id, u.first_name, g.modules_config,
+                    c.id AS charge_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
+                    c.interest_waived, c.rules_config, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
              FROM group_members gm
              JOIN users u ON u.id = gm.user_id
              JOIN charges c ON c.user_id = gm.user_id AND c.group_id = gm.group_id
+             JOIN savings_groups g ON g.id = gm.group_id
+             LEFT JOIN loans l ON l.id = c.loan_id
              LEFT JOIN notification_automation_config automation ON automation.group_id = gm.group_id
-             WHERE gm.status = 'suspended'
+             WHERE gm.status = 'suspended' AND ${openGroupSql('g')}
                AND COALESCE(automation.enabled, true) = true
                AND COALESCE(automation.dry_run, false) = false
-               AND c.type = 'loan_capital'
                AND c.status IN ('pending', 'partial')
              ORDER BY gm.user_id, c.due_date ASC`,
         );
 
-        type Candidate = { groupId: string; userId: string; firstName: string; phone: string; totalPending: number };
+        type Candidate = { groupId: string; userId: string; firstName: string; phone: string; totalPending: number; finePending: number; onlyCapital: boolean; modulesConfig: unknown };
+        type Row = {
+            group_id: string; user_id: string; first_name: string; modules_config: Record<string, unknown> | null;
+            type: string; amount: string; paid_amount: string | undefined; fine_amount: string | undefined; due_date: string; status: string;
+            interest_waived: boolean | null; rules_config: Record<string, unknown> | null; loan_amount: string | null; loan_interest_rate: string;
+        };
         const byUser = new Map<string, Candidate>();
-        for (const row of res.rows) {
-            const pending = roundCents(Number(row.amount) - Number(row.paid_amount || 0));
-            if (pending <= 0) continue;
+        const now = new Date();
+        for (const row of res.rows as Row[]) {
+            const base = roundCents(Number(row.amount) - (Number(row.paid_amount || 0) - Number(row.fine_amount || 0)));
+            let fine = 0;
+            if (!row.interest_waived && checkOverdue({ type: row.type, status: row.status, due_date: row.due_date, interest_waived: row.interest_waived ?? false }, now)) {
+                const fineConfig = getFineConfig(row.type, row.rules_config ?? row.modules_config ?? {});
+                const fineBase = computeFineBase(row, (row.loan_amount && Number(row.loan_amount) > 0) ? { amount: row.loan_amount, interest_rate: row.loan_interest_rate } : null);
+                fine = Math.max(0, roundCents(calculateFineFromDays(fineBase, calculateDaysOverdue(new Date(row.due_date), now), fineConfig) - Number(row.fine_amount || 0)));
+            }
+            if (base <= 0 && fine <= 0) continue;
             const key = `${row.group_id}:${row.user_id}`;
-            const entry: Candidate = byUser.get(key) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: '', totalPending: 0 };
-            entry.totalPending = roundCents(entry.totalPending + pending);
+            const entry: Candidate = byUser.get(key) || { groupId: row.group_id, userId: row.user_id, firstName: row.first_name, phone: '', totalPending: 0, finePending: 0, onlyCapital: true, modulesConfig: row.modules_config };
+            entry.totalPending = roundCents(entry.totalPending + Math.max(0, base) + fine);
+            entry.finePending = roundCents(entry.finePending + fine);
+            if (row.type !== 'loan_capital') entry.onlyCapital = false;
             byUser.set(key, entry);
         }
-        return Array.from(byUser.values());
+        return Array.from(byUser.values()).filter((c) => c.totalPending > 0);
     }
 
     // Recordatorio semanal (lunes 8am Ecuador) mientras el socio suspendido siga
@@ -267,9 +287,12 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
             const message = buildSuspendedDebtReminderMessage({
                 ...greetingFields(reader),
                 totalPending: c.totalPending,
+                fineAmount: c.finePending,
+                onlyCapital: c.onlyCapital,
                 monthlyMinimum: requirement.amount,
                 monthName: requirement.monthName,
                 seed,
+                payTo: payToFromConfig(c.modulesConfig),
             });
 
             const logRes = await this.db.query(
@@ -492,6 +515,8 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         if (groupRes.rows.length === 0) return { evaluated: 0, currentMonthKey, messages: [] as ResolvedMessage[], fineSummary: [] as FineSummaryEntry[], groupName: '' };
         const groupConfig = groupRes.rows[0].modules_config || {};
         const groupName: string = groupRes.rows[0].name || '';
+        // La cuenta del grupo, si está registrada: el aviso dice a dónde pagar.
+        const payTo = payToFromConfig(groupConfig);
 
         const chargesRes = await runner.query(
             `SELECT c.rules_config, c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
@@ -701,9 +726,37 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
             }
         }
 
-        const messages: ResolvedMessage[] = [];
+        // UN solo recordatorio por teléfono (como los demás avisos, messaging/recipients.ts):
+        // antes se agrupaba por persona, así que un socio con avisos «a los dos» que comparte
+        // número con su jefe, o dos socios con el mismo celular, recibían dos mensajes.
+        const byPhone = new Map<string, { phone: string; recipients: string[]; contributors: RecipientContributor[] }>();
         for (const [recipientUserId, group] of groups) {
+            const key = phoneKey(group.phone) || `user:${recipientUserId}`;
+            const entry = byPhone.get(key) ?? { phone: group.phone, recipients: [], contributors: [] };
+            entry.recipients.push(recipientUserId);
+            for (const c of group.contributors)
+                if (!entry.contributors.some(x => x.debtorUserId === c.debtorUserId)) entry.contributors.push(c);
+            byPhone.set(key, entry);
+        }
+
+        const messages: ResolvedMessage[] = [];
+        for (const entry of byPhone.values()) {
+            // Quien recibe: el que responde por todos (jefe de familia). Si son personas sin
+            // relación que usan el mismo celular, se saluda a todas y cada deuda va con su nombre.
+            const primary = [...entry.recipients].sort((a, b) =>
+                (groups.get(b)?.contributors.length ?? 0) - (groups.get(a)?.contributors.length ?? 0))[0];
+            const primaryGroup = groups.get(primary)!;
+            const headCoversAll = entry.recipients.every(r => r === primary || primaryGroup.contributors.some(c => c.debtorUserId === r));
+            const recipientUserId = primary;
             const recipientInfo = memberInfo.get(recipientUserId)!;
+            const recipientName = headCoversAll
+                ? recipientInfo.firstName
+                : joinNames(entry.recipients.map(r => memberInfo.get(r)?.firstName || 'Socio'));
+            const debtorName = (id: string) => candidates.find(cand => cand.userId === id)?.firstName || 'Socio';
+            const merged = entry.contributors.map(c => {
+                const own = headCoversAll && c.debtorUserId === recipientUserId;
+                return { ...c, own, label: own ? 'Tu cuenta' : debtorName(c.debtorUserId) };
+            });
 
             // Nº de envíos previos este mes a ESTE destinatario -> avanza la variante para no
             // repetir el texto (mismo criterio de antes, solo que ahora es por destinatario
@@ -719,22 +772,21 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
             const seed = recipientUserId.split('').reduce((acc: number, ch: string) => acc + ch.charCodeAt(0), 0) + ec.day;
 
             // El aportante propio del destinatario (si está incluido) va primero.
-            const contributors = [...group.contributors].sort((a, b) =>
-                (a.debtorUserId === recipientUserId ? -1 : 0) - (b.debtorUserId === recipientUserId ? -1 : 0)
-            );
+            const contributors = [...merged].sort((a, b) => (a.own ? -1 : 0) - (b.own ? -1 : 0));
 
             const message = buildFamilyMessage({
-                recipientFirstName: recipientInfo.firstName,
+                recipientFirstName: recipientName,
                 groupName,
                 contributors: contributors.map(c => ({ label: c.label, items: c.items, own: c.own, isSoma: c.isSoma })),
                 seed,
                 variant,
+                payTo,
             });
 
             messages.push({
                 recipientUserId,
-                recipientName: recipientInfo.firstName,
-                phone: group.phone,
+                recipientName,
+                phone: entry.phone,
                 message,
                 contributors: contributors.map(c => {
                     const debtor = candidates.find(cand => cand.userId === c.debtorUserId)!;

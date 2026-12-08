@@ -21,9 +21,10 @@ import {
     type WelcomeSummary,
 } from './group-welcome';
 import { greetingFields, groupByPhone, loadNoticeRecipients, type NoticeRecipient } from '../messaging/recipients';
+import { payToFromConfig, type PayTo } from '../messaging/message-catalog';
 
 interface GroupRow { id: string; name: string; cycle_year: number; modules_config: GroupConfig | null; capital_books: boolean }
-interface WelcomeCommon { groupName: string; skipsDecember: boolean; extraSavingsMin: number | null; hasDocument: boolean }
+interface WelcomeCommon { groupName: string; skipsDecember: boolean; extraSavingsMin: number | null; hasDocument: boolean; payTo: PayTo | null }
 interface WelcomePart { key: string; userId: string; memberName: string; reader: NoticeRecipient; summary: WelcomeSummary; dueDayChange: DueDayChange | null }
 
 /** Día máximo de pago de la cuota según la configuración del grupo (null si no cobra cuota). */
@@ -202,6 +203,7 @@ export class GroupWelcomeService {
             extraSavingsMin: usesCapitalBooks(group.capital_books) && extra.enabled && !extra.depositsPaused ? extra.minDeposit : null,
             // Con PDF, el mensaje no repite los valores del año (ya van en la ficha).
             hasDocument: !!(await this.document(group.id, false)),
+            payTo: payToFromConfig(group.modules_config),
         };
         const contacts = await loadNoticeRecipients(this.db, group.id, onlyUserId ? [onlyUserId] : undefined);
         const previousDay = await this.previousDueDays(group, membersRes.rows.map((r) => (r as { user_id: string }).user_id));

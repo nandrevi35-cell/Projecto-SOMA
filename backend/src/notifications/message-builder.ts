@@ -1,5 +1,5 @@
 // Mensajes de cobro de estructura estable; la variación solo afecta el saludo.
-import { money, safeInline, title, noticeGreeting, readByOther, type NoticeReader } from '../messaging/message-catalog';
+import { money, safeInline, title, noticeGreeting, payToLine, readByOther, type NoticeReader, type PayTo } from '../messaging/message-catalog';
 import type { FineConfig } from './fine-utils';
 
 const GREETINGS = [
@@ -25,6 +25,7 @@ export interface BuildMessageArgs {
     seed: number;
     groupName?: string;
     variant: number; // # de envíos previos este mes -> avanza la variante
+    payTo?: PayTo | null;
 }
 
 const pick = <T,>(arr: T[], seed: number): T => arr[((seed % arr.length) + arr.length) % arr.length];
@@ -136,6 +137,8 @@ export interface BuildFamilyMessageArgs {
     contributors: FamilyContributor[]; // 1 = mensaje normal de una sola persona; 2+ = combinado
     seed: number;
     variant: number;
+    /** Cuenta del grupo para pagar; si está registrada, el aviso la incluye. */
+    payTo?: PayTo | null;
 }
 
 /**
@@ -192,6 +195,8 @@ export function buildFamilyMessage(args: BuildFamilyMessageArgs): string {
         blocks.push(`⚠️ El total incluye ${one ? 'una multa' : 'multas'} por pagar después de la fecha límite.` +
             (dailyFine ? ` ${one ? 'Esa multa sube' : 'Esas multas suben'} cada día hasta que se pague.` : ''));
     }
+    const account = payToLine(args.payTo);
+    if (account) blocks.push(account);
     blocks.push(onlyOther
         ? 'Revisa el detalle en SOMA. Si ya se pagó, envía el comprobante; si algún valor no coincide, responde a este mensaje.'
         : 'Revisa el detalle en SOMA. Si ya pagaste, envía tu comprobante; si algún valor no coincide, responde a este mensaje.');
@@ -210,12 +215,19 @@ export function buildConsolidatedMessage(args: BuildMessageArgs): string {
         contributors: [{ label: args.firstName, items: args.items }],
         seed: args.seed,
         variant: args.variant,
+        payTo: args.payTo,
     });
 }
 
 export interface BuildSuspendedDebtReminderArgs extends NoticeReader {
     firstName: string;
+    /** Todo lo que debe, multas incluidas (como la confirmación de pago de un suspendido). */
     totalPending: number;
+    /** Parte de totalPending que son multas por atraso. */
+    fineAmount?: number;
+    /** Solo debe capital de préstamo, que nunca genera multa. */
+    onlyCapital?: boolean;
+    payTo?: PayTo | null;
     monthlyMinimum: number;
     monthName: string;
     seed: number;
@@ -241,12 +253,17 @@ export function buildSuspendedDebtReminderMessage(args: BuildSuspendedDebtRemind
     return [
         title(other ? 'Deuda pendiente' : 'Tu deuda pendiente'),
         greeting,
-        other
-            ? `La cuenta de ${who} en el grupo está suspendida y todavía debe *${money(totalPending)}*. Esta deuda no genera multas ni intereses.`
-            : `Tu cuenta en el grupo está suspendida y todavía debes *${money(totalPending)}*. Esta deuda no genera multas ni intereses.`,
+        (other
+            ? `La cuenta de ${who} en el grupo está suspendida y todavía debe *${money(totalPending)}*.`
+            : `Tu cuenta en el grupo está suspendida y todavía debes *${money(totalPending)}*.`) +
+            // Solo se dice que no genera multas si de verdad no hay ninguna.
+            ((args.fineAmount ?? 0) > 0.004
+                ? ` Incluye ${money(args.fineAmount ?? 0)} de multa por atraso.`
+                : args.onlyCapital === false ? '' : ' Esta deuda no genera multas ni intereses.'),
         lastMonth
             ? `Para terminar de pagarla, este mes (${safeInline(monthName)}) ${other ? 'tiene que pagar' : 'paga'} *${money(totalPending)}*.`
             : `Para terminar de pagarla hasta diciembre, este mes (${safeInline(monthName)}) ${other ? 'tiene que pagar' : 'paga'} al menos *${money(monthlyMinimum)}*. Si ${other ? 'paga' : 'pagas'} más, el mínimo de los próximos meses baja.`,
+        payToLine(args.payTo),
         `Cuando ${other ? 'pague' : 'pagues'}, envía la foto del comprobante a este número. Puedes ver ${other ? 'su' : 'tu'} saldo en SOMA.`,
-    ].join('\n\n').trim();
+    ].filter((line): line is string => !!line).join('\n\n').trim();
 }

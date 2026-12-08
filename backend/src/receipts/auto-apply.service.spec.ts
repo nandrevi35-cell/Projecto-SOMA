@@ -624,6 +624,23 @@ describe('AutoApplyService.tryApply', () => {
             expect(notificationQueue.enqueue).not.toHaveBeenCalled();
         });
 
+        it('con la autonomía apagada, el socio SIEMPRE recibe «en revisión» (también si la asignación es dudosa) y no se alerta al admin', async () => {
+            for (const allocationResult of [undefined, { strategy: 'sequential_fill', allocations: [], leftoverAmount: 5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: 'c1' }]) {
+                const db: unknown = makeDb({ configRows: [{ enabled: false, daily_cap: 30 }], pendingPhone: '593999999999' });
+                const groups = makeGroups(['0991234567']) as { getGroupAdminPhones: jest.Mock };
+                const notificationQueue = makeNotificationQueue() as { enqueue: jest.Mock };
+                const service = new AutoApplyService(db as never, makeAllocation() as never, makeCharges() as never, groups as never, notificationQueue as never);
+
+                const result = await service.tryApply(baseInput(allocationResult ? { allocationResult } : {}) as never);
+                await flushMicrotasks();
+
+                expect(result).toEqual({ applied: false, reason: 'auto_apply_disabled' });
+                expect(groups.getGroupAdminPhones).not.toHaveBeenCalled();
+                expect(notificationQueue.enqueue).toHaveBeenCalledTimes(1);
+                expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', expect.stringContaining('la administración registra cada pago a mano'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
+            }
+        });
+
         it('no rompe nada si el grupo no tiene ningún administrador asignado todavía', async () => {
             const db = makeDb();
             const allocation = makeAllocation();

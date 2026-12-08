@@ -2,7 +2,8 @@
 // «Concordancia, persona y futuro»). Revisión del 2026-12-07, a partir de un caso real: un
 // socio pagó su último $1 del grupo 2026 en diciembre y el mensaje le habló de «las cuotas de
 // los próximos meses», que no existían.
-import { buildReceiptConfirmationMessage, buildVoucherReversalMessage } from './message-catalog';
+import { buildReceiptConfirmationMessage, buildReceiptPendingReviewMessage, buildVoucherReversalMessage, payToFromConfig, payToLine } from './message-catalog';
+import { buildGroupMonthStartMessage } from '../notifications/group-chat';
 import { buildConsolidatedMessage, buildSuspendedDebtReminderMessage } from '../notifications/message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
 import { buildFailedMonthMessage, buildFailedMonthsAdminMessage, buildFailedMonthsFamilyMessage } from '../charges/failed-months-message';
@@ -170,5 +171,42 @@ describe('tercera persona cuando lo lee el jefe de familia o el responsable de S
         const text = buildVoucherReversalMessage({ ...head, firstName: 'Eva', amount: 20, reason: 'Duplicado' });
         expect(text).toContain('ya no cuenta como pagado en la cuenta de Eva');
         expect(body(text)).not.toMatch(SECOND_PERSON);
+    });
+});
+
+describe('cuenta para pagar y avisos de comprobante (decisiones del 2026-12-07)', () => {
+    const payTo = { account: '2200001111', holder: 'Caja Prueba' };
+    const line = '*Cuenta para pagar:* N.º 2200001111, a nombre de Caja Prueba.';
+
+    it('solo aparece si la cuenta está registrada', () => {
+        expect(payToLine(payTo)).toBe(line);
+        expect(payToLine({ account: '2200001111' })).toBe('*Cuenta para pagar:* N.º 2200001111.');
+        expect(payToLine(null)).toBeNull();
+        expect(payToLine({ account: '' , holder: 'X' })).toBeNull();
+        expect(payToFromConfig({ receipts: { destinationAccount: '22-0000 1111', destinationName: ' Caja Prueba ' } })).toEqual(payTo);
+        expect(payToFromConfig({ receipts: { destinationAccount: '' } })).toBeNull();
+    });
+
+    it('va en el aviso del suspendido, la bienvenida y el inicio de mes del chat', () => {
+        expect(buildSuspendedDebtReminderMessage({ firstName: 'Ana', totalPending: 40, monthlyMinimum: 20, monthName: 'noviembre', seed: 0, payTo })).toContain(line);
+        const summary = summarizeWelcomeCharges([{ type: 'fee', period: '2027-01', amount: 20, due_date: '2027-01-13T04:59:59Z', status: 'pending' }]);
+        expect(buildGroupWelcomeMessage({ firstName: 'Ana', groupName: 'G', summary, payTo })).toContain(line);
+        expect(buildGroupMonthStartMessage({ month0: 2, firstOfCycle: false, membersNotified: true, rulesSent: false, dueDay: 12, payTo })).toContain(line);
+        expect(buildGroupMonthStartMessage({ month0: 2, firstOfCycle: false, membersNotified: true, rulesSent: false, dueDay: 12 })).not.toContain('Cuenta para pagar');
+    });
+
+    it('el suspendido con multas: el total las incluye y no dice que «no genera multas»', () => {
+        const text = buildSuspendedDebtReminderMessage({ firstName: 'Ana', totalPending: 45, fineAmount: 5, onlyCapital: false, monthlyMinimum: 45, monthName: 'diciembre', seed: 0 });
+        expect(text).toContain('todavía debes *$45.00*. Incluye $5.00 de multa por atraso.');
+        expect(text).not.toContain('no genera multas');
+        const capital = buildSuspendedDebtReminderMessage({ firstName: 'Ana', totalPending: 45, onlyCapital: true, monthlyMinimum: 15, monthName: 'octubre', seed: 0 });
+        expect(capital).toContain('Esta deuda no genera multas ni intereses.');
+    });
+
+    it('«Comprobante en revisión» saluda y dice de qué grupo es', () => {
+        const text = buildReceiptPendingReviewMessage({ amount: 20, reference: '123', firstName: 'Nixon', groupName: 'Grupo 2026', detail: 'En este grupo la administración registra cada pago a mano.' });
+        expect(text).toContain('Grupo: Grupo 2026');
+        expect(text).toContain('Hola, Nixon.');
+        expect(text).toContain('En este grupo la administración registra cada pago a mano.');
     });
 });

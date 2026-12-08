@@ -1,7 +1,7 @@
 // Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md). Puro: resume lo que el socio
 // tiene por pagar en el grupo y arma el texto. Lo usan GroupWelcomeService para enviar y
 // message-previews.ts para la galería.
-import { ecDate, money, safeInline, title } from '../messaging/message-catalog';
+import { ecDate, money, payToLine, safeInline, title, type PayTo } from '../messaging/message-catalog';
 import { fromCents, toCents } from '../common/money';
 import { ecuadorYMD } from '../notifications/fine-utils';
 import { joinNames, noticeRoutes } from '../messaging/recipients';
@@ -196,6 +196,8 @@ export function buildGroupWelcomeMessage(input: {
     dueDayChange?: DueDayChange | null;
     /** Va seguido del PDF del ciclo: entonces no repite los valores del año. */
     hasDocument?: boolean;
+    /** Cuenta del grupo para pagar, si está registrada. */
+    payTo?: PayTo | null;
 }): string {
     const { summary } = input;
     // Lo lee el jefe de familia o el responsable de SOMA: se habla del socio, no de «lo que tienes».
@@ -226,6 +228,8 @@ export function buildGroupWelcomeMessage(input: {
         if (summary.concepts.length) parts.push([other ? `*Lo que ${who} tiene por pagar en el ciclo:*` : '*Lo que tienes por pagar en el ciclo:*', ...summary.concepts.map(conceptLine), `Total: ${money(summary.total)}`].join('\n'));
         if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
     }
+    const account = payToLine(input.payTo);
+    if (account) parts.push(account);
     parts.push('*Cómo pagar:* transfiere y envía la foto del comprobante a este número. SOMA lo registra y te confirma.');
     if (input.extraSavingsMin && !input.hasDocument) {
         parts.push(`*Ahorro extra:* si quieres ahorrar más, desde ${money(input.extraSavingsMin)}, envía el comprobante y escribe «ahorro extra».`);
@@ -259,6 +263,7 @@ export function buildGroupWelcomeFamilyMessage(input: {
     extraSavingsMin?: number | null;
     dueDayChange?: DueDayChange | null;
     hasDocument?: boolean;
+    payTo?: PayTo | null;
 }): string {
     const label = (p: WelcomePerson) => (p.own ? 'Tú' : p.isSoma ? 'SOMA' : safeInline(p.firstName, 'Tu familiar'));
     const others = input.people.filter((p) => !p.own).map((p) => (p.isSoma ? 'SOMA (como su responsable)' : safeInline(p.firstName, 'tu familiar')));
@@ -299,6 +304,8 @@ export function buildGroupWelcomeFamilyMessage(input: {
         }
         if (input.skipsDecember) parts.push('En diciembre no hay cuota mensual: es el mes en que se entrega lo ahorrado.');
     }
+    const account = payToLine(input.payTo);
+    if (account) parts.push(account);
     parts.push('*Cómo pagar:* transfiere y envía la foto del comprobante a este número. Si el pago es por otra persona o por varias, escríbelo en el mensaje (por ejemplo «cuota de Eva»). SOMA lo registra y te confirma.');
     if (input.extraSavingsMin && !input.hasDocument) {
         parts.push(`*Ahorro extra:* si quieres ahorrar más, desde ${money(input.extraSavingsMin)}, envía el comprobante y escribe «ahorro extra».`);

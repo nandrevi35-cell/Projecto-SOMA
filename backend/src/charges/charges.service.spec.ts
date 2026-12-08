@@ -465,7 +465,7 @@ describe('ChargesService.deleteVoucherById', () => {
         return { query, release: jest.fn() };
     }
 
-    function makeDbForDelete(client = makeClientForDelete()) {
+    function makeDbForDelete(client = makeClientForDelete(), phones: Record<string, string> = {}) {
         return {
             getClient: jest.fn().mockResolvedValue(client),
             query: jest.fn().mockImplementation((sql: string, params?: unknown[]) => {
@@ -475,7 +475,7 @@ describe('ChargesService.deleteVoucherById', () => {
                 // Destinatarios del aviso (messaging/recipients.ts): cada socio pedido, con su teléfono.
                 if (sql.includes('head_telefono')) {
                     return Promise.resolve({ rows: ((params?.[1] as string[]) || []).map((user_id) => ({
-                        user_id, first_name: 'Nixon', is_soma: false, telefono: '593999999999', notification_mode: 'own',
+                        user_id, first_name: user_id === 'user-2' ? 'Eva' : 'Nixon', is_soma: false, telefono: phones[user_id] ?? '593999999999', notification_mode: 'own',
                         head_id: null, head_first_name: null, head_telefono: null,
                     })) });
                 }
@@ -598,21 +598,53 @@ describe('ChargesService.deleteVoucherById', () => {
             }
             return originalQuery(sql, params);
         });
-        const db = makeDbForDelete(client);
+        const db = makeDbForDelete(client, { 'user-1': '593999999999', 'user-2': '593988888888' });
         const notificationQueue = makeNotificationQueue();
         const service = new ChargesService(db, notificationQueue, makeHumanization());
 
         await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
-        await new Promise((resolve) => setImmediate(resolve));
+        for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
 
         const auditCalls = client.query.mock.calls.filter(([sql]: [string]) => sql.includes('INSERT INTO voucher_deletions'));
         expect(auditCalls).toHaveLength(2);
         expect(auditCalls.map((c: any) => c[1][2]).sort()).toEqual(['user-1', 'user-2']);
         expect(auditCalls.map((c: any) => c[1][3]).sort((a: number, b: number) => a - b)).toEqual([5, 15]);
 
-        // notifyVoucherDeleted usa this.db.query (el pool), que en este mock siempre
-        // devuelve el mismo teléfono/nombre -- alcanza con confirmar que se llamó 2 veces.
+        // Dos socios con teléfonos distintos: un aviso a cada uno.
         expect(notificationQueue.enqueue).toHaveBeenCalledTimes(2);
+    });
+
+    it('si los avisos de los dos llegan al mismo teléfono, sale UN mensaje con el total y la parte de cada uno', async () => {
+        const client = makeClientForDelete({
+            allocationRows: [
+                { id: 'alloc-1', charge_id: 'charge-1', amount: '15.00' },
+                { id: 'alloc-2', charge_id: 'charge-2', amount: '5.00' },
+            ],
+        });
+        let chargeCallCount = 0;
+        const originalQuery = client.query.getMockImplementation()!;
+        client.query.mockImplementation((sql: string, params?: unknown[]) => {
+            if (sql.includes('SELECT * FROM charges WHERE id')) {
+                chargeCallCount++;
+                if (chargeCallCount === 1) return Promise.resolve({ rows: [{ id: 'charge-1', user_id: 'user-1', amount: '15.00', paid_amount: '15.00' }] });
+                return Promise.resolve({ rows: [{ id: 'charge-2', user_id: 'user-2', amount: '5.00', paid_amount: '5.00' }] });
+            }
+            return originalQuery(sql, params) as Promise<unknown>;
+        });
+        const db: unknown = makeDbForDelete(client);
+        const notificationQueue = makeNotificationQueue() as { enqueue: jest.Mock };
+        const service = new ChargesService(db as never, notificationQueue as never, makeHumanization() as never);
+
+        await service.deleteVoucherById('voucher-1', 'Comprobante duplicado', 'admin');
+        for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+
+        expect(notificationQueue.enqueue).toHaveBeenCalledTimes(1);
+        const text = String((notificationQueue.enqueue.mock.calls as Array<[string, string]>)[0][1]);
+        expect(text).toContain('anuló el registro de un pago de *$20.00*. Cubría:');
+        // Dos personas distintas con el mismo celular: se saluda a las dos, cada parte con su nombre.
+        expect(text).toContain('Hola, Nixon y Eva.');
+        expect(text).toContain('• Nixon: $15.00');
+        expect(text).toContain('• Eva: $5.00');
     });
 });
 

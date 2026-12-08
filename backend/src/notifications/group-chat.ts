@@ -1,6 +1,6 @@
 // Mensajes al chat del grupo de WhatsApp (docs/mensajes-al-grupo.md): reglas puras, sin base de datos.
 import { roundMoney } from '../common/money';
-import { money, safeInline, title } from '../messaging/message-catalog';
+import { money, payToLine, safeInline, title, type PayTo } from '../messaging/message-catalog';
 
 export interface GroupChatConfig {
     enabled: boolean;
@@ -127,8 +127,11 @@ export function buildGroupMonthStartMessage(input: {
     /** Con la bienvenida llegó el PDF con la ficha y el reglamento. */
     rulesSent: boolean;
     dueDay: number;
+    /** Cuenta del grupo para pagar, si está registrada. */
+    payTo?: PayTo | null;
 }): string {
     const month = MONTHS_ES[input.month0];
+    const account = payToLine(input.payTo);
     if (input.firstOfCycle) {
         return [
             title('¡Bienvenidos al nuevo ciclo!'),
@@ -137,8 +140,9 @@ export function buildGroupMonthStartMessage(input: {
                 ? `Cada uno ya recibió por privado lo que tiene pendiente${input.rulesSent ? ' y las reglas del grupo' : ''}. Si a alguien no le llegó, que me escriba por aquí.`
                 : 'Pronto cada uno recibirá por privado lo que tiene pendiente.',
             `Recuerden: los pagos vencen el *${input.dueDay} de ${month}*. Para pagar, transfieran y envíen la foto del comprobante a este número.`,
+            account,
             '¡Vamos con todo este ciclo! 💪',
-        ].join('\n\n');
+        ].filter((line): line is string => !!line).join('\n\n');
     }
     return [
         title(`Inicio de ${month}`),
@@ -147,7 +151,8 @@ export function buildGroupMonthStartMessage(input: {
             ? 'Cada uno ya recibió por privado lo que le toca pagar este mes. Si a alguien no le llegó, que me escriba por aquí.'
             : 'En la app pueden ver lo que les toca pagar este mes.',
         `Los pagos vencen el *${input.dueDay} de ${month}*. Pagar a tiempo nos deja más dinero disponible para préstamos a todos. 🌱`,
-    ].join('\n\n');
+        account,
+    ].filter((line): line is string => !!line).join('\n\n');
 }
 
 const loanLine = (loan: NamedAmount) => `• ${name(loan.name)}: ${money(loan.amount)}`;

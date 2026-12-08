@@ -9,7 +9,7 @@ import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfi
 import { buildClosureReportMessage } from './closure-report';
 import { CapitalBooksService } from '../capital/capital-books.service';
 import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, nextDueFrom, suspendedMonthsLeft, type NoticeReader } from '../messaging/message-catalog';
-import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
+import { greetingFields, noticeRecipientsFor, loadNoticeRecipients, groupByPhone, joinNames } from '../messaging/recipients';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -412,13 +412,11 @@ export class ChargesService implements OnApplicationBootstrap {
 
         this.logger.log(`Voucher ${id} eliminado (${amountByUser.size} miembro(s) afectado(s))`);
 
-        // Avisa a CADA miembro afectado -- fire-and-forget, nunca debe hacer fallar el
-        // borrado que ya se aplicó.
-        for (const [userId, amount] of amountByUser) {
-            this.notifyVoucherDeleted(userId, groupId, amount, reason).catch((err) => {
-                this.logger.error(`Fallo al notificar borrado de voucher ${id} a usuario ${userId}`, err);
-            });
-        }
+        // Avisa a CADA miembro afectado, UN mensaje por teléfono -- fire-and-forget, nunca debe
+        // hacer fallar el borrado que ya se aplicó.
+        this.notifyVoucherDeletedByPhone(groupId, amountByUser, reason).catch((err) => {
+            this.logger.error(`Fallo al notificar borrado de voucher ${id}`, err);
+        });
 
         return { success: true };
     }
@@ -456,6 +454,52 @@ export class ChargesService implements OnApplicationBootstrap {
                     `No se puede borrar este depósito de ahorro extra: el socio solo tiene $${fromCents(Math.max(0, free)).toFixed(2)} libres; el resto ya está prestado. Espera a que vuelva de los préstamos.`,
                 );
             }
+        }
+    }
+
+    /**
+     * Un pago que cubría a varias personas (un jefe que pagó por su familia) se anula con UN
+     * mensaje por teléfono, con el total y la parte de cada una; antes el jefe recibía uno por
+     * persona. Un comprobante viejo sin grupo sigue avisando a cada socio a su teléfono.
+     */
+    private async notifyVoucherDeletedByPhone(groupId: string | null, amountByUser: Map<string, number>, reason?: string): Promise<void> {
+        if (!groupId) {
+            for (const [userId, amount] of amountByUser) await this.notifyVoucherDeleted(userId, groupId, amount, reason);
+            return;
+        }
+        const recipients = await loadNoticeRecipients(this.db, groupId, [...amountByUser.keys()]);
+        const items = [...amountByUser].flatMap(([userId, amount]) =>
+            (recipients.get(userId) ?? []).map((reader) => ({ reader, userId, amount })));
+        const groupRes = await this.db.query('SELECT name FROM savings_groups WHERE id = $1', [groupId]);
+        const groupName = (groupRes.rows[0] as { name?: string } | undefined)?.name;
+        const currentPeriodKey = ecuadorPeriodKey();
+        for (const phoneGroup of groupByPhone(items)) {
+            const [first] = phoneGroup.items;
+            const total = roundCents(phoneGroup.items.reduce((sum, item) => sum + item.amount, 0));
+            const text = phoneGroup.items.length === 1
+                ? buildVoucherReversalMessage({ ...greetingFields(first.reader), firstName: first.reader.memberFirstName, amount: first.amount, reason, groupName })
+                : (() => {
+                    // «Tú» solo si una sola de esas personas es dueña del número; si son varias
+                    // personas con el mismo celular, se saluda a todas y cada parte va con su nombre.
+                    const owners = phoneGroup.items.filter((item) => item.reader.route === 'own' && !item.reader.isSoma);
+                    const greet = owners.length > 1 ? joinNames(owners.map((item) => item.reader.memberFirstName)) : phoneGroup.recipientFirstName;
+                    return buildVoucherReversalMessage({
+                        firstName: greet, recipientName: greet, amount: total, reason, groupName,
+                        people: phoneGroup.items.map((item) => ({
+                            name: item.reader.memberFirstName, amount: item.amount, own: owners.length === 1 && owners[0] === item,
+                        })),
+                    });
+                })();
+            const logIds: string[] = [];
+            for (const item of phoneGroup.items) {
+                const logRes = await this.db.query(
+                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, message, status, subtype, period)
+                     VALUES ($1, $2, $3, $4, 'receipt_status', $5, 'queued', 'voucher_deleted', $6) RETURNING id`,
+                    [groupId, item.userId, item.reader.memberFirstName || null, phoneGroup.phone, text, currentPeriodKey],
+                );
+                logIds.push((logRes.rows[0] as { id: string }).id);
+            }
+            await this.notificationQueue.enqueue(phoneGroup.phone, text, async () => {}, { priority: 'high', logIds });
         }
     }
 
