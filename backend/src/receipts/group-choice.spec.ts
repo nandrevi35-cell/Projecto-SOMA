@@ -118,6 +118,19 @@ describe('chooseGroup', () => {
         expect(chooseGroup({ options, text: '', pendingCharges: [due('g26', '2026-12-16'), due('g27', '2026-12-13')], receivedAt: dec7 })).toBeNull();
     });
 
+    it('si uno de sus grupos ya cerró, el pago va al que sigue abierto (salvo que diga otra cosa)', () => {
+        const closed26 = { ...g2026, closed: true };
+        const opts = [closed26, g2027];
+        // Enero 2027: debe algo viejo en el 2026 y la cuota de enero en el 2027.
+        const pending = [due('g26', '2026-11-16'), due('g27', '2027-01-13')];
+        const jan = new Date('2027-01-05T15:00:00Z');
+        expect(chooseGroup({ options: opts, text: '', pendingCharges: pending, receivedAt: jan })).toEqual({ groupId: 'g27', source: 'open' });
+        expect(chooseGroup({ options: opts, text: 'lo que debo del 2026', pendingCharges: pending, receivedAt: jan })).toEqual({ groupId: 'g26', source: 'text' });
+        expect(chooseGroup({ options: opts, answeredGroupId: 'g26', pendingCharges: pending, receivedAt: jan })).toEqual({ groupId: 'g26', source: 'answer' });
+        // Si los dos están abiertos, sigue la regla de la deuda.
+        expect(chooseGroup({ options, text: '', pendingCharges: pending, receivedAt: jan })).toBeNull();
+    });
+
     it('un depósito de ahorro extra no se decide por los pendientes', () => {
         expect(chooseGroup({ options, text: 'ahorro extra', pendingCharges: decemberCase, receivedAt: dec7, amount: 1 })).toBeNull();
         expect(chooseGroup({ options, chatGroupId: 'g27', text: 'ahorro extra', pendingCharges: decemberCase, receivedAt: dec7 }))

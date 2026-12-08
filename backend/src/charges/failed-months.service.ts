@@ -17,6 +17,7 @@ import {
 import { buildFailedMonthMessage, buildFailedMonthsAdminMessage, buildFailedMonthsFamilyMessage, type FailedMonthEntry } from './failed-months-message';
 import { greetingFields, groupByPhone, loadNoticeRecipients, type NoticeRecipient } from '../messaging/recipients';
 import { formatFullName } from '../common/member-name';
+import { openGroupSql } from '../groups/group-closed';
 
 interface GroupRow { id: string; name: string; cycle_year: number; failed_months_limit: number }
 interface MemberRow {
@@ -163,7 +164,7 @@ export class FailedMonthsService {
   @Cron('45 8 * * *', { name: 'failed-months-daily', timeZone: 'America/Guayaquil' })
   async runDaily(): Promise<void> {
     try {
-      const groups = await this.db.query('SELECT id FROM savings_groups WHERE failed_months_limit > 0');
+      const groups = await this.db.query(`SELECT g.id FROM savings_groups g WHERE g.failed_months_limit > 0 AND ${openGroupSql('g')}`);
       for (const row of groups.rows as { id: string }[]) await this.notifyGroup(row.id);
     } catch (error) {
       this.logger.error(`Meses fallados: ${error instanceof Error ? error.message : String(error)}`);

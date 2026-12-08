@@ -12,6 +12,7 @@ import {
     isBirthdayOn,
     nextBirthdayDate,
 } from './birthday';
+import { openGroupSql } from '../groups/group-closed';
 
 interface MemberRow {
     group_id: string;
@@ -67,7 +68,7 @@ export class BirthdayService {
                JOIN group_members gm ON gm.group_id = g.id
                JOIN users u ON u.id = gm.user_id
               WHERE NOT u.is_soma AND gm.status IS DISTINCT FROM 'settled'
-                AND ${groupId ? '(g.id::text = $1 OR g.slug = $1)' : "g.modules_config->'birthdays'->>'enabled' = 'true'"}
+                AND ${groupId ? '(g.id::text = $1 OR g.slug = $1)' : `g.modules_config->'birthdays'->>'enabled' = 'true' AND ${openGroupSql('g')}`}
               ORDER BY g.cycle_year DESC, g.created_at DESC`,
             groupId ? [groupId] : [],
         );

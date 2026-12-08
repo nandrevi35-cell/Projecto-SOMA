@@ -376,3 +376,54 @@ describe('Notification automation preview mode', () => {
         expect(db.query.mock.calls.some(([sql]: [string]) => sql.includes('INSERT INTO notification_logs'))).toBe(false);
     });
 });
+
+describe('recordatorio diario: un mensaje por teléfono y la cuenta para pagar', () => {
+    const sent = (queue: { enqueue: jest.Mock }) => (queue.enqueue.mock.calls as Array<[string, string]>);
+
+    it('dos socios con el mismo celular reciben UN mensaje, con el nombre de cada uno', async () => {
+        const db: unknown = makeFullDb({
+            chargeRows: [overdueFeeChargeRow(), overdueFeeChargeRow({ user_id: 'user-2', first_name: 'Ana' })],
+            memberRows: [memberRow(), memberRow({ user_id: 'user-2', first_name: 'Ana' })],
+        });
+        const queue: { enqueue: jest.Mock } = makeQueue() as { enqueue: jest.Mock };
+        await new NotificationAutomationService(db as never, {} as never, queue as never).runNow('group-1');
+        const toMember = sent(queue).filter((c) => c[0] === '0999999999');
+        expect(toMember).toHaveLength(1);
+        expect(toMember[0][1]).toContain('María y Ana');
+        expect(toMember[0][1]).toContain('*María:*');
+        expect(toMember[0][1]).toContain('*Ana:*');
+        expect(toMember[0][1]).not.toContain('Tu cuenta');
+    });
+
+    it('avisos «a los dos» con el número del jefe: UN mensaje al jefe con las dos deudas', async () => {
+        const db: unknown = makeFullDb({
+            chargeRows: [overdueFeeChargeRow({ user_id: 'head' , first_name: 'Rosa' }), overdueFeeChargeRow({ user_id: 'kid', first_name: 'Eva' })],
+            memberRows: [
+                memberRow({ user_id: 'head', first_name: 'Rosa' }),
+                memberRow({ user_id: 'kid', first_name: 'Eva', family_head_id: 'head', notification_mode: 'both' }),
+            ],
+        });
+        const queue: { enqueue: jest.Mock } = makeQueue() as { enqueue: jest.Mock };
+        await new NotificationAutomationService(db as never, {} as never, queue as never).runNow('group-1');
+        const toPhone = sent(queue).filter((c) => c[0] === '0999999999');
+        expect(toPhone).toHaveLength(1);
+        expect(toPhone[0][1]).toContain('*Tu cuenta:*');
+        expect(toPhone[0][1]).toContain('*Eva:*');
+    });
+
+    it('si la cuenta del grupo está registrada, el aviso dice a dónde pagar', async () => {
+        const db: unknown = makeFullDb({
+            modulesConfig: { fees: { fineType: 'fixed', fineAmount: 5 }, receipts: { destinationAccount: '2200001111', destinationName: 'Caja Prueba' } },
+        });
+        const queue: { enqueue: jest.Mock } = makeQueue() as { enqueue: jest.Mock };
+        await new NotificationAutomationService(db as never, {} as never, queue as never).runNow('group-1');
+        const message = sent(queue).find((c) => c[0] === '0999999999')?.[1];
+        expect(message).toContain('*Cuenta para pagar:* N.º 2200001111, a nombre de Caja Prueba.');
+    });
+
+    it('sin cuenta registrada no la menciona', async () => {
+        const queue: { enqueue: jest.Mock } = makeQueue() as { enqueue: jest.Mock };
+        await new NotificationAutomationService(makeFullDb() as never, {} as never, queue as never).runNow('group-1');
+        expect(sent(queue).find((c) => c[0] === '0999999999')?.[1]).not.toContain('Cuenta para pagar');
+    });
+});

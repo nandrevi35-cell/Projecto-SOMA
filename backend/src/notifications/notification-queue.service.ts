@@ -10,7 +10,29 @@ import { randomUUID } from 'crypto';
 import { WhatsAppService } from '../whatsapp.service';
 import { DatabaseService } from '../database.service';
 
+/**
+ * Horario de envío (hora de Ecuador): lo que no es urgente no sale de noche. Devuelve null
+ * si ahora se puede enviar, o el próximo momento en que sí (las 8:00 de hoy o de mañana).
+ */
+export function nextSendWindow(now: Date): Date | null {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const hour = get('hour');
+  if (hour >= SEND_FROM_HOUR && hour < SEND_UNTIL_HOUR) return null;
+  // Ecuador es UTC-5 fijo: las 8:00 de allá son las 13:00 UTC.
+  const day = Date.UTC(get('year'), get('month') - 1, get('day'), SEND_FROM_HOUR + 5);
+  return new Date(hour >= SEND_UNTIL_HOUR ? day + 24 * 60 * 60 * 1000 : day);
+}
+export const SEND_FROM_HOUR = 8;
+export const SEND_UNTIL_HOUR = 20;
+/** Códigos de activación y recuperación: no los frena el tope diario ni lo consumen. */
+export const ACCESS_SOURCE_PREFIX = 'access:';
+
 export interface EnqueueOptions {
+  /** Código de acceso (vence en 15 minutos): sale aunque se haya llegado al tope diario. */
+  access?: boolean;
   priority?: 'high' | 'normal';
   delaySeconds?: number;
   logIds?: string[];
@@ -104,7 +126,7 @@ export class NotificationQueueService
       const logIds = options.logIds || [];
       const sourceKey = logIds.length
         ? `log:${[...logIds].sort()[0]}`
-        : `message:${randomUUID()}`;
+        : `${options.access ? ACCESS_SOURCE_PREFIX : 'message:'}${randomUUID()}`;
       const result = await runner.query(
         `WITH delivery AS (
         INSERT INTO notification_deliveries(source_key,phone,message,media,priority,created_at,attempts)
@@ -248,7 +270,8 @@ export class NotificationQueueService
     }).format(new Date());
     const result = await this.db.query(
       `SELECT COUNT(*)::int AS count FROM notification_deliveries
-      WHERE accepted_at IS NOT NULL AND (accepted_at AT TIME ZONE 'America/Guayaquil')::date=$1::date`,
+      WHERE accepted_at IS NOT NULL AND (accepted_at AT TIME ZONE 'America/Guayaquil')::date=$1::date
+        AND source_key NOT LIKE '${ACCESS_SOURCE_PREFIX}%'`,
       [today],
     );
     this.dayKey = today;
@@ -288,6 +311,11 @@ export class NotificationQueueService
     }
   }
 
+  /** Próximo momento permitido para lo no urgente (null = ahora). Aislado para las pruebas. */
+  protected sendWindowFrom(now: Date): Date | null {
+    return nextSendWindow(now);
+  }
+
   private async dispatch(message: Message): Promise<void> {
     // One worker owns a physical message. A crash expires the lease for recovery.
     const claimed = await this.db.query(
@@ -296,10 +324,25 @@ export class NotificationQueueService
         AND (lease_until IS NULL OR lease_until<NOW()) AND attempts<5 RETURNING *`,
       [message.id],
     );
-    const job = claimed.rows[0];
+    const job = claimed.rows[0] as { source_key?: string; priority?: string; attempts: number; created_at: Date } | undefined;
     if (!job) return;
+    // Lo que no es urgente (recordatorios, bienvenidas, avisos al grupo…) no sale de noche:
+    // queda para las 8:00. Las respuestas a comprobantes, los códigos y las alertas al
+    // administrador (prioridad alta) salen al momento.
+    const window = job.priority === 'high' ? null : this.sendWindowFrom(new Date());
+    if (window) {
+      await this.db.query(
+        `UPDATE notification_deliveries SET state='queued',attempts=attempts-1,lease_until=NULL,
+        next_attempt_at=$2,error='Aplazado al horario de envío (8:00 a 20:00)' WHERE id=$1`,
+        [message.id, window],
+      );
+      return;
+    }
+    const access = String(job.source_key || '').startsWith(ACCESS_SOURCE_PREFIX);
     await this.restoreDailyCount();
-    if (this.sentToday >= 100) {
+    // Un código vence en 15 minutos: aplazarlo al día siguiente lo volvía inútil. Ya tiene su
+    // propio límite (auth-limits.ts: 40 al día para todo SOMA).
+    if (!access && this.sentToday >= 100) {
       await this.db.query(
         `UPDATE notification_deliveries SET state='queued',attempts=attempts-1,lease_until=NULL,
         next_attempt_at=((NOW() AT TIME ZONE 'America/Guayaquil')::date+1+TIME '09:00') AT TIME ZONE 'America/Guayaquil',
