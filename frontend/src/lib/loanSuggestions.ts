@@ -2,7 +2,20 @@
 // devuelve el backend y la lógica pura de las pantallas (textos y geometría de los gráficos).
 // Los cálculos de dinero los hace el backend con la misma fórmula del cierre: aquí no se recalcula.
 
-export type ExclusionReason = 'suspended' | 'closed' | 'no_rate' | 'overdue' | 'failed_months' | 'pending_request' | 'no_term';
+export type ExclusionReason = 'suspended' | 'closed' | 'no_rate' | 'overdue' | 'failed_months' | 'active_loan' | 'pending_request' | 'no_term';
+
+export type OfferStatus = 'asked' | 'accepted' | 'declined' | 'expired' | 'failed';
+
+/** La propuesta de la ronda de este mes (panel del admin). */
+export interface RoundOffer {
+    status: OfferStatus;
+    askedAt: string;
+    expiresAt: string;
+    closedAt: string | null;
+    chosenOption: number | null;
+    options: SuggestedOption[];
+    note: string | null;
+}
 
 export interface SuggestedOption {
     amount: number;
@@ -26,17 +39,28 @@ export interface MemberGoal {
     excluded: ExclusionReason | null;
     suggested: boolean;
     noCash: boolean;
+    /** Puesto en la fila de propuestas; null si no entra. */
+    rank: number | null;
     options: SuggestedOption[];
     payoutIfReach: number | null;
     payoutIfNot: number | null;
     monthIndex: number;
 }
 
+/** Lo que ve el socio: las opciones solo vienen cuando tiene la propuesta abierta. */
+export interface MemberGoalOwn extends MemberGoal {
+    offer: { expiresAt: string } | null;
+}
+
+export interface AdminMemberGoal extends MemberGoal {
+    offer: RoundOffer | null;
+}
+
 export interface MemberGoalView {
     available: boolean;
     thresholdPercent: number;
     interestRate: number;
-    member: MemberGoal | null;
+    member: MemberGoalOwn | null;
 }
 
 export interface CashPoint {
@@ -67,9 +91,16 @@ export interface GroupGoalView {
         lendableNow: number;
         atRisk: number;
     };
-    members: MemberGoal[];
+    members: AdminMemberGoal[];
     cash: CashPoint[];
     config: { enabled: boolean; test: boolean; since: string | null };
+    round: {
+        period: string | null;
+        mode: 'live' | 'test';
+        open: { userId: string; fullName: string; expiresAt: string } | null;
+        next: { userId: string; fullName: string | null } | null;
+        counts: { asked: number; accepted: number; declined: number; expired: number };
+    };
 }
 
 export const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -79,6 +110,7 @@ export function exclusionText(reason: ExclusionReason | null, audience: 'member'
     const member: Record<ExclusionReason, string> = {
         overdue: 'Primero ponte al día con tus pagos: con algo vencido no te sugerimos un préstamo.',
         failed_months: 'Tienes meses con atraso este año, así que no te sugerimos un préstamo.',
+        active_loan: 'Cuando termines de pagar tu préstamo actual, podremos proponerte otro.',
         pending_request: 'Ya tienes una solicitud de préstamo en revisión.',
         no_term: 'Tus próximos meses ya tienen cuotas de otro préstamo.',
         closed: 'Este año ya no quedan meses para préstamos.',
@@ -88,6 +120,7 @@ export function exclusionText(reason: ExclusionReason | null, audience: 'member'
     const admin: Record<ExclusionReason, string> = {
         overdue: 'Tiene algo vencido',
         failed_months: 'Tiene meses con atraso',
+        active_loan: 'Tiene un préstamo vigente',
         pending_request: 'Ya pidió un préstamo',
         no_term: 'Sus meses ya tienen cuotas',
         closed: 'Ya no hay meses',
@@ -98,12 +131,27 @@ export function exclusionText(reason: ExclusionReason | null, audience: 'member'
     return audience === 'member' ? member[reason] : admin[reason];
 }
 
-/** Estado corto de un socio para la lista del admin. */
-export function memberGoalStatus(m: MemberGoal): { label: string; tone: 'ok' | 'gap' | 'off' | 'wait' } {
+/** Estado corto de un socio para la lista del admin (incluye cómo va su propuesta de este mes). */
+export function memberGoalStatus(m: MemberGoal & { offer?: RoundOffer | null }, nextUserId?: string | null): { label: string; tone: 'ok' | 'gap' | 'off' | 'wait' } {
     if (m.reaches) return { label: 'Llega', tone: 'ok' };
+    const offer = m.offer;
+    if (offer?.status === 'asked') return { label: 'Le estamos preguntando', tone: 'wait' };
+    if (offer?.status === 'accepted') return { label: offer.chosenOption ? `Aceptó la opción ${offer.chosenOption}` : 'Pidió el préstamo', tone: 'ok' };
+    if (offer?.status === 'declined') return { label: 'Dijo que no', tone: 'off' };
+    if (offer?.status === 'expired') return { label: 'No respondió', tone: 'off' };
+    if (offer?.status === 'failed') return { label: offer.note ?? 'No se pudo registrar', tone: 'off' };
     if (m.excluded) return { label: exclusionText(m.excluded, 'admin') ?? 'Sin sugerencia', tone: 'off' };
-    if (m.noCash) return { label: 'Sin dinero este mes', tone: 'wait' };
-    return { label: m.suggested ? 'Sugerido' : 'Le falta', tone: 'gap' };
+    if (nextUserId && m.userId === nextUserId) return { label: 'Sigue en la fila', tone: 'gap' };
+    if (m.rank != null) return { label: `En la fila (#${m.rank})`, tone: 'gap' };
+    return { label: 'Le falta', tone: 'gap' };
+}
+
+/** Fecha y hora cortas de Ecuador: «14/06 10:30». */
+let shortFmt: Intl.DateTimeFormat | null = null;
+export function ecShortDateTime(iso: string): string {
+    shortFmt ??= new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Guayaquil', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const parts = Object.fromEntries(shortFmt.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
+    return `${parts.day}/${parts.month} ${parts.hour}:${parts.minute}`;
 }
 
 /** «$150 a 2 meses» / «$300 a 1 mes». */
@@ -134,8 +182,8 @@ export function groupScale(members: Array<Pick<MemberGoal, 'ownPaid' | 'ownPendi
 }
 
 /** Socios en el orden del panel: primero a quienes les falta (más falta primero), luego los que llegan. */
-export function sortMembers(members: MemberGoal[]): MemberGoal[] {
-    const rank = (m: MemberGoal) => (m.reaches ? 2 : m.excluded ? 1 : 0);
+export function sortMembers<T extends MemberGoal>(members: T[]): T[] {
+    const rank = (m: T) => (m.reaches ? 2 : m.excluded ? 1 : 0);
     return [...members].sort((a, b) => rank(a) - rank(b) || b.gap - a.gap || a.fullName.localeCompare(b.fullName, 'es'));
 }
 

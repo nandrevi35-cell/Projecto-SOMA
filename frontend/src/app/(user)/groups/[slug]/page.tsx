@@ -17,6 +17,7 @@ import HowToPay from '@/components/user/panel/HowToPay';
 import { Card, PanelError, PanelLoading } from '@/components/user/panel/ui';
 import { monthsLabel } from '@/lib/loanRequests';
 import { fmtMoney2 } from '@/lib/memberFinance';
+import { ecShortDateTime } from '@/lib/loanSuggestions';
 
 // Inicio del socio: responde, en este orden, "¿cuánto debo y para cuándo?",
 // "¿cuánto llevo ahorrado?" y "¿cómo va mi préstamo?". El detalle de cada respuesta vive
@@ -42,7 +43,7 @@ export default function MemberHomePage() {
     const pendingRequest = loanRequests.data?.requests.find((r) => r.status === 'pending');
     const interestGoal = suggestion.data?.available ? suggestion.data.member : null;
     const showInterestGoal = !!interestGoal && !interestGoal.reaches && interestGoal.attributed > 0
-        && !['closed', 'suspended', 'no_rate'].includes(interestGoal.excluded ?? '');
+        && !['closed', 'suspended', 'no_rate', 'active_loan'].includes(interestGoal.excluded ?? '');
 
     return (
         <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
@@ -76,8 +77,10 @@ export default function MemberHomePage() {
                     <Card tone="warn" className="flex items-center gap-3">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[#7A5B12]"><Sprout className="h-5 w-5" aria-hidden="true" /></span>
                         <div className="min-w-0 flex-1">
-                            <p className="font-display font-extrabold text-[#13251A]">Te faltan {fmtMoney2(interestGoal.gap)} para el {suggestion.data?.thresholdPercent} %</p>
-                            <p className="text-sm text-[#5B4410]">Para recibir completo en diciembre el interés de tus ahorros. Mira cómo llegar.</p>
+                            <p className="font-display font-extrabold text-[#13251A]">{interestGoal.offer ? 'Te reservamos un préstamo' : `Te faltan ${fmtMoney2(interestGoal.gap)} para el ${suggestion.data?.thresholdPercent} %`}</p>
+                            <p className="text-sm text-[#5B4410]">{interestGoal.offer
+                                ? `Para llegar al ${suggestion.data?.thresholdPercent} % del interés de tus ahorros. Puedes pedirlo hasta el ${ecShortDateTime(interestGoal.offer.expiresAt)}.`
+                                : 'Para recibir completo en diciembre el interés de tus ahorros. Mira cómo llegar.'}</p>
                         </div>
                         <ChevronRight className="h-5 w-5 text-[#7A5B12]" aria-hidden="true" />
                     </Card>

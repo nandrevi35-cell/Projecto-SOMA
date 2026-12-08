@@ -16,10 +16,11 @@ import { loanPeriods } from '../loans/loans.service';
 import { maxRequestTerm } from '../loans/loan-requests.service';
 import { annualPolicy, type AnnualPolicy } from '../groups/annual-policy';
 import { AdminChannelService, adminTarget } from '../notifications/admin-channel.service';
-import { buildLoanSuggestionMessage } from './loan-suggestion-message';
+import { buildLoanOfferMessage } from './loan-suggestion-message';
 import {
     computeSuggestions,
     LAST_LOAN_MONTH,
+    nextOffer,
     paceFromLoans,
     paceFromPreviousCycle,
     projectCash,
@@ -114,10 +115,12 @@ export class LoanSuggestionsService {
     // ── Vistas ────────────────────────────────────────────────────────────────────────────
 
     /** Panel de la administración: todos los socios, la caja proyectada y lo sugerido. */
-    async getGroupView(groupIdOrSlug: string) {
+    async getGroupView(groupIdOrSlug: string, askedThisRound: Set<string> = new Set()) {
         const group = await this.findGroup(groupIdOrSlug);
         const projection = await this.project(group, this.time.now());
+        const next = projection.result ? nextOffer(projection.result, askedThisRound) : null;
         return {
+            nextUserId: next?.userId ?? null,
             groupId: group.id,
             cycleYear: Number(group.cycle_year),
             config: loanSuggestionsConfig(group.modules_config),
@@ -194,6 +197,7 @@ export class LoanSuggestionsService {
             excluded: m.excluded,
             suggested: m.suggested,
             noCash: m.noCash,
+            rank: m.rank,
             options: m.options.map(option),
             payoutIfReach: m.payoutIfReach,
             payoutIfNot: m.payoutIfNot,
@@ -288,6 +292,8 @@ export class LoanSuggestionsService {
                     && pendingBase(c) > 0 && calculateDaysOverdue(new Date(c.due_date), now) > 0),
                 failedMonths: failedMonths(own.filter((c) => (FAILED_MONTH_TYPES as readonly string[]).includes(c.type)), now).length,
                 pendingRequest: withRequest.has(row.user_id),
+                hasActiveLoan: own.some((c) => ['loan_capital', 'loan_interest', 'loan_payment'].includes(c.type)
+                    && ['pending', 'partial'].includes(c.status) && pendingBase(c) > 0),
                 maxTerm: maxRequestTerm(candidates, cycleYear, taken),
                 lentThisCycleCents: lentBy.get(row.user_id) ?? 0,
                 participant,
@@ -421,10 +427,14 @@ export class LoanSuggestionsService {
             capitalBooks: usesCapitalBooks(group.capital_books),
             adminPhoneConfigured: !!(await adminTarget(this.adminChannel)),
             // Ejemplo con cifras ilustrativas: el texto real sale con los números de cada socio.
-            preview: buildLoanSuggestionMessage({
+            preview: buildLoanOfferMessage({
                 firstName: 'Ana', groupName: group.name, attributed: 30, goal: Math.ceil(30 * policy.thresholdPercent) / 100, own: 5,
                 gap: Math.ceil(30 * policy.thresholdPercent) / 100 - 5, thresholdPercent: policy.thresholdPercent,
-                option: { amount: 150, termMonths: 2, interest: 15, reachesGoal: true }, payoutIfReach: 31, payoutIfNot: 10,
+                options: [
+                    { amount: 150, termMonths: 2, interest: 15, monthly: 82.5, reachesGoal: true },
+                    { amount: 300, termMonths: 1, interest: 15, monthly: 315, reachesGoal: true },
+                ],
+                payoutIfReach: 31, payoutIfNot: 10, expiresAt: new Date(Date.now() + 24 * 3600_000),
             }),
         };
     }

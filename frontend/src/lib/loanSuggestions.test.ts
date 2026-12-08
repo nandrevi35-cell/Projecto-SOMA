@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { about, cashChart, exclusionText, goalBar, memberGoalStatus, nearestMonth, optionTitle, sortMembers, type CashPoint, type MemberGoal } from './loanSuggestions';
+import { about, cashChart, ecShortDateTime, exclusionText, goalBar, memberGoalStatus, nearestMonth, optionTitle, sortMembers, type CashPoint, type MemberGoal } from './loanSuggestions';
 
 const member = (over: Partial<MemberGoal>): MemberGoal => ({
     userId: 'u', fullName: 'Vera - Ana', firstName: 'Ana', status: 'active',
     attributed: 30, ownPaid: 5, ownPending: 0, goal: 19.5, gap: 14.5,
     reaches: false, excluded: null, suggested: true, noCash: false,
     options: [{ amount: 150, termMonths: 2, interest: 15, monthly: 82.5, reachesGoal: true }],
-    payoutIfReach: 31.2, payoutIfNot: 10.3, monthIndex: 5,
+    payoutIfReach: 31.2, payoutIfNot: 10.3, monthIndex: 5, rank: 1,
     ...over,
 });
 
@@ -22,13 +22,20 @@ describe('textos', () => {
         expect(exclusionText('overdue', 'member')).toContain('Primero ponte al día');
         expect(exclusionText('overdue', 'admin')).toBe('Tiene algo vencido');
         expect(exclusionText(null, 'member')).toBeNull();
+        expect(exclusionText('active_loan', 'admin')).toBe('Tiene un préstamo vigente');
+        expect(ecShortDateTime('2027-06-14T15:30:00Z')).toBe('14/06 10:30');
     });
 
     it('estado de cada socio en la lista', () => {
         expect(memberGoalStatus(member({ reaches: true }))).toEqual({ label: 'Llega', tone: 'ok' });
         expect(memberGoalStatus(member({ excluded: 'failed_months' })).tone).toBe('off');
-        expect(memberGoalStatus(member({ suggested: false, noCash: true })).label).toBe('Sin dinero este mes');
-        expect(memberGoalStatus(member({}))).toEqual({ label: 'Sugerido', tone: 'gap' });
+        expect(memberGoalStatus(member({ rank: 3 }))).toEqual({ label: 'En la fila (#3)', tone: 'gap' });
+        expect(memberGoalStatus(member({}), 'u')).toEqual({ label: 'Sigue en la fila', tone: 'gap' });
+        const offer = { askedAt: '2027-06-13T15:00:00Z', expiresAt: '2027-06-14T15:00:00Z', closedAt: null, chosenOption: null, options: [], note: null };
+        expect(memberGoalStatus({ ...member({}), offer: { ...offer, status: 'asked' } }).label).toBe('Le estamos preguntando');
+        expect(memberGoalStatus({ ...member({}), offer: { ...offer, status: 'accepted', chosenOption: 2 } }).label).toBe('Aceptó la opción 2');
+        expect(memberGoalStatus({ ...member({}), offer: { ...offer, status: 'expired' } }).label).toBe('No respondió');
+        expect(memberGoalStatus({ ...member({}), offer: { ...offer, status: 'declined' } }).label).toBe('Dijo que no');
     });
 
     it('orden: primero a quien más le falta, luego excluidos, al final los que llegan', () => {

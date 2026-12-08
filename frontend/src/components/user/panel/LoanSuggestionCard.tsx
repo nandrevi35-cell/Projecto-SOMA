@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { Sprout } from 'lucide-react';
 import { fmtMoney2 } from '@/lib/memberFinance';
 import type { LoanRequestEligibility } from '@/lib/loanRequests';
-import { about, exclusionText, goalBar, optionTitle, type MemberGoalView, type SuggestedOption } from '@/lib/loanSuggestions';
+import { about, ecShortDateTime, exclusionText, goalBar, optionTitle, type MemberGoalView, type SuggestedOption } from '@/lib/loanSuggestions';
 import LoanRequestForm from '@/components/user/resumen/LoanRequestForm';
 import { Card, Eyebrow } from './ui';
 
@@ -69,7 +69,9 @@ export default function LoanSuggestionCard({ view, eligibility, currentTime, onC
     }
 
     const reason = m.excluded ? exclusionText(m.excluded, 'member') : null;
-    const canAsk = !m.excluded && !m.noCash && m.options.length > 0 && !!eligibility?.canRequest;
+    // Las opciones solo llegan cuando SOMA le está proponiendo el préstamo a este socio (una
+    // persona a la vez, docs/sugerencias-de-prestamo.md §6): son las mismas del WhatsApp.
+    const canAsk = !m.excluded && !!m.offer && m.options.length > 0 && !!eligibility?.canRequest;
     const showOutcome = m.payoutIfReach != null && m.payoutIfNot != null && m.payoutIfReach > m.payoutIfNot;
 
     const create = async (form: { amount: number; termMonths: number; reason: string }) => {
@@ -106,14 +108,15 @@ export default function LoanSuggestionCard({ view, eligibility, currentTime, onC
             )}
 
             {reason && <p className="mt-4 rounded-2xl border border-[#E4E1D6] bg-[#F6F5F0] px-4 py-3 text-sm font-medium text-[#4B5A50]">{reason}</p>}
-            {!reason && m.noCash && (
+            {!reason && !canAsk && (
                 <p className="mt-4 rounded-2xl border border-[#E4E1D6] bg-[#F6F5F0] px-4 py-3 text-sm font-medium text-[#4B5A50]">
-                    Este mes el grupo no tiene dinero libre para prestarte. Vuelve a mirar el próximo mes.
+                    Si te interesa un préstamo, puedes pedirlo en «Solicitar préstamo», más abajo.
                 </p>
             )}
 
-            {canAsk && (
+            {canAsk && m.offer && (
                 <div className="mt-4 space-y-2">
+                    <p className="text-sm font-bold text-[#7A5B12]">Te reservamos {m.options.length > 1 ? 'uno de estos préstamos' : 'este préstamo'} hasta el {ecShortDateTime(m.offer.expiresAt)}:</p>
                     {m.options.map((o) => (
                         <div key={`${o.amount}-${o.termMonths}`} className="flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-[#E4E2DA] px-4 py-3">
                             <div className="min-w-0">

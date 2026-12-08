@@ -18,10 +18,10 @@ interface LoanSuggestionsStatus {
 }
 
 /**
- * «Sugerencias de préstamo» en Configuración (docs/sugerencias-de-prestamo.md §6): una vez al
- * mes, el día siguiente al día de pago, SOMA le escribe a cada socio que no llegaría al interés
- * mínimo del cierre cuánto le falta y qué préstamo lo cubre. En prueba, UN mensaje a la
- * administración con a quién se le escribiría.
+ * «Sugerencias de préstamo» en Configuración (docs/sugerencias-de-prestamo.md §6): SOMA le
+ * pregunta por WhatsApp a UN socio a la vez si le interesa el préstamo que lo lleva al interés
+ * mínimo del cierre; espera hasta 24 horas y pasa al siguiente. En prueba, la pregunta le llega a
+ * la administración, que puede responder para probar.
  */
 export default function LoanSuggestionsSetting({ groupId }: { groupId: string }) {
     const [status, setStatus] = useState<LoanSuggestionsStatus | null>(null);
@@ -57,13 +57,13 @@ export default function LoanSuggestionsSetting({ groupId }: { groupId: string })
     const label = failed ? 'Sin datos' : !status ? 'Consultando…'
         : !status.enabled ? 'Apagado' : status.test ? 'En prueba' : 'A los socios';
     const heroStatus = !status ? 'Consultando…'
-        : !status.enabled ? 'Apagado: los socios ven la sugerencia solo en su panel'
-        : status.test ? 'En prueba: cada mes te llega a ti un resumen de a quién se le escribiría'
-        : 'Encendido: cada socio que no llega recibe un WhatsApp al mes';
+        : !status.enabled ? 'Apagado: SOMA no le propone préstamos a nadie'
+        : status.test ? 'En prueba: cada pregunta te llega a ti, de una en una'
+        : 'Encendido: SOMA le pregunta a un socio a la vez';
 
     return <>
         <ModuleCard title="Sugerencias de préstamo" icon={Sprout} enabled={!!status?.enabled}
-            description="Un WhatsApp al mes a quien no llegaría al interés mínimo del cierre, con el préstamo que lo cubre."
+            description="SOMA le propone por WhatsApp, a un socio a la vez, el préstamo que lo lleva al interés mínimo del cierre."
             statusLabel={label} onClick={() => setOpen(true)} />
         {open && <SettingDialog label="Sugerencias de préstamo" onClose={() => setOpen(false)}>
             <section aria-labelledby="loan-suggestions-title" className="flex w-full flex-col gap-3 text-[#13251A]">
@@ -75,7 +75,7 @@ export default function LoanSuggestionsSetting({ groupId }: { groupId: string })
                 {status && <SettingPanel label="A quién le llegan">
                     <div role="radiogroup" aria-label="A quién le llegan las sugerencias" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {[
-                            { test: true, title: 'Prueba', text: 'Un solo mensaje al mes para ti: a quién se le escribiría y un ejemplo. Nada le llega a los socios.' },
+                            { test: true, title: 'Prueba', text: 'Cada pregunta te llega a ti. Puedes responder 1, 2 o NO para probar: no se registra nada y nada le llega a los socios.' },
                             { test: false, title: 'A cada socio', text: 'Por privado, con la misma regla de siempre (jefe de familia, responsable de SOMA).' },
                         ].map((option) => {
                             const selected = status.test === option.test;
@@ -92,24 +92,24 @@ export default function LoanSuggestionsSetting({ groupId }: { groupId: string })
                 </SettingPanel>}
 
                 <SettingPanel label="Cuándo y a quién">
-                    <EffectRow glyph="1" title="Una vez al mes, de enero a noviembre"
-                        text="El día siguiente al día de pago, después de los recordatorios. Nunca dos veces el mismo mes." />
-                    <EffectRow glyph="✓" title="Solo a quien le falta y puede pedir"
-                        text="No le escribe a quien tiene algo vencido, meses con atraso, una solicitud en revisión o sus meses ocupados. Tampoco más de lo que el grupo puede prestar ese mes."
+                    <EffectRow glyph="1" title="Una persona a la vez"
+                        text="Primero a quien más perdería en diciembre, sin préstamo vigente, al día y sin meses con atraso, y solo si el grupo tiene el dinero para ese préstamo." />
+                    <EffectRow glyph="24" title="Espera hasta 24 horas"
+                        text="Responde 1 o 2 y SOMA registra la solicitud (tú la apruebas como siempre). Si dice NO o no responde, SOMA le pregunta a la siguiente persona."
                         bg="#F5ECD3" fg="#7A5B12" />
-                    <EffectRow glyph="2" title="Se detiene si no le interesa"
-                        text="Tras 2 sugerencias sin pedir nada, no se le vuelve a escribir en el año. La tarjeta en su panel sigue."
+                    <EffectRow glyph="↻" title="Cada mes, propuestas nuevas"
+                        text="La ronda empieza el día siguiente al día de pago, de enero a noviembre, con las cifras al día. A cada socio se le pregunta una vez por mes. Solo de 9:30 a 20:00."
                         bg="#D6E1F2" fg="#1B3B6E" />
                 </SettingPanel>
 
-                {status && <SettingPanel label="Así se verá (cifras de ejemplo)">
+                {status && <SettingPanel label="Así se ve la pregunta (cifras de ejemplo)">
                     <WhatsAppMessagePreview message={status.preview} className="rounded-2xl bg-[#E7F3E4] p-4 text-sm leading-relaxed text-[#13251A]" />
                 </SettingPanel>}
 
                 {status && status.test && !status.adminPhoneConfigured && <SettingNote tone="lock">
                     No hay canal de administración ni teléfono del administrador configurado: en prueba no llegará nada.
                 </SettingNote>}
-                <SettingNote>Con esto apagado, cada socio igual ve en su sección Préstamo cuánto le falta y qué préstamo lo cubre.</SettingNote>
+                <SettingNote>Con esto apagado, cada socio igual ve en su sección Préstamo cuánto le falta para el interés mínimo; las opciones con «Pedir» solo las ve quien tiene la propuesta abierta.</SettingNote>
                 {failed && <SettingNote tone="lock">No se pudo consultar. Recarga la página.</SettingNote>}
             </section>
         </SettingDialog>}

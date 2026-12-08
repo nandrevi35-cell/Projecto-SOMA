@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DotTexture } from '@/components/capital/visuals';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 import {
-    MONTHS_SHORT, about, cashChart, groupScale, memberGoalStatus, nearestMonth, optionTitle, sortMembers,
-    type GroupGoalView, type MemberGoal,
+    MONTHS_SHORT, about, cashChart, ecShortDateTime, groupScale, memberGoalStatus, nearestMonth, optionTitle, sortMembers,
+    type AdminMemberGoal, type GroupGoalView,
 } from '@/lib/loanSuggestions';
 
 const FOREST = '#1E4D2B';
@@ -73,18 +73,20 @@ export function LoanGoalContent({ data }: { data: GroupGoalView }) {
                     </p>
                     <div className="mt-4 flex flex-wrap gap-3 [&>*]:min-w-[130px] [&>*]:flex-1">
                         <Kpi value={`${t.short} de ${t.members}`} label={`no llegarían al ${threshold} % si todo sigue igual`} />
-                        <Kpi value={String(t.suggested)} label={`sugerencias este mes${t.excluded ? ` (${t.excluded} sin sugerencia por atraso u otro motivo)` : ''}`} />
-                        <Kpi value={whole(t.suggestedAmount)} label={`sugerido · el grupo puede prestar hoy ${whole(t.lendableNow)}`} />
+                        <Kpi value={String(t.short - t.excluded)} label={`pueden recibir una propuesta${t.excluded ? ` (${t.excluded} no: atraso, préstamo vigente u otro motivo)` : ''}`} />
+                        <Kpi value={whole(t.lendableNow)} label="puede prestar hoy el grupo" />
                         <Kpi value={whole(t.atRisk)} label="interés que esos socios dejarían de recibir" />
                     </div>
                 </div>
             </section>
 
+            <RoundStrip data={data} />
+
             <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
                 <section className="flex-[1.35] rounded-[26px] bg-white p-4 shadow-[0_1px_0_rgba(19,37,26,0.06),0_8px_20px_-12px_rgba(19,37,26,0.25)] sm:p-5">
                     <h3 className="font-display text-lg font-extrabold">Interés propio de cada socio frente a su {threshold} %</h3>
                     <Legend items={[{ color: FOREST, label: 'Pagado' }, { color: FOREST_SOFT, label: 'Por pagar (préstamos vigentes)' }, { color: GOLD, label: `${threshold} % proyectado a diciembre`, line: true }]} />
-                    <MemberBars members={data.members} />
+                    <MemberBars members={data.members} nextUserId={data.round?.next?.userId ?? null} />
                 </section>
                 <section className="flex-1 rounded-[26px] bg-white p-4 shadow-[0_1px_0_rgba(19,37,26,0.06),0_8px_20px_-12px_rgba(19,37,26,0.25)] sm:p-5">
                     <h3 className="font-display text-lg font-extrabold">Cuánto podrá prestar el grupo</h3>
@@ -96,6 +98,32 @@ export function LoanGoalContent({ data }: { data: GroupGoalView }) {
                 </section>
             </div>
         </div>
+    );
+}
+
+/** La ronda del mes: a quién se le está preguntando, quién sigue y cómo respondieron. */
+function RoundStrip({ data }: { data: GroupGoalView }) {
+    const r = data.round;
+    if (!r) return null;
+    const enabled = data.config.enabled;
+    const mode = !enabled ? 'Apagadas' : r.mode === 'test' ? 'En prueba (te llegan a ti)' : 'A cada socio';
+    const now = r.open
+        ? `Le estamos preguntando a ${r.open.fullName}: responde hasta el ${ecShortDateTime(r.open.expiresAt)}.`
+        : r.next
+            ? `${enabled ? 'La próxima pregunta es para' : 'Si se encienden, la primera sería para'} ${r.next.fullName}.`
+            : r.period ? 'Nadie más en la fila este mes: el próximo mes, propuestas nuevas.' : 'La ronda empieza el día siguiente al día de pago.';
+    return (
+        <section className="rounded-[26px] bg-white p-4 shadow-[0_1px_0_rgba(19,37,26,0.06),0_8px_20px_-12px_rgba(19,37,26,0.25)] sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-extrabold">Propuestas por WhatsApp, de una en una</h3>
+                <span className="rounded-full bg-[#F5ECD3] px-3 py-1 text-xs font-bold text-[#7A5B12]">{mode}</span>
+            </div>
+            <p className="mt-1 text-sm font-semibold text-[#13251A]">{now}</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#4B5A50]">
+                SOMA le pregunta a una persona a la vez (sin préstamo vigente y al día, primero a quien más perdería) y espera hasta 24 horas: si dice que no o no responde, pasa a la siguiente. Si responde 1 o 2, se registra la solicitud y tú la apruebas.
+                {r.counts.asked > 0 && ` Este mes: ${r.counts.asked} ${r.counts.asked === 1 ? 'pregunta' : 'preguntas'}, ${r.counts.accepted} ${r.counts.accepted === 1 ? 'aceptada' : 'aceptadas'}, ${r.counts.declined} con no y ${r.counts.expired} sin respuesta.`}
+            </p>
+        </section>
     );
 }
 
@@ -120,7 +148,7 @@ function Legend({ items }: { items: Array<{ color: string; label: string; line?:
     );
 }
 
-function MemberBars({ members }: { members: MemberGoal[] }) {
+function MemberBars({ members, nextUserId }: { members: AdminMemberGoal[]; nextUserId: string | null }) {
     const sorted = useMemo(() => sortMembers(members), [members]);
     const scale = useMemo(() => groupScale(members), [members]);
     const [open, setOpen] = useState<string | null>(null);
@@ -129,7 +157,7 @@ function MemberBars({ members }: { members: MemberGoal[] }) {
     return (
         <ul className="divide-y divide-[#EFEDE6]">
             {sorted.map((m) => {
-                const status = memberGoalStatus(m);
+                const status = memberGoalStatus(m, nextUserId);
                 const own = m.ownPaid + m.ownPending;
                 const expanded = open === m.userId;
                 return (
@@ -149,7 +177,7 @@ function MemberBars({ members }: { members: MemberGoal[] }) {
                                 <span className="absolute -top-1 -bottom-1 w-[3px] rounded-full" style={{ left: `calc(${pct(m.goal)} - 1.5px)`, background: GOLD }} />
                             </span>
                             <span className={`text-xs font-bold sm:text-right ${TONE[status.tone]}`}>
-                                {status.tone === 'gap' || status.tone === 'wait' ? `Faltan ${money(m.gap)}` : status.label}
+                                {status.label}{!m.reaches && <span className="block font-semibold text-[#6B776F]">Faltan {money(m.gap)}</span>}
                             </span>
                         </button>
                         {expanded && (
@@ -158,7 +186,12 @@ function MemberBars({ members }: { members: MemberGoal[] }) {
                                 {!m.reaches && m.payoutIfReach != null && m.payoutIfNot != null && m.payoutIfReach > m.payoutIfNot && (
                                     <p>Si llega, recibiría unos {about(m.payoutIfReach)} en diciembre; si no, unos {about(m.payoutIfNot)}.</p>
                                 )}
-                                {m.options.length > 0 && <p className="font-semibold text-[#13251A]">Sugerencia: {m.options.map(optionTitle).join(' o ')}{m.noCash ? ' (este mes no alcanza la caja)' : ''}.</p>}
+                                {m.offer ? (
+                                    <p className="font-semibold text-[#13251A]">
+                                        Propuesta del {ecShortDateTime(m.offer.askedAt)}: {m.offer.options.map(optionTitle).join(' o ')} · {status.label.toLowerCase()}
+                                        {m.offer.status === 'asked' ? ` (responde hasta el ${ecShortDateTime(m.offer.expiresAt)})` : ''}.
+                                    </p>
+                                ) : m.options.length > 0 && <p className="font-semibold text-[#13251A]">Se le propondría: {m.options.map(optionTitle).join(' o ')}{m.noCash ? ' (hoy no alcanza la caja)' : ''}.</p>}
                                 {!m.reaches && m.excluded && <p>Sin sugerencia: {status.label.toLowerCase()}.</p>}
                             </div>
                         )}

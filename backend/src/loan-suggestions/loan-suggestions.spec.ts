@@ -2,7 +2,10 @@ import {
     averageTerm,
     computeSuggestions,
     loanOptions,
+    nextOffer,
     paceFromLoans,
+    parseOfferAnswer,
+    roundPeriod,
     paceFromPreviousCycle,
     paceLoans,
     projectAttribution,
@@ -25,6 +28,7 @@ const member = (userId: string, over: Partial<SuggestionMemberInput> = {}, gen =
     overdue: false,
     failedMonths: 0,
     pendingRequest: false,
+    hasActiveLoan: false,
     maxTerm: 2,
     lentThisCycleCents: 0,
     participant: participant(userId, gen, pend),
@@ -164,6 +168,7 @@ describe('computeSuggestions', () => {
             [{ overdue: true }, 'overdue'],
             [{ failedMonths: 1 }, 'failed_months'],
             [{ pendingRequest: true }, 'pending_request'],
+            [{ hasActiveLoan: true }, 'active_loan'],
             [{ maxTerm: 0 }, 'no_term'],
             [{ status: 'suspended' }, 'suspended'],
         ] as const) {
@@ -245,5 +250,54 @@ describe('projectCash', () => {
 
     it('la tasa de cobro reduce lo que se espera cobrar', () => {
         expect(projectCash({ ...base, collectionRate: 0.5 })[6].baseCents).toBe(12500);
+    });
+});
+
+describe('propuestas de una en una', () => {
+    it('la fila: primero quien más perdería, nunca dos veces en la ronda, y solo si cabe en la caja', () => {
+        const input = baseInput({
+            contributions: [
+                { userId: 'ana', bucket: 'fee', cents: 30000 },
+                { userId: 'beto', bucket: 'fee', cents: 30000 },
+                { userId: 'cora', bucket: 'fee', cents: 90000 },
+            ],
+            ventures: [{
+                kind: 'loan', id: 'L1', principalCents: 20000,
+                fundings: [{ userId: 'ana', bucket: 'fee', cents: 4000 }, { userId: 'beto', bucket: 'fee', cents: 4000 }, { userId: 'cora', bucket: 'fee', cents: 12000 }],
+                capitalReturnedCents: 10000, interestReturnedCents: 1000,
+            }],
+            members: [member('ana'), member('beto', {}, 10, 10), member('cora')],
+        });
+        const result = computeSuggestions(input);
+        expect(result.members.find((m) => m.userId === 'beto')!.rank).toBeNull();
+        expect(nextOffer(result, new Set())?.userId).toBe('cora');
+        expect(nextOffer(result, new Set(['cora']))?.userId).toBe('ana');
+        expect(nextOffer(result, new Set(['cora', 'ana']))).toBeNull();
+        expect(nextOffer({ ...result, lendableNowCents: 0 }, new Set())).toBeNull();
+    });
+
+    it('lee 1, 2, NO o sí; lo demás no es una respuesta', () => {
+        expect(parseOfferAnswer('1', 2)).toEqual({ kind: 'option', index: 0 });
+        expect(parseOfferAnswer(' La 2 por favor ', 2)).toEqual({ kind: 'option', index: 1 });
+        expect(parseOfferAnswer('Opción 2', 2)).toEqual({ kind: 'option', index: 1 });
+        expect(parseOfferAnswer('dos', 2)).toEqual({ kind: 'option', index: 1 });
+        expect(parseOfferAnswer('2', 1)).toBeNull();
+        expect(parseOfferAnswer('No gracias', 2)).toEqual({ kind: 'decline' });
+        expect(parseOfferAnswer('NO', 1)).toEqual({ kind: 'decline' });
+        expect(parseOfferAnswer('Sí, me interesa', 2)).toEqual({ kind: 'yes' });
+        expect(parseOfferAnswer('si', 1)).toEqual({ kind: 'option', index: 0 });
+        expect(parseOfferAnswer('Buenas tardes, envío el comprobante de la cuota de junio', 2)).toBeNull();
+        expect(parseOfferAnswer('nombre', 2)).toBeNull();
+        expect(parseOfferAnswer('', 2)).toBeNull();
+    });
+
+    it('la ronda del mes empieza el día siguiente al día de pago, de enero a noviembre', () => {
+        expect(roundPeriod('2027-01-12', 2027, 12)).toBeNull();
+        expect(roundPeriod('2027-01-13', 2027, 12)).toBe('2027-01');
+        expect(roundPeriod('2027-02-05', 2027, 12)).toBe('2027-01');
+        expect(roundPeriod('2027-02-13', 2027, 12)).toBe('2027-02');
+        expect(roundPeriod('2027-12-20', 2027, 12)).toBe('2027-11');
+        expect(roundPeriod('2026-12-20', 2027, 12)).toBeNull();
+        expect(roundPeriod('2028-01-20', 2027, 12)).toBeNull();
     });
 });

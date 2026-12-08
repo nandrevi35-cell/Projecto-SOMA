@@ -11,6 +11,7 @@ import { planCapitalFunding, type CapitalTargets } from '../capital/capital-fund
 import { computeCapitalCloseout } from '../capital/closeout-capital';
 import { calculateInterestDistribution, type InterestAttribution, type InterestParticipant } from '../charges/interest-distribution-calculator';
 import type { AnnualPolicy } from '../groups/annual-policy';
+import { summaryDate } from '../notifications/group-chat';
 
 /** Margen sobre la meta: cada préstamo nuevo del grupo sube el interés atribuido de todos. */
 export const SUGGESTION_MARGIN_PERCENT = 10;
@@ -29,6 +30,7 @@ export type ExclusionReason =
     | 'no_rate'
     | 'overdue'
     | 'failed_months'
+    | 'active_loan'
     | 'pending_request'
     | 'no_term';
 
@@ -42,6 +44,8 @@ export interface SuggestionMemberInput {
     /** Meses con atraso en el ciclo (charges/failed-months.ts). */
     failedMonths: number;
     pendingRequest: boolean;
+    /** Tiene cuotas de préstamo sin pagar: no se le propone otro (decisión del 2026-12-07). */
+    hasActiveLoan: boolean;
     /** Plazo máximo que puede pedir hoy (maxRequestTerm). */
     maxTerm: number;
     /** Lo que le prestaron en el ciclo: desempata la prioridad (rotación). */
@@ -112,6 +116,8 @@ export interface MemberSuggestion {
     suggested: boolean;
     /** Le falta, puede pedir, pero este mes el grupo no tiene dinero para su préstamo. */
     noCash: boolean;
+    /** Puesto en la fila de propuestas (1 = el primero a quien preguntar); null si no entra. */
+    rank: number | null;
     /** Lo que recibiría en diciembre si llega con la primera opción y si no (dólares, estimado). */
     payoutIfReach: number | null;
     payoutIfNot: number | null;
@@ -242,6 +248,7 @@ export function exclusionFor(member: SuggestionMemberInput, monthIndex: number, 
     if (ratePercent <= 0) return 'no_rate';
     if (member.overdue) return 'overdue';
     if (member.failedMonths > 0) return 'failed_months';
+    if (member.hasActiveLoan) return 'active_loan';
     if (member.pendingRequest) return 'pending_request';
     if (member.maxTerm < 1) return 'no_term';
     return null;
@@ -300,6 +307,7 @@ export function computeSuggestions(input: SuggestionInput): SuggestionResult {
                 options,
                 suggested: false,
                 noCash: false,
+                rank: null,
                 payoutIfReach,
                 payoutIfNot,
             };
@@ -314,6 +322,7 @@ export function computeSuggestions(input: SuggestionInput): SuggestionResult {
                 || a.fullName.localeCompare(b.fullName, 'es'));
         let remaining = Math.max(0, input.lendableNowCents);
         const next: Array<{ userId: string; option: LoanOption }> = [];
+        candidates.forEach((member, i) => { member.rank = i + 1; });
         for (const member of candidates) {
             // La opción de plazo largo (la primera) es la de menor monto: si no cabe, no cabe ninguna.
             const option = member.options[0];
@@ -476,4 +485,57 @@ export function projectCash(input: CashProjectionInput): CashMonth[] {
         }
     }
     return months;
+}
+
+// ── Propuestas de una en una (docs/sugerencias-de-prestamo.md §6) ─────────────────────────
+
+/**
+ * A quién preguntarle ahora: el primero de la fila que todavía no fue preguntado en esta ronda
+ * y cuyo préstamo (la opción de menor monto) cabe en lo que el grupo puede prestar hoy.
+ */
+export function nextOffer(result: SuggestionResult, alreadyAsked: Set<string>): MemberSuggestion | null {
+    const queue = result.members
+        .filter((m) => m.rank != null && m.options.length && !alreadyAsked.has(m.userId))
+        .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+    return queue.find((m) => m.options[0].amountCents <= result.lendableNowCents) ?? null;
+}
+
+export type OfferAnswer = { kind: 'option'; index: number } | { kind: 'decline' } | { kind: 'yes' };
+
+const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[¡!¿?.,;:*"'()]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Respuesta a «Responde 1, 2 o NO». Solo mensajes cortos que empiezan con la respuesta: un texto
+ * largo (un comprobante, una pregunta) no es una respuesta y sigue su camino normal (null).
+ */
+export function parseOfferAnswer(text: string, optionCount: number): OfferAnswer | null {
+    const t = normalize(text || '');
+    if (!t || t.length > 40) return null;
+    const option = /^(?:(?:la|el|opcion|op)\s*)?(1|uno|2|dos)\b/.exec(t);
+    if (option) {
+        const index = ['1', 'uno'].includes(option[1]) ? 0 : 1;
+        return index < optionCount ? { kind: 'option', index } : null;
+    }
+    if (/^(no|nop|nel|nada)\b/.test(t)) return { kind: 'decline' };
+    if (/^(si|claro|ok|okay|dale|bueno|listo|me interesa|de acuerdo)\b/.test(t)) {
+        return optionCount === 1 ? { kind: 'option', index: 0 } : { kind: 'yes' };
+    }
+    return null;
+}
+
+/** Plazo para responder: 24 horas desde que se pregunta. */
+export const OFFER_TTL_HOURS = 24;
+
+/**
+ * Ronda de propuestas vigente (AAAA-MM): empieza el día siguiente al día de pago de cada mes, de
+ * enero a noviembre, y dura hasta que empieza la siguiente. Antes del primer día de pago del
+ * ciclo, o fuera de su año, no hay ronda (null). `today` es AAAA-MM-DD de Ecuador.
+ */
+export function roundPeriod(today: string, cycleYear: number, payDay: number): string | null {
+    if (Number(today.slice(0, 4)) !== Number(cycleYear)) return null;
+    for (let month0 = LAST_LOAN_MONTH; month0 >= 0; month0--) {
+        if (summaryDate(cycleYear, month0, payDay) <= today) return `${cycleYear}-${String(month0 + 1).padStart(2, '0')}`;
+    }
+    return null;
 }
