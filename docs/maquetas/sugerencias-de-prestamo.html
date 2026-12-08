@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta · Camino al 65 % (sugerencias de préstamo)</title>
+<style>
+@font-face { font-family: 'Bricolage Grotesque'; src: url('../../frontend/src/app/fonts/BricolageGrotesque-latin.woff2') format('woff2'); font-weight: 600 800; }
+@font-face { font-family: 'Geist'; src: url('../../frontend/src/app/fonts/Geist-latin.woff2') format('woff2'); font-weight: 100 900; }
+:root { --forest:#1E4D2B; --forest-soft:#8DB39A; --gold:#C9A24A; --gold-soft:#F3E7C6; --paper:#F6F5F0; --ink:#1B2A20; --muted:#5E6B62; --line:#E4E2DA; --rose:#B3412F; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font-family:'Geist',system-ui,sans-serif; }
+.display { font-family:'Bricolage Grotesque','Geist',sans-serif; }
+main { max-width:1180px; margin:0 auto; padding:28px 20px 60px; display:grid; gap:22px; }
+.tag { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+h1 { margin:4px 0 0; font-size:30px; font-weight:800; }
+.card { background:#fff; border-radius:26px; padding:22px; box-shadow:0 1px 0 rgba(30,77,43,.04),0 12px 32px -18px rgba(30,77,43,.25); }
+.hero { background:var(--forest); color:#fff; border-radius:26px; padding:22px; position:relative; overflow:hidden;
+  background-image:radial-gradient(rgba(201,162,74,.22) 1.2px,transparent 1.3px); background-size:14px 14px; }
+.hero .tag { color:#CFE0D4; }
+.cols { display:grid; grid-template-columns:1.35fr 1fr; gap:22px; align-items:stretch; }
+@media (max-width:900px){ .cols{ grid-template-columns:1fr; } }
+.kpis { display:flex; flex-wrap:wrap; gap:12px; margin-top:14px; }
+.kpis > div { flex:1; min-width:150px; background:rgba(255,255,255,.08); border-radius:18px; padding:12px 14px; }
+.kpis b { display:block; font-size:26px; }
+.kpis span { font-size:13px; color:#DCE8DF; }
+.legend { display:flex; gap:16px; flex-wrap:wrap; font-size:13px; color:var(--muted); margin:8px 0 6px; }
+.legend i { display:inline-block; width:14px; height:10px; border-radius:3px; margin-right:6px; vertical-align:middle; }
+.row { display:grid; grid-template-columns:230px 1fr 118px; gap:12px; align-items:center; padding:9px 0; border-top:1px solid var(--line); }
+.row:first-of-type { border-top:0; }
+.name { font-size:14px; line-height:1.25; }
+.name small { display:block; color:var(--muted); font-size:12px; }
+.status { font-size:12px; font-weight:600; text-align:right; }
+.status.ok { color:var(--forest); } .status.gap { color:var(--rose); } .status.off { color:var(--muted); }
+@media (max-width:640px){ .row{ grid-template-columns:1fr; gap:4px; } .status{ text-align:left; } }
+svg text { font-family:'Geist',system-ui,sans-serif; }
+.tip { position:fixed; pointer-events:none; background:var(--ink); color:#fff; font-size:12.5px; padding:8px 10px; border-radius:10px; line-height:1.4; opacity:0; transition:opacity .12s; max-width:260px; z-index:9; }
+.phone { max-width:380px; margin:0 auto; background:var(--paper); border-radius:34px; padding:16px; border:1px solid var(--line); }
+.opt { display:flex; justify-content:space-between; align-items:center; gap:10px; border:1.5px solid var(--line); border-radius:18px; padding:12px 14px; margin-top:10px; }
+.opt b { font-size:17px; } .opt small { color:var(--muted); display:block; font-size:12.5px; }
+.btn { background:var(--forest); color:#fff; border:0; border-radius:14px; padding:11px 14px; font-weight:600; font-size:14px; min-height:44px; }
+.compare { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+.compare div { border-radius:16px; padding:10px 12px; }
+.compare b { font-size:22px; display:block; }
+.note { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.45; }
+.wa { background:#E7F3EA; border-radius:18px; padding:14px; font-size:14px; line-height:1.5; white-space:pre-line; }
+table { width:100%; border-collapse:collapse; font-size:13.5px; }
+td, th { padding:8px 6px; border-top:1px solid var(--line); text-align:left; }
+th { color:var(--muted); font-weight:600; font-size:12px; border-top:0; }
+td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="tag">Maqueta · datos inventados · grupo 2027 visto en junio</div>
+    <h1 class="display">Camino al 65 %</h1>
+    <p style="color:var(--muted);margin:6px 0 0;max-width:760px">Para recibir todo su interés en diciembre, cada socio debe pagar en sus propios préstamos al menos el 65 % del interés que ganaron sus bolsas de cuota y agasajo. SOMA proyecta diciembre y le sugiere un préstamo a quien no llega.</p>
+  </header>
+
+  <section class="hero">
+    <div class="tag">Administración · Caja → Préstamos → Camino al 65 %</div>
+    <div class="kpis">
+      <div><b class="display">5 de 8</b><span>socios no llegarían al 65 % si todo sigue igual</span></div>
+      <div><b class="display">4</b><span>sugerencias este mes (1 excluida por atraso)</span></div>
+      <div><b class="display">$750</b><span>sugerido en préstamos · el grupo puede prestar $1,840</span></div>
+      <div><b class="display">$38</b><span>interés que esos socios dejarían de recibir</span></div>
+    </div>
+  </section>
+
+  <div class="cols">
+    <section class="card">
+      <div class="display" style="font-size:19px;font-weight:700">Interés propio de cada socio frente a su 65 %</div>
+      <div class="legend">
+        <span><i style="background:var(--forest)"></i>Pagado</span>
+        <span><i style="background:var(--forest-soft)"></i>Por pagar (préstamos vigentes)</span>
+        <span><i style="background:var(--gold);width:3px;height:14px"></i>65 % proyectado a diciembre</span>
+      </div>
+      <div id="members"></div>
+    </section>
+
+    <section class="card">
+      <div class="display" style="font-size:19px;font-weight:700">Cuánto podrá prestar el grupo</div>
+      <div class="legend">
+        <span><i style="background:var(--forest)"></i>Al ritmo de hoy</span>
+        <span><i style="background:var(--gold)"></i>Si se toman las sugerencias</span>
+      </div>
+      <svg id="cash" viewBox="0 0 440 300" width="100%" role="img" aria-label="Dinero que el grupo puede prestar, de enero a diciembre"></svg>
+      <p class="note">De enero a junio es lo real; desde julio, la proyección. Las sugerencias nunca suman más de lo que el grupo puede prestar ese mes. En diciembre no hay préstamos: todo vuelve antes del cierre.</p>
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">Ver como tabla</summary><table id="cashTable"></table></details>
+    </section>
+  </div>
+
+  <div class="cols">
+    <section>
+      <div class="tag" style="margin-bottom:8px">Socio · Préstamo (y un aviso corto en Inicio)</div>
+      <div class="phone">
+        <div class="card">
+          <div class="tag">Tu interés en diciembre</div>
+          <div class="display" style="font-size:22px;font-weight:800;margin-top:4px">Te faltan $14.50 para llegar al 65 %</div>
+          <svg viewBox="0 0 320 54" width="100%" aria-label="Has pagado $5.00 de $19.50" style="margin-top:10px">
+            <rect x="0" y="16" width="320" height="16" rx="8" fill="#EEECE4"/>
+            <rect x="0" y="16" width="82" height="16" rx="8" fill="#1E4D2B"/>
+            <line x1="320" x2="320" y1="10" y2="38" stroke="#C9A24A" stroke-width="3"/>
+            <text x="0" y="50" font-size="12" fill="#5E6B62">Pagaste $5.00</text>
+            <text x="320" y="50" font-size="12" fill="#5E6B62" text-anchor="end">Meta $19.50</text>
+          </svg>
+          <div class="compare">
+            <div style="background:#E7F0EA"><small>Si llegas, recibirías unos</small><b class="display">$31</b></div>
+            <div style="background:#F7EAE6"><small>Si no llegas, unos</small><b class="display">$10</b></div>
+          </div>
+          <div class="opt"><div><b class="display">$150 a 2 meses</b><small>$80.00 al mes · interés total $15.00</small></div><button class="btn">Pedir</button></div>
+          <div class="opt"><div><b class="display">$300 a 1 mes</b><small>pago único $315.00 · interés $15.00</small></div><button class="btn">Pedir</button></div>
+          <p class="note">Es una estimación: cambia si el grupo presta más o menos de lo que presta hoy. «Pedir» abre la solicitud ya llena; la administración la revisa como siempre.</p>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="tag" style="margin-bottom:8px">WhatsApp · máximo 1 al mes, después del día de pago</div>
+      <div class="card">
+        <div class="wa">SOMA · Tu interés de diciembre
+
+Hola, Ana. En el grupo Caja Familiar 2027, tus ahorros de cuota y agasajo van a ganar unos $30.00 de interés este año.
+
+Para recibirlo completo en diciembre, tienes que pagar al menos $19.50 de interés en tus propios préstamos. Hasta hoy llevas $5.00: te faltan $14.50.
+
+Un préstamo de $150.00 a 2 meses lo cubre ($15.00 de interés).
+Si llegas, en diciembre recibirías unos $31; si no, unos $10.
+
+Puedes pedirlo desde SOMA: https://bancasoma.online</div>
+        <p class="note">Solo si el grupo lo activa (empieza en modo prueba: llega a la administración). No se envía en diciembre, ni a quien tiene algo vencido, meses fallados, una solicitud pendiente o ya llega al 65 %.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const tip = document.getElementById('tip');
+const show = (e, html) => { tip.innerHTML = html; tip.style.opacity = 1; tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 14) + 'px'; };
+const hide = () => { tip.style.opacity = 0; };
+
+// attributed = interés proyectado de sus bolsas a diciembre; paid/pending = interés propio.
+const members = [
+  { name: 'Zambrano Loor - María José', att: 28, paid: 0, pend: 0 },
+  { name: 'Cedeño Vera - Ana Lucía', att: 30, paid: 5, pend: 0 },
+  { name: 'Andrade Solórzano - Jorge Luis', att: 50, paid: 10, pend: 10 },
+  { name: 'Pincay Mero - Luis Alberto', att: 35, paid: 15, pend: 5 },
+  { name: 'Quijije Bravo - Diana Carolina', att: 22, paid: 0, pend: 0, off: 'Cuota vencida: sin sugerencia' },
+  { name: 'Mendoza Ruiz - Carlos Andrés', att: 42, paid: 30, pend: 10 },
+  { name: 'Vélez Macías - Rosa Elena', att: 24, paid: 25, pend: 0 },
+  { name: 'Moreira Castro - Pedro Pablo', att: 18, paid: 40, pend: 0 },
+];
+const maxX = 45;
+const box = document.getElementById('members');
+for (const m of members) {
+  const goal = Math.ceil(m.att * 65) / 100;
+  const own = m.paid + m.pend;
+  const gap = Math.max(0, goal - own);
+  const W = 400, sx = (v) => Math.min(v, maxX) / maxX * W;
+  const row = document.createElement('div');
+  row.className = 'row';
+  const status = m.off ? `<div class="status off">${m.off}</div>`
+    : gap > 0 ? `<div class="status gap">Faltan ${money(gap)}</div>` : `<div class="status ok">Llega ✓</div>`;
+  row.innerHTML = `<div class="name">${m.name}<small>Sus bolsas ganarían ${money(m.att)}</small></div>
+    <svg viewBox="0 0 ${W} 26" width="100%" height="26">
+      <rect x="0" y="7" width="${W}" height="12" rx="6" fill="#F0EEE7"/>
+      ${m.paid ? `<rect x="0" y="7" width="${sx(m.paid)}" height="12" rx="4" fill="#1E4D2B"/>` : ''}
+      ${m.pend ? `<rect x="${sx(m.paid) + (m.paid ? 2 : 0)}" y="7" width="${Math.max(0, sx(m.pend) - (m.paid ? 2 : 0))}" height="12" rx="4" fill="#8DB39A"/>` : ''}
+      <line x1="${sx(goal)}" x2="${sx(goal)}" y1="2" y2="24" stroke="#C9A24A" stroke-width="3" stroke-linecap="round"/>
+      <rect x="0" y="0" width="${W}" height="26" fill="transparent" class="hit"/>
+    </svg>${status}`;
+  row.querySelector('.hit').addEventListener('mousemove', (e) => show(e,
+    `<b>${m.name}</b><br>Pagado ${money(m.paid)} · por pagar ${money(m.pend)}<br>65 % de ${money(m.att)} = ${money(goal)}` +
+    (gap > 0 && !m.off ? `<br>Le faltan ${money(gap)}` : '')));
+  row.querySelector('.hit').addEventListener('mouseleave', hide);
+  box.appendChild(row);
+}
+
+// Dinero que se puede prestar (caja), real ene–jun, proyectado jul–dic.
+const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+const base = [75, 1368, 20, 2508, 1700, 1840, 2650, 3420, 4180, 4960, 5700, 0];
+const withSug = [null, null, null, null, null, 1840, 1600, 1980, 2560, 3270, 4100, 0];
+const svg = document.getElementById('cash');
+const L = 46, R = 428, T = 14, B = 262, yMax = 6000;
+const x = (i) => L + i * (R - L) / 11, y = (v) => B - v / yMax * (B - T);
+let s = '';
+for (let v = 0; v <= yMax; v += 2000) s += `<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="#ECEAE2"/><text x="${L - 6}" y="${y(v) + 4}" font-size="11" fill="#5E6B62" text-anchor="end">$${v / 1000}k</text>`;
+months.forEach((m, i) => s += `<text x="${x(i)}" y="${B + 18}" font-size="11" fill="#5E6B62" text-anchor="middle">${m}</text>`);
+s += `<rect x="${x(5)}" y="${T}" width="${R - x(5)}" height="${B - T}" fill="#F6F5F0"/><text x="${x(5) + 6}" y="${T + 12}" font-size="11" fill="#5E6B62">proyección →</text>`;
+const path = (arr, from, to) => arr.map((v, i) => [i, v]).filter(([i, v]) => v !== null && i >= from && i <= to).map(([i, v], k) => `${k ? 'L' : 'M'}${x(i)},${y(v)}`).join('');
+s += `<path d="${path(base, 0, 5)}" fill="none" stroke="#1E4D2B" stroke-width="2"/>`;
+s += `<path d="${path(base, 5, 11)}" fill="none" stroke="#1E4D2B" stroke-width="2" stroke-dasharray="5 4"/>`;
+s += `<path d="${path(withSug, 5, 11)}" fill="none" stroke="#C9A24A" stroke-width="2" stroke-dasharray="5 4"/>`;
+s += `<text x="${x(10) - 4}" y="${y(5700) - 8}" font-size="11.5" fill="#1B2A20" text-anchor="end">Al ritmo de hoy ${money(5700)}</text>`;
+s += `<text x="${x(10) - 4}" y="${y(4100) + 18}" font-size="11.5" fill="#1B2A20" text-anchor="end">Con sugerencias ${money(4100)}</text>`;
+s += `<line id="cross" x1="0" x2="0" y1="${T}" y2="${B}" stroke="#5E6B62" stroke-width="1" opacity="0"/>`;
+s += `<rect x="${L}" y="${T}" width="${R - L}" height="${B - T}" fill="transparent" id="hitCash"/>`;
+svg.innerHTML = s;
+const cross = svg.querySelector('#cross');
+svg.querySelector('#hitCash').addEventListener('mousemove', (e) => {
+  const r = svg.getBoundingClientRect();
+  const px = (e.clientX - r.left) / r.width * 440;
+  const i = Math.max(0, Math.min(11, Math.round((px - L) / ((R - L) / 11))));
+  cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('opacity', 1);
+  show(e, `<b>${months[i]} 2027</b> ${i <= 5 ? '(real)' : '(proyección)'}<br>Al ritmo de hoy: ${money(base[i])}` + (withSug[i] !== null && i > 5 ? `<br>Con sugerencias: ${money(withSug[i])}` : ''));
+});
+svg.querySelector('#hitCash').addEventListener('mouseleave', () => { hide(); cross.setAttribute('opacity', 0); });
+document.getElementById('cashTable').innerHTML = '<tr><th>Mes</th><th class="num">Al ritmo de hoy</th><th class="num">Con sugerencias</th></tr>' +
+  months.map((m, i) => `<tr><td>${m}</td><td class="num">${money(base[i])}</td><td class="num">${withSug[i] === null || i <= 5 ? '—' : money(withSug[i])}</td></tr>`).join('');
+</script>
+</body>
+</html>
