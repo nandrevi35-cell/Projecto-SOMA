@@ -1,0 +1,117 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { Sprout } from 'lucide-react';
+import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/apiPayloads';
+import WhatsAppMessagePreview from '@/components/ui/WhatsAppMessagePreview';
+import ModuleCard from '@/components/admin/ModuleCard';
+import { EffectRow, GoldSwitch, SettingDialog, SettingHero, SettingNote, SettingPanel } from './config/brand';
+
+interface LoanSuggestionsStatus {
+    enabled: boolean;
+    test: boolean;
+    since: string | null;
+    capitalBooks: boolean;
+    adminPhoneConfigured: boolean;
+    preview: string;
+}
+
+/**
+ * «Sugerencias de préstamo» en Configuración (docs/sugerencias-de-prestamo.md §6): una vez al
+ * mes, el día siguiente al día de pago, SOMA le escribe a cada socio que no llegaría al interés
+ * mínimo del cierre cuánto le falta y qué préstamo lo cubre. En prueba, UN mensaje a la
+ * administración con a quién se le escribiría.
+ */
+export default function LoanSuggestionsSetting({ groupId }: { groupId: string }) {
+    const [status, setStatus] = useState<LoanSuggestionsStatus | null>(null);
+    const [failed, setFailed] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [open, setOpen] = useState(false);
+    const url = `/api/admin/groups/${encodeURIComponent(groupId)}/loan-suggestions/config`;
+
+    const load = useCallback(async () => {
+        try {
+            const res = await fetch(url, { cache: 'no-store' });
+            if (!res.ok) throw new Error();
+            setStatus(await res.json() as LoanSuggestionsStatus);
+            setFailed(false);
+        } catch { setFailed(true); }
+    }, [url]);
+    useEffect(() => { void load(); }, [load]);
+
+    async function save(next: { enabled: boolean; test: boolean }, done: string) {
+        if (busy) return;
+        setBusy(true);
+        try {
+            const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+            const body: unknown = await res.json().catch(() => null);
+            if (!res.ok) throw new Error(apiErrorMessage(body, 'No se pudo guardar'));
+            toast.success(done);
+            await load();
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : 'No se pudo guardar');
+        } finally { setBusy(false); }
+    }
+
+    const label = failed ? 'Sin datos' : !status ? 'Consultando…'
+        : !status.enabled ? 'Apagado' : status.test ? 'En prueba' : 'A los socios';
+    const heroStatus = !status ? 'Consultando…'
+        : !status.enabled ? 'Apagado: los socios ven la sugerencia solo en su panel'
+        : status.test ? 'En prueba: cada mes te llega a ti un resumen de a quién se le escribiría'
+        : 'Encendido: cada socio que no llega recibe un WhatsApp al mes';
+
+    return <>
+        <ModuleCard title="Sugerencias de préstamo" icon={Sprout} enabled={!!status?.enabled}
+            description="Un WhatsApp al mes a quien no llegaría al interés mínimo del cierre, con el préstamo que lo cubre."
+            statusLabel={label} onClick={() => setOpen(true)} />
+        {open && <SettingDialog label="Sugerencias de préstamo" onClose={() => setOpen(false)}>
+            <section aria-labelledby="loan-suggestions-title" className="flex w-full flex-col gap-3 text-[#13251A]">
+                <SettingHero id="loan-suggestions-title" icon={<Sprout size={24} />} title="Sugerencias de préstamo" active={!!status?.enabled}
+                    status={heroStatus}
+                    action={status && <GoldSwitch checked={status.enabled} disabled={busy} labelledBy="loan-suggestions-title"
+                        onClick={() => void save({ enabled: !status.enabled, test: status.test }, status.enabled ? 'Sugerencias por WhatsApp apagadas' : 'Sugerencias por WhatsApp encendidas')} />} />
+
+                {status && <SettingPanel label="A quién le llegan">
+                    <div role="radiogroup" aria-label="A quién le llegan las sugerencias" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {[
+                            { test: true, title: 'Prueba', text: 'Un solo mensaje al mes para ti: a quién se le escribiría y un ejemplo. Nada le llega a los socios.' },
+                            { test: false, title: 'A cada socio', text: 'Por privado, con la misma regla de siempre (jefe de familia, responsable de SOMA).' },
+                        ].map((option) => {
+                            const selected = status.test === option.test;
+                            return (
+                                <button key={option.title} type="button" role="radio" aria-checked={selected} disabled={busy}
+                                    onClick={() => !selected && void save({ enabled: status.enabled, test: option.test }, option.test ? 'Ahora te llega a ti, en prueba' : 'Ahora le llega a cada socio')}
+                                    className={`press flex min-h-11 flex-col items-start gap-0.5 rounded-2xl border-2 p-3 text-left transition disabled:opacity-50 ${selected ? 'border-[#1E4D2B] bg-[#EEF4EF]' : 'border-[#E3E8E4] bg-white hover:border-[#C9D6CC]'}`}>
+                                    <span className="text-sm font-extrabold">{option.title}</span>
+                                    <span className="text-[13px] leading-snug text-[#4B5A50]">{option.text}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </SettingPanel>}
+
+                <SettingPanel label="Cuándo y a quién">
+                    <EffectRow glyph="1" title="Una vez al mes, de enero a noviembre"
+                        text="El día siguiente al día de pago, después de los recordatorios. Nunca dos veces el mismo mes." />
+                    <EffectRow glyph="✓" title="Solo a quien le falta y puede pedir"
+                        text="No le escribe a quien tiene algo vencido, meses con atraso, una solicitud en revisión o sus meses ocupados. Tampoco más de lo que el grupo puede prestar ese mes."
+                        bg="#F5ECD3" fg="#7A5B12" />
+                    <EffectRow glyph="2" title="Se detiene si no le interesa"
+                        text="Tras 2 sugerencias sin pedir nada, no se le vuelve a escribir en el año. La tarjeta en su panel sigue."
+                        bg="#D6E1F2" fg="#1B3B6E" />
+                </SettingPanel>
+
+                {status && <SettingPanel label="Así se verá (cifras de ejemplo)">
+                    <WhatsAppMessagePreview message={status.preview} className="rounded-2xl bg-[#E7F3E4] p-4 text-sm leading-relaxed text-[#13251A]" />
+                </SettingPanel>}
+
+                {status && status.test && !status.adminPhoneConfigured && <SettingNote tone="lock">
+                    No hay canal de administración ni teléfono del administrador configurado: en prueba no llegará nada.
+                </SettingNote>}
+                <SettingNote>Con esto apagado, cada socio igual ve en su sección Préstamo cuánto le falta y qué préstamo lo cubre.</SettingNote>
+                {failed && <SettingNote tone="lock">No se pudo consultar. Recarga la página.</SettingNote>}
+            </section>
+        </SettingDialog>}
+    </>;
+}

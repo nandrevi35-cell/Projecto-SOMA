@@ -12,6 +12,7 @@ import {
   buildExtraSavingsWithdrawalRejectedMessage,
 } from '../capital/extra-savings-message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
+import { buildLoanSuggestionFamilyMessage, buildLoanSuggestionMessage, buildLoanSuggestionTestMessage } from '../loan-suggestions/loan-suggestion-message';
 import { buildBirthdayMessage, buildBirthdayRelayMessage } from '../notifications/birthday';
 import {
   buildGroupActivityMessage,
@@ -364,6 +365,46 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
           { period: '2026-10', capital: 50, interest: 5, dueDate: '2026-10-16T04:59:59.999Z' },
           { period: '2026-11', capital: 50, interest: 5, dueDate: '2026-11-16T04:59:59.999Z' },
         ],
+      }),
+    },
+    {
+      id: 'loan_suggestion',
+      category: 'Préstamos',
+      label: 'Sugerencia de préstamo (llegar al 65 %)',
+      message: buildLoanSuggestionMessage({ firstName, groupName, ...{ attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65, option: { amount: 150, termMonths: 2, interest: 15, reachesGoal: true }, payoutIfReach: 31.2, payoutIfNot: 10.3 } }),
+    },
+    {
+      id: 'loan_suggestion_head',
+      category: 'Préstamos',
+      label: 'Sugerencia de préstamo (al jefe de familia, solo acerca)',
+      message: buildLoanSuggestionMessage({
+        firstName: 'Mateo', recipientName: firstName, groupName,
+        attributed: 60, goal: 39, own: 0, gap: 39, thresholdPercent: 65,
+        option: { amount: 300, termMonths: 2, interest: 30, reachesGoal: false }, payoutIfReach: 50, payoutIfNot: 5.3,
+      }),
+    },
+    {
+      id: 'loan_suggestion_family',
+      category: 'Préstamos',
+      label: 'Sugerencias de préstamo (una sola para quien responde por varios)',
+      message: buildLoanSuggestionFamilyMessage({
+        recipientName: firstName,
+        groupName,
+        entries: [
+          { firstName, isReader: true, ...{ attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65, option: { amount: 150, termMonths: 2, interest: 15, reachesGoal: true }, payoutIfReach: 31.2, payoutIfNot: 10.3 } },
+          { firstName: 'Mateo', isReader: false, attributed: 20, goal: 13, own: 4, gap: 9, thresholdPercent: 65, option: { amount: 100, termMonths: 2, interest: 10, reachesGoal: true }, payoutIfReach: 21, payoutIfNot: 9.3 },
+        ],
+      }),
+    },
+    {
+      id: 'loan_suggestion_test',
+      category: 'Préstamos',
+      label: 'Sugerencias de préstamo (prueba a la administración)',
+      message: buildLoanSuggestionTestMessage({
+        groupName,
+        monthName: 'junio',
+        people: [{ name: 'Pérez López - Ana María', amount: 150, termMonths: 2 }, { name: 'Vera Mora - Mateo José', amount: 100, termMonths: 1 }],
+        example: buildLoanSuggestionMessage({ firstName, groupName, ...{ attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65, option: { amount: 150, termMonths: 2, interest: 15, reachesGoal: true }, payoutIfReach: 31.2, payoutIfNot: 10.3 } }),
       }),
     },
     {

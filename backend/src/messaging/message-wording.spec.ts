@@ -14,6 +14,7 @@ import {
     buildExtraSavingsWithdrawalApprovedMessage,
 } from '../capital/extra-savings-message-builder';
 import { buildGroupWelcomeMessage, summarizeWelcomeCharges } from '../charges/group-welcome';
+import { buildLoanSuggestionMessage } from '../loan-suggestions/loan-suggestion-message';
 
 const head = { recipientName: 'Rosa' };
 const soma = { isSoma: true, recipientName: 'Nixon' };
@@ -108,6 +109,23 @@ describe('tercera persona cuando lo lee el jefe de familia o el responsable de S
         expect(text).toContain('La cuenta de Eva en el grupo está suspendida y todavía debe *$120.00*.');
         expect(text).toContain('Si paga más, el mínimo de los próximos meses baja.');
         expect(body(text)).not.toMatch(SECOND_PERSON);
+    });
+
+    it('sugerencia de préstamo', () => {
+        const input = {
+            firstName: 'Eva', groupName: 'G', attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65,
+            option: { amount: 150, termMonths: 2, interest: 15, reachesGoal: true }, payoutIfReach: 31.2, payoutIfNot: 10.3,
+        };
+        const text = buildLoanSuggestionMessage({ ...head, ...input });
+        expect(text).toContain('Los ahorros de cuota y agasajo de Eva van a ganar unos $30.00');
+        expect(text).toContain('Eva tiene que pagar al menos $19.50 de interés en sus propios préstamos');
+        expect(text).toContain('Si llega, en diciembre recibiría unos $31.00 de interés; si no, unos $10.00.');
+        expect(body(text)).not.toMatch(SECOND_PERSON);
+        const own = buildLoanSuggestionMessage(input);
+        expect(own).toContain('Con tus préstamos del año llevas $5.00: te faltan *$14.50*.');
+        expect(own).toContain('Un préstamo de *$150.00 a 2 meses* lo cubre ($15.00 de interés).');
+        const short = buildLoanSuggestionMessage({ ...input, option: { amount: 100, termMonths: 1, interest: 5, reachesGoal: false } });
+        expect(short).toContain('*$100.00 a 1 mes (un solo pago)*, el máximo del grupo, te acerca a esa meta');
     });
 
     it('mes con atraso', () => {

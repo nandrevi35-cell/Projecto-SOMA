@@ -2,9 +2,10 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { HandCoins, ChevronRight } from 'lucide-react';
+import { HandCoins, ChevronRight, Sprout } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
 import { useLoanRequests } from './useLoanRequests';
+import { useLoanSuggestion } from './useLoanSuggestion';
 import { useMemberCapital } from './useMemberCapital';
 import MemberCapitalCard from '@/components/user/panel/MemberCapitalCard';
 import MemberCloseoutCard from '@/components/user/panel/MemberCloseoutCard';
@@ -28,6 +29,8 @@ export default function MemberHomePage() {
     // Cierre del año (solo con el cierre aprobado): lo que le toca en diciembre.
     const closeout = useMemberCloseout(slug);
     const failures = useMemberFailures(slug);
+    // Camino al 65 % (docs/sugerencias-de-prestamo.md): solo una línea aquí, el detalle en Préstamo.
+    const suggestion = useLoanSuggestion(group?.capital_books && groupConfig?.loans?.enabled ? slug : undefined);
     const [howToPay, setHowToPay] = useState(false);
 
     if (loading) return <PanelLoading label="Cargando tu resumen…" />;
@@ -37,6 +40,9 @@ export default function MemberHomePage() {
     const activeLoans = loanViews.filter((loan) => loan.installments.some((i) => i.status !== 'paid'));
     const eligibility = loanRequests.data?.eligibility;
     const pendingRequest = loanRequests.data?.requests.find((r) => r.status === 'pending');
+    const interestGoal = suggestion.data?.available ? suggestion.data.member : null;
+    const showInterestGoal = !!interestGoal && !interestGoal.reaches && interestGoal.attributed > 0
+        && !['closed', 'suspended', 'no_rate'].includes(interestGoal.excluded ?? '');
 
     return (
         <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
@@ -62,6 +68,17 @@ export default function MemberHomePage() {
                     <Card tone="warn" className="flex items-center gap-3">
                         <HandCoins className="h-6 w-6 shrink-0 text-[#7A5B12]" aria-hidden="true" />
                         <p className="flex-1 text-sm text-[#3E2E08]"><b>Tu solicitud de préstamo está en revisión.</b> Te avisaremos por WhatsApp.</p>
+                        <ChevronRight className="h-5 w-5 text-[#7A5B12]" aria-hidden="true" />
+                    </Card>
+                </Link>
+            ) : showInterestGoal ? (
+                <Link href={`${base}/prestamo`} className="press block rounded-[26px]">
+                    <Card tone="warn" className="flex items-center gap-3">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[#7A5B12]"><Sprout className="h-5 w-5" aria-hidden="true" /></span>
+                        <div className="min-w-0 flex-1">
+                            <p className="font-display font-extrabold text-[#13251A]">Te faltan {fmtMoney2(interestGoal.gap)} para el {suggestion.data?.thresholdPercent} %</p>
+                            <p className="text-sm text-[#5B4410]">Para recibir completo en diciembre el interés de tus ahorros. Mira cómo llegar.</p>
+                        </div>
                         <ChevronRight className="h-5 w-5 text-[#7A5B12]" aria-hidden="true" />
                     </Card>
                 </Link>

@@ -1,6 +1,6 @@
 # Sugerencias de préstamo: camino al 65 %
 
-> Estado: **propuesta para acordar** (2026-12-07). Enfoque elegido por el usuario: **B, proyección con el ritmo del grupo**. Maqueta: [`docs/maquetas/sugerencias-de-prestamo.html`](maquetas/sugerencias-de-prestamo.html).
+> Estado: **implementado** (2026-12-07). Enfoque elegido por el usuario: **B, proyección con el ritmo del grupo**; los cuatro puntos abiertos se aprobaron como estaban propuestos (§8). Maqueta: [`docs/maquetas/sugerencias-de-prestamo.html`](maquetas/sugerencias-de-prestamo.html).
 
 ## 1. Qué problema resuelve
 
@@ -26,7 +26,7 @@ Alcance: **grupos con bolsas de capital** (`savings_groups.capital_books`, todos
 
 ## 3. La proyección
 
-Todo en centavos (`common/money.ts`) y en una función pura, `backend/src/loans/loan-suggestions.ts`.
+Todo en centavos (`common/money.ts`) y en una función pura, `backend/src/loan-suggestions/loan-suggestions.ts`.
 
 ### 3.1 Interés atribuido proyectado de cada socio (Aᵢ)
 
@@ -117,41 +117,46 @@ En Caja → Préstamos, una pestaña nueva **Camino al 65 %**, junto a Solicitud
 - **Cifras:** socios que no llegarían, sugerencias del mes, monto sugerido frente a lo que se puede prestar, e interés en riesgo.
 - **Gráfico por socio:** interés pagado y por pagar frente a la marca del 65 % proyectado, con nombres completos «Apellidos - Nombres» y el estado (llega, le faltan $X, excluido y por qué).
 - **Gráfico de la caja:** lo que se puede prestar de enero a diciembre, con lo real hasta hoy y la proyección «al ritmo de hoy» frente a «con sugerencias». Una sola escala y una vista de tabla.
-- **Lista del mes:** a quién se le sugirió, si se le avisó por WhatsApp, si pidió y si se aprobó. Se deriva de `notification_logs` y `loan_requests`: no hace falta una tabla nueva.
+- **Detalle de cada socio** (al tocar su fila): interés pagado y por pagar, «si llega / si no», la sugerencia de este mes (o por qué no tiene, o que no alcanza la caja). Los WhatsApp enviados quedan en `notification_logs` (subtipo `loan_suggestion`) y las solicitudes en el historial de Solicitudes: no hace falta una tabla nueva.
 - **Datos:** `GET /loan-suggestions/group/:groupId` (`@Roles('admin')`).
 
 ## 6. WhatsApp
 
-- **Activación por grupo:** `modules_config.loanSuggestions = { enabled, test, since }`, con su propio endpoint y una tarjeta «Sugerencias de préstamo» en Configuración. El guardado general de módulos lo preserva. Nace en **modo prueba**: todo llega a la administración envuelto como «🧪 Prueba», como en `group-chat.ts`.
+- **Activación por grupo:** `modules_config.loanSuggestions = { enabled, test, since }`, con su propio endpoint (`GET/PUT /groups/:id/loan-suggestions`) y una tarjeta «Sugerencias de préstamo» en Configuración → Avisos y atrasos (solo grupos con bolsas). El guardado general de módulos lo preserva. Nace **apagado y en prueba**: en prueba sale **un solo** WhatsApp al mes a la administración (canal o `ADMIN_WHATSAPP_PHONE`), con la lista de a quién se le escribiría y el texto del primero (`buildLoanSuggestionTestMessage`, clave `loan-suggestion:test:<grupo>:<AAAA-MM>`); nada llega a los socios.
 - **Cuándo:** con el reloj real de Ecuador (nunca `TimeService`), un cron cada 10 min de 08:00 a 19:59. Sale el día siguiente al día de pago del grupo, después de su corrida diaria y de que su cola privada se vació (hasta 2 días tarde, nunca dos veces), de enero a noviembre.
-- **Tope:** **1 por socio y mes**, con la clave `loan-suggestion:<test|live>:<grupo>:<socio>:<AAAA-MM>` en `notification_logs.receipt_key`. Si el socio ignoró **2 meses seguidos** (no pidió), deja de recibir WhatsApp ese ciclo; la tarjeta sigue en su panel. Prioridad normal en la cola durable: cuenta en el tope diario de 100.
+- **Tope:** **1 por socio y mes**, con la clave `loan-suggestion:live:<grupo>:<socio>:<AAAA-MM>[:head]` en `notification_logs.receipt_key` (subtipo `loan_suggestion`). Si el socio ya recibió **2 sugerencias** y no pidió ningún préstamo (ni solicitud ni préstamo creado) desde la más antigua de ellas, deja de recibir WhatsApp ese ciclo; la tarjeta sigue en su panel. Prioridad normal en la cola durable: cuenta en el tope diario de 100. El cálculo del envío usa el reloj real (los paneles, el del negocio).
 - **A quién:** la regla única de `messaging/recipients.ts`:
   - `head_only` le llega al jefe, en tercera persona;
   - los avisos para un mismo número van en un solo mensaje (`groupByPhone`).
 - **Texto:** constructores puros (`buildLoanSuggestionMessage` y su versión familiar), en la galería (`message-previews.ts`) y en `message-wording.spec.ts`. Siguen `docs/whatsapp-messages.md`: `money()`, nada de futuro sin datos y «unos $X» como estimación. Ejemplo en la maqueta.
 - **Aprobación:** **no se activa en vivo para ningún grupo sin la confirmación del usuario.**
 
-## 7. Implementación prevista
+## 7. Implementación
 
-- **Backend** `backend/src/loans/`:
-  - `loan-suggestions.ts`, puro: proyección, meta, opciones, prioridad y caja proyectada;
-  - `loan-suggestions.service.ts`: lee los datos y reutiliza `loadGroupCash`, `capitalCloseout`, `maxRequestTerm`, `failed-months` y `calculateInterestDistribution`;
-  - `loan-suggestions.controller.ts` y `loan-suggestion-notifier.service.ts` (el cron).
+- **Backend** `backend/src/loan-suggestions/` (módulo `LoanSuggestionsModule`, solo lee y envía con la cola de siempre):
+  - `loan-suggestions.ts`, puro: `computeSuggestions` (meta, opciones, prioridad y tope de caja, con `SUGGESTION_ITERATIONS = 3` y margen `SUGGESTION_MARGIN_PERCENT = 10`), `projectAttribution` (las bolsas con `computeCapitalBooks` + `computeCapitalCloseout`, sumando lo que falta cobrar de cada préstamo y los préstamos esperados; lo sugerido reemplaza el ritmo del mes actual), `paceFromLoans`/`paceFromPreviousCycle` y `projectCash`;
+  - `loan-suggestions.service.ts`: reúne los datos (`getInterestDistribution` para el interés propio, `CapitalBooksService.loadBookInputs`, `loadGroupCash` menos solicitudes pendientes, `maxRequestTerm`, `failedMonths`, estado de cuenta de la caja para los meses pasados) y la configuración;
+  - `loan-suggestions.controller.ts`: `GET /loan-suggestions/mine/group/:group` (`@Roles('user')`, solo sus números), `GET /loan-suggestions/group/:group` (admin) y la configuración;
+  - `loan-suggestion-notifier.service.ts`: cron `*/10 8-19` Ecuador, reutiliza `privateMessagesDone` de `group-chat.service.ts`;
+  - `loan-suggestion-message.ts`: los tres constructores, en la galería y en `message-wording.spec.ts`.
 - **Frontend:**
-  - pura en `lib/loanSuggestions.ts` (geometría de los gráficos);
-  - `components/user/panel/LoanSuggestionCard.tsx`;
-  - `components/admin/groups/[slug]/loan-suggestions/`;
-  - proxies con cuerpos exactos.
+  - pura en `lib/loanSuggestions.ts` (textos, barras y geometría del gráfico, con pruebas);
+  - socio: `components/user/panel/LoanSuggestionCard.tsx` en Préstamo (`useLoanSuggestion`) y una línea en Inicio que reemplaza la invitación genérica a pedir préstamo; `LoanRequestForm` acepta `initial` para llegar lleno;
+  - admin: pestaña «Camino al 65 %» en Caja → Préstamos (`loan-suggestions/LoanGoalView.tsx`, trae sus propios datos) y `LoanSuggestionsSetting.tsx`;
+  - proxies `api/user/groups/[slug]/loan-suggestions` y `api/admin/groups/[slug]/loan-suggestions[/config]`.
 - **Sin migración:** la configuración va en `modules_config` y el registro en `notification_logs`.
-- **Pruebas:**
-  - spec de la función pura con casos a mano (el ejemplo de Ana, la meta que se mueve, el tope de caja, las exclusiones y noviembre con 1 mes);
-  - wording spec del mensaje;
-  - un caso con Postgres real que compare Aᵢ con lo que da el cierre al terminar los préstamos.
-- **Simulación** (`backend/sim/`): medir cuántos socios llegan al 65 % sin sugerencias y cuántos llegarían tomándolas (escenarios `base` y `estres`), antes de activar el WhatsApp.
+- **Pruebas:** `loan-suggestions.spec.ts` (opciones, ritmo, atribución proyectada, exclusiones, tope de caja, prioridad, caja proyectada), `message-wording.spec.ts`, `lib/loanSuggestions.test.ts` y `test/loan-suggestions-db.e2e-spec.ts` con Postgres real: el atribuido proyectado con los préstamos vigentes es **al centavo** el que da el cierre cuando terminan de pagarse; el socio solo ve lo suyo; en prueba sale un solo WhatsApp el día siguiente al pago.
 
-## 8. Por acordar
+## 8. Decisiones (2026-12-07)
 
-1. **Margen:** ¿un margen del 10 % sobre la meta, o justo el 65 %?
-2. **Ignorados:** ¿cortar el WhatsApp tras 2 meses ignorados?
-3. **Atrasos:** ¿el socio excluido por atraso ve igual cuánto le falta, sin opciones de préstamo?
-4. **Ritmo:** ¿el ritmo del grupo es el promedio de los últimos 3 meses? En enero no hay historia: ¿usar el ritmo del grupo del año anterior, si existe?
+1. **Margen:** 10 % sobre la meta para calcular el préstamo; al socio se le muestra la meta real (el 65 %).
+2. **Ignorados:** tras 2 sugerencias sin pedir nada, no más WhatsApp ese ciclo.
+3. **Atrasos:** el socio excluido ve cuánto le falta y el motivo, sin opciones de préstamo.
+4. **Ritmo:** promedio de los últimos 3 meses completos del ciclo; sin meses completos (enero), el del grupo del año anterior que comparte más socios (enero a noviembre ÷ 11, escalado por socios).
+
+## 9. Cómo encenderlo
+
+1. Desplegar (no hay migración).
+2. Revisar en Caja → Préstamos → «Camino al 65 %» que las cifras tengan sentido.
+3. Configuración → «Sugerencias de préstamo»: encender **en prueba** y esperar el día siguiente al día de pago (llega un resumen a la administración).
+4. Solo con el visto bueno del usuario, pasar a «A cada socio».

@@ -20,6 +20,6 @@ import { CapitalModule } from '../capital/capital.module';
     imports: [NotificationsModule, HumanizationModule, CapitalModule],
     controllers: [ChargesController],
     providers: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AnnualCloseoutService, AllocationService, OcrService, LedgerIntegrityService, FailedMonthsService, CashStatementService, GroupWelcomeService, AdminFeePayoutService],
-    exports: [ChargesService, ChargesReportsService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService, FailedMonthsService, GroupWelcomeService, AdminFeePayoutService],
+    exports: [ChargesService, ChargesReportsService, CashStatementService, ChargesMigrationsService, ChargesSuspensionService, AllocationService, OcrService, FailedMonthsService, GroupWelcomeService, AdminFeePayoutService],
 })
 export class ChargesModule { }
