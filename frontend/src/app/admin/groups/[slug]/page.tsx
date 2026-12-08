@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import dynamic from 'next/dynamic';
+import { lazyComponent } from '@/components/ui/lazyComponent';
 import { PageSkeleton } from '@/components/ui/LoadingSkeleton';
 import Skeleton from '@/components/ui/LoadingSkeleton';
 import { ArrowLeft } from 'lucide-react';
@@ -13,7 +13,7 @@ import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
 import { formatMemberName } from '@/lib/memberName';
 
-// Cada pestaña y cada modal se cargan cuando se abren. Antes viajaban todas juntas en un
+// Cada pestaña y cada modal se cargan cuando se abren (lazyComponent: sin Suspense, ver ahí por qué). Antes viajaban todas juntas en un
 // bloque de ~1 MB de JavaScript (272 KB comprimido) que un celular de gama baja tenía que
 // descargar y compilar antes de mostrar la primera pestaña. Las pestañas de la barra
 // inferior se precargan cuando la página queda en reposo, así cambiar de pestaña no espera,
@@ -28,35 +28,34 @@ function TabSkeleton() {
         </div>
     );
 }
-// `dynamic()` necesita el import() escrito dentro y las opciones literales (Turbopack).
-const OverviewTab = dynamic(() => import('@/components/admin/groups/[slug]/OverviewTab'), { loading: TabSkeleton });
-const PagosTab = dynamic(() => import('@/components/admin/groups/[slug]/PagosTab'), { loading: TabSkeleton });
-const ReportsTab = dynamic(() => import('@/components/admin/groups/[slug]/ReportsTab'), { loading: TabSkeleton });
-const GroupConfigTab = dynamic(() => import('@/components/admin/groups/[slug]/GroupConfigTab'), { loading: TabSkeleton });
-const MemberReportPanel = dynamic(() => import('@/components/admin/groups/[slug]/MemberReportPanel'), { loading: TabSkeleton });
-const GeneralSummaryTab = dynamic(() => import('@/components/admin/groups/[slug]/GeneralSummaryTab'), { loading: TabSkeleton });
-const InterestDistributionTab = dynamic(() => import('@/components/admin/groups/[slug]/InterestDistributionTab'), { loading: TabSkeleton });
-const SuspensionTab = dynamic(() => import('@/components/admin/groups/[slug]/SuspensionTab'), { loading: TabSkeleton });
-const CapitalTab = dynamic(() => import('@/components/admin/groups/[slug]/capital/CapitalTab'), { loading: TabSkeleton });
-const AddMembersModal = dynamic(() => import('@/components/admin/AddMembersModal'));
-const ModuleConfigModal = dynamic(() => import('@/components/admin/ModuleConfigModal'));
-const UnifiedConfigModal = dynamic(() => import('@/components/admin/UnifiedConfigModal'));
-const MemberChargesModal = dynamic(() => import('@/components/admin/groups/[slug]/MemberChargesModal'));
-const FineExplanationModal = dynamic(() => import('@/components/admin/groups/[slug]/FineExplanationModal'));
+const tabSkeleton = <TabSkeleton />;
+const OverviewTab = lazyComponent(() => import('@/components/admin/groups/[slug]/OverviewTab'), tabSkeleton);
+const PagosTab = lazyComponent(() => import('@/components/admin/groups/[slug]/PagosTab'), tabSkeleton);
+const ReportsTab = lazyComponent(() => import('@/components/admin/groups/[slug]/ReportsTab'), tabSkeleton);
+const GroupConfigTab = lazyComponent(() => import('@/components/admin/groups/[slug]/GroupConfigTab'), tabSkeleton);
+const MemberReportPanel = lazyComponent(() => import('@/components/admin/groups/[slug]/MemberReportPanel'), tabSkeleton);
+const GeneralSummaryTab = lazyComponent(() => import('@/components/admin/groups/[slug]/GeneralSummaryTab'), tabSkeleton);
+const InterestDistributionTab = lazyComponent(() => import('@/components/admin/groups/[slug]/InterestDistributionTab'), tabSkeleton);
+const SuspensionTab = lazyComponent(() => import('@/components/admin/groups/[slug]/SuspensionTab'), tabSkeleton);
+const CapitalTab = lazyComponent(() => import('@/components/admin/groups/[slug]/capital/CapitalTab'), tabSkeleton);
+const AddMembersModal = lazyComponent(() => import('@/components/admin/AddMembersModal'));
+const ModuleConfigModal = lazyComponent(() => import('@/components/admin/ModuleConfigModal'));
+const UnifiedConfigModal = lazyComponent(() => import('@/components/admin/UnifiedConfigModal'));
+const MemberChargesModal = lazyComponent(() => import('@/components/admin/groups/[slug]/MemberChargesModal'));
+const FineExplanationModal = lazyComponent(() => import('@/components/admin/groups/[slug]/FineExplanationModal'));
 
-// Mismos módulos que los de dynamic(): el navegador baja cada uno una sola vez.
 const TAB_MODULES: Record<string, () => Promise<unknown>> = {
-    overview: () => import('@/components/admin/groups/[slug]/OverviewTab'),
-    pagos: () => import('@/components/admin/groups/[slug]/PagosTab'),
-    notificaciones: () => import('@/components/admin/groups/[slug]/PagosTab'),
-    reportes: () => import('@/components/admin/groups/[slug]/ReportsTab'),
-    config: () => import('@/components/admin/groups/[slug]/GroupConfigTab'),
-    capital: () => import('@/components/admin/groups/[slug]/capital/CapitalTab'),
-    summary: () => import('@/components/admin/groups/[slug]/GeneralSummaryTab'),
-    distribucion: () => import('@/components/admin/groups/[slug]/InterestDistributionTab'),
-    suspension: () => import('@/components/admin/groups/[slug]/SuspensionTab'),
-    member: () => import('@/components/admin/groups/[slug]/SuspensionTab'),
-    profile: () => import('@/components/admin/groups/[slug]/MemberReportPanel'),
+    overview: OverviewTab.preload,
+    pagos: PagosTab.preload,
+    notificaciones: PagosTab.preload,
+    reportes: ReportsTab.preload,
+    config: GroupConfigTab.preload,
+    capital: CapitalTab.preload,
+    summary: GeneralSummaryTab.preload,
+    distribucion: InterestDistributionTab.preload,
+    suspension: SuspensionTab.preload,
+    member: SuspensionTab.preload,
+    profile: MemberReportPanel.preload,
 };
 const MAIN_TABS = ['overview', 'pagos', 'reportes', 'config'];
 
