@@ -147,11 +147,16 @@ const noSecondOnServer = () => -1;
 /**
  * Hora con segundos que se renueva sola cada segundo, sin volver a renderizar a quien la
  * muestra. En el HTML del servidor y al hidratar muestra `placeholder`.
+ *
+ * La hora se calcula a partir del segundo que entrega el store (y del desfase simulado), no
+ * llamando a `now()` al renderizar: con React Compiler la salida se memoriza según lo que el
+ * render usa, y una llamada a `now()` no cuenta como cambio (el reloj quedaba congelado).
  */
 export function LiveClockText({ placeholder = '--:--:--', lowercase = false }: { placeholder?: string; lowercase?: boolean }) {
-    const now = useNow();
+    const context = useContext(TimeContext);
+    const offset = context?.isSimulated ? context.offset : 0;
     const second = useSyncExternalStore(subscribeSeconds, currentSecond, noSecondOnServer);
     if (second < 0) return <>{placeholder}</>;
-    const text = now().toLocaleTimeString([], TIME_FORMAT);
+    const text = new Date(second * 1000 + offset).toLocaleTimeString([], TIME_FORMAT);
     return <>{lowercase ? text.toLowerCase() : text}</>;
 }
