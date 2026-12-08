@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from '@/components/ui/motion';
 import { Clock, Save, RotateCcw, X } from 'lucide-react';
-import { useTime } from '@/context/TimeContext';
+import { LiveClockText, useTime } from '@/context/TimeContext';
 import PremiumDatePicker from '@/components/ui/PremiumDatePicker';
 import PremiumTimeInput from '@/components/ui/PremiumTimeInput';
 
@@ -84,7 +84,7 @@ export default function TimeConfigModal({ isOpen, onClose }: TimeConfigModalProp
                                 </div>
                                 <p className="text-xs font-black text-slate-400 uppercase tracking-widest mb-2">Hora Actual del Sistema</p>
                                 <div className="text-5xl font-mono font-black text-slate-900 tracking-tighter mb-2">
-                                    {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }).toLowerCase()}
+                                    <LiveClockText lowercase />
                                 </div>
                                 <div className="text-sm font-bold text-slate-500 capitalize">
                                     {currentTime.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}

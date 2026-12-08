@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { DollarSign, Loader2, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { useNow } from '@/context/TimeContext';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import { calculateFine } from '@/utils/financialUtils';
 import { distributeVirtualAllocation } from '@/lib/paymentAllocation';
@@ -12,7 +13,6 @@ import type { ExtractedReceiptData, PendingReceiptDetail, PaymentAllocation } fr
 export function PaymentPanelFooter({
   allocations,
   currentPeriod,
-  currentTime,
   fees,
   getFineBaseAmount,
   groupConfig,
@@ -29,7 +29,6 @@ export function PaymentPanelFooter({
 }: {
   allocations: Record<string, PaymentAllocation>;
   currentPeriod: string;
-  currentTime: Date;
   fees: Fee[];
   getFineBaseAmount: (fee: Fee) => number;
   groupConfig: unknown;
@@ -47,6 +46,7 @@ export function PaymentPanelFooter({
   // Un pago a mano avisa al socio por WhatsApp salvo que se apague (un pago viejo o una
   // corrección). Con comprobante de WhatsApp (intakeId) el aviso sale siempre.
   const [notifyMember, setNotifyMember] = useState(true);
+  const now = useNow();
   return (
     <div className="p-6 border-t border-slate-100 bg-slate-50/50">
         {!intakeId && (
@@ -70,6 +70,8 @@ export function PaymentPanelFooter({
                     toast.error('Error de configuración: falta ID del grupo');
                     return;
                 }
+                // La hora exacta del clic: con ella se calcula la multa y se fecha el pago.
+                const actionTime = now();
                 setIsSubmitting(true);
                 try {
                     const regularizationChargeIds = new Set<string>();
@@ -78,7 +80,7 @@ export function PaymentPanelFooter({
                             const [kind, userId, displayPeriod] = alloc.feeId.split('|');
                             const isAgasajo = kind === 'sum-agasajo';
                             const isSuspendedRegularization = kind === 'sum-suspended-capital';
-                            const currentMonth = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
+                            const currentMonth = `${actionTime.getFullYear()}-${String(actionTime.getMonth() + 1).padStart(2, '0')}`;
                             const underlying = fees.filter(f => {
                                 const matchesType = isAgasajo
                                     ? (f.type === 'agasajo' || f.type === 'Agasajo')
@@ -94,7 +96,7 @@ export function PaymentPanelFooter({
                                 underlying.map(f => {
                                     const pendingBase = Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0));
                                     const fine = isAgasajo
-                                        ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, f.rules_config ?? groupConfig, currentTime)
+                                        ? calculateFine(getFineBaseAmount(f), new Date(f.due_date), f.type, f.rules_config ?? groupConfig, actionTime)
                                         : 0;
                                     return { id: f.id, pendingBase, fine };
                                 }),
@@ -110,7 +112,7 @@ export function PaymentPanelFooter({
                                 new Date(originalFee?.due_date || new Date()),
                                 originalFee?.type || 'fee',
                                 originalFee?.rules_config ?? groupConfig,
-                                currentTime
+                                actionTime
                             )
                             : 0;
                         const pendingBase = originalFee
@@ -125,12 +127,12 @@ export function PaymentPanelFooter({
                         charges: chargeItems,
                         voucherUrl: null, // Stop sending the base64 image
                         notes: JSON.stringify({
-                            recordedAt: currentTime.toISOString(),
+                            recordedAt: actionTime.toISOString(),
                             method: 'manual_allocation',
                             regularizationPeriod: regularizationChargeIds.size > 0 ? currentPeriod : undefined,
                             regularizationChargeIds: Array.from(regularizationChargeIds),
                         }),
-                        paidAt: currentTime.toISOString(),
+                        paidAt: actionTime.toISOString(),
                         // OCR Fields
                         transactionId: receiptData?.transactionId,
                         originName: receiptData?.originName,

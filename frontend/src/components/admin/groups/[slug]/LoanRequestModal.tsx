@@ -5,6 +5,7 @@ import { Banknote, Search, ChevronRight, XCircle, TrendingUp, Info, ArrowLeft, A
 import { toast } from 'sonner';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { formatMemberName } from '@/lib/memberName';
+import { useNow } from '@/context/TimeContext';
 
 interface LoanRequestModalProps {
     isOpen: boolean;
@@ -23,6 +24,7 @@ interface LoanRequestModalProps {
 // préstamo: selección de socio → monto/plazo → simulación → confirmación (con aviso si
 // supera la liquidez disponible). onSubmit === handleLoanRequest del hook.
 export default function LoanRequestModal({ isOpen, onClose, members, groupConfig, currentTime, liquidity, onSubmit, cycleYear, groupId }: LoanRequestModalProps) {
+    const now = useNow();
     const [requestData, setRequestData] = useState({ userId: '', amount: '', termMonths: '1' });
     const [memberSearch, setMemberSearch] = useState('');
     const [showLiquidityConfirm, setShowLiquidityConfirm] = useState(false);
@@ -71,7 +73,7 @@ export default function LoanRequestModal({ isOpen, onClose, members, groupConfig
             amount: amountNum,
             termMonths: parseInt(requestData.termMonths),
             interestRate: parseFloat(groupConfig.loans?.interestRate || '0'),
-            simulatedDate: currentTime.toISOString(),
+            simulatedDate: now().toISOString(),
         };
         if (amountNum > liquidity.availableLiquidity) {
             setPendingLoanData(data);
