@@ -71,10 +71,13 @@ export class GroupWelcomeService {
         let sent = 0;
         const { parts, common } = await this.compose(group, onlyUserId);
         const pending = await this.pendingKeys(group.id, parts.map((p) => p.key));
+        // La del calendario respeta el horario de envío; la de un socio nuevo que la
+        // administración acaba de asignar (onlyUserId) sale al momento.
+        const priority = onlyUserId ? 'normal' : 'scheduled';
         for (const message of this.messages(parts.filter((p) => pending.has(p.key)), common)) {
-            if (await this.send(group.id, message)) sent++;
+            if (await this.send(group.id, message, priority)) sent++;
             // El PDF va justo después, como otro mensaje de la misma cola (20–90 s de espacio).
-            if (document) await this.sendDocument(group, message, document);
+            if (document) await this.sendDocument(group, message, document, priority);
         }
         if (sent) this.logger.log(`Bienvenida ${group.name}: ${sent} mensajes`);
         return { sent };
@@ -275,7 +278,7 @@ export class GroupWelcomeService {
 
     // notification_logs primero, una fila por persona con su clave única: repetir la corrida
     // nunca duplica una bienvenida. Un solo WhatsApp las cubre a todas (la cola las marca juntas).
-    private async send(groupId: string, message: Outgoing): Promise<boolean> {
+    private async send(groupId: string, message: Outgoing, priority: 'normal' | 'scheduled'): Promise<boolean> {
         if (!this.queue) return false;
         const logIds: string[] = [];
         for (const part of message.parts) {
@@ -288,14 +291,14 @@ export class GroupWelcomeService {
             if (log.rows.length) logIds.push((log.rows[0] as { id: string }).id);
         }
         if (!logIds.length) return false;
-        await this.queue.enqueue(message.phone, message.text, async () => { }, { logIds });
+        await this.queue.enqueue(message.phone, message.text, async () => { }, { logIds, priority });
         return true;
     }
 
     // Clave propia por TELÉFONO (welcomeDocumentKey): un jefe de familia que recibe varias
     // bienvenidas (la suya y las de sus dependientes) recibe el PDF una sola vez; y si el PDF
     // se sube después, lo recibe también quien ya tuvo la bienvenida, una sola vez.
-    private async sendDocument(group: GroupRow, message: Outgoing, document: WelcomeDocument): Promise<boolean> {
+    private async sendDocument(group: GroupRow, message: Outgoing, document: WelcomeDocument, priority: 'normal' | 'scheduled'): Promise<boolean> {
         if (!this.queue) return false;
         const caption = buildGroupWelcomeDocumentCaption({ groupName: group.name });
         const log = await this.db.query(
@@ -307,7 +310,7 @@ export class GroupWelcomeService {
         if (!log.rows.length) return false;
         await this.queue.enqueueMedia(message.phone, caption,
             { content: document.content, mimeType: 'application/pdf', fileName: document.file_name },
-            async () => { }, { logIds: [(log.rows[0] as { id: string }).id] });
+            async () => { }, { logIds: [(log.rows[0] as { id: string }).id], priority });
         return true;
     }
 }

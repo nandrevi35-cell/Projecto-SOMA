@@ -27,13 +27,21 @@ export function nextSendWindow(now: Date): Date | null {
 }
 export const SEND_FROM_HOUR = 8;
 export const SEND_UNTIL_HOUR = 20;
+export type Priority = 'high' | 'normal' | 'scheduled';
+
 /** Códigos de activación y recuperación: no los frena el tope diario ni lo consumen. */
 export const ACCESS_SOURCE_PREFIX = 'access:';
 
 export interface EnqueueOptions {
   /** Código de acceso (vence en 15 minutos): sale aunque se haya llegado al tope diario. */
   access?: boolean;
-  priority?: 'high' | 'normal';
+  /**
+   * `high`: al momento y antes que lo demás (códigos, respuestas a comprobantes, alertas).
+   * `normal`: lo que dispara una acción de la administración (aval, préstamo, ahorro extra…):
+   * sale al momento, a ritmo humano. `scheduled`: lo que manda SOMA solo por calendario
+   * (recordatorios, bienvenida, cumpleaños, atrasos, chat del grupo…): solo de 8:00 a 20:00.
+   */
+  priority?: Priority;
   delaySeconds?: number;
   logIds?: string[];
   reconcileSince?: Date;
@@ -50,7 +58,7 @@ interface Message {
   id: string;
   phone: string;
   text: string;
-  priority: 'high' | 'normal';
+  priority: Priority;
   delaySeconds?: number;
   media?: Media;
   onResult: Callback;
@@ -183,7 +191,7 @@ export class NotificationQueueService
     // FIFO within each priority; do not reverse earlier receipt confirmations.
     const position =
       message.priority === 'high'
-        ? this.queue.findIndex((item) => item.priority === 'normal')
+        ? this.queue.findIndex((item) => item.priority !== 'high')
         : -1;
     if (position < 0) this.queue.push(message);
     else this.queue.splice(position, 0, message);
@@ -326,10 +334,11 @@ export class NotificationQueueService
     );
     const job = claimed.rows[0] as { source_key?: string; priority?: string; attempts: number; created_at: Date } | undefined;
     if (!job) return;
-    // Lo que no es urgente (recordatorios, bienvenidas, avisos al grupo…) no sale de noche:
-    // queda para las 8:00. Las respuestas a comprobantes, los códigos y las alertas al
-    // administrador (prioridad alta) salen al momento.
-    const window = job.priority === 'high' ? null : this.sendWindowFrom(new Date());
+    // Lo que SOMA manda solo por calendario (recordatorios, bienvenidas, avisos al grupo…) no
+    // sale de noche: queda para las 8:00. Lo que dispara la administración desde el panel (un
+    // aval, un préstamo…) sale al momento: antes también esperaba, y un aval asignado a las
+    // 20:00 no avisaba hasta el día siguiente.
+    const window = job.priority === 'scheduled' ? this.sendWindowFrom(new Date()) : null;
     if (window) {
       await this.db.query(
         `UPDATE notification_deliveries SET state='queued',attempts=attempts-1,lease_until=NULL,
