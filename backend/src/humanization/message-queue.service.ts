@@ -9,6 +9,7 @@ export class MessageQueueService {
     return this.queue.enqueue(phone, text, async () => {}, {
       priority: 'high',
       delaySeconds: 10,
+      access: true,
     });
   }
   getQueueSize() {

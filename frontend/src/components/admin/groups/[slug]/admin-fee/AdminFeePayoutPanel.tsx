@@ -5,7 +5,10 @@ import { Briefcase, ChevronDown, Undo2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminFeePayoutConfigBody, apiErrorMessage } from '@/lib/apiPayloads';
 import {
+    backfillMonths,
+    backfillWarning,
     cycleMonths,
+    defaultSince,
     deliveredTotal,
     itemState,
     nextCutDay,
@@ -183,7 +186,7 @@ export default function AdminFeePayoutPanel({ groupId }: { groupId: string }) {
             const body = await res.json() as AdminFeePayoutOverview;
             setData(body);
             setRecipient(body.config.recipientUserId ?? body.recipients[0]?.userId ?? '');
-            setSince(body.config.since ?? `${body.cycleYear}-01`);
+            setSince(body.config.since ?? defaultSince(body.cycleYear, body.today));
             setFailed(false);
         } catch { setFailed(true); }
     }, [base]);
@@ -206,8 +209,17 @@ export default function AdminFeePayoutPanel({ groupId }: { groupId: string }) {
         } finally { setBusy(false); }
     }
 
-    const saveConfig = (enabled: boolean) => call(`${base}/config`, 'PUT', adminFeePayoutConfigBody({ enabled, recipientUserId: recipient, since }),
-        enabled ? 'Pago de gestión encendido' : 'Pago de gestión apagado');
+    const saveConfig = async (enabled: boolean) => {
+        // Encender (o mover el inicio) hacia meses que ya vencieron los entrega en el próximo corte:
+        // se pide confirmación para que nunca pase sin querer.
+        if (enabled && data && (!data.config.enabled || since !== data.config.since)) {
+            const settled = data.payouts.filter((p) => !p.reversedAt).map((p) => p.period);
+            const months = backfillMonths(since, data.today, data.cycleYear, settled);
+            if (months.length && !window.confirm(backfillWarning(months))) return false;
+        }
+        return call(`${base}/config`, 'PUT', adminFeePayoutConfigBody({ enabled, recipientUserId: recipient, since }),
+            enabled ? 'Pago de gestión encendido' : 'Pago de gestión apagado');
+    };
     const runNow = async () => {
         if (!window.confirm('Se entregará ahora la gestión que ya venció y se avisará por WhatsApp a quienes se les cubrió con su ahorro. ¿Continuar?')) return;
         await call(`${base}/run`, 'POST', {}, 'Gestión liquidada');
@@ -237,7 +249,9 @@ export default function AdminFeePayoutPanel({ groupId }: { groupId: string }) {
                     <p className="font-display text-4xl font-extrabold tabular-nums text-[#0F6F82]">{fmt(delivered)}</p>
                     <p className="text-[13px] text-[#4B5A50]">
                         {data.config.enabled
-                            ? cut ? <>Próximo corte: <strong className="text-[#13251A]">{dayLabel(cut)}</strong>, desde las 8:00</> : 'No hay más gestión por entregar en el ciclo'
+                            ? !cut ? 'No hay más gestión por entregar en el ciclo'
+                                : cut <= data.today ? <>Hay gestión vencida por entregar: sale en el próximo corte (cada 10 minutos desde las 8:00) o con «Liquidar ahora lo vencido»</>
+                                    : <>Próximo corte: <strong className="text-[#13251A]">{dayLabel(cut)}</strong>, desde las 8:00</>
                             : 'Enciéndelo para entregar la gestión cada mes'}
                     </p>
                 </div>

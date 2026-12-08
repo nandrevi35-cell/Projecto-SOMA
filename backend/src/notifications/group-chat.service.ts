@@ -27,6 +27,8 @@ import {
     type GroupChatConfig,
     type NamedAmount,
 } from './group-chat';
+import { openGroupSql } from '../groups/group-closed';
+import { payToFromConfig } from '../messaging/message-catalog';
 
 interface GroupRow {
     id: string;
@@ -117,7 +119,7 @@ export class GroupChatService {
     async runAll(now = new Date()): Promise<number> {
         const res = await this.db.query(
             `SELECT id, name, cycle_year, modules_config, whatsapp_chat_jid, failed_months_limit
-               FROM savings_groups WHERE modules_config->'groupChat'->>'enabled' = 'true'`);
+               FROM savings_groups g WHERE modules_config->'groupChat'->>'enabled' = 'true' AND ${openGroupSql('g')}`);
         let sent = 0;
         for (const group of res.rows as GroupRow[]) {
             try {
@@ -251,7 +253,7 @@ export class GroupChatService {
         } else if (!preview) {
             membersNotified = await this.privateMessagesToday(group.id, null);
         }
-        return buildGroupMonthStartMessage({ month0, firstOfCycle, membersNotified, rulesSent, dueDay: dueDayOf(group.cycle_year, month0, payDay) });
+        return buildGroupMonthStartMessage({ month0, firstOfCycle, membersNotified, rulesSent, dueDay: dueDayOf(group.cycle_year, month0, payDay), payTo: payToFromConfig(group.modules_config) });
     }
 
     private async summaryText(group: GroupRow, month0: number, payDay: number, now: Date): Promise<string> {

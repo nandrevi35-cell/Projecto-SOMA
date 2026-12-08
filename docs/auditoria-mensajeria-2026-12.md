@@ -17,47 +17,31 @@ No se consultó la base de producción: esta sesión no tiene permiso para leerl
 | #108 | Redacción de todos los avisos (ver [whatsapp-messages.md](whatsapp-messages.md) → «Concordancia y persona»): <br>• El futuro solo se nombra con datos reales: ya no dice «las cuotas de los próximos meses» cuando no quedan. <br>• Singular o plural según cuántos valores hay. <br>• Tercera persona cuando el aviso lo lee el jefe de familia o el responsable de SOMA. |
 | este | **1. Recordatorio diario de una persona** (el mensaje que más se envía): decía «Esto es lo que tiene por pagar *cada persona*:» y debajo «*Tu cuenta:*». El servicio marca la deuda propia como «Tu cuenta», y eso hacía que el texto la tratara como si fueran varias personas. Afectaba a **todos** los recordatorios de un solo socio. <br>**2. Recordatorio al jefe por un dependiente**: uno de los dos saludos le decía «te compartimos el estado de tu cuenta» y no aclaraba que el aviso era por otra persona. Ahora dice «Hola, Rosa. Te escribimos por Eva.» (o «como responsable de SOMA»). <br>**3. Comprobante ilegible de alguien que está en dos grupos**: no recibía ninguna respuesta. El aviso de «no pudimos leer el monto» solo salía con un grupo, y la pregunta «¿Para qué grupo?» necesita el monto. Ahora recibe el mismo aviso que los demás. |
 
-## Pendiente: necesita una decisión
+## Decisiones del usuario (7 dic) — aplicadas
 
-Ordenado de mayor a menor impacto.
+1. **Códigos de acceso:** ya no los frena el tope diario de 100 mensajes y tampoco cuentan para ese tope, porque tienen su propio límite de 40 al día (`EnqueueOptions.access`, `source_key` con el prefijo `access:`).
+2. **Horario:** lo que no es urgente (prioridad normal) solo sale entre las 8:00 y las 20:00 de Ecuador. Si se intenta fuera de ese horario, queda para las 8:00 (`nextSendWindow`). Las respuestas a comprobantes, los códigos y las alertas al administrador siguen saliendo al momento. Los recordatorios personales salen de 9:00 a 19:00.
+3. **Grupo cerrado = todo para** (`groups/group-closed.ts`):
+   - **Cuándo se cierra:** cuando termina su año o cuando su cierre anual se congela.
+   - **Qué se detiene:** recordatorios, multas, atrasos, el aviso semanal del suspendido, cumpleaños y el chat del grupo.
+   - **Qué sigue saliendo:** lo que hace la administración a mano.
+   - **Comprobantes:** si la persona está en un grupo cerrado y en uno abierto, el pago va al abierto, salvo que escriba o responda otra cosa.
+4. **Un solo recordatorio por teléfono:**
+   - Un jefe con avisos «a los dos» que comparte número con su familiar recibe un solo mensaje con las dos deudas.
+   - Dos personas que usan el mismo celular reciben uno solo, saludadas por su nombre y con la deuda de cada una.
+5. **Puntos menores:**
+   - El aviso semanal del suspendido suma lo mismo que su confirmación de pago (todo lo que debe, con multas). Solo dice «no genera multas» si lo único que debe es capital de préstamo.
+   - Con el registro automático apagado, todo comprobante recibe «en revisión» y no se alerta a la administración por cada uno.
+   - «Comprobante en revisión» ahora saluda y dice de qué grupo es.
+   - Si se anula un pago familiar, llega un mensaje por teléfono con el total y la parte de cada persona.
+   - Los recordatorios personales terminan a las 19:00.
+6. **Cuenta para pagar:** si el grupo tiene registrada su cuenta (número y titular, en Configuración → Comprobantes por WhatsApp), aparece en estos avisos:
+   - el recordatorio de valores pendientes;
+   - el aviso semanal del suspendido;
+   - la bienvenida;
+   - el inicio de mes en el chat del grupo.
 
-1. **Un código de acceso puede llegar vencido.**
-   - **Qué pasa:** la cola envía como máximo 100 mensajes al día. Cuando se llega a ese tope, todo lo demás se aplaza al día siguiente a las 9:00, también los códigos de activación y recuperación, que vencen en 15 minutos. El socio recibe al otro día un código que ya no sirve.
-   - **Propuesta:** que los códigos no cuenten para el tope, porque ya tienen su propio límite de 40 al día; o, si se llegó al tope, cancelarlos en vez de aplazarlos.
-   - **Riesgo:** más alto los días de mucho envío (1 de enero, días de pago).
-
-2. **No hay horario nocturno en la cola.**
-   - **Qué pasa:** la cola no mira la hora. Los envíos programados empiezan de día, pero un reintento (espera hasta 1 h), una corrida que se recupera tarde, o una cola larga que empieza a las 19:55 pueden mandar recordatorios después de las 20:00.
-   - **Propuesta:** que lo de prioridad normal no salga entre 20:00 y 8:00 y quede para las 8:00. Las respuestas a comprobantes y los códigos seguirían saliendo al momento.
-
-3. **El grupo de un ciclo cerrado sigue cobrando.**
-   - **Qué pasa:** los recordatorios y avisos de multa no miran el `cycle_year`. Desde enero, el grupo 2026 seguirá avisando todos los días de pago a quien le quede algo pendiente, y la multa diaria crece sin fin.
-   - **Decisión:** ¿se apagan al aprobar el cierre del 2026, al terminar diciembre, o siguen hasta que se cobre?
-
-4. **Un mismo teléfono puede recibir dos recordatorios.** *Verificar en producción.*
-   - **Qué pasa:** el recordatorio diario agrupa por persona, no por número de teléfono. Pasa en dos casos:
-     - un socio con avisos «a los dos» que comparte número con su jefe;
-     - dos socios con avisos propios que usan el mismo celular.
-   - En esos casos llegan dos mensajes al mismo teléfono. Los demás avisos (bienvenida, atrasos, préstamos…) ya usan la regla única de `messaging/recipients.ts`, que manda uno solo.
-   - **Propuesta:** unir el recordatorio por número, como los demás.
-
-5. **Dos montos distintos para la deuda de un suspendido.**
-   - **Qué pasa:** el recordatorio de los lunes solo suma el capital de préstamo pendiente. La confirmación de pago suma todo lo que debe (cuotas, multas…). Si al suspender no se borraron sus cuotas, los dos mensajes dan totales distintos.
-   - **Propuesta:** que los dos sumen lo mismo.
-
-6. **Con el registro automático apagado, unos comprobantes reciben respuesta y otros no.**
-   - **Qué pasa:** depende del orden de las comprobaciones. Si la asignación es dudosa, el socio recibe «en revisión». Si es clara, no recibe nada.
-   - **Impacto hoy:** ninguno, porque los dos grupos lo tienen encendido. Importa si alguno se apaga.
-
-7. **«Comprobante en revisión» no dice de qué grupo es.**
-   - **Qué pasa:** es el único aviso de comprobantes sin saludo ni línea «Grupo:». A quien está en dos grupos no le dice a cuál se refiere.
-
-8. **Anular un pago familiar manda varios mensajes.**
-   - **Qué pasa:** si se anula un pago que cubría a varias personas, el jefe recibe un mensaje por cada una, con su parte, en vez de uno con el total.
-
-9. **Recordatorios personales hasta las 23:00.**
-   - **Qué pasa:** salen cada hora de 9:00 a 23:00. Solo los recibe quien usa la gestión personal.
-   - **Decisión:** ¿cortarlos a las 20:00 como los demás?
+   El banco no está registrado, así que no se menciona.
 
 ## Revisado y correcto
 

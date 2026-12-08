@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { fromCents } from '../common/money';
 import { rowsOf } from '../capital/group-cash';
+import { openGroupSql } from '../groups/group-closed';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { AdminChannelService, adminTarget } from '../notifications/admin-channel.service';
 import { ecuadorToday } from '../notifications/birthday.service';
@@ -43,7 +44,7 @@ export function suggestionText(m: MemberSuggestion, thresholdPercent: number): S
  * por grupo (`modules_config.loanSuggestions`), nace en prueba (UN mensaje a la administración).
  * Reloj REAL de Ecuador, nunca TimeService: son envíos. Sale el día siguiente al día de pago
  * (hasta 2 días tarde), de enero a noviembre, después de la corrida diaria del grupo; una vez
- * por socio y mes (clave en `notification_logs.receipt_key`).
+ * por socio y mes (clave en `notification_logs.receipt_key`). Un grupo cerrado (groups/group-closed.ts) no envía.
  */
 @Injectable()
 export class LoanSuggestionNotifierService {
@@ -73,8 +74,9 @@ export class LoanSuggestionNotifierService {
 
     async runAll(now = new Date()): Promise<number> {
         const res = await this.db.query(
-            `SELECT id, name, slug, cycle_year, capital_books, modules_config, annual_rules
-               FROM savings_groups WHERE modules_config->'loanSuggestions'->>'enabled' = 'true'`);
+            `SELECT g.id, g.name, g.slug, g.cycle_year, g.capital_books, g.modules_config, g.annual_rules
+               FROM savings_groups g
+              WHERE g.modules_config->'loanSuggestions'->>'enabled' = 'true' AND ${openGroupSql('g')}`);
         let sent = 0;
         for (const group of rowsOf<GroupRow>(res)) {
             try {

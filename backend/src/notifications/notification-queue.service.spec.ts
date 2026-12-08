@@ -1,4 +1,4 @@
-import { NotificationQueueService } from './notification-queue.service';
+import { NotificationQueueService, nextSendWindow } from './notification-queue.service';
 
 function makeApi() {
   return {
@@ -84,9 +84,57 @@ function makeDb(count = 0) {
     });
   return { query, jobs } as any;
 }
-beforeEach(() => jest.useFakeTimers());
+// 10:00 de Ecuador: dentro del horario de envío (las pruebas no dependen de la hora de CI).
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-12-07T15:00:00Z'));
+});
 afterEach(() => jest.useRealTimers());
 
+describe('horario de envío', () => {
+  it('de 8:00 a 20:00 de Ecuador se envía; fuera, se espera a las 8:00', () => {
+    expect(nextSendWindow(new Date('2026-12-07T13:00:00Z'))).toBeNull(); // 8:00
+    expect(nextSendWindow(new Date('2026-12-08T00:59:00Z'))).toBeNull(); // 19:59
+    // 20:00 del 7 → 8:00 del 8 (13:00 UTC)
+    expect(nextSendWindow(new Date('2026-12-08T01:00:00Z'))).toEqual(new Date('2026-12-08T13:00:00Z'));
+    // 6:00 del 8 → 8:00 del mismo día
+    expect(nextSendWindow(new Date('2026-12-08T11:00:00Z'))).toEqual(new Date('2026-12-08T13:00:00Z'));
+    // 23:30 del 31 dic → 8:00 del 1 de enero
+    expect(nextSendWindow(new Date('2027-01-01T04:30:00Z'))).toEqual(new Date('2027-01-01T13:00:00Z'));
+  });
+});
+
+type QueueDbDouble = {
+  query: jest.Mock;
+  jobs: Map<string, { phone: string; source_key: string; state: string; deferred?: boolean }>;
+};
+type ApiDouble = { sendTextWithResult: jest.Mock };
+
+it('de noche aplaza lo no urgente a las 8:00, pero un código o una respuesta salen al momento', async () => {
+  jest.setSystemTime(new Date('2026-12-08T03:00:00Z')); // 22:00 en Ecuador
+  const db = makeDb() as QueueDbDouble,
+    api = makeApi() as ApiDouble,
+    queue = new NotificationQueueService(api as never, db as never);
+  await queue.enqueue('1', 'recordatorio', jest.fn(), { delaySeconds: 0 });
+  await queue.enqueue('2', 'confirmación', jest.fn(), { priority: 'high', delaySeconds: 0 });
+  for (let i = 0; i < 10; i++) await jest.advanceTimersByTimeAsync(1000);
+  const sentTo = (api.sendTextWithResult.mock.calls as Array<[string]>).map((call) => call[0]);
+  expect(sentTo).toEqual(['2']);
+  const deferred = [...db.jobs.values()].find((row) => row.phone === '1');
+  expect(deferred).toMatchObject({ state: 'queued', deferred: true });
+  const deferCall = (db.query.mock.calls as Array<[string, unknown[]]>).find((call) => call[0].includes('Aplazado al horario de envío'));
+  expect(deferCall?.[1][1]).toEqual(new Date('2026-12-08T13:00:00Z'));
+});
+
+it('un código de acceso sale aunque se haya llegado al tope diario', async () => {
+  const db = makeDb(100) as QueueDbDouble,
+    api = makeApi() as ApiDouble,
+    queue = new NotificationQueueService(api as never, db as never);
+  await queue.enqueue('1', 'código 123456', jest.fn(), { priority: 'high', delaySeconds: 0, access: true });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(api.sendTextWithResult).toHaveBeenCalledTimes(1);
+  expect([...db.jobs.values()][0].source_key).toMatch(/^access:/);
+});
 it('preserves FIFO within high priority and puts confirmations ahead of queued reminders', async () => {
   const api = makeApi(),
     db = makeDb(),

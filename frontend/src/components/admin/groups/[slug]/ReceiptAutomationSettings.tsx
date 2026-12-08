@@ -88,6 +88,7 @@ export default function ReceiptAutomationSettings({ groupId, groupSlug, onSaved 
           <input type="text" maxLength={160} value={config.destinationName || ''} onChange={event => setConfig({ ...config, destinationName: event.target.value })} className={fieldClass} />
         </label>
       </div>
+      <p className="text-xs font-medium text-[#4B5A50]">El número y el titular salen en los avisos de pago por WhatsApp (recordatorios, bienvenida y chat del grupo) para que cada socio sepa a dónde transferir.</p>
       {dirty && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={saving || !validCap} onClick={save} className={`${primaryButtonClass} flex-1 sm:flex-none`}>{saving ? 'Guardando…' : 'Guardar'}</button>
         <button type="button" disabled={saving} onClick={() => setConfig(saved)} className="min-h-11 rounded-xl px-4 text-sm font-bold text-[#4B5A50] hover:bg-[#EEF4EF]">Cancelar</button>

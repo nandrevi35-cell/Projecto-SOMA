@@ -6,6 +6,7 @@ import { buildReceiptGroupQuestionMessage, buildWhatsappGroupLinkMessage } from 
 import { getContextText } from './context-text';
 import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGroupAnswer, parseLinkCommand, PendingCharge } from './group-choice';
 import { PhoneMatch, toLocalEcuadorPhone } from './phone-resolution.service';
+import { openGroupSql } from '../groups/group-closed';
 
 /** Lo que hace falta de un comprobante para decidir su grupo. */
 export interface GroupChoiceIntake {
@@ -47,12 +48,14 @@ export class ReceiptGroupChoiceService {
         const somaRes = await this.db.query('SELECT id FROM users WHERE is_soma');
         const somaId = (somaRes.rows[0] as { id: string } | undefined)?.id;
         const groupsRes = await this.db.query(
-            'SELECT id, name, slug, cycle_year FROM savings_groups WHERE id = ANY($1::uuid[]) ORDER BY cycle_year, name', [ids]);
-        return (groupsRes.rows as Array<{ id: string; name: string; slug: string | null; cycle_year: number }>).map((g) => ({
+            `SELECT g.id, g.name, g.slug, g.cycle_year, NOT ${openGroupSql('g')} AS closed
+               FROM savings_groups g WHERE g.id = ANY($1::uuid[]) ORDER BY g.cycle_year, g.name`, [ids]);
+        return (groupsRes.rows as Array<{ id: string; name: string; slug: string | null; cycle_year: number; closed: boolean | null }>).map((g) => ({
             groupId: g.id,
             name: g.name,
             slug: g.slug || '',
             cycleYear: Number(g.cycle_year),
+            closed: g.closed === true,
             asSoma: !!somaId && matches.some((m) => m.groupId === g.id && (m.userId === somaId || m.dependentUserIds.includes(somaId))),
         }));
     }

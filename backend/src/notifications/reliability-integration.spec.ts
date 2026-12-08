@@ -41,6 +41,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.close();
 });
+// La cola no envía lo no urgente de noche (nextSendWindow): estas pruebas no dependen de la hora.
+beforeEach(() => {
+  jest.spyOn(NotificationQueueService.prototype as unknown as { sendWindowFrom: () => Date | null }, 'sendWindowFrom').mockReturnValue(null);
+});
+afterEach(() => jest.restoreAllMocks());
+
 beforeEach(async () => {
   await db.exec(
     'TRUNCATE notification_logs,notification_deliveries,whatsapp_delivery_events,charges,personal_reminder_deliveries',

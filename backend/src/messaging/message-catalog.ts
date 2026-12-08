@@ -58,6 +58,33 @@ export function noticeGreeting(input: { firstName: string } & NoticeReader): str
   return hello(input.firstName);
 }
 
+/** La cuenta del grupo que recibe los pagos (Configuración → Comprobantes por WhatsApp). */
+export interface PayTo {
+  account?: string | null;
+  holder?: string | null;
+}
+
+/** Lee la cuenta guardada en `modules_config.receipts` (número y titular). */
+export function payToFromConfig(modulesConfig: unknown): PayTo | null {
+  const receipts = (modulesConfig as { receipts?: { destinationAccount?: unknown; destinationName?: unknown } } | null | undefined)?.receipts;
+  const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const account = text(receipts?.destinationAccount).replace(/\D/g, '');
+  if (!account) return null;
+  const holder = text(receipts?.destinationName).trim();
+  return { account, holder: holder || null };
+}
+
+/**
+ * «*Cuenta para pagar:* N.º 2200000000, a nombre de Ana Pérez.» Solo si la cuenta está
+ * registrada; si no, null y el mensaje no la menciona.
+ */
+export function payToLine(payTo: PayTo | null | undefined): string | null {
+  const account = String(payTo?.account ?? '').replace(/\D/g, '');
+  if (!account) return null;
+  const holder = safeInline(payTo?.holder);
+  return `*Cuenta para pagar:* N.º ${account}${holder ? `, a nombre de ${holder}` : ''}.`;
+}
+
 /** El aviso lo lee otra persona (jefe o responsable de SOMA), no el socio. */
 export const readByOther = (reader: NoticeReader): boolean => !!reader.isSoma || !!reader.recipientName;
 
@@ -298,15 +325,21 @@ export function buildReceiptPendingReviewMessage(input: {
   amount: number;
   reference?: string | null;
   detail?: string;
+  /** Dueño del teléfono que lo envió (nunca «SOMA»). */
+  firstName?: string | null;
+  /** A quien está en dos grupos le dice a cuál se refiere, como los demás avisos. */
+  groupName?: string | null;
 }): string {
   return [
     title('Comprobante en revisión'),
+    input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
+    input.firstName ? hello(input.firstName) : null,
     `Recibimos tu comprobante por *${money(input.amount)}*` +
       (input.reference ? ` (número ${safeInline(input.reference)})` : '') +
       '.',
     `${input.detail || 'No pudimos decidir solos a qué valores corresponde.'} Por eso la administración lo revisará a mano.`,
     '*Todavía no está registrado*, pero no vuelvas a transferir: tu dinero no se pierde. Te escribiremos cuando quede revisado.',
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
 /** Falla técnica de SOMA al procesar un comprobante (no es culpa del socio). */
@@ -395,7 +428,26 @@ export function buildVoucherReversalMessage(input: {
   amount: number;
   reason?: string;
   groupName?: string;
+  /**
+   * El pago cubría a varias personas cuyos avisos llegan a este teléfono: UN mensaje con el
+   * total y la parte de cada una (antes llegaba uno por persona). `own` = quien lee.
+   */
+  people?: Array<{ name: string; amount: number; own?: boolean }>;
 } & NoticeReader): string {
+  if (input.people && input.people.length > 1) {
+    return [
+      title('Pago anulado'),
+      input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
+      hello(input.recipientName || input.firstName),
+      `La administración anuló el registro de un pago de *${money(input.amount)}*. Cubría:\n` +
+        input.people.map((p) => `• ${p.own ? 'Tú' : safeInline(p.name, 'Socio')}: ${money(p.amount)}`).join('\n'),
+      'Ese dinero ya no cuenta como pagado, así que los valores que cubría vuelven a aparecer como pendientes.',
+      `Motivo: ${safeInline(input.reason, 'No especificado')}.`,
+      'Revisa el saldo actualizado en SOMA. Si necesitas aclararlo, responde a este mensaje.',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
   return [
     title('Pago anulado'),
     input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,

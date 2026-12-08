@@ -25,6 +25,13 @@ Escribe para un socio que no conoce términos financieros ni las reglas del grup
 
 «Responde a este mensaje» es válido: además de quedar como pista para comprobantes, las respuestas las lee la administración directamente en el WhatsApp del número de SOMA.
 
+## Cuenta para pagar y horario (decisiones 2026-12-07)
+
+- **Cuenta para pagar.** Si el grupo registró su cuenta en Configuración → Comprobantes por WhatsApp, cada aviso que pide un pago la incluye: «*Cuenta para pagar:* N.º …, a nombre de …» (`payToLine`). Son el recordatorio de valores pendientes, el aviso semanal del suspendido, la bienvenida y el inicio de mes en el chat del grupo. Si no hay cuenta registrada, el aviso no la menciona.
+- **Horario.** Lo no urgente sale de 8:00 a 20:00 (`nextSendWindow` en la cola). Las respuestas a comprobantes, los códigos y las alertas al administrador salen al momento.
+- **Grupo cerrado.** Un grupo con el ciclo terminado o con el cierre congelado no manda ningún aviso automático (`groups/group-closed.ts`).
+- **Un mensaje por teléfono.** También el recordatorio diario: quien responde por varias personas, o varias personas con el mismo celular, recibe un solo mensaje.
+
 ## Concordancia y persona (revisión 2026-12-07)
 
 - **Singular o plural según los datos, nunca fijo.** Un valor es «este pago», varios «estos pagos»; «1 mes», «1 préstamo», «una multa». Donde el número varía y no se cuenta, se usa una frase que sirve para los dos: «Esto es lo que tienes por pagar», «$2.00 fue de multa por atraso», «Revisa el detalle en SOMA».
