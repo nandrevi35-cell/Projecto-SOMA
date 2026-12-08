@@ -7,6 +7,7 @@ function chargeRow(overrides: Partial<{
     user_id: string; type: string; status: string; amount: string; paid_amount: string | null;
     fine_amount: string | null; due_date: string; interest_waived: boolean;
     first_name: string; second_name: string; group_id: string; group_name: string; modules_config: any;
+    member_status: string;
 }> = {}) {
     return {
         user_id: 'user-1',
@@ -122,6 +123,28 @@ describe('AdminCommandsService.tryHandle', () => {
         expect(message).toContain('Total: $96.88 (2 personas)'); // 20.50 + 76.38
     });
 
+    it('suma lo atrasado de meses anteriores, no solo el mes actual, y marca al suspendido', async () => {
+        // Caso real (7 dic 2026): préstamo con septiembre a medias y octubre a diciembre sin pagar.
+        const capital = { user_id: 'user-2', first_name: 'Milton', second_name: 'Cedeño', type: 'loan_capital', member_status: 'suspended' };
+        const db = makeDb({
+            chargeRows: [
+                chargeRow({ ...capital, amount: '100.00', paid_amount: '93.62', status: 'partial', due_date: '2026-09-16T04:59:59.999Z' }),
+                chargeRow({ ...capital, amount: '100.00', due_date: '2026-10-16T04:59:59.999Z' }),
+                chargeRow({ ...capital, amount: '100.00', due_date: '2026-11-16T04:59:59.999Z' }),
+                chargeRow({ ...capital, amount: '100.00', due_date: '2026-12-16T04:59:59.999Z' }),
+            ],
+        });
+        const queue = makeQueue() as { enqueue: jest.Mock };
+        await new AdminCommandsService(db as never, queue as never).tryHandle(ADMIN_INTL, 'pendientes');
+
+        const message = String((queue.enqueue.mock.calls as Array<[string, string]>)[0][1]);
+        expect(message).toContain('Milton Cedeño (suspendido) — $306.38');
+        expect(message).toContain('(este mes y lo atrasado)');
+        // La consulta pide todo hasta el mes actual, no solo ese mes.
+        const sql = String(((db as { query: jest.Mock }).query.mock.calls as Array<[string]>).find(([q]) => q.includes('FROM charges c'))?.[0]);
+        expect(sql).toContain('c.period <= $1');
+    });
+
     it('no cuenta un cargo con interest_waived aunque esté vencido (nunca genera multa viva)', async () => {
         const db = makeDb({
             chargeRows: [chargeRow({
@@ -147,7 +170,7 @@ describe('AdminCommandsService.tryHandle', () => {
         await service.tryHandle(ADMIN_INTL, 'pendientes');
 
         const [, message] = queue.enqueue.mock.calls[0];
-        expect(message).toContain('Nadie tiene valores pendientes este mes');
+        expect(message).toContain('Nadie tiene valores pendientes');
     });
 
     it('agrupa por grupo cuando hay socios pendientes en más de un grupo', async () => {

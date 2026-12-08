@@ -67,8 +67,17 @@ describe('parche de n8n para la verificación del número', () => {
         }) as { json: { cedula: string; sender: string; phone: string } } | null;
 
     it('extrae cédula, chat de respuesta y teléfono en un chat normal', () => {
-        expect(run({ key: { remoteJid: '593991234535@s.whatsapp.net' }, message: { conversation: 'Hola SOMA, solicito validación. Mi cédula es: 1712345678' } }))
-            .toEqual({ json: { cedula: '1712345678', sender: '593991234535', phone: '593991234535@s.whatsapp.net' } });
+        expect(run({ key: { remoteJid: '593991234535@s.whatsapp.net', id: 'MSG1' }, message: { conversation: 'Hola SOMA, solicito validación. Mi cédula es: 1712345678' } }))
+            .toEqual({ json: { cedula: '1712345678', sender: '593991234535', phone: '593991234535@s.whatsapp.net', messageId: 'MSG1', chatJid: '593991234535@s.whatsapp.net' } });
+    });
+
+    it('envía al backend el id del mensaje y su chat, para el visto', () => {
+        const once = patchWorkflow(original());
+        const body = String(once.nodes.find((n) => n.name === 'Verificar en Backend')?.parameters.jsonBody);
+        expect(body).toContain('messageId: $json.messageId');
+        expect(body).toContain('chatJid: $json.chatJid');
+        // Idempotente: parchear otra vez no cambia nada.
+        expect(patchWorkflow(once)).toEqual(once);
     });
 
     it('usa el teléfono real cuando WhatsApp oculta el número con un @lid', () => {

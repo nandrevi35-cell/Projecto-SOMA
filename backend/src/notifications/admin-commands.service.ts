@@ -84,8 +84,11 @@ export class AdminCommandsService {
         }, { priority: 'high' , logIds: [logId]});
     }
 
-    // "Pendientes": todo lo que quedó sin pagar del PERÍODO ACTUAL (mes calendario en
-    // hora de Ecuador), cruzando todos los grupos, con la multa viva ya sumada -- mismo
+    // "Pendientes": todo lo que se debe HASTA el período actual (mes calendario en hora de
+    // Ecuador) -- lo de este mes y lo atrasado de meses anteriores --, cruzando todos los
+    // grupos, con la multa viva ya sumada. Antes solo contaba el mes actual: a un socio con
+    // octubre y noviembre sin pagar le mostraba solo lo de diciembre (caso real del
+    // 2026-12-07: $100 en vez de $306.38). Mismo
     // criterio (checkOverdue/calculateFineFromDays/interest_waived) que usa el resto del
     // sistema (charges.service.ts, allocation.service.ts) para no reportar un número
     // distinto al que el admin ya ve en el panel.
@@ -96,17 +99,19 @@ export class AdminCommandsService {
 
         const res = await this.db.query(
             `SELECT c.rules_config, c.user_id, c.type, c.status, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.interest_waived, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate,
-                    u.first_name, u.second_name, g.id AS group_id, g.name AS group_name, g.modules_config
+                    u.first_name, u.second_name, g.id AS group_id, g.name AS group_name, g.modules_config,
+                    gm.status AS member_status
              FROM charges c
              JOIN users u ON u.id = c.user_id
              JOIN savings_groups g ON g.id = c.group_id
+             LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.user_id = c.user_id
              LEFT JOIN loans l ON l.id = c.loan_id
-             WHERE c.period = $1 AND c.status IN ('pending', 'partial')
+             WHERE c.period <= $1 AND c.status IN ('pending', 'partial')
              ORDER BY g.name, u.first_name`,
             [periodKey],
         );
 
-        type Member = { name: string; owed: number };
+        type Member = { name: string; owed: number; suspended: boolean };
         const byGroup = new Map<string, { groupName: string; members: Map<string, Member> }>();
 
         for (const row of res.rows) {
@@ -123,7 +128,7 @@ export class AdminCommandsService {
 
             const group = byGroup.get(row.group_id) || { groupName: row.group_name, members: new Map<string, Member>() };
             const name = `${row.first_name} ${row.second_name || ''}`.replace(/\s+/g, ' ').trim();
-            const member = group.members.get(row.user_id) || { name, owed: 0 };
+            const member = group.members.get(row.user_id) || { name, owed: 0, suspended: row.member_status === 'suspended' };
             member.owed = roundCents(member.owed + owed);
             group.members.set(row.user_id, member);
             byGroup.set(row.group_id, group);
@@ -131,7 +136,7 @@ export class AdminCommandsService {
 
         const monthLabel = `${MESES[ec.m]} ${ec.y}`;
         if (byGroup.size === 0) {
-            return `📋 Pendientes de ${monthLabel}:\n\n¡Nadie tiene valores pendientes este mes! 🎉`;
+            return `📋 Pendientes hasta ${monthLabel}:\n\n¡Nadie tiene valores pendientes! 🎉`;
         }
 
         let grandTotal = 0;
@@ -140,7 +145,7 @@ export class AdminCommandsService {
         for (const group of byGroup.values()) {
             const lines = [...group.members.values()]
                 .sort((a, b) => b.owed - a.owed)
-                .map(m => `• ${m.name} — $${m.owed.toFixed(2)}`);
+                .map(m => `• ${m.name}${m.suspended ? ' (suspendido)' : ''} — $${m.owed.toFixed(2)}`);
             const groupTotal = [...group.members.values()].reduce((s, m) => s + m.owed, 0);
             grandTotal = roundCents(grandTotal + groupTotal);
             grandCount += group.members.size;
@@ -148,6 +153,6 @@ export class AdminCommandsService {
             sections.push(`${header}${lines.join('\n')}`);
         }
 
-        return `📋 Pendientes de ${monthLabel}:\n\n${sections.join('\n\n')}\n\n💰 *Total: $${grandTotal.toFixed(2)} (${grandCount} persona${grandCount === 1 ? '' : 's'})*`;
+        return `📋 Pendientes hasta ${monthLabel} (este mes y lo atrasado):\n\n${sections.join('\n\n')}\n\n💰 *Total: $${grandTotal.toFixed(2)} (${grandCount} persona${grandCount === 1 ? '' : 's'})*`;
     }
 }

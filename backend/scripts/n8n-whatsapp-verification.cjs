@@ -4,8 +4,9 @@
 // Antes el workflow consultaba SOMAdb y marcaba whatsapp_verified = true para CUALQUIER cédula
 // que llegara en "Mi cédula es: ...", sin comprobar que el mensaje viniera del número
 // registrado. Este parche:
-//   - deja en "Extraer Cedula" la cédula, el chat al que responder (`sender`, igual que antes)
-//     y el teléfono real del remitente (`phone`, también cuando WhatsApp usa un "@lid");
+//   - deja en "Extraer Cedula" la cédula, el chat al que responder (`sender`, igual que antes),
+//     el teléfono real del remitente (`phone`, también cuando WhatsApp usa un "@lid") y el id
+//     del mensaje con su chat (`messageId`, `chatJid`), para que el backend le ponga «visto»;
 //   - quita los nodos que leían y escribían la base directamente;
 //   - añade "Verificar en Backend", clonado del nodo ya autenticado que envía textos al backend
 //     (conserva su cabecera x-webhook-secret sin copiar el secreto aquí);
@@ -39,7 +40,8 @@ const key = data.key || {};
 // forma de saberlo, el backend no verifica y pide escribir desde el número registrado.
 const sender = (key.remoteJid || data.from || '').replace('@s.whatsapp.net', '');
 const phone = key.remoteJidAlt || key.senderPn || data.senderPn || key.participantAlt || key.participant || key.remoteJid || '';
-return { json: { cedula: match[1], sender, phone } };`;
+// Id del mensaje y chat de origen: el backend le pone «visto» al mensaje que responde.
+return { json: { cedula: match[1], sender, phone, messageId: key.id || '', chatJid: key.remoteJid || '' } };`;
 
 function patchWorkflow(workflow) {
   const result = structuredClone(workflow);
@@ -61,7 +63,7 @@ function patchWorkflow(workflow) {
   verify.parameters.sendBody = true;
   verify.parameters.specifyBody = 'json';
   verify.parameters.contentType = 'json';
-  verify.parameters.jsonBody = '={{ JSON.stringify({ cedula: $json.cedula, phone: $json.phone }) }}';
+  verify.parameters.jsonBody = '={{ JSON.stringify({ cedula: $json.cedula, phone: $json.phone, messageId: $json.messageId, chatJid: $json.chatJid }) }}';
   delete verify.parameters.bodyParameters;
   verify.retryOnFail = true;
   verify.maxTries = 3;

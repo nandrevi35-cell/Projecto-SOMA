@@ -18,6 +18,7 @@ import { ecuadorPeriodKey } from '../notifications/fine-utils';
 import { buildAdminReceiptAlertMessage, buildReceiptTechnicalIssueMessage, ecDate, safeInline, title } from '../messaging/message-catalog';
 import { diagnoseReceipt, ReceiptDiagnosis } from './receipt-diagnosis';
 import { looksLikeOwnDestination } from './payment-direction';
+import { WhatsAppService } from '../whatsapp.service';
 import { resolveOwnTypeHint } from './single-user-intent';
 import { detectExtraSavingsIntent, ExtraSavingsIntent } from './extra-savings-intent';
 import { usesCapitalBooks } from '../capital/capital-funding';
@@ -51,6 +52,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         private readonly groups: GroupsService,
         private readonly groupChoice: ReceiptGroupChoiceService,
         @Optional() private readonly adminChannel?: AdminChannelService,
+        @Optional() private readonly whatsapp?: WhatsAppService,
     ) { }
 
     // El webhook dispara processIntake fire-and-forget (no bloquea la respuesta a n8n) y
@@ -181,7 +183,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         const intakeRes = await this.db.query(
             // chat_jid/chosen_group_id vía to_jsonb: así no falla en los minutos entre el
             // deploy y la migración que los agrega.
-            `SELECT i.id, i.phone, i.image_path, i.caption, i.received_at,
+            `SELECT i.id, i.phone, i.image_path, i.caption, i.received_at, i.message_id,
                     to_jsonb(i) ->> 'chat_jid' AS chat_jid, to_jsonb(i) ->> 'chosen_group_id' AS chosen_group_id
              FROM whatsapp_receipt_intakes i WHERE i.id = $1 AND i.processed_at IS NULL AND i.voucher_id IS NULL AND i.dismissed_at IS NULL`,
             [intakeId],
@@ -190,7 +192,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
         const intake = intakeRes.rows[0] as {
             id: string; phone: string; image_path: string; caption: string | null; received_at: Date;
-            chat_jid: string | null; chosen_group_id: string | null;
+            chat_jid: string | null; chosen_group_id: string | null; message_id?: string | null;
         };
 
         let text: string;
@@ -459,6 +461,9 @@ export class ShadowModeService implements OnApplicationBootstrap {
         }
 
         await this.db.query('UPDATE whatsapp_receipt_intakes SET processed_at = NOW() WHERE id = $1', [intake.id]);
+        // Visto en el comprobante de un socio: SOMA ya lo leyó y le responde (o lo pasa a
+        // revisión). Un número desconocido no recibe visto, como tampoco recibe respuesta.
+        if (matches.length > 0) void this.whatsapp?.markAsRead(intake.chat_jid || intake.phone, intake.message_id);
 
         const autoApplyLog = autoApplyOutcome
             ? autoApplyOutcome.applied
