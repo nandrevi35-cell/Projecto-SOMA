@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useReducer, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 
 /**
  * Un componente que se descarga cuando hace falta, SIN Suspense.
@@ -28,16 +28,17 @@ export function lazyComponent<P extends object>(
     };
 
     function LazyComponent(props: P) {
-        const [, rerender] = useReducer((n: number) => n + 1, 0);
-        const ready = Loaded !== null;
+        // El componente cargado va en el estado (no se lee `Loaded` al renderizar): con
+        // React Compiler, la salida se memoriza según props y estado, y un cambio en una
+        // variable del módulo no la renovaba (el fallback quedaba para siempre).
+        const [Component, setComponent] = useState<ComponentType<P> | null>(() => Loaded);
         useEffect(() => {
-            if (ready) return;
+            if (Component) return;
             let active = true;
             // Un fallo de red deja el fallback; al volver a montar se reintenta.
-            preload().then(() => { if (active) rerender(); }, () => {});
+            preload().then(() => { if (active) setComponent(() => Loaded); }, () => {});
             return () => { active = false; };
-        }, [ready]);
-        const Component = Loaded;
+        }, [Component]);
         return Component ? <Component {...props} /> : <>{fallback}</>;
     }
     LazyComponent.preload = preload;
