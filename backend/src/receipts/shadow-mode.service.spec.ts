@@ -607,6 +607,22 @@ N. de comprobante
             expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'mock', expect.any(Function), expect.objectContaining({ priority: 'high' }));
         });
 
+        it('pone visto al comprobante de un socio; al de un número desconocido no', async () => {
+            for (const known of [true, false]) {
+                const db: unknown = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', message_id: 'MSG-1', chat_jid: '173641568391207@lid' }], { failureHistoryRows: [] });
+                const { phoneResolution, allocation } = makeCollaborators({ matches: known ? failedOcrMatches : [] }) as { phoneResolution: unknown; allocation: unknown };
+                const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+                const whatsapp = { markAsRead: jest.fn().mockResolvedValue(true) };
+                const service = new ShadowModeService(db as never, ocr as never, phoneResolution as never, allocation as never, makeNotificationQueue() as never,
+                    makeHumanization() as never, makeAutoApply() as never, makeGroups() as never, makeGroupChoice(), undefined, whatsapp as never);
+
+                await service.processIntake('intake-1');
+
+                if (known) expect(whatsapp.markAsRead).toHaveBeenCalledWith('173641568391207@lid', 'MSG-1');
+                else expect(whatsapp.markAsRead).not.toHaveBeenCalled();
+            }
+        });
+
         it('no notifica nada si el teléfono no matchea a ningún miembro (sin identidad clara a quién avisar)', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593000000000', image_path: '/x.jpg' }]);
             const { phoneResolution, allocation } = makeCollaborators({ matches: [] });

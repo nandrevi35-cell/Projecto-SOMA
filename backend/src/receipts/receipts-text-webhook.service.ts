@@ -1,3 +1,4 @@
+import { WhatsAppService } from '../whatsapp.service';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { WhatsappTextWebhookDto } from './dto/whatsapp-text-webhook.dto';
@@ -35,7 +36,13 @@ export class ReceiptsTextWebhookService {
         private readonly loanInquiry?: LoanInquiryService,
         @Optional() private readonly adminChannel?: AdminChannelService,
         @Optional() private readonly loanOffers?: LoanOffersService,
+        @Optional() private readonly whatsapp?: WhatsAppService,
     ) { }
+
+    /** Visto en un texto que SOMA usó o respondió (nunca en un grupo de WhatsApp). */
+    private markRead(dto: WhatsappTextWebhookDto): void {
+        void this.whatsapp?.markAsRead(dto.chatJid || dto.phone, dto.messageId);
+    }
 
     // chat_jid llega con la migración 1789130000000; hasta aplicarla se guarda sin él.
     private async insertText(dto: WhatsappTextWebhookDto, linkedIntakeId: string | null): Promise<{ rows: Array<{ id: string }> }> {
@@ -99,6 +106,7 @@ export class ReceiptsTextWebhookService {
                 return false;
             });
         if (offerAnswered) {
+            this.markRead(dto);
             const inserted = await this.insertText(dto, null);
             const textMessageId = inserted.rows[0]?.id
                 ?? (await this.db.query('SELECT id FROM whatsapp_text_messages WHERE message_id = $1', [dto.messageId])).rows[0].id;
@@ -149,7 +157,11 @@ export class ReceiptsTextWebhookService {
         // (LoanInquiryService). En segundo plano: la respuesta a n8n no espera, y un fallo
         // nunca frena la ingesta.
         if (!linkedIntakeId) {
-            void this.loanInquiry?.handle({ phone: dto.phone, text: dto.text, textMessageId, chatJid: dto.chatJid ?? null });
+            void this.loanInquiry?.handle({ phone: dto.phone, text: dto.text, textMessageId, chatJid: dto.chatJid ?? null })
+                .then((outcome) => { if (outcome === 'replied' || outcome === 'already_pending') this.markRead(dto); });
+        } else {
+            // Respuesta a «¿Para qué grupo?» o pista de un comprobante: SOMA la usó.
+            this.markRead(dto);
         }
         this.logger.log(
             `Mensaje de texto ingerido: ${dto.messageId} (${dto.phone})` +

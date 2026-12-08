@@ -45,6 +45,24 @@ export class WhatsAppService {
       throw new Error(`Evolution respondió HTTP ${response.status}`);
     return response.json();
   }
+  /**
+   * «Visto» (doble check azul) en un mensaje que SOMA procesó y respondió: un comprobante, un
+   * texto que usó, una verificación. Solo chats privados (un grupo de WhatsApp necesita el
+   * participante). Es una cortesía: si falla, no frena nada.
+   */
+  async markAsRead(chatJid: string | null | undefined, messageId: string | null | undefined): Promise<boolean> {
+    const jid = String(chatJid || '').trim();
+    const id = String(messageId || '').trim();
+    if (!jid || !id || WhatsAppService.isGroupJid(jid) || jid.endsWith('@g.us')) return false;
+    const remoteJid = jid.includes('@') ? jid : `${this.formatNumber(jid)}@s.whatsapp.net`;
+    try {
+      await this.request('chat/markMessageAsRead', { readMessages: [{ remoteJid, fromMe: false, id }] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async numberExists(number: string): Promise<boolean> {
     const clean = this.formatNumber(number);
     if (!clean) return false;
