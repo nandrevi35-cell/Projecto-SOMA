@@ -46,21 +46,50 @@ export class WhatsAppService {
     return response.json();
   }
   /**
-   * «Visto» (doble check azul) en un mensaje que SOMA procesó y respondió: un comprobante, un
-   * texto que usó, una verificación. Solo chats privados (un grupo de WhatsApp necesita el
-   * participante). Es una cortesía: si falla, no frena nada.
+   * «Abrir el chat» antes de escribir, como una persona: todo lo que ese contacto mandó y
+   * sigue sin leer queda en visto (doble check azul), aunque sea de hace semanas. Regla del
+   * usuario (2026-12-08): todo chat al que SOMA responde queda en visto.
+   *
+   * WhatsApp guarda los mensajes de muchos contactos bajo un identificador `@lid` y no bajo
+   * su número; Evolution los encuentra por `key.remoteJidAlt` (el número). Antes se marcaba
+   * con el número y WhatsApp no lo asociaba al chat: el visto nunca aparecía.
+   * Nunca en un grupo de WhatsApp (pide el participante). Es una cortesía: si falla, nada se
+   * frena. Devuelve cuántos mensajes marcó.
    */
-  async markAsRead(chatJid: string | null | undefined, messageId: string | null | undefined): Promise<boolean> {
-    const jid = String(chatJid || '').trim();
-    const id = String(messageId || '').trim();
-    if (!jid || !id || WhatsAppService.isGroupJid(jid) || jid.endsWith('@g.us')) return false;
-    const remoteJid = jid.includes('@') ? jid : `${this.formatNumber(jid)}@s.whatsapp.net`;
+  async markChatRead(target: string | null | undefined): Promise<number> {
+    const raw = String(target || '').trim();
+    if (!raw || WhatsAppService.isGroupJid(raw) || raw.endsWith('@g.us') || raw.endsWith('@broadcast')) return 0;
+    const wheres = raw.endsWith('@lid')
+      ? [{ key: { remoteJid: raw } }]
+      : (() => {
+          const digits = this.formatNumber(raw.replace(/@.*$/, ''));
+          if (!digits) return [];
+          const jid = `${digits}@s.whatsapp.net`;
+          return [{ key: { remoteJid: jid } }, { key: { remoteJidAlt: jid } }];
+        })();
     try {
-      await this.request('chat/markMessageAsRead', { readMessages: [{ remoteJid, fromMe: false, id }] });
-      return true;
+      const unread = new Map<string, { remoteJid: string; fromMe: false; id: string }>();
+      for (const where of wheres) {
+        const data = await this.request('chat/findMessages', { where, page: 1, offset: 50 });
+        const rows = (data?.messages?.records || []) as Array<{ key?: { id?: string; remoteJid?: string; fromMe?: boolean } }>;
+        for (const row of rows) {
+          const key = row.key;
+          if (!key?.id || !key.remoteJid || key.fromMe) continue;
+          unread.set(key.id, { remoteJid: key.remoteJid, fromMe: false, id: key.id });
+        }
+      }
+      if (!unread.size) return 0;
+      await this.request('chat/markMessageAsRead', { readMessages: [...unread.values()] });
+      return unread.size;
     } catch {
-      return false;
+      return 0;
     }
+  }
+
+  /** Visto en el chat de un mensaje que SOMA procesó (comprobante, texto, verificación). */
+  async markAsRead(chatJid: string | null | undefined, messageId: string | null | undefined): Promise<boolean> {
+    if (!String(messageId || '').trim()) return false;
+    return (await this.markChatRead(chatJid)) > 0;
   }
 
   async numberExists(number: string): Promise<boolean> {
@@ -137,6 +166,8 @@ export class WhatsAppService {
     const clean = this.formatNumber(number);
     if (!clean)
       return { success: false, id: null, error: 'Número de WhatsApp inválido' };
+    // Antes de escribir, SOMA «abre el chat»: lo pendiente de esa persona queda en visto.
+    await this.markChatRead(clean);
     try {
       const data = await this.request('message/sendText', {
         number: clean,
@@ -167,6 +198,7 @@ export class WhatsAppService {
     const clean = this.formatNumber(number);
     if (!clean)
       return { success: false, id: null, error: 'Número de WhatsApp inválido' };
+    await this.markChatRead(clean);
     try {
       const data = await this.request('message/sendMedia', {
         number: clean,
