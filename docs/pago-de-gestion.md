@@ -87,7 +87,7 @@ Un cargo de gestión entregado no se puede borrar. Tampoco se puede quitar del g
 `modules_config.adminFeePayout = { enabled, recipientUserId, since }`. Se cambia con `PUT /charges/group/:id/admin-fee-payouts/config`, y el guardado general de módulos la conserva.
 
 - **`recipientUserId`:** una cuenta personal activa (`personal_profiles`).
-- **`since`:** el primer mes que se liquida; los meses anteriores nunca se tocan.
+- **`since`:** el primer mes que se liquida; los meses anteriores nunca se tocan. Si nunca se guardó, la pantalla propone el mes en curso (enero si el ciclo todavía no empieza), no enero: encender a mitad de año entregaría de golpe todos los meses pasados. Si al encender (o al mover el inicio) quedan meses ya vencidos sin liquidar, la pantalla pide confirmación nombrándolos (`backfillMonths` en `lib/adminFeePayouts.ts`).
 
 En producción se enciende en el grupo 2027, desde `2027-01`, hacia la cuenta personal de Nixon Andrade.
 
