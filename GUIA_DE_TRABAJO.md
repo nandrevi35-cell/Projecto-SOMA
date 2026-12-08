@@ -8,7 +8,7 @@ Guía operativa del proyecto. Las credenciales reales (passwords, tokens, claves
 
 ## 🔐 1. Infraestructura (VPS Contabo + Dokploy)
 
-Desde el **2026-11-09** SOMA corre en un **VPS de Contabo** (Cloud VPS 4, instancia `vmi3741457`, región EU): Ubuntu 24.04.5 LTS, 4 vCPU, 7,9 GiB RAM + 4 GiB de swap, 96 GB de disco, hostname `soma-server`, zona horaria `America/Guayaquil`. **IP pública fija `45.81.4.48`.** Se migró desde el servidor de casa (portátil en la red local, producción del 2026-10-13 al 2026-11-09) con una copia binaria de todos los volúmenes: mismas credenciales, mismas imágenes (mismo ID) y mismas versiones de Docker 29.9.0, Dokploy v0.30.8, Traefik v3.6.25, n8n 2.43.4 y Evolution 2.3.7. El servidor de casa quedó **detenido pero intacto** (ver "Servidor de casa" abajo). La historia de la mudanza anterior está en [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md).
+Desde el **2026-11-09** SOMA corre en un **VPS de Contabo** (Cloud VPS 4, instancia `vmi3741457`, región EU): Ubuntu 24.04.5 LTS, 4 vCPU, 7,9 GiB RAM + 4 GiB de swap, 96 GB de disco, hostname `soma-server`, zona horaria `America/Guayaquil`. **IP pública fija `45.81.4.48`.** Se migró desde el servidor de casa (portátil en la red local, producción del 2026-10-13 al 2026-11-09) con una copia binaria de todos los volúmenes: mismas credenciales, mismas imágenes (mismo ID) y mismas versiones de Docker 29.9.0, Dokploy v0.30.8, Traefik v3.6.25, n8n 2.43.4 y Evolution 2.3.7 (Evolution pasó a 2.3.8 el 2026-12-07, ver sección 1 → Servicios). El servidor de casa quedó **detenido pero intacto** (ver "Servidor de casa" abajo). La historia de la mudanza anterior está en [docs/migracion-servidor-local.md](docs/migracion-servidor-local.md).
 
 Dokploy (PaaS self-hosted sobre Docker Swarm) compila y ejecuta backend y frontend; **el resto de la infraestructura no está en Dokploy**: va en un `docker-compose` aparte (ver tabla).
 
@@ -66,6 +66,10 @@ Dokploy clona por SSH (`git@github.com:nandrevi35-cell/Projecto-SOMA.git`) con u
 | `cloudflared` | túnel público | ver arriba |
 
 Las imágenes del compose usan etiquetas como `latest`; en el VPS se descargaron **por digest** con el mismo ID que en el servidor de casa. Un `docker compose pull` las actualizaría: no hacerlo sin querer cambiar de versión.
+
+**Evolution está fijado en `v2.3.8`** (tag + digest en el compose, desde el 2026-12-07). La 2.3.7 traía un Baileys que no confirmaba los «estados» que WhatsApp empezó a mandar a fines de septiembre de 2026, y WhatsApp cortaba la conexión cada ~50 minutos (`stream errored out` con `ack class="status"` en `docker logs evolution-api`). La 2.3.8 es la misma versión con ese arreglo ([release](https://github.com/evolution-foundation/evolution-api/releases/tag/2.3.8)). Antes de actualizar se guardaron la base `evolution_db`, el volumen de instancias y el compose en `/var/backups/soma-evolution-upgrade/` (permisos 600), y la imagen anterior quedó etiquetada `evoapicloud/evolution-api:rollback-2.3.7`. Para volver atrás: poner esa imagen en el compose y correr `sudo docker compose --profile whatsapp up -d --no-deps evolution-api`. La sesión de WhatsApp no se pierde al recrear el contenedor.
+
+**Primer mensaje de un contacto nuevo.** WhatsApp identifica a algunos contactos con un `@lid` en vez del número. Con un contacto así, el primer mensaje a veces llega al teléfono de SOMA pero no a Evolution (dispositivo vinculado). En el registro queda «Original message not found for update»: no se pudo descifrar y se rehízo la sesión cifrada. El segundo mensaje ya llega. Le pasó a una socia al verificar su número el 7 dic, y no es un error de SOMA. Si alguien dice que escribió y no le respondieron, pedirle que lo envíe de nuevo.
 
 Para operar esa parte: `cd /opt/soma && sudo docker compose --profile whatsapp ps` (o `up -d`, `logs -f <servicio>`, `restart <servicio>`).
 
