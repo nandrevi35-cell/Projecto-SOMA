@@ -42,14 +42,41 @@ interface GroupRow {
 type Kind = 'month' | 'summary' | 'loans' | 'activities';
 
 /** Hora y minuto de Ecuador del reloj REAL. */
-const ecuadorMinutes = (now: Date): number => {
+export const ecuadorMinutes = (now: Date): number => {
     const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Guayaquil', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
         .format(now).split(':').map(Number);
     return h * 60 + m;
 };
 
 /** Los mensajes programados salen desde las 9:30, después de la corrida de las 9:00. */
-const SCHEDULED_FROM_MINUTES = 9 * 60 + 30;
+export const SCHEDULED_FROM_MINUTES = 9 * 60 + 30;
+
+/**
+ * ¿Ya salieron los mensajes privados del día? La corrida diaria del grupo terminó (si los
+ * avisos están encendidos) y no queda en la cola nada de este grupo creado en las últimas
+ * horas (salvo lo propio, `ownPrefix`). Así los mensajes que salen después de la corrida
+ * (resumen al grupo, sugerencias de préstamo) no se mezclan con los recordatorios.
+ */
+export async function privateMessagesDone(db: DatabaseService, groupId: string, ownPrefix: string): Promise<boolean> {
+    const automation = await db.query('SELECT enabled FROM notification_automation_config WHERE group_id = $1', [groupId]);
+    if ((automation.rows[0] as { enabled?: boolean } | undefined)?.enabled) {
+        const run = await db.query(
+            `SELECT 1 FROM notification_automation_runs
+              WHERE group_id = $1 AND kind = 'daily' AND state IN ('completed', 'simulated')
+                AND run_day = (NOW() AT TIME ZONE 'America/Guayaquil')::date`,
+            [groupId]);
+        if (!run.rows.length) return false;
+    }
+    const pending = await db.query(
+        `SELECT 1 FROM notification_logs n
+           LEFT JOIN notification_deliveries d ON d.id = n.delivery_id
+          WHERE n.group_id = $1 AND n.created_at > NOW() - INTERVAL '16 hours'
+            AND COALESCE(n.receipt_key, '') NOT LIKE $2 || '%'
+            AND (d.state IN ('queued', 'processing', 'retry') OR (n.delivery_id IS NULL AND n.status = 'queued'))
+          LIMIT 1`,
+        [groupId, ownPrefix]);
+    return pending.rows.length === 0;
+}
 
 /**
  * Mensajes al chat del grupo de WhatsApp (docs/mensajes-al-grupo.md). Opt-in por grupo
@@ -325,30 +352,8 @@ export class GroupChatService {
             .map((r) => ({ id: r.id, item: { name: r.name, amount: roundMoney(Number(r.investment_cost)) } }));
     }
 
-    /**
-     * ¿Ya salieron los mensajes privados del día? La corrida diaria del grupo terminó (si los
-     * avisos están encendidos) y no queda en la cola nada de este grupo creado en las últimas
-     * horas. Así el mensaje al grupo sale después de los de cada socio.
-     */
-    private async membersDone(groupId: string): Promise<boolean> {
-        const automation = await this.db.query('SELECT enabled FROM notification_automation_config WHERE group_id = $1', [groupId]);
-        if ((automation.rows[0] as { enabled?: boolean } | undefined)?.enabled) {
-            const run = await this.db.query(
-                `SELECT 1 FROM notification_automation_runs
-                  WHERE group_id = $1 AND kind = 'daily' AND state IN ('completed', 'simulated')
-                    AND run_day = (NOW() AT TIME ZONE 'America/Guayaquil')::date`,
-                [groupId]);
-            if (!run.rows.length) return false;
-        }
-        const pending = await this.db.query(
-            `SELECT 1 FROM notification_logs n
-               LEFT JOIN notification_deliveries d ON d.id = n.delivery_id
-              WHERE n.group_id = $1 AND n.created_at > NOW() - INTERVAL '16 hours'
-                AND COALESCE(n.receipt_key, '') NOT LIKE 'group-chat:%'
-                AND (d.state IN ('queued', 'processing', 'retry') OR (n.delivery_id IS NULL AND n.status = 'queued'))
-              LIMIT 1`,
-            [groupId]);
-        return pending.rows.length === 0;
+    private membersDone(groupId: string): Promise<boolean> {
+        return privateMessagesDone(this.db, groupId, 'group-chat:');
     }
 
     /** ¿Hoy salió algún mensaje privado a socios de este grupo (de esos subtipos, o recordatorios)? */

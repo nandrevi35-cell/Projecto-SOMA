@@ -15,9 +15,10 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { HumanizationModule } from '../humanization/humanization.module';
 import { GroupsModule } from '../groups/groups.module';
 import { ExtraSavingsModule } from '../capital/extra-savings.module';
+import { LoanSuggestionsModule } from '../loan-suggestions/loan-suggestions.module';
 
 @Module({
-    imports: [ChargesModule, NotificationsModule, HumanizationModule, GroupsModule, ExtraSavingsModule],
+    imports: [ChargesModule, NotificationsModule, HumanizationModule, GroupsModule, ExtraSavingsModule, LoanSuggestionsModule],
     controllers: [ReceiptsWebhookController, ReceiptsTextWebhookController, ReceiptReviewController],
     providers: [ReceiptsWebhookService, ReceiptsTextWebhookService, PhoneResolutionService, ShadowModeService, AutoApplyService, ReceiptReviewService, ReceiptGroupChoiceService, LoanInquiryService],
     exports: [PhoneResolutionService, ShadowModeService],

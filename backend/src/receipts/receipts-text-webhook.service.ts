@@ -4,6 +4,7 @@ import { WhatsappTextWebhookDto } from './dto/whatsapp-text-webhook.dto';
 import { ReceiptReviewService } from './receipt-review.service';
 import { AdminCommandsService } from '../notifications/admin-commands.service';
 import { AdminChannelService } from '../notifications/admin-channel.service';
+import { LoanOffersService } from '../loan-suggestions/loan-offers.service';
 import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
 import { ShadowModeService } from './shadow-mode.service';
 import { LoanInquiryService } from './loan-inquiry.service';
@@ -33,6 +34,7 @@ export class ReceiptsTextWebhookService {
         private readonly shadowMode: ShadowModeService,
         private readonly loanInquiry?: LoanInquiryService,
         @Optional() private readonly adminChannel?: AdminChannelService,
+        @Optional() private readonly loanOffers?: LoanOffersService,
     ) { }
 
     // chat_jid llega con la migración 1789130000000; hasta aplicarla se guarda sin él.
@@ -83,6 +85,20 @@ export class ReceiptsTextWebhookService {
         // grupo, no se guarda ni se cruza con comprobantes.
         if (!linked && dto.fromMe) return { textMessageId: '', deduped: false, linkedIntakeId: null };
         if (linked || await this.adminCommands.tryHandle(dto.phone, dto.text, dto.chatJid)) {
+            const inserted = await this.insertText(dto, null);
+            const textMessageId = inserted.rows[0]?.id
+                ?? (await this.db.query('SELECT id FROM whatsapp_text_messages WHERE message_id = $1', [dto.messageId])).rows[0].id;
+            return { textMessageId, deduped: false, linkedIntakeId: null };
+        }
+
+        // Respuesta (1, 2 o NO) a una propuesta de préstamo abierta (docs/sugerencias-de-prestamo.md
+        // §6). Va antes del canal de administración: en prueba, la pregunta le llega a ese chat.
+        const offerAnswered = await (this.loanOffers?.tryAnswer(dto.phone, dto.text, dto.chatJid) ?? Promise.resolve(false))
+            .catch((error: unknown) => {
+                this.logger.error(`Respuesta a propuesta de préstamo: ${error instanceof Error ? error.message : String(error)}`);
+                return false;
+            });
+        if (offerAnswered) {
             const inserted = await this.insertText(dto, null);
             const textMessageId = inserted.rows[0]?.id
                 ?? (await this.db.query('SELECT id FROM whatsapp_text_messages WHERE message_id = $1', [dto.messageId])).rows[0].id;

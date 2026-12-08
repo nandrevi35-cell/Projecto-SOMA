@@ -15,6 +15,7 @@ import {
     buildExtraSavingsWithdrawalApprovedMessage,
 } from '../capital/extra-savings-message-builder';
 import { buildGroupWelcomeMessage, summarizeWelcomeCharges } from '../charges/group-welcome';
+import { buildLoanOfferAcceptedMessage, buildLoanOfferMessage } from '../loan-suggestions/loan-suggestion-message';
 
 const head = { recipientName: 'Rosa' };
 const soma = { isSoma: true, recipientName: 'Nixon' };
@@ -109,6 +110,36 @@ describe('tercera persona cuando lo lee el jefe de familia o el responsable de S
         expect(text).toContain('La cuenta de Eva en el grupo está suspendida y todavía debe *$120.00*.');
         expect(text).toContain('Si paga más, el mínimo de los próximos meses baja.');
         expect(body(text)).not.toMatch(SECOND_PERSON);
+    });
+
+    it('propuesta de préstamo', () => {
+        const input = {
+            firstName: 'Eva', groupName: 'G', attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65,
+            options: [
+                { amount: 150, termMonths: 2, interest: 15, monthly: 82.5, reachesGoal: true },
+                { amount: 300, termMonths: 1, interest: 15, monthly: 315, reachesGoal: true },
+            ],
+            payoutIfReach: 31.2, payoutIfNot: 10.3, expiresAt: '2027-06-14T15:30:00Z',
+        };
+        const text = buildLoanOfferMessage({ ...head, ...input });
+        expect(text).toContain('Los ahorros de cuota y agasajo de Eva van a ganar unos $30.00');
+        expect(text).toContain('Eva tiene que pagar al menos $19.50 de interés en sus propios préstamos');
+        expect(text).toContain('Le reservamos uno de estos préstamos:');
+        expect(text).toContain('Si llega, en diciembre recibiría unos $31.00 de interés; si no, unos $10.00.');
+        expect(text).toContain('registramos la solicitud a nombre de Eva');
+        expect(body(text)).not.toMatch(SECOND_PERSON);
+        const own = buildLoanOfferMessage(input);
+        expect(own).toContain('Con tus préstamos del año llevas $5.00: te faltan *$14.50*.');
+        expect(own).toContain('*1.* $150.00 a 2 meses: $82.50 al mes ($15.00 de interés)');
+        expect(own).toContain('*2.* $300.00 a 1 mes: un solo pago de $315.00 ($15.00 de interés)');
+        expect(own).toContain('Responde *1* o *2* para pedirlo, o *NO* si no interesa.');
+        expect(own).toContain('Esperamos la respuesta hasta el 14/06/2027 a las 10:30.');
+        const one = buildLoanOfferMessage({ ...input, options: [input.options[1]] });
+        expect(one).toContain('Te reservamos este préstamo:');
+        expect(one).toContain('Responde *1* para pedirlo');
+        const accepted = buildLoanOfferAcceptedMessage({ ...head, firstName: 'Eva', groupName: 'G', amount: 150, termMonths: 2 });
+        expect(accepted).toContain('a nombre de Eva');
+        expect(body(accepted)).not.toMatch(SECOND_PERSON);
     });
 
     it('mes con atraso', () => {

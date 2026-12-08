@@ -75,6 +75,7 @@ Cada persona conserva su fila y su clave en `notification_logs`. Así no se repi
   - Recordatorio semanal a suspendidos.
   - Ahorro extra: depósito, retiro aprobado o rechazado, entrega.
   - Cierre anual: aviso de entrega con comprobante, reintento y corrección.
+  - Propuesta de préstamo para llegar al 65 % (una persona a la vez, responde 1, 2 o NO; `docs/sugerencias-de-prestamo.md`).
 - **Detalles del cierre anual:**
   - Va a **un solo** destinatario: el primero de la regla, es decir, el propio socio cuando el modo es `both`.
   - El reintento va al número que hoy recibe los avisos.

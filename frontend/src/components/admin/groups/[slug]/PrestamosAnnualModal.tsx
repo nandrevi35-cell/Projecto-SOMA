@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Landmark, Plus, History as HistoryIcon, LayoutList, TableProperties, Inbox } from 'lucide-react';
+import { Landmark, Plus, History as HistoryIcon, LayoutList, TableProperties, Inbox, Sprout } from 'lucide-react';
 import { Fee } from '@/app/admin/groups/[slug]/types';
 import ConceptModalShell from './annual/ConceptModalShell';
 import AnnualMatrix from './annual/AnnualMatrix';
@@ -9,6 +9,7 @@ import { LoanRestructureModal } from './LoanRestructureModal';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import LoanSummaryView from './LoanSummaryView';
 import LoanRequestsInbox from './loan-requests/LoanRequestsInbox';
+import LoanGoalView from './loan-suggestions/LoanGoalView';
 import type { AdminLoanRequest } from '@/lib/loanRequests';
 
 interface PrestamosAnnualModalProps {
@@ -35,6 +36,8 @@ interface PrestamosAnnualModalProps {
     handleApproveLoanRequest: (request: AdminLoanRequest, form: { amount: number; termMonths: number; note: string }) => Promise<boolean>;
     handleRejectLoanRequest: (request: AdminLoanRequest, reason: string) => Promise<boolean>;
     initialView?: 'summary' | 'calendar' | 'requests';
+    /** Grupo con bolsas de capital: muestra «Camino al 65 %» (docs/sugerencias-de-prestamo.md). */
+    capitalBooks?: boolean;
 }
 
 const LOAN_TYPES = ['loan_capital', 'loan_interest', 'loan_payment'];
@@ -43,12 +46,12 @@ export default function PrestamosAnnualModal({
     isOpen, onClose, members, fees, loans, liquidity, groupConfig, currentTime, cycleYear, groupId,
     getAvatarColor, onSelectMember, handleLoanRequest, handleRestructureSuccess,
     loanToDelete, setLoanToDelete, handleDeleteLoan,
-    loanRequests, handleApproveLoanRequest, handleRejectLoanRequest, initialView,
+    loanRequests, handleApproveLoanRequest, handleRejectLoanRequest, initialView, capitalBooks,
 }: PrestamosAnnualModalProps) {
     const [showRequest, setShowRequest] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
     const [restructuringLoan, setRestructuringLoan] = useState<any>(null);
-    const [view, setView] = useState<'summary' | 'calendar' | 'requests'>('summary');
+    const [view, setView] = useState<'summary' | 'calendar' | 'requests' | 'goal'>('summary');
     const pendingRequests = loanRequests.filter((r) => r.status === 'pending').length;
 
     // Al abrirse, arranca en la vista que pidió Caja (Solicitudes si hay pendientes). Se ajusta
@@ -72,6 +75,11 @@ export default function PrestamosAnnualModal({
                     <Inbox className="w-3.5 h-3.5" /> Solicitudes
                     {pendingRequests > 0 && <span className="ml-0.5 rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white">{pendingRequests}</span>}
                 </button>
+                {capitalBooks && (
+                    <button onClick={() => setView('goal')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${view === 'goal' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                        <Sprout className="w-3.5 h-3.5" /> Camino al 65 %
+                    </button>
+                )}
             </div>
             <button
                 onClick={() => setShowHistory(true)}
@@ -94,7 +102,7 @@ export default function PrestamosAnnualModal({
                 isOpen={isOpen}
                 onClose={onClose}
                 title="Préstamos"
-                subtitle={view === 'summary' ? 'Estado operativo de capital, cobros y préstamos activos.' : view === 'calendar' ? 'Cuotas de préstamo por miembro a lo largo del año.' : 'Préstamos que pidieron los socios desde su panel.'}
+                subtitle={view === 'summary' ? 'Estado operativo de capital, cobros y préstamos activos.' : view === 'calendar' ? 'Cuotas de préstamo por miembro a lo largo del año.' : view === 'goal' ? 'Quién no llegaría al interés mínimo del cierre y qué préstamo se le sugiere.' : 'Préstamos que pidieron los socios desde su panel.'}
                 icon={<Landmark className="w-6 h-6" />}
                 actions={actions}
             >
@@ -108,6 +116,8 @@ export default function PrestamosAnnualModal({
                         onRestructure={setRestructuringLoan}
                         onDelete={(target) => setLoanToDelete(target)}
                     />
+                ) : view === 'goal' ? (
+                    <LoanGoalView groupId={groupId} />
                 ) : view === 'requests' ? (
                     <LoanRequestsInbox
                         groupId={groupId}

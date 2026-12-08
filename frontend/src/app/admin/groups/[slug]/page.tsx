@@ -29,6 +29,7 @@ import { SectionLabel } from '@/components/admin/groups/[slug]/config/brand';
 import WelcomeMessageSetting from '@/components/admin/groups/[slug]/WelcomeMessageSetting';
 import BirthdaySetting from '@/components/admin/groups/[slug]/BirthdaySetting';
 import GroupChatMessagesSetting from '@/components/admin/groups/[slug]/GroupChatMessagesSetting';
+import LoanSuggestionsSetting from '@/components/admin/groups/[slug]/LoanSuggestionsSetting';
 import AdminFeePayoutSetting from '@/components/admin/groups/[slug]/admin-fee/AdminFeePayoutSetting';
 import MemberChargesModal from '@/components/admin/groups/[slug]/MemberChargesModal';
 import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
@@ -229,6 +230,7 @@ export default function GroupDetailPage() {
                                     <WelcomeMessageSetting groupId={group.id} />
                                     <BirthdaySetting groupId={group.id} />
                                     <GroupChatMessagesSetting groupId={group.id} />
+                                    {group.capital_books === true && <LoanSuggestionsSetting groupId={group.id} />}
                                     <ResponsibilitiesSetting groupSlug={group.slug} onChanged={fetchGroupDetails} />
                                 </div>
                             </section>
@@ -262,6 +264,7 @@ export default function GroupDetailPage() {
                             currentTime={currentTime}
                             groupId={group.id}
                             cycleYear={group.cycle_year}
+                            capitalBooks={group.capital_books === true}
                             fetchFees={fetchFees}
                             loans={loans}
                             liquidity={liquidity}

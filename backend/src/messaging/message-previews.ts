@@ -12,6 +12,15 @@ import {
   buildExtraSavingsWithdrawalRejectedMessage,
 } from '../capital/extra-savings-message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
+import {
+  buildLoanOfferAcceptedMessage,
+  buildLoanOfferDeclinedMessage,
+  buildLoanOfferFailedMessage,
+  buildLoanOfferMessage,
+  buildLoanOfferTestAnswerMessage,
+  buildLoanOfferTestMessage,
+  buildLoanOfferWhichMessage,
+} from '../loan-suggestions/loan-suggestion-message';
 import { buildBirthdayMessage, buildBirthdayRelayMessage } from '../notifications/birthday';
 import {
   buildGroupActivityMessage,
@@ -365,6 +374,53 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
           { period: '2026-11', capital: 50, interest: 5, dueDate: '2026-11-16T04:59:59.999Z' },
         ],
       }),
+    },
+    {
+      id: 'loan_offer',
+      category: 'Préstamos',
+      label: 'Propuesta de préstamo (llegar al 65 %)',
+      message: buildLoanOfferMessage({ firstName, ...{ groupName, attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65, options: [{ amount: 150, termMonths: 2, interest: 15, monthly: 82.5, reachesGoal: true }, { amount: 300, termMonths: 1, interest: 15, monthly: 315, reachesGoal: true }], payoutIfReach: 31.2, payoutIfNot: 10.3, expiresAt: '2027-06-14T15:30:00Z' } }),
+    },
+    {
+      id: 'loan_offer_head',
+      category: 'Préstamos',
+      label: 'Propuesta de préstamo (al jefe de familia, una opción)',
+      message: buildLoanOfferMessage({
+        firstName: 'Mateo', recipientName: firstName, groupName, attributed: 60, goal: 39, own: 0, gap: 39, thresholdPercent: 65,
+        options: [{ amount: 300, termMonths: 1, interest: 15, monthly: 315, reachesGoal: false }],
+        payoutIfReach: 50, payoutIfNot: 5.3, expiresAt: '2027-06-14T15:30:00Z',
+      }),
+    },
+    {
+      id: 'loan_offer_accepted',
+      category: 'Préstamos',
+      label: 'Propuesta aceptada: solicitud registrada',
+      message: buildLoanOfferAcceptedMessage({ firstName, groupName, amount: 150, termMonths: 2 }),
+    },
+    { id: 'loan_offer_declined', category: 'Préstamos', label: 'Propuesta rechazada', message: buildLoanOfferDeclinedMessage({ groupName }) },
+    {
+      id: 'loan_offer_which',
+      category: 'Préstamos',
+      label: 'Propuesta: respondió «sí» sin el número',
+      message: buildLoanOfferWhichMessage({ options: { groupName, attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65, options: [{ amount: 150, termMonths: 2, interest: 15, monthly: 82.5, reachesGoal: true }, { amount: 300, termMonths: 1, interest: 15, monthly: 315, reachesGoal: true }], payoutIfReach: 31.2, payoutIfNot: 10.3, expiresAt: '2027-06-14T15:30:00Z' }.options }),
+    },
+    {
+      id: 'loan_offer_failed',
+      category: 'Préstamos',
+      label: 'Propuesta: no se pudo registrar la solicitud',
+      message: buildLoanOfferFailedMessage({ groupName, reason: 'Ya tienes una solicitud pendiente. Espera la respuesta o cancélala para pedir otra.' }),
+    },
+    {
+      id: 'loan_offer_test',
+      category: 'Préstamos',
+      label: 'Propuesta de préstamo (prueba a la administración)',
+      message: buildLoanOfferTestMessage({ memberName: 'Pérez López - Ana María', example: buildLoanOfferMessage({ firstName, ...{ groupName, attributed: 30, goal: 19.5, own: 5, gap: 14.5, thresholdPercent: 65, options: [{ amount: 150, termMonths: 2, interest: 15, monthly: 82.5, reachesGoal: true }, { amount: 300, termMonths: 1, interest: 15, monthly: 315, reachesGoal: true }], payoutIfReach: 31.2, payoutIfNot: 10.3, expiresAt: '2027-06-14T15:30:00Z' } }) }),
+    },
+    {
+      id: 'loan_offer_test_answer',
+      category: 'Préstamos',
+      label: 'Propuesta de préstamo (respuesta de prueba)',
+      message: buildLoanOfferTestAnswerMessage({ memberName: 'Pérez López - Ana María', amount: 150, termMonths: 2 }),
     },
     {
       id: 'group_welcome',

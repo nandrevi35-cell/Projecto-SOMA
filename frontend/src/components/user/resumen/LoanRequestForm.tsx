@@ -13,14 +13,16 @@ interface Props {
     eligibility: LoanRequestEligibility;
     currentTime: Date;
     onSubmit: (form: { amount: number; termMonths: number; reason: string }) => Promise<void>;
+    /** Monto y plazo ya llenos (la sugerencia de «Tu interés en diciembre»). */
+    initial?: { amount: number; termMonths: number };
 }
 
 // Formulario del socio: monto, plazo y motivo, con la vista previa del plan de pago que
 // generaría el préstamo si se aprueba hoy tal cual (misma lógica que el backend). Se monta
 // solo mientras está abierto, así cada apertura empieza en blanco.
-export default function LoanRequestForm({ onClose, eligibility, currentTime, onSubmit }: Props) {
-    const [amount, setAmount] = useState('');
-    const [term, setTerm] = useState(1);
+export default function LoanRequestForm({ onClose, eligibility, currentTime, onSubmit, initial }: Props) {
+    const [amount, setAmount] = useState(initial ? String(initial.amount) : '');
+    const [term, setTerm] = useState(initial ? Math.max(1, Math.min(initial.termMonths, eligibility.maxTerm)) : 1);
     const [reason, setReason] = useState('');
     const [sending, setSending] = useState(false);
     const [error, setError] = useState('');

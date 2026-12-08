@@ -11,6 +11,6 @@ import { CapitalModule } from '../capital/capital.module';
     imports: [NotificationsModule, TimeModule, CapitalModule],
     controllers: [LoansController, LoanRequestsController],
     providers: [LoansService, LoanRequestsService],
-    exports: [LoansService],
+    exports: [LoansService, LoanRequestsService],
 })
 export class LoansModule { }

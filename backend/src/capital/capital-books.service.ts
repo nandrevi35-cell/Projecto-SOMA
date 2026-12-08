@@ -63,6 +63,16 @@ export class CapitalBooksService {
     }
 
     async loadBooks(q: Queryable, groupId: string): Promise<CapitalBooks> {
+        const { contributions, ventures } = await this.loadBookInputs(q, groupId);
+        return computeCapitalBooks(contributions, ventures);
+    }
+
+    /**
+     * Los hechos con los que se calculan las bolsas (aportes y préstamos/actividades con su
+     * financiamiento y lo cobrado). Expuesto para proyectarlas (sugerencias de préstamo,
+     * docs/sugerencias-de-prestamo.md) con la misma fórmula, sumando lo que falta cobrar.
+     */
+    async loadBookInputs(q: Queryable, groupId: string): Promise<{ contributions: ContributionRow[]; ventures: VentureInput[] }> {
         const [contribRes, deliveriesRes, fundingsRes, loansRes, activitiesRes] = await Promise.all([
             q.query(
                 `SELECT c.user_id, c.type,
@@ -142,11 +152,11 @@ export class CapitalBooksService {
             const r = ventureReturns('activity', principalCents, { totalCents: cents(row.collected) });
             ventures.push({ kind: 'activity', id: row.id, principalCents, fundings: fundingsByVenture.get(`activity:${row.id}`) ?? [], capitalReturnedCents: r.capitalCents, interestReturnedCents: r.interestCents });
         }
-        return computeCapitalBooks(contributions, ventures);
+        return { contributions, ventures };
     }
 
     /** Socios con un retiro de ahorro extra abierto: su extra no financia préstamos nuevos. */
-    private async usersWithOpenWithdrawal(q: Queryable, groupId: string): Promise<string[]> {
+    async usersWithOpenWithdrawal(q: Queryable, groupId: string): Promise<string[]> {
         const res = await q.query(
             `SELECT DISTINCT user_id FROM extra_savings_withdrawals
              WHERE group_id = $1 AND status IN ('pending', 'approved')`,

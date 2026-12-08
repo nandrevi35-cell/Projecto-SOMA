@@ -34,6 +34,8 @@ interface PagosTabProps {
     currentTime: Date;
     groupId?: string;
     cycleYear?: number;
+    /** Grupo con bolsas de capital (pestaña «Camino al 65 %» en Préstamos). */
+    capitalBooks?: boolean;
     slug?: string;
     groupName?: string;
     fetchFees?: () => void;
@@ -76,6 +78,7 @@ export default function PagosTab({
     currentTime,
     groupId,
     cycleYear,
+    capitalBooks,
     slug,
     groupName,
     fetchFees,
@@ -1052,6 +1055,7 @@ export default function PagosTab({
                     handleApproveLoanRequest={handleApproveLoanRequest}
                     handleRejectLoanRequest={handleRejectLoanRequest}
                     initialView={prestamosView}
+                    capitalBooks={capitalBooks}
                 />
             )}
 
