@@ -130,6 +130,10 @@ describeDb('Sugerencias de préstamo contra PostgreSQL real', () => {
     it('en prueba: pregunta a uno, espera, y pasa al siguiente con un NO o cuando vence el plazo', async () => {
         process.env.ADMIN_WHATSAPP_PHONE = '0990000000';
         await service.setConfig(groupId, { enabled: true, test: true }, 'admin');
+        // La ronda espera a que salgan los mensajes privados del grupo (privateMessagesDone): la
+        // cola de la prueba no envía nada, así que los avisos anteriores (plan del préstamo de
+        // Beto, confirmaciones) se dan por enviados, como pasaría en producción.
+        await db.query(`UPDATE notification_logs SET status = 'sent' WHERE group_id = $1 AND status = 'queued'`, [groupId]);
         const notifier = new LoanSuggestionNotifierService(db, offers);
         // 13 de mayo, 10:00 de Ecuador: la ronda de mayo empieza el día siguiente al pago del 12.
         const now = new Date('2027-05-13T15:00:00Z');
@@ -155,6 +159,7 @@ describeDb('Sugerencias de préstamo contra PostgreSQL real', () => {
 
     it('en real: el socio responde 1 y se registra la solicitud de siempre', async () => {
         await service.setConfig(groupId, { enabled: true, test: false }, 'admin');
+        await db.query(`UPDATE notification_logs SET status = 'sent' WHERE group_id = $1 AND status = 'queued' AND COALESCE(receipt_key, '') NOT LIKE 'loan-offer:%'`, [groupId]);
         const notifier = new LoanSuggestionNotifierService(db, offers);
         expect(await notifier.runAll(new Date('2027-05-15T15:00:00Z'))).toBe(1);
         const [open] = await offersOf('live');
