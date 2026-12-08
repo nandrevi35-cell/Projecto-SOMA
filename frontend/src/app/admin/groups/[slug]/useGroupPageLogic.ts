@@ -14,7 +14,7 @@ export const useGroupPageLogic = () => {
     const searchParams = useSearchParams();
     const activeTab = searchParams.get('tab') || 'overview';
     const focusedMemberId = searchParams.get('member');
-    const { currentTime } = useTime();
+    const { currentTime, now } = useTime();
     // OPTIMIZATION: Stable day key to avoid recalculations every second
     const stableDayKey = useMemo(() => {
         return `${currentTime.getFullYear()}-${currentTime.getMonth() + 1}-${currentTime.getDate()}`;
@@ -410,7 +410,7 @@ export const useGroupPageLogic = () => {
             const res = await fetch(`/api/admin/charges/group/${group?.id}/member/${memberId}/pending-fees`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chargeIds, asOfDate: asOfDate || currentTime.toISOString() })
+                body: JSON.stringify({ chargeIds, asOfDate: asOfDate || now().toISOString() })
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -445,7 +445,7 @@ export const useGroupPageLogic = () => {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    asOfDate: asOfDate || currentTime.toISOString(),
+                    asOfDate: asOfDate || now().toISOString(),
                     ...(chargeIds ? { chargeIds } : {}),
                     ...(linkedUserIds ? { linkedUserIds } : {}),
                 })
@@ -508,7 +508,7 @@ export const useGroupPageLogic = () => {
             const res = await fetch(`/api/admin/loans/${loanId}/consolidate-capital`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ asOfDate: asOfDate || currentTime.toISOString() })
+                body: JSON.stringify({ asOfDate: asOfDate || now().toISOString() })
             });
             if (!res.ok) {
                 const err = await res.json();

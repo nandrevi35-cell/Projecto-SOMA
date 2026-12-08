@@ -8,6 +8,7 @@ import CreateActivityModal from './CreateActivityModal';
 import ActivityHistoryModal from './ActivityHistoryModal';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { ActivityAssignment, ExtraActivity } from './annual/activityTypes';
+import { useNow } from '@/context/TimeContext';
 
 interface ActividadAnnualModalProps {
     cycleYear?: number;
@@ -30,6 +31,7 @@ const ACTIVIDAD_TYPES = ['extra_activity'];
 export default function ActividadAnnualModal({
     isOpen, onClose, groupId, slug, members, fees, groupConfig, currentTime, cycleYear, getAvatarColor, onSelectMember, onDataChanged,
 }: ActividadAnnualModalProps) {
+    const now = useNow();
     const [activities, setActivities] = useState<ExtraActivity[]>([]);
     const [capitalDisponible, setCapitalDisponible] = useState(0);
     const [showCreate, setShowCreate] = useState(false);
@@ -96,7 +98,7 @@ export default function ActividadAnnualModal({
             const res = await fetch('/api/admin/extra-activities', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ groupId, ...data, simulatedDate: currentTime.toISOString() }),
+                body: JSON.stringify({ groupId, ...data, simulatedDate: now().toISOString() }),
             });
             if (res.ok) { await refreshAll(); setShowCreate(false); }
             else { const error = await res.json(); toast.error(error.error || error.message || 'No se pudo crear la actividad'); }
@@ -111,7 +113,7 @@ export default function ActividadAnnualModal({
             const res = await fetch(`/api/admin/extra-activities/${editingActivity.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ groupId, ...data, simulatedDate: currentTime.toISOString() }),
+                body: JSON.stringify({ groupId, ...data, simulatedDate: now().toISOString() }),
             });
             if (res.ok) { await refreshAll(); setEditingActivity(null); }
             else { const error = await res.json(); toast.error(error.error || error.message || 'No se pudo actualizar la actividad'); }
