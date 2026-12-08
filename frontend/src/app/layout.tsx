@@ -17,10 +17,14 @@ const geistSans = localFont({
   weight: "100 900",
 });
 
+// Sin precarga: casi solo la usan cifras de la administración. Precargada, sus 23 KB
+// competían en cada página (también en el login y el panel del socio, que no la usan) con
+// el JavaScript y el CSS que sí hacen falta para pintar. Se descarga cuando algo la usa.
 const geistMono = localFont({
   src: "./fonts/GeistMono-latin.woff2",
   variable: "--font-geist-mono",
   weight: "100 900",
+  preload: false,
 });
 
 // Cifras grandes y títulos de marca: clase `font-display`. El archivo es variable
