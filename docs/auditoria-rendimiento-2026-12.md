@@ -293,6 +293,27 @@ pedidos de nuevo.
   precargadas en todas las páginas**. Geist Mono casi solo se usa en cifras de la administración:
   ya no se precarga. Geist (texto) y Bricolage (cifras grandes del socio) siguen precargadas.
 
+## Verificación en producción (después del despliegue)
+
+#118, #119 y #120 se fusionaron y desplegaron el mismo 8 de diciembre (el contenedor del frontend
+trae el código de los tres). Páginas públicas en `https://bancasoma.online`, mismas condiciones que
+la medición de la mañana (celular: mediana de 5; escritorio: de 3). No es una medición intercalada:
+producción solo tiene una versión a la vez.
+
+| Ruta | LCP celular antes → después | JS KB | Total KB | LCP escritorio |
+| --- | ---: | ---: | ---: | ---: |
+| `/` | 2864 → **3272** | 196 → **197** | 356 → **357** | 720 → **760** |
+| `/registro` | 1696 → **1588** | 193 → **193** | 326 → **303** | 1356 → **1368** |
+| `/login` | 2336 → **1500** | 185 → **151** | 315 → **259** | 760 → **536** |
+| `/descargar` | 1520 → **1532** | 156 → **157** | 292 → **269** | 516 → **560** |
+| `/ayuda/prestamo` | 2488 → **2412** | 153 → **154** | 359 → **336** | 696 → **832** |
+
+`/login` aparece ~0,8 s antes en celular y ~0,2 s antes en escritorio. Las demás páginas bajan
+~23 KB (la fuente mono ya no se precarga). La portada no cambió: su LCP depende del H1 animado y
+varía 2,4–3,6 s entre corridas. Las pantallas con sesión no se pueden medir en producción sin una
+cuenta de prueba (entrar con una real cerraría la sesión de esa persona); sus números son los del
+build local de arriba, que es el mismo código.
+
 ## Lista priorizada
 
 Impacto: cuánto mejora a un socio o a la administración en un celular de gama baja. Riesgo: qué
@@ -300,10 +321,10 @@ puede salir mal.
 
 | # | Qué | Impacto | Riesgo | Estado |
 | --- | --- | --- | --- | --- |
-| 1 | Pestañas y modales del detalle de grupo con carga a pedido (`lazyComponent`); la pestaña abierta se pide junto con los datos y las de la barra inferior se precargan en reposo; cierre del ciclo al abrir su ventana | Alto (−271 KB gzip; LCP en celular 4,2–4,7 s → 2,6–2,9 s) | Bajo: mismo JSX; un esqueleto breve al abrir una pestaña que no se precargó | **Hecho** (#120) |
-| 2 | Reloj global por minuto; `now()` para fechar acciones | Alto en uso (reposo del hilo principal), sobre todo en el panel del socio y la Caja | Bajo: multas por día de Ecuador; las fechas de pagos usan la hora exacta del clic | **Hecho** (#118) |
-| 3 | `/login` con HTML completo y sin framer-motion | Alto para socios (cada vez que vence la sesión): LCP −1 s | Bajo | **Hecho** (#119) |
-| 4 | Geist Mono sin precarga | Bajo-medio (−23 KB de prioridad alta en cada página) | Muy bajo | **Hecho** (#119) |
+| 1 | Pestañas y modales del detalle de grupo con carga a pedido (`lazyComponent`); la pestaña abierta se pide junto con los datos y las de la barra inferior se precargan en reposo; cierre del ciclo al abrir su ventana | Alto (−271 KB gzip; LCP en celular 4,2–4,7 s → 2,6–2,9 s) | Bajo: mismo JSX; un esqueleto breve al abrir una pestaña que no se precargó | **Hecho y desplegado** (#120) |
+| 2 | Reloj global por minuto; `now()` para fechar acciones | Alto en uso (reposo del hilo principal), sobre todo en el panel del socio y la Caja | Bajo: multas por día de Ecuador; las fechas de pagos usan la hora exacta del clic | **Hecho y desplegado** (#118) |
+| 3 | `/login` con HTML completo y sin framer-motion | Alto para socios (cada vez que vence la sesión): LCP −1 s | Bajo | **Hecho y desplegado** (#119) |
+| 4 | Geist Mono sin precarga | Bajo-medio (−23 KB de prioridad alta en cada página) | Muy bajo | **Hecho y desplegado** (#119) |
 | 5 | Presupuestos de JS por página en el CI (`route-js.mjs --check`) | Evita volver atrás | Bajo | **Hecho** (PR de esta auditoría) |
 | 6 | Brotli en los estáticos: `compress: false` en Next para que Cloudflare comprima (o una regla de compresión en Cloudflare) | Medio: −18 % de JS/CSS en la primera visita | Medio: cambia cómo comprime Cloudflare; hay que verificar `/api` y el túnel | **Propuesto, necesita tu visto bueno** |
 | 7 | VPS más cerca de Ecuador (p. ej. Contabo EE. UU. Este) | Muy alto: −100 a −150 ms en **cada** página y llamada | Alto: mudanza completa (ya se hizo una vez con copia binaria) | **Propuesto, decisión tuya** |
