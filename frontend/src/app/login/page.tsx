@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect } from 'react';
+import { motion } from '@/components/ui/motion';
 import { User, Lock, ArrowRight, AlertCircle, Loader2, Shield, ChevronLeft, Eye, EyeOff } from 'lucide-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { storedUserFrom } from '@/lib/loginResponse';
 
 const SESSION_END_MESSAGES: Record<string, string> = {
@@ -14,30 +14,25 @@ const SESSION_END_MESSAGES: Record<string, string> = {
     invalid: 'Tu sesión no es válida. Vuelve a ingresar.',
 };
 
+// La página se genera completa en el build y se pinta sin esperar al JavaScript. Antes leía
+// la URL con useSearchParams dentro de <Suspense fallback={null}>: eso deja el HTML estático
+// vacío y en un celular lento el formulario aparecía recién al hidratar (~1 s más tarde).
+// Los parámetros (`cedula`, `reason`) se leen al montar.
 export default function LoginPage() {
-    return (
-        <Suspense fallback={null}>
-            <LoginPageInner />
-        </Suspense>
-    );
-}
-
-function LoginPageInner() {
     const router = useRouter();
-    const searchParams = useSearchParams();
-    const [formData, setFormData] = useState({
-        // Al volver de /activar la cédula llega prellenada.
-        identifier: (searchParams.get('cedula') || '').replace(/\D/g, '').slice(0, 10),
-        password: ''
-    });
+    const [formData, setFormData] = useState({ identifier: '', password: '' });
     const [error, setError] = useState('');
 
     useEffect(() => {
-        const reason = searchParams.get('reason');
+        const params = new URLSearchParams(window.location.search);
+        // Al volver de /activar la cédula llega prellenada.
+        const cedula = (params.get('cedula') || '').replace(/\D/g, '').slice(0, 10);
+        if (cedula) setFormData((current) => (current.identifier ? current : { ...current, identifier: cedula }));
+        const reason = params.get('reason');
         if (reason && SESSION_END_MESSAGES[reason]) {
             setError(SESSION_END_MESSAGES[reason]);
         }
-    }, [searchParams]);
+    }, []);
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
 
@@ -206,23 +201,25 @@ function LoginPageInner() {
                         <Shield className="w-12 h-12 text-white" />
                     </motion.div>
 
-                    <motion.h1
+                    <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.4 }}
-                        className="text-5xl font-extrabold leading-tight tracking-tight"
                     >
-                        Accede a tu banca digital.
-                    </motion.h1>
+                        <h1 className="text-5xl font-extrabold leading-tight tracking-tight">
+                            Accede a tu banca digital.
+                        </h1>
+                    </motion.div>
 
-                    <motion.p
+                    <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.6 }}
-                        className="text-emerald-100 text-lg leading-relaxed max-w-sm mx-auto"
                     >
-                        Tus finanzas seguras, transparentes y siempre disponibles. Únete a la revolución financiera comunitaria.
-                    </motion.p>
+                        <p className="text-emerald-100 text-lg leading-relaxed max-w-sm mx-auto">
+                            Tus finanzas seguras, transparentes y siempre disponibles. Únete a la revolución financiera comunitaria.
+                        </p>
+                    </motion.div>
 
                     {/* Security Badge */}
                     <motion.div
