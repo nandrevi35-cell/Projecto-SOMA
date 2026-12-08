@@ -27,20 +27,16 @@ function TabSkeleton() {
         </div>
     );
 }
-const tab = { loading: TabSkeleton };
-const loadOverviewTab = () => import('@/components/admin/groups/[slug]/OverviewTab');
-const loadPagosTab = () => import('@/components/admin/groups/[slug]/PagosTab');
-const loadReportsTab = () => import('@/components/admin/groups/[slug]/ReportsTab');
-const loadConfigTab = () => import('@/components/admin/groups/[slug]/GroupConfigTab');
-const OverviewTab = dynamic(loadOverviewTab, tab);
-const PagosTab = dynamic(loadPagosTab, tab);
-const ReportsTab = dynamic(loadReportsTab, tab);
-const GroupConfigTab = dynamic(loadConfigTab, tab);
-const MemberReportPanel = dynamic(() => import('@/components/admin/groups/[slug]/MemberReportPanel'), tab);
-const GeneralSummaryTab = dynamic(() => import('@/components/admin/groups/[slug]/GeneralSummaryTab'), tab);
-const InterestDistributionTab = dynamic(() => import('@/components/admin/groups/[slug]/InterestDistributionTab'), tab);
-const SuspensionTab = dynamic(() => import('@/components/admin/groups/[slug]/SuspensionTab'), tab);
-const CapitalTab = dynamic(() => import('@/components/admin/groups/[slug]/capital/CapitalTab'), tab);
+// `dynamic()` necesita el import() escrito dentro y las opciones literales (Turbopack).
+const OverviewTab = dynamic(() => import('@/components/admin/groups/[slug]/OverviewTab'), { loading: TabSkeleton });
+const PagosTab = dynamic(() => import('@/components/admin/groups/[slug]/PagosTab'), { loading: TabSkeleton });
+const ReportsTab = dynamic(() => import('@/components/admin/groups/[slug]/ReportsTab'), { loading: TabSkeleton });
+const GroupConfigTab = dynamic(() => import('@/components/admin/groups/[slug]/GroupConfigTab'), { loading: TabSkeleton });
+const MemberReportPanel = dynamic(() => import('@/components/admin/groups/[slug]/MemberReportPanel'), { loading: TabSkeleton });
+const GeneralSummaryTab = dynamic(() => import('@/components/admin/groups/[slug]/GeneralSummaryTab'), { loading: TabSkeleton });
+const InterestDistributionTab = dynamic(() => import('@/components/admin/groups/[slug]/InterestDistributionTab'), { loading: TabSkeleton });
+const SuspensionTab = dynamic(() => import('@/components/admin/groups/[slug]/SuspensionTab'), { loading: TabSkeleton });
+const CapitalTab = dynamic(() => import('@/components/admin/groups/[slug]/capital/CapitalTab'), { loading: TabSkeleton });
 const AddMembersModal = dynamic(() => import('@/components/admin/AddMembersModal'));
 const ModuleConfigModal = dynamic(() => import('@/components/admin/ModuleConfigModal'));
 const UnifiedConfigModal = dynamic(() => import('@/components/admin/UnifiedConfigModal'));
@@ -51,7 +47,13 @@ const FineExplanationModal = dynamic(() => import('@/components/admin/groups/[sl
 function usePrefetchMainTabs(ready: boolean) {
     React.useEffect(() => {
         if (!ready) return;
-        const prefetch = () => { void loadOverviewTab(); void loadPagosTab(); void loadReportsTab(); void loadConfigTab(); };
+        // Mismo módulo que el de dynamic(): el navegador lo baja una sola vez.
+        const prefetch = () => {
+            void import('@/components/admin/groups/[slug]/OverviewTab');
+            void import('@/components/admin/groups/[slug]/PagosTab');
+            void import('@/components/admin/groups/[slug]/ReportsTab');
+            void import('@/components/admin/groups/[slug]/GroupConfigTab');
+        };
         if (typeof window.requestIdleCallback === 'function') {
             const id = window.requestIdleCallback(prefetch, { timeout: 4000 });
             return () => window.cancelIdleCallback(id);
