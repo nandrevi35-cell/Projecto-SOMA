@@ -96,6 +96,11 @@ jobs:
           # Placeholder para que el build no falle por variables ausentes en CI;
           # el runtime real usa las de Dokploy.
           NEXT_TELEMETRY_DISABLED: '1'
+      # JavaScript inicial de cada página contra scripts/perf/budgets.json (docs/rendimiento.md).
+      # Los socios usan SOMA en celulares de gama baja con datos: una página que crece por
+      # encima de su presupuesto tiene que cargar a pedido lo que no se ve al abrirla.
+      - name: JavaScript por página dentro del presupuesto
+        run: node ../scripts/perf/route-js.mjs --check
 
   deploy:
     name: Deploy (VPS)

@@ -1,0 +1,40 @@
+{
+  "_comentario": "Rutas que mide scripts/perf/measure.mjs. ${VAR} se reemplaza con variables de entorno (ver docs/rendimiento.md). Los presupuestos de JS están en budgets.json.",
+  "groups": [
+    {
+      "name": "publico",
+      "routes": [
+        "/",
+        "/registro",
+        "/login",
+        "/descargar",
+        "/ayuda/prestamo"
+      ]
+    },
+    {
+      "name": "socio",
+      "login": "member",
+      "routes": [
+        "/dashboard",
+        "/groups/${PERF_GROUP_SLUG}",
+        "/groups/${PERF_GROUP_SLUG}/pagos",
+        "/groups/${PERF_GROUP_SLUG}/prestamo",
+        "/groups/${PERF_GROUP_SLUG}/miembros",
+        "/dashboard/personal"
+      ]
+    },
+    {
+      "name": "admin",
+      "login": "admin",
+      "routes": [
+        "/admin/groups",
+        "/admin/groups/${PERF_GROUP_SLUG}?tab=overview",
+        "/admin/groups/${PERF_GROUP_SLUG}?tab=pagos",
+        "/admin/groups/${PERF_GROUP_SLUG}?tab=reportes",
+        "/admin/groups/${PERF_CAPITAL_SLUG}?tab=capital",
+        "/admin/receipt-review",
+        "/admin/personal/${PERF_PERSONAL_USER}"
+      ]
+    }
+  ]
+}
