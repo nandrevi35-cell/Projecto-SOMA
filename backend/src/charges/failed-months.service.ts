@@ -258,7 +258,7 @@ export class FailedMonthsService {
       if (log.rows.length) logIds.push((log.rows[0] as { id: string }).id);
     }
     if (!logIds.length) return false;
-    await this.queue.enqueue(phone, text, async () => { }, { logIds });
+    await this.queue.enqueue(phone, text, async () => { }, { logIds, priority: 'scheduled' });
     return true;
   }
 
@@ -276,7 +276,7 @@ export class FailedMonthsService {
       [input.groupId, input.userId, input.memberName, input.phone, input.subtype, input.text, input.key],
     );
     if (!log.rows.length) return false;
-    await this.queue.enqueue(input.phone, input.text, async () => { }, { logIds: [(log.rows[0] as { id: string }).id] });
+    await this.queue.enqueue(input.phone, input.text, async () => { }, { logIds: [(log.rows[0] as { id: string }).id], priority: 'scheduled' });
     return true;
   }
 }

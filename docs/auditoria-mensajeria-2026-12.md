@@ -20,7 +20,7 @@ No se consultó la base de producción: esta sesión no tiene permiso para leerl
 ## Decisiones del usuario (7 dic) — aplicadas
 
 1. **Códigos de acceso:** ya no los frena el tope diario de 100 mensajes y tampoco cuentan para ese tope, porque tienen su propio límite de 40 al día (`EnqueueOptions.access`, `source_key` con el prefijo `access:`).
-2. **Horario:** lo que no es urgente (prioridad normal) solo sale entre las 8:00 y las 20:00 de Ecuador. Si se intenta fuera de ese horario, queda para las 8:00 (`nextSendWindow`). Las respuestas a comprobantes, los códigos y las alertas al administrador siguen saliendo al momento. Los recordatorios personales salen de 9:00 a 19:00.
+2. **Horario:** lo que SOMA manda solo por calendario (prioridad `scheduled`) sale de 8:00 a 20:00 de Ecuador; fuera de ese horario queda para las 8:00 (`nextSendWindow`). Eso incluye recordatorios, el aviso semanal del suspendido, bienvenida, cumpleaños, atrasos, el chat del grupo y los recordatorios personales. Al principio el horario también frenaba lo que hace la administración desde el panel: un aval asignado a las 20:00 no avisó hasta la mañana siguiente. Se corrigió el mismo día: eso, las respuestas a comprobantes, los códigos y las alertas salen al momento. Los recordatorios personales salen de 9:00 a 19:00.
 3. **Grupo cerrado = todo para** (`groups/group-closed.ts`):
    - **Cuándo se cierra:** cuando termina su año o cuando su cierre anual se congela.
    - **Qué se detiene:** recordatorios, multas, atrasos, el aviso semanal del suspendido, cumpleaños y el chat del grupo.

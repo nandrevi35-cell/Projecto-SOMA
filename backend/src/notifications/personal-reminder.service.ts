@@ -167,7 +167,7 @@ export class PersonalReminderService {
           updates.push(this.db.query(`UPDATE notification_logs SET status = $1, error = $2, sent_at = CASE WHEN $3 THEN NOW() ELSE sent_at END WHERE id = $4`, [success ? 'sent' : 'failed', error || null, success, logId]));
           const results = await Promise.allSettled(updates);
           for (const result of results) if (result.status === 'rejected') this.logger.error('No se pudo actualizar el estado de un recordatorio personal', result.reason);
-        }, { logIds: [logId] });
+        }, { logIds: [logId], priority: 'scheduled' });
         enqueued++;
       } catch (error) {
         // Libera únicamente reclamos que todavía no quedaron ligados a un log. Así el

@@ -28,7 +28,7 @@ Escribe para un socio que no conoce términos financieros ni las reglas del grup
 ## Cuenta para pagar y horario (decisiones 2026-12-07)
 
 - **Cuenta para pagar.** Si el grupo registró su cuenta en Configuración → Comprobantes por WhatsApp, cada aviso que pide un pago la incluye: «*Cuenta para pagar:* N.º …, a nombre de …» (`payToLine`). Son el recordatorio de valores pendientes, el aviso semanal del suspendido, la bienvenida y el inicio de mes en el chat del grupo. Si no hay cuenta registrada, el aviso no la menciona.
-- **Horario.** Lo no urgente sale de 8:00 a 20:00 (`nextSendWindow` en la cola). Las respuestas a comprobantes, los códigos y las alertas al administrador salen al momento.
+- **Horario.** Lo que SOMA manda por calendario (`priority: 'scheduled'`) sale de 8:00 a 20:00 (`nextSendWindow` en la cola). Lo que dispara la administración desde el panel, las respuestas a comprobantes, los códigos y las alertas salen al momento. Un aviso nuevo programado por un cron debe usar `scheduled`.
 - **Grupo cerrado.** Un grupo con el ciclo terminado o con el cierre congelado no manda ningún aviso automático (`groups/group-closed.ts`).
 - **Un mensaje por teléfono.** También el recordatorio diario: quien responde por varias personas, o varias personas con el mismo celular, recibe un solo mensaje.
 

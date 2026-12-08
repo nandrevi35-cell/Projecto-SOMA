@@ -110,16 +110,18 @@ type QueueDbDouble = {
 };
 type ApiDouble = { sendTextWithResult: jest.Mock };
 
-it('de noche aplaza lo no urgente a las 8:00, pero un código o una respuesta salen al momento', async () => {
-  jest.setSystemTime(new Date('2026-12-08T03:00:00Z')); // 22:00 en Ecuador
+it('de noche aplaza lo del calendario a las 8:00; lo que dispara la administración y las respuestas salen al momento', async () => {
+  jest.setSystemTime(new Date('2026-12-08T01:30:00Z')); // 20:30 en Ecuador
   const db = makeDb() as QueueDbDouble,
     api = makeApi() as ApiDouble,
     queue = new NotificationQueueService(api as never, db as never);
-  await queue.enqueue('1', 'recordatorio', jest.fn(), { delaySeconds: 0 });
+  await queue.enqueue('1', 'recordatorio', jest.fn(), { delaySeconds: 0, priority: 'scheduled' });
   await queue.enqueue('2', 'confirmación', jest.fn(), { priority: 'high', delaySeconds: 0 });
+  // Un aval asignado desde el panel a las 20:30: antes esperaba hasta el día siguiente.
+  await queue.enqueue('3', 'quedaste como aval', jest.fn(), { delaySeconds: 0 });
   for (let i = 0; i < 10; i++) await jest.advanceTimersByTimeAsync(1000);
-  const sentTo = (api.sendTextWithResult.mock.calls as Array<[string]>).map((call) => call[0]);
-  expect(sentTo).toEqual(['2']);
+  const sentTo = (api.sendTextWithResult.mock.calls as Array<[string]>).map((call) => call[0]).sort();
+  expect(sentTo).toEqual(['2', '3']);
   const deferred = [...db.jobs.values()].find((row) => row.phone === '1');
   expect(deferred).toMatchObject({ state: 'queued', deferred: true });
   const deferCall = (db.query.mock.calls as Array<[string, unknown[]]>).find((call) => call[0].includes('Aplazado al horario de envío'));
