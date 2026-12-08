@@ -16,7 +16,8 @@ import { formatMemberName } from '@/lib/memberName';
 // Cada pestaña y cada modal se cargan cuando se abren. Antes viajaban todas juntas en un
 // bloque de ~1 MB de JavaScript (272 KB comprimido) que un celular de gama baja tenía que
 // descargar y compilar antes de mostrar la primera pestaña. Las pestañas de la barra
-// inferior se precargan cuando la página queda en reposo, así cambiar de pestaña no espera.
+// inferior se precargan cuando la página queda en reposo, así cambiar de pestaña no espera,
+// y la pestaña abierta se pide al montar (ver usePrefetchTabs).
 function TabSkeleton() {
     return (
         <div role="status" className="space-y-4">
@@ -43,17 +44,35 @@ const UnifiedConfigModal = dynamic(() => import('@/components/admin/UnifiedConfi
 const MemberChargesModal = dynamic(() => import('@/components/admin/groups/[slug]/MemberChargesModal'));
 const FineExplanationModal = dynamic(() => import('@/components/admin/groups/[slug]/FineExplanationModal'));
 
-/** Precarga en reposo las pestañas de la barra inferior (Miembros, Caja, Reportes, Ajustes). */
-function usePrefetchMainTabs(ready: boolean) {
+// Mismos módulos que los de dynamic(): el navegador baja cada uno una sola vez.
+const TAB_MODULES: Record<string, () => Promise<unknown>> = {
+    overview: () => import('@/components/admin/groups/[slug]/OverviewTab'),
+    pagos: () => import('@/components/admin/groups/[slug]/PagosTab'),
+    notificaciones: () => import('@/components/admin/groups/[slug]/PagosTab'),
+    reportes: () => import('@/components/admin/groups/[slug]/ReportsTab'),
+    config: () => import('@/components/admin/groups/[slug]/GroupConfigTab'),
+    capital: () => import('@/components/admin/groups/[slug]/capital/CapitalTab'),
+    summary: () => import('@/components/admin/groups/[slug]/GeneralSummaryTab'),
+    distribucion: () => import('@/components/admin/groups/[slug]/InterestDistributionTab'),
+    suspension: () => import('@/components/admin/groups/[slug]/SuspensionTab'),
+    member: () => import('@/components/admin/groups/[slug]/SuspensionTab'),
+    profile: () => import('@/components/admin/groups/[slug]/MemberReportPanel'),
+};
+const MAIN_TABS = ['overview', 'pagos', 'reportes', 'config'];
+
+/**
+ * El código de la pestaña abierta se pide al montar, junto con los datos del grupo: si se
+ * esperara a que lleguen los datos para pedirlo, serían dos esperas seguidas (medido: con
+ * caché, Caja pasaba de 0,74 s a 0,98 s). Las demás pestañas de la barra inferior se
+ * precargan cuando la página queda en reposo.
+ */
+function usePrefetchTabs(openTab: string, ready: boolean) {
+    React.useEffect(() => {
+        void TAB_MODULES[openTab]?.();
+    }, [openTab]);
     React.useEffect(() => {
         if (!ready) return;
-        // Mismo módulo que el de dynamic(): el navegador lo baja una sola vez.
-        const prefetch = () => {
-            void import('@/components/admin/groups/[slug]/OverviewTab');
-            void import('@/components/admin/groups/[slug]/PagosTab');
-            void import('@/components/admin/groups/[slug]/ReportsTab');
-            void import('@/components/admin/groups/[slug]/GroupConfigTab');
-        };
+        const prefetch = () => { for (const tab of MAIN_TABS) void TAB_MODULES[tab](); };
         if (typeof window.requestIdleCallback === 'function') {
             const id = window.requestIdleCallback(prefetch, { timeout: 4000 });
             return () => window.cancelIdleCallback(id);
@@ -121,7 +140,8 @@ export default function GroupDetailPage() {
         searchParams,
         params
     } = useGroupPageLogic();
-    usePrefetchMainTabs(!loading && !!group);
+    const openTab = searchParams.get('profile') ? 'profile' : searchParams.get('member') ? 'member' : activeTab;
+    usePrefetchTabs(openTab, !loading && !!group);
 
     // Los enlaces antiguos a Avisos llevan a Caja sin dejar una vista vacía.
     const legacyAvisosLink = activeTab === 'notificaciones' || searchParams.get('view') === 'avisos';
