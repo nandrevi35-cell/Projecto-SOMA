@@ -1,41 +1,65 @@
 "use client";
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import { PageSkeleton } from '@/components/ui/LoadingSkeleton';
+import Skeleton from '@/components/ui/LoadingSkeleton';
 import { ArrowLeft } from 'lucide-react';
 import AdminSidebar from '@/components/admin/Sidebar';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
-import AddMembersModal from '@/components/admin/AddMembersModal';
-import ModuleConfigModal from '@/components/admin/ModuleConfigModal';
 import { useState } from 'react';
-import UnifiedConfigModal from '@/components/admin/UnifiedConfigModal'; // New Import
-import OverviewTab from '@/components/admin/groups/[slug]/OverviewTab';
-import MemberReportPanel from '@/components/admin/groups/[slug]/MemberReportPanel';
-import ConfigTab, { cardGridClass } from '@/components/admin/groups/[slug]/ConfigTab';
-import GeneralSummaryTab from '@/components/admin/groups/[slug]/GeneralSummaryTab';
-import InterestDistributionTab from '@/components/admin/groups/[slug]/InterestDistributionTab';
-import ReportsTab from '@/components/admin/groups/[slug]/ReportsTab';
-import PagosTab from '@/components/admin/groups/[slug]/PagosTab';
-import NotificationsPanel from '@/components/admin/groups/[slug]/NotificationsPanel';
-import SuspensionTab from '@/components/admin/groups/[slug]/SuspensionTab';
-import ResponsibilitiesSetting from '@/components/admin/groups/[slug]/responsibilities/ResponsibilitiesSetting';
 import GroupHeader from '@/components/admin/groups/[slug]/GroupHeader';
-import CapitalTab from '@/components/admin/groups/[slug]/capital/CapitalTab';
-import CapitalBooksSetting from '@/components/admin/groups/[slug]/CapitalBooksSetting';
-import FailedMonthsSetting from '@/components/admin/groups/[slug]/FailedMonthsSetting';
-import WhatsappGroupSetting from '@/components/admin/groups/[slug]/WhatsappGroupSetting';
-import ReceiptAutomationSettings from '@/components/admin/groups/[slug]/ReceiptAutomationSettings';
-import { SectionLabel } from '@/components/admin/groups/[slug]/config/brand';
-import WelcomeMessageSetting from '@/components/admin/groups/[slug]/WelcomeMessageSetting';
-import BirthdaySetting from '@/components/admin/groups/[slug]/BirthdaySetting';
-import GroupChatMessagesSetting from '@/components/admin/groups/[slug]/GroupChatMessagesSetting';
-import LoanSuggestionsSetting from '@/components/admin/groups/[slug]/LoanSuggestionsSetting';
-import AdminFeePayoutSetting from '@/components/admin/groups/[slug]/admin-fee/AdminFeePayoutSetting';
-import MemberChargesModal from '@/components/admin/groups/[slug]/MemberChargesModal';
-import FineExplanationModal from '@/components/admin/groups/[slug]/FineExplanationModal';
 import { useGroupPageLogic } from './useGroupPageLogic';
 import { MODULES } from './constants';
 import { formatMemberName } from '@/lib/memberName';
+
+// Cada pestaña y cada modal se cargan cuando se abren. Antes viajaban todas juntas en un
+// bloque de ~1 MB de JavaScript (272 KB comprimido) que un celular de gama baja tenía que
+// descargar y compilar antes de mostrar la primera pestaña. Las pestañas de la barra
+// inferior se precargan cuando la página queda en reposo, así cambiar de pestaña no espera.
+function TabSkeleton() {
+    return (
+        <div role="status" className="space-y-4">
+            <span className="sr-only">Cargando…</span>
+            <Skeleton className="h-10 w-56" />
+            <Skeleton className="h-40 w-full" />
+            <Skeleton className="h-64 w-full" />
+        </div>
+    );
+}
+const tab = { loading: TabSkeleton };
+const loadOverviewTab = () => import('@/components/admin/groups/[slug]/OverviewTab');
+const loadPagosTab = () => import('@/components/admin/groups/[slug]/PagosTab');
+const loadReportsTab = () => import('@/components/admin/groups/[slug]/ReportsTab');
+const loadConfigTab = () => import('@/components/admin/groups/[slug]/GroupConfigTab');
+const OverviewTab = dynamic(loadOverviewTab, tab);
+const PagosTab = dynamic(loadPagosTab, tab);
+const ReportsTab = dynamic(loadReportsTab, tab);
+const GroupConfigTab = dynamic(loadConfigTab, tab);
+const MemberReportPanel = dynamic(() => import('@/components/admin/groups/[slug]/MemberReportPanel'), tab);
+const GeneralSummaryTab = dynamic(() => import('@/components/admin/groups/[slug]/GeneralSummaryTab'), tab);
+const InterestDistributionTab = dynamic(() => import('@/components/admin/groups/[slug]/InterestDistributionTab'), tab);
+const SuspensionTab = dynamic(() => import('@/components/admin/groups/[slug]/SuspensionTab'), tab);
+const CapitalTab = dynamic(() => import('@/components/admin/groups/[slug]/capital/CapitalTab'), tab);
+const AddMembersModal = dynamic(() => import('@/components/admin/AddMembersModal'));
+const ModuleConfigModal = dynamic(() => import('@/components/admin/ModuleConfigModal'));
+const UnifiedConfigModal = dynamic(() => import('@/components/admin/UnifiedConfigModal'));
+const MemberChargesModal = dynamic(() => import('@/components/admin/groups/[slug]/MemberChargesModal'));
+const FineExplanationModal = dynamic(() => import('@/components/admin/groups/[slug]/FineExplanationModal'));
+
+/** Precarga en reposo las pestañas de la barra inferior (Miembros, Caja, Reportes, Ajustes). */
+function usePrefetchMainTabs(ready: boolean) {
+    React.useEffect(() => {
+        if (!ready) return;
+        const prefetch = () => { void loadOverviewTab(); void loadPagosTab(); void loadReportsTab(); void loadConfigTab(); };
+        if (typeof window.requestIdleCallback === 'function') {
+            const id = window.requestIdleCallback(prefetch, { timeout: 4000 });
+            return () => window.cancelIdleCallback(id);
+        }
+        const timer = window.setTimeout(prefetch, 1500);
+        return () => window.clearTimeout(timer);
+    }, [ready]);
+}
 
 export default function GroupDetailPage() {
     const [initialConfigModule, setInitialConfigModule] = useState('fees');
@@ -95,6 +119,7 @@ export default function GroupDetailPage() {
         searchParams,
         params
     } = useGroupPageLogic();
+    usePrefetchMainTabs(!loading && !!group);
 
     // Los enlaces antiguos a Avisos llevan a Caja sin dejar una vista vacía.
     const legacyAvisosLink = activeTab === 'notificaciones' || searchParams.get('view') === 'avisos';
@@ -130,12 +155,6 @@ export default function GroupDetailPage() {
     const detailReturnPath = `${groupPath}?tab=${detailTab}`;
     const openSuspensionDetails = (memberId: string) => router.push(`${detailReturnPath}&member=${encodeURIComponent(memberId)}`);
     const detailReturnLabel = activeTab === 'reportes' ? 'Reportes' : showCash ? 'Caja' : 'Miembros';
-    const renderNotificationSettings = () => (
-        <NotificationsPanel
-            cycleYear={group.cycle_year}
-            groupId={group.id}
-        />
-    );
     const renderSuspension = (memberId?: string) => (
         <SuspensionTab
             key={memberId || 'all-members'}
@@ -197,45 +216,13 @@ export default function GroupDetailPage() {
                             onRefresh={fetchGroupDetails}
                         />
                     ) : activeTab === 'config' ? (
-                        <ConfigTab
-                            groupId={group.id}
-                            groupSlug={group.slug}
-                            onRefresh={fetchGroupDetails}
+                        <GroupConfigTab
+                            group={group}
                             groupConfig={groupConfig}
+                            onRefresh={fetchGroupDetails}
                             setSelectedModuleKey={setInitialConfigModule}
                             setShowUnifiedConfig={setShowUnifiedConfig}
-                            capitalCard={<CapitalBooksSetting groupSlug={group.slug} enabled={group.capital_books === true}
-                                lockedSince={group.capital_books_locked_since} onChanged={fetchGroupDetails} />}
-                        >
-                            <section className="flex flex-col gap-3">
-                                <SectionLabel title="Pagos por WhatsApp" text="Cómo se registran los comprobantes y por qué grupo de WhatsApp llegan." />
-                                <div className={cardGridClass}>
-                                    <ReceiptAutomationSettings groupId={group.id} groupSlug={group.slug} onSaved={fetchGroupDetails} />
-                                    <WhatsappGroupSetting groupId={group.id} />
-                                </div>
-                            </section>
-                            {groupConfig?.adminFee?.enabled && (
-                                <section className="flex flex-col gap-3">
-                                    <SectionLabel title="Gestión" text="Cuándo y a qué cuenta pasa cada mes la cuota de gestión." />
-                                    <div className={cardGridClass}>
-                                        <AdminFeePayoutSetting groupId={group.id} />
-                                    </div>
-                                </section>
-                            )}
-                            <section className="flex flex-col gap-3">
-                                <SectionLabel title="Avisos y atrasos" text="Qué le escribe SOMA a cada socio y cuándo queda para suspender." />
-                                <div className={cardGridClass}>
-                                    {notificationsEnabled && renderNotificationSettings()}
-                                    <FailedMonthsSetting groupId={group.id} limit={Number(group.failed_months_limit ?? 0)} onChanged={fetchGroupDetails} />
-                                    <WelcomeMessageSetting groupId={group.id} />
-                                    <BirthdaySetting groupId={group.id} />
-                                    <GroupChatMessagesSetting groupId={group.id} />
-                                    {group.capital_books === true && <LoanSuggestionsSetting groupId={group.id} />}
-                                    <ResponsibilitiesSetting groupSlug={group.slug} onChanged={fetchGroupDetails} />
-                                </div>
-                            </section>
-                        </ConfigTab>
-
+                        />
                     ) : activeTab === 'capital' ? (
                         <CapitalTab groupId={group.id} />
                     ) : activeTab === 'reportes' ? (
@@ -344,7 +331,7 @@ export default function GroupDetailPage() {
                 type="danger"
             />
 
-            <AddMembersModal
+            {showAddModal && <AddMembersModal
                 isOpen={showAddModal}
                 onClose={() => setShowAddModal(false)}
                 onSuccess={(addedIds) => {
@@ -355,7 +342,7 @@ export default function GroupDetailPage() {
                 }}
                 groupSlug={group.slug}
                 existingMemberIds={new Set(group.members.map(m => m.id))}
-            />
+            />}
 
             {newMemberIds.length > 0 && (
                 <MemberChargesModal
@@ -366,11 +353,11 @@ export default function GroupDetailPage() {
                 />
             )}
 
-            <FineExplanationModal
+            {fineExplanation && <FineExplanationModal
                 fineExplanation={fineExplanation}
                 onClose={() => setFineExplanation(null)}
                 groupConfig={groupConfig}
-            />
+            />}
         </div>
     );
 }
