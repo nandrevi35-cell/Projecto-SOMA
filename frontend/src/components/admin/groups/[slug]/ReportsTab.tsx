@@ -4,7 +4,18 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, CircleDollarSign, X } from 'lucide-react';
 import GeneralSummaryTab from './GeneralSummaryTab';
-import AnnualCloseoutTab from './AnnualCloseoutTab';
+import Skeleton from '@/components/ui/LoadingSkeleton';
+import { lazyComponent } from '@/components/ui/lazyComponent';
+
+// El cierre del ciclo es el bloque más grande de Reportes y solo se usa al abrir su ventana:
+// se carga en ese momento.
+const AnnualCloseoutTab = lazyComponent(() => import('./AnnualCloseoutTab'), (
+  <div role="status" className="space-y-4">
+    <span className="sr-only">Cargando el cierre del ciclo…</span>
+    <Skeleton className="h-12 w-full" />
+    <Skeleton className="h-64 w-full" />
+  </div>
+));
 
 interface ReportsTabProps {
   groupId: string;

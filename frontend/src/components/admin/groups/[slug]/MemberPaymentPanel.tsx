@@ -728,7 +728,6 @@ export default function MemberPaymentPanel({
                     <PaymentPanelFooter
                       allocations={allocations}
                       currentPeriod={currentPeriod}
-                      currentTime={currentTime}
                       fees={fees}
                       getFineBaseAmount={getFineBaseAmount}
                       groupConfig={groupConfig}

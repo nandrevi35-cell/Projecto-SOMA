@@ -7,7 +7,6 @@ import CreateGroupModal from '@/components/admin/CreateGroupModal';
 import GroupCodeChip from '@/components/admin/GroupCodeChip';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import AdminSidebar from '@/components/admin/Sidebar';
-import { useTime } from '@/context/TimeContext';
 import { formatMemberName } from '@/lib/memberName';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 import { toast } from 'sonner';
@@ -34,7 +33,6 @@ export default function GroupsPage() {
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [groupToDelete, setGroupToDelete] = useState<GroupData | null>(null);
     const [collapsed, setCollapsed] = useState(false);
-    const { currentTime } = useTime();
 
     const handleDeleteGroup = async () => {
         if (!groupToDelete) return;

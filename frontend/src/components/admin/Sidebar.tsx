@@ -28,7 +28,7 @@ import type { LucideIcon } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
 import { motion } from '@/components/ui/motion';
-import { useTime } from '@/context/TimeContext';
+import { LiveClockText, useTime } from '@/context/TimeContext';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import TimeConfigModal from './TimeConfigModal';
 import AdminChannelDialog from './AdminChannelDialog';
@@ -353,7 +353,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                     </div>
 
                                     <div className="text-xl font-mono font-bold text-white mb-1 tracking-tight">
-                                        {mounted ? currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--:--:--'}
+                                        <LiveClockText />
                                     </div>
                                     <div className="text-[10px] text-emerald-200/80 font-mono">
                                         {mounted ? currentTime.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '---'}

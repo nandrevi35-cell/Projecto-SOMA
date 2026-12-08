@@ -32,14 +32,13 @@ Escribe para un socio que no conoce términos financieros ni las reglas del grup
 - **Grupo cerrado.** Un grupo con el ciclo terminado o con el cierre congelado no manda ningún aviso automático (`groups/group-closed.ts`).
 - **Un mensaje por teléfono.** También el recordatorio diario: quien responde por varias personas, o varias personas con el mismo celular, recibe un solo mensaje.
 
-## Visto en los mensajes que SOMA responde (2026-12-08)
+## Visto: SOMA abre el chat antes de escribir (2026-12-08)
 
-SOMA pone «visto» (doble check azul, `WhatsAppService.markAsRead`) **solo** a los mensajes que procesa y responde:
-- el comprobante de un socio, al procesarlo;
-- un texto que usó: la respuesta a «¿Para qué grupo?», la pista de un comprobante, un pedido de préstamo respondido o la respuesta a una propuesta de préstamo;
-- el mensaje de verificación del número.
-
-Lo demás queda sin leer en el teléfono de SOMA para que lo atienda la administración (decisión del usuario). Nunca se marca en un grupo de WhatsApp. Si Evolution falla, no frena nada. La verificación necesita que n8n envíe `messageId` y `chatJid`: lo agrega `scripts/n8n-whatsapp-verification.cjs`, que es idempotente.
+**Regla del usuario:** todo chat al que SOMA responde queda en visto, como cuando una persona abre la conversación para escribir.
+- **Antes de cada envío** a un chat privado, `WhatsAppService.markChatRead` marca como leído (doble check azul) todo lo que ese contacto mandó, aunque sea de hace semanas: busca sus últimos 50 mensajes.
+- **También al procesar:** pasa lo mismo cuando SOMA procesa un comprobante, un texto que usa o la verificación del número.
+- **Lo demás:** las conversaciones a las que SOMA no escribe quedan sin leer para la administración. Nunca se marca en un grupo de WhatsApp, y si Evolution falla, el mensaje se envía igual.
+- **`@lid`:** WhatsApp guarda los mensajes de muchos contactos bajo un identificador `@lid` y no bajo su número; Evolution los encuentra con `key.remoteJidAlt`. La primera versión (PR #117) marcaba con el número, y el visto no aparecía.
 
 ## Concordancia y persona (revisión 2026-12-07)
 
