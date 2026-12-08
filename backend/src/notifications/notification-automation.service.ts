@@ -311,7 +311,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                     `UPDATE notification_logs SET status = $1, error = $2, sent_at = NOW() WHERE id = $3`,
                     [success ? 'sent' : 'failed', error || null, logId],
                 );
-            }, { logIds: [logId] });
+            }, { logIds: [logId], priority: groupIdFilter ? 'normal' : 'scheduled' });
             sent++;
             }
         }
@@ -432,7 +432,9 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
                         [success ? 'sent' : 'failed', error || null, logId]
                     );
                 }
-            }, { logIds: logIds,client,deferDispatch:true });
+            // El aviso del calendario respeta el horario de envío; «Ejecutar ahora» desde el
+            // panel (force) sale al momento.
+            }, { logIds: logIds,client,deferDispatch:true,priority:force?'normal':'scheduled' });
             if (!persisted) throw new Error('No se pudo guardar el aviso familiar');
             sent += m.contributors.length;
         }

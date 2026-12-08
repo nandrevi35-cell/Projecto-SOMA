@@ -191,7 +191,7 @@ export class BirthdayService {
             if (log.rows.length) logIds.push((log.rows[0] as { id: string }).id);
         }
         if (!logIds.length) return false;
-        await this.queue.enqueue(phone, text, async () => { }, { logIds });
+        await this.queue.enqueue(phone, text, async () => { }, { logIds, priority: 'scheduled' });
         return true;
     }
 }
