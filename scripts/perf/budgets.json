@@ -1,0 +1,23 @@
+{
+  "_comentario": "JavaScript inicial por página, KB comprimidos con gzip (scripts/perf/route-js.mjs). Fijados el 2026-12-08 con ~8 % de margen sobre lo medido. Si una página los pasa, carga a pedido lo que no hace falta para la primera vista o sube el presupuesto explicando por qué (docs/rendimiento.md).",
+  "routes": {
+    "/": 210,
+    "/activar": 160,
+    "/admin": 235,
+    "/admin/groups": 220,
+    "/admin/groups/[slug]": 235,
+    "/admin/personal": 220,
+    "/admin/personal/[userId]": 275,
+    "/admin/receipt-review": 220,
+    "/ayuda/prestamo": 165,
+    "/dashboard": 190,
+    "/dashboard/personal": 230,
+    "/descargar": 170,
+    "/groups/[slug]": 210,
+    "/groups/[slug]/miembros": 190,
+    "/groups/[slug]/pagos": 190,
+    "/groups/[slug]/prestamo": 210,
+    "/login": 160,
+    "/registro": 210
+  }
+}
