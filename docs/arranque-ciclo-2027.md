@@ -24,7 +24,7 @@ Comprobado por SSH contra `SOMAdb` y n8n. Varios pasos se adelantaron al plan:
 | Socios | **28 activos**: 27 personas y SOMA. 8 tienen responsable con aviso distinto de «own» y 6 tienen aval. **21 siguen activos también en el grupo 2026** | Paso 6 (28–29 dic) — adelantado |
 | Valores del año | **Creados el 5 dic** (19:50–19:58): 308 cuotas (28 × ene–nov, sin diciembre), 312 de gestión (26 × 12: no la pagan SOMA ni la cuenta del administrador) y 28 agasajos. Todo vence el 12 a las 23:59 de Ecuador; el agasajo, el 12/04 | Paso 6 — adelantado |
 | Días de recordatorio | **1 y 12** (cambiado el 5 dic, 19:49) | ✅ |
-| Avisos | Encendidos, en **«Solo vista previa»**, aviso de multa cada 2 días. Las corridas diarias quedan como `simulated` | Paso 9: apagar la vista previa el 2–4 ene |
+| Avisos | Encendidos y **reales desde el 8 dic** (sin «Solo vista previa»), aviso de multa cada 2 días. Chat del grupo y propuestas de préstamo también reales | Hecho: no hay pasos 7 y 9 |
 | Bienvenida por WhatsApp | **Encendida.** PDF cargado (5 dic, 499 KB). Sale el 1 de enero desde las 8:30 a los 28 | ✅ Paso 8 |
 | Cumpleaños | Encendidos | — |
 | Meses con atraso | Límite 3 | ✅ |
@@ -333,7 +333,7 @@ Revisada en producción el 6 dic (noche).
 - [x] Bienvenida desplegada, migración aplicada y PDF cargado (5 dic)
 - [x] Bienvenida encendida antes del 31 dic
 - [x] Chat vinculado (grupo de WhatsApp nuevo) y comprobantes automáticos encendidos
-- [ ] Avisos reales encendidos (apagar «Solo vista previa») antes del primer vencimiento, el 12 de enero
+- [x] Avisos reales encendidos (sin «Solo vista previa»), junto con el chat del grupo y las propuestas de préstamo: hecho el 8 dic
 - [ ] Las 20 personas con la cuenta pendiente, activadas en `/activar`
 
 ## Aviso del cambio al día 12 en la bienvenida (2026-12-06)
