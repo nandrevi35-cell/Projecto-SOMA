@@ -247,7 +247,11 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 - **Dos grupos en producción:** el del ciclo 2026, que cierra en diciembre (guía del cierre: [docs/cierre-anual-entregas-y-comunicacion.md](docs/cierre-anual-entregas-y-comunicacion.md)), y el **Grupo de Ahorro y Crédito 2027**. Revisado en producción el 6 dic por la noche ([docs/arranque-ciclo-2027.md](docs/arranque-ciclo-2027.md) → «Revisión en producción del 2026-12-06»):
   - 28 socios (27 personas y SOMA), con familias y avales; 21 siguen activos también en el 2026.
   - Valores del año creados el 5 dic (cuota ene–nov, gestión, agasajo), todo al día 12.
-  - Avisos los días 1 y 12, todavía en «Solo vista previa»: hay que apagarla entre el 2 y el 4 de enero.
+  - **Todo en real desde el 8 dic** (decisión del usuario: «todo aplicativo desde enero, nada en previa»):
+    - avisos de los días 1 y 12 sin «Solo vista previa»;
+    - mensajes al chat del grupo y propuestas de préstamo fuera de prueba.
+
+    Nada de esto puede salir antes de enero: los recordatorios del 2027 solo ven cargos desde enero, y el chat y las propuestas solo corren dentro del año del ciclo.
   - Bienvenida por WhatsApp encendida, con el PDF; sale el 1 de enero desde las 8:30.
   - Cumpleaños encendidos y límite de meses con atraso en 3.
   - Comprobantes automáticos encendidos y chat de WhatsApp (uno nuevo) vinculado.
