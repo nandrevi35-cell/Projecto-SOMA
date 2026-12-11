@@ -59,8 +59,24 @@ PG=$(cid '^soma-postgres$')
 if [ -z "$PG" ] || ! docker exec "$PG" pg_isready -q -U nixjosue -d SOMAdb; then problem "PostgreSQL de SOMA no responde"; fi
 
 # curl ya escribe 000 cuando no conecta; con `|| echo 000` quedaba "000000".
-code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$PUBLIC_URL") || true; code=${code:-000}
-[ "$code" = 200 ] || problem "La web pública no responde (HTTP $code): túnel, Cloudflare o red"
+# Un solo intento fallido no basta para avisar: el 2026-12-11 00:10 un curl falló en menos
+# de 3 s (HTTP 000) y la web respondía bien antes y después. Se reintenta hasta 3 veces con
+# 20 s de pausa, y cada fallo queda en el log con el código de salida de curl (6 = DNS,
+# 7 = no conecta, 28 = tiempo agotado, 35 = TLS) y la IP usada, para saber qué pasó.
+web_check() {
+  local out rc
+  out=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{remote_ip}' "$PUBLIC_URL"); rc=$?
+  code=${out%% *}; code=${code:-000}
+  [ "$code" = 200 ] && return 0
+  log "WEB intento $1: HTTP $code, curl $rc, IP ${out#* }"
+  return 1
+}
+web_ok=0
+for attempt in 1 2 3; do
+  if web_check "$attempt"; then web_ok=1; break; fi
+  [ "$attempt" -lt 3 ] && sleep 20
+done
+[ "$web_ok" = 1 ] || problem "La web pública no responde (HTTP $code en 3 intentos): túnel, Cloudflare o red"
 
 # ---------------------------------------------------------------- WhatsApp
 EVO=$(cid '^evolution-api$')
