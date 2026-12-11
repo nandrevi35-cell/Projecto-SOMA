@@ -106,12 +106,16 @@ Para programar con Claude Code y Remote Control sin darle a esa sesión los perm
 
 **Límite de recursos** (`systemctl set-property user-1002.slice`, persistente): `MemoryHigh=2700M`, `MemoryMax=3G`, sin swap, `CPUWeight=50` (la mitad de peso que producción) y `TasksMax=2000`. Si un build se pasa, muere el build, no SOMA. `loginctl enable-linger dev` mantiene viva su sesión de `tmux` al cerrar SSH. Para revisar el consumo: `systemctl status user-1002.slice`.
 
-**Uso:**
-1. `ssh dev@45.81.4.48`, luego `claude-sesion`. Abre o retoma Claude en `tmux` dentro de `~/SOMA`; se sale sin cerrarla con `Ctrl-b d`.
-2. Dentro de Claude, `/remote-control`, y desde el teléfono se abre esa sesión en la app de Claude.
-3. **Una sola vez**, en la primera sesión:
-   - `/login` en Claude, con la cuenta de claude.ai (Remote Control lo necesita);
-   - `gh auth login` (GitHub.com, HTTPS, código en el navegador), para hacer push y abrir PR. El token queda en `~dev/.config/gh`.
+**Uso desde el teléfono:** abre la app de Claude → pestaña Code → entorno **SOMA-VPS**. No hay que entrar por SSH.
+- `claude remote-control` (alias `claude rc`) corre siempre como servicio de usuario: `~dev/.config/systemd/user/claude-rc.service`, dentro de un `tmux` propio (`tmux -L rc`). Arranca solo al reiniciar el VPS gracias a linger, y systemd lo reinicia si se cae.
+- Lo lanza con `--name SOMA-VPS --spawn worktree --capacity 3`: cada sesión nueva trabaja en su propio worktree de `~/SOMA` y hay como máximo 3 a la vez, por el límite de memoria.
+- Para verlo o reiniciarlo, como `dev`:
+  - `systemctl --user status claude-rc`
+  - `systemctl --user restart claude-rc`
+  - `tmux -L rc attach -t rc` (salir sin cerrarlo con `Ctrl-b d`)
+- **Ya hecho el 2026-12-10:** `/login` con la cuenta de claude.ai y «Enable Remote Control? y».
+- **Pendiente, una sola vez:** `gh auth login` como `dev` (GitHub.com, HTTPS, código en el navegador), para hacer push y abrir PR. El token queda en `~dev/.config/gh`.
+- `claude-sesion` (por SSH) sigue disponible para una sesión de Claude en la terminal, en `tmux` (`Ctrl-b d` para salir sin cerrarla).
 
 **Producción:** migraciones, n8n, Evolution y la base se siguen haciendo como `nixjo` (desde la PC o con `ssh nixjo@…`), a propósito y con el visto bueno del usuario. Nunca se agrega `dev` a `sudo` ni a `docker`: eso deshace el aislamiento (el grupo `docker` equivale a root).
 
