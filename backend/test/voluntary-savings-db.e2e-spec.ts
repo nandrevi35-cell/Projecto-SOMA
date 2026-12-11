@@ -44,7 +44,7 @@ describeDb('Ahorro voluntario de diciembre contra PostgreSQL real', () => {
     const charge = (userId: string, type: string, amount: number, period: string, due: string, status = 'pending') => db.query(
         `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, paid_amount)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [groupId, userId, type, amount, due, period, status, status === 'paid' ? amount : null],
+        [groupId, userId, type, amount, due, period, status, status === 'paid' ? amount : 0],
     );
     const december = async (userId: string) => rowsOf<{ type: string; amount: number; paid: number; status: string; voluntary: boolean }>(await db.query(
         `SELECT type, amount::float AS amount, paid_amount::float AS paid, status, voluntary
