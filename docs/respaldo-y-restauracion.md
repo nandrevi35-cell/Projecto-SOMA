@@ -173,7 +173,7 @@ como se hizo el 2026-10-18.
 
 `scripts/soma-monitor.sh` → `/usr/local/sbin/soma-monitor`, cron cada 10 minutos. Vigila lo
 que el monitor interno del backend no puede ver porque cae con él: backend sin contenedor
-sano, frontend o Postgres detenidos, la web pública sin responder (túnel/Cloudflare/red),
+sano, frontend o Postgres detenidos, la web pública sin responder en 3 intentos seguidos, con 20 s de pausa (túnel/Cloudflare/red; cada intento fallido queda en el log con el código de curl),
 WhatsApp desconectado, respaldo fallido o viejo (>26 h, o sin llegar a B2), prueba de
 restauración fallida o vieja (>40 días) y disco >85 %. Avisa por WhatsApp al canal de
 administración (`system_config.admin_channel`, [canal-de-administracion.md](canal-de-administracion.md))
