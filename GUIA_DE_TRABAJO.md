@@ -85,9 +85,35 @@ El portátil `soma-server.local` (Ubuntu 26.04, red WiFi de la casa) quedó como
 
 Desde el 2026-11-25 el VPS tiene Claude Code instalado para el usuario `nixjo` (`~/.local/bin/claude`), con dos scripts cuya copia está en `Vital/claude-vps/`:
 
-- `claude-sesion` abre o retoma la sesión de Claude dentro de `tmux` (sesión `claude`), así que sobrevive a cortes de SSH. Para salir sin cerrarla se usa `Ctrl-b d`.
+- `claude-sesion` (el de `dev` está copiado como `claude-sesion-dev`) abre o retoma la sesión de Claude dentro de `tmux` (sesión `claude`), así que sobrevive a cortes de SSH. Para salir sin cerrarla se usa `Ctrl-b d`.
 - `~/claude-hola/claude-hola.sh` corre en el cron de `nixjo` a las 06:00, 11:00, 16:00 y 21:00. Le escribe «Hola» a Claude con el modelo más barato y avisa por WhatsApp (directo por Evolution, sin pasar por el backend ni por las tablas de SOMA) si la sesión necesita reconectarse. También avisa 14 días antes de que venza el token. El registro queda en `~/claude-hola/hola.log`.
 - La configuración está en `~/.config/claude-hola/env` (permisos 600). Contiene el token de `claude setup-token`, que vence el **2027-11-25**. El token no se guarda en el vault; si vence o se pierde, se genera otro con `claude setup-token`.
+
+### Usuario `dev`: programar desde el teléfono (desde el 2026-12-10)
+
+Para programar con Claude Code y Remote Control sin darle a esa sesión los permisos de producción, el VPS tiene un usuario aparte, `dev` (uid 1002). `nixjo` sigue siendo el usuario de producción.
+
+**Qué puede hacer `dev`:**
+- No tiene sudo, no está en el grupo `docker` y no tiene contraseña. Entra por SSH solo con la misma llave que `nixjo`: `ssh dev@45.81.4.48`.
+- Su clon del repo está en `~/SOMA` (rama `dev` al crearlo). Trabaja con ramas y PR, igual que en la PC; lo que llega a `dev` se despliega por CI, como siempre.
+- Herramientas propias, sin tocar el sistema: Node 24.22.3 en `~/.local/node`, Claude Code y `gh` 2.106.0 en `~/.local/bin`.
+
+**Qué no puede tocar** (bloqueado con ACL `setfacl -m u:dev:---`, que no cambia los permisos de nadie más):
+- `/opt/soma`, `/etc/dokploy`, `/etc/soma-backup`, `/var/lib/soma` (comprobantes), `/var/backups`;
+- `/home/nixjo`, `/home/ubuntu`, `/root`.
+
+`/opt/soma/docker-compose.yml` pasó de 644 a 640 porque tiene claves. Para ver las ACL: `getfacl <ruta>`; para quitar una: `sudo setfacl -x u:dev <ruta>`.
+
+**Límite de recursos** (`systemctl set-property user-1002.slice`, persistente): `MemoryHigh=2700M`, `MemoryMax=3G`, sin swap, `CPUWeight=50` (la mitad de peso que producción) y `TasksMax=2000`. Si un build se pasa, muere el build, no SOMA. `loginctl enable-linger dev` mantiene viva su sesión de `tmux` al cerrar SSH. Para revisar el consumo: `systemctl status user-1002.slice`.
+
+**Uso:**
+1. `ssh dev@45.81.4.48`, luego `claude-sesion`. Abre o retoma Claude en `tmux` dentro de `~/SOMA`; se sale sin cerrarla con `Ctrl-b d`.
+2. Dentro de Claude, `/remote-control`, y desde el teléfono se abre esa sesión en la app de Claude.
+3. **Una sola vez**, en la primera sesión:
+   - `/login` en Claude, con la cuenta de claude.ai (Remote Control lo necesita);
+   - `gh auth login` (GitHub.com, HTTPS, código en el navegador), para hacer push y abrir PR. El token queda en `~dev/.config/gh`.
+
+**Producción:** migraciones, n8n, Evolution y la base se siguen haciendo como `nixjo` (desde la PC o con `ssh nixjo@…`), a propósito y con el visto bueno del usuario. Nunca se agrega `dev` a `sudo` ni a `docker`: eso deshace el aislamiento (el grupo `docker` equivale a root).
 
 ---
 
