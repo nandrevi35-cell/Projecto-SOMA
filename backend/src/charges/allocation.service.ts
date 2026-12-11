@@ -184,6 +184,35 @@ export class AllocationService {
         };
     }
 
+    /**
+     * Cubre TODO lo que el socio debe en el grupo (cada cargo pendiente completo, con su multa
+     * viva, de cualquier mes) y dice cuánto sobra. null si el monto no alcanza para todo. Lo usa
+     * el ahorro voluntario de diciembre: solo lo que sobra después de saldar la deuda es ahorro.
+     */
+    async buildFullSettlement(userId: string, groupId: string, amount: number, now: Date = new Date(), client?: PoolClient): Promise<{ allocations: ChargeAllocation[]; surplus: number } | null> {
+        const runner = client ?? this.db;
+        const chargesRes = await runner.query(
+            `SELECT c.rules_config, c.id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
+                    c.interest_waived, c.loan_id, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
+             FROM charges c
+             LEFT JOIN loans l ON l.id = c.loan_id
+             WHERE c.user_id = $1 AND c.group_id = $2 AND c.status IN ('pending', 'partial')
+             ORDER BY c.due_date ASC`,
+            [userId, groupId],
+        );
+        const groupConfig = await this.groupConfig(runner, groupId);
+        const outstanding = chargesRes.rows
+            .map((charge) => this.toOutstandingCharge(charge, userId, groupConfig, now))
+            .filter((c) => c.totalOutstandingCents > 0);
+        const owedCents = outstanding.reduce((sum, c) => sum + c.totalOutstandingCents, 0);
+        const surplusCents = toCents(amount) - owedCents;
+        if (surplusCents < 0) return null;
+        return {
+            allocations: outstanding.map((charge) => this.toFullyCoveredAllocation(charge, true)),
+            surplus: surplusCents / 100,
+        };
+    }
+
     // Variante para cuando el remitente del comprobante puede estar pagando también la
     // cuota de otro miembro a su cargo (ej. cabeza de familia que paga la suya + la de
     // un dependiente en un solo comprobante, ver group_members.family_head_id /

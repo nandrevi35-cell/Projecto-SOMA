@@ -141,6 +141,22 @@ export function extraSavingsDepositPayload(form: {
     };
 }
 
+/** Campos de RegisterVoluntarySavingsDto: ahorro voluntario de diciembre desde Revisar Pagos. */
+export function voluntarySavingsPayload(form: {
+    userId?: unknown; amount?: unknown; paidAt?: unknown; transactionId?: unknown; bankName?: unknown;
+    intakeId?: unknown; receiptDate?: unknown;
+}) {
+    return {
+        userId: trimmed(form.userId),
+        amount: Number(form.amount),
+        paidAt: trimmed(form.paidAt),
+        ...optional('transactionId', form.transactionId),
+        ...optional('bankName', form.bankName),
+        ...optional('intakeId', form.intakeId),
+        ...optional('receiptDate', form.receiptDate),
+    };
+}
+
 /** Campos de RequestExtraSavingsWithdrawalDto (el socio sale del JWT). */
 export function withdrawalRequestPayload(form: { amount?: unknown; reason?: unknown }) {
     return { amount: Number(form.amount), ...optional('reason', form.reason) };

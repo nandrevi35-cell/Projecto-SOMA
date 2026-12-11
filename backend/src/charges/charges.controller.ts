@@ -12,7 +12,8 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto } from './dto/charges.dto';
+import { VoluntarySavingsService } from './voluntary-savings.service';
 
 @Controller('charges')
 export class ChargesController {
@@ -26,6 +27,7 @@ export class ChargesController {
         private readonly failedMonths: FailedMonthsService,
         private readonly cashStatement: CashStatementService,
         private readonly adminFeePayouts: AdminFeePayoutService,
+        private readonly voluntarySavings: VoluntarySavingsService,
     ) { }
 
     @Public()
@@ -100,6 +102,13 @@ export class ChargesController {
     @Get('group/:groupId/admin-fee-payouts')
     getAdminFeePayouts(@Param('groupId') groupId: string) {
         return this.adminFeePayouts.overview(groupId);
+    }
+
+    /** Ahorro voluntario de diciembre: cubre lo que el socio debe y guarda lo que sobra (Revisar Pagos). */
+    @Roles('admin')
+    @Post('group/:groupId/voluntary-savings')
+    registerVoluntarySavings(@Param('groupId') groupId: string, @Body() dto: RegisterVoluntarySavingsDto) {
+        return this.voluntarySavings.register(groupId, { ...dto, paidAt: new Date(dto.paidAt) });
     }
 
     @Roles('admin')

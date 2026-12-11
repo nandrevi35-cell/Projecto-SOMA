@@ -1007,6 +1007,8 @@ export class ChargesReportsService {
             GROUP BY c.user_id
         `;
 
+        // El ahorro voluntario de diciembre (charges.voluntary, docs/ahorro-voluntario-diciembre.md)
+        // se devuelve en el cierre pero NO pesa en el reparto del interés: queda fuera de los aportes.
         // Historical paid principal, not the currently reclaimable balance. The
         // source charge is untouched by a settlement transfer, so suspended members
         // keep their original contribution. Fine allocations are never principal.
@@ -1019,13 +1021,13 @@ export class ChargesReportsService {
                 FROM charges c
                 JOIN voucher_allocations va ON va.charge_id = c.id
                 JOIN vouchers v ON v.id = va.voucher_id
-                WHERE c.group_id = $1 AND c.type IN ('fee', 'agasajo')
+                WHERE c.group_id = $1 AND c.type IN ('fee', 'agasajo') AND NOT c.voluntary
                   AND v.date <= $2
                 UNION ALL
                 SELECT c.user_id, c.type,
                        GREATEST(COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0), 0) AS principal
                 FROM charges c
-                WHERE c.group_id = $1 AND c.type IN ('fee', 'agasajo')
+                WHERE c.group_id = $1 AND c.type IN ('fee', 'agasajo') AND NOT c.voluntary
                   AND c.period < $3
                   AND NOT EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)
             )
