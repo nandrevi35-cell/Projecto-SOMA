@@ -311,3 +311,35 @@ export class ReverseAdminFeePayoutDto {
     @MaxLength(500)
     reason: string;
 }
+
+/** Ahorro voluntario de diciembre desde Revisar Pagos (docs/ahorro-voluntario-diciembre.md). */
+export class RegisterVoluntarySavingsDto {
+    @IsUUID()
+    userId: string;
+
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0.01)
+    amount: number;
+
+    @IsISO8601()
+    paidAt: string;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(100)
+    transactionId?: string;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(100)
+    bankName?: string;
+
+    @IsOptional()
+    @IsUUID()
+    intakeId?: string;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(20)
+    receiptDate?: string;
+}

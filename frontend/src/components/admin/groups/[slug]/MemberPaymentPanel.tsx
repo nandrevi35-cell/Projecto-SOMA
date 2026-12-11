@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import ToExtraSavingsButton from './member-payment/ToExtraSavingsButton';
+import ToVoluntarySavingsButton, { showsVoluntarySavings } from './member-payment/ToVoluntarySavingsButton';
 import { Search } from 'lucide-react';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { calculateFine, checkOverdue, computeLoanSplit } from '@/utils/financialUtils';
@@ -684,6 +685,21 @@ export default function MemberPaymentPanel({
                         receipt={receiptData}
                         amount={Number(manualAmount) || Number(receiptData?.amount) || 0}
                         minDeposit={Number(groupConfig.extraSavings.minDeposit ?? 20)}
+                        onDone={async () => {
+                            await loadPendingReceipts(selectedMemberId);
+                            if (onPaymentComplete) onPaymentComplete(true);
+                        }}
+                    />
+                )}
+
+                {/* Grupos «Sin cuota en diciembre»: el ahorro de diciembre que el socio manda igual */}
+                {intakeId && selectedMemberId && groupId && showsVoluntarySavings(groupConfig, receiptData?.date) && (
+                    <ToVoluntarySavingsButton
+                        groupId={groupId}
+                        userId={selectedMemberId}
+                        intakeId={intakeId}
+                        receipt={receiptData}
+                        amount={Number(manualAmount) || Number(receiptData?.amount) || 0}
                         onDone={async () => {
                             await loadPendingReceipts(selectedMemberId);
                             if (onPaymentComplete) onPaymentComplete(true);

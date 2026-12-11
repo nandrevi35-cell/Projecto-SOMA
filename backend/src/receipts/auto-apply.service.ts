@@ -12,6 +12,8 @@ import { buildAdminReceiptAlertMessage, buildReceiptPendingReviewMessage } from 
 import { buildFamilyResidualAllocation } from './multi-user-allocation';
 import { toLocalEcuadorPhone } from './phone-resolution.service';
 import { ExtraSavingsService } from '../capital/extra-savings.service';
+import { VoluntarySavingsService } from '../charges/voluntary-savings.service';
+import { VOLUNTARY_MIN_SURPLUS } from '../charges/voluntary-savings';
 
 const REASON_LABELS: Record<string, string> = {
     strategy_not_exact_match: 'SOMA no pudo determinar una asignación inequívoca; el importe puede ser correcto',
@@ -30,6 +32,7 @@ const REASON_LABELS: Record<string, string> = {
     extra_savings_has_overdue: 'el socio pidió ahorro extra pero tiene cargos vencidos; conviene aplicar primero a su deuda',
     extra_savings_not_accepted: 'el socio pidió ahorro extra pero el grupo no lo recibe ahora (desactivado, en pausa, fuera de fecha, socio suspendido o monto bajo el mínimo)',
     extra_savings_unavailable: 'el socio pidió ahorro extra pero el registro automático no está disponible',
+    voluntary_savings_not_applicable: 'el comprobante cubre lo que debe y sobra dinero, pero no se pudo guardar como ahorro de diciembre (revisa sus cargos de diciembre)',
 };
 
 interface AutoPaymentConfigRow {
@@ -172,6 +175,9 @@ export class AutoApplyService {
         // el servicio a mano; Nest siempre lo inyecta (ReceiptsModule importa ExtraSavingsModule).
         @Optional() private readonly extraSavings?: ExtraSavingsService,
         @Optional() private readonly adminChannel?: AdminChannelService,
+        // Ahorro voluntario de diciembre (docs/ahorro-voluntario-diciembre.md). Opcional por los
+        // tests que construyen el servicio a mano.
+        @Optional() private readonly voluntarySavings?: VoluntarySavingsService,
     ) { }
 
     /**
@@ -323,7 +329,10 @@ export class AutoApplyService {
         }
         if (!enabled) return this.acknowledgeManual(input);
 
-        if (!isUnambiguousMatch(input.allocationResult)) {
+        // Sobra dinero después de cubrir todo lo que debe, en diciembre de un grupo sin cuota de
+        // diciembre: lo que sobra se guarda como ahorro voluntario (mismas compuertas de abajo).
+        const voluntary = !isUnambiguousMatch(input.allocationResult) && await this.voluntaryCandidate(input);
+        if (!voluntary && !isUnambiguousMatch(input.allocationResult)) {
             return this.reject(input, input.allocationResult.ambiguousExactMatch ? 'ambiguous_exact_match' : 'strategy_not_exact_match');
         }
         if (!input.receiptDate) {
@@ -449,6 +458,40 @@ export class AutoApplyService {
             // produjo el exact_match original, para no rechazar de más un caso que
             // solo calzó al sumar los cargos de un dependiente.
             const allocationDate = receiptAllocationDate(input.receiptDate, input.receivedAt ? new Date(input.receivedAt) : new Date());
+            if (voluntary && this.voluntarySavings) {
+                // La relectura con el lock la hace el propio servicio: vuelve a cubrir TODO lo que
+                // debe con los saldos de ahora y solo guarda lo que sobra.
+                let voluntaryVoucherId: string;
+                try {
+                    ({ voucherId: voluntaryVoucherId } = await this.voluntarySavings.registerWithClient(client, input.groupId, {
+                        userId: input.userId,
+                        amount: input.amount,
+                        paidAt: allocationDate,
+                        transactionId: input.transactionId,
+                        bankName: input.bankName,
+                        originName: input.originName,
+                        originAccount: input.originAccount,
+                        destinationName: input.destinationName,
+                        destinationAccount: input.destinationAccount,
+                        receiptDate: input.receiptDate,
+                        intakeId: input.intakeId,
+                        autoApplied: true,
+                    }));
+                } catch (error) {
+                    if (error instanceof BadRequestException
+                        || (error instanceof ConflictException && /cuota de diciembre|ya fue resuelto/.test(error.message))) {
+                        await client.query('ROLLBACK');
+                        return this.reject(input, 'voluntary_savings_not_applicable');
+                    }
+                    throw error;
+                }
+                await client.query('COMMIT');
+                this.charges.notifyReceiptStatus(input.intakeId, input.groupId, voluntaryVoucherId).catch((err) => {
+                    this.logger.error('Fallo al notificar pago con ahorro voluntario', err);
+                });
+                this.logger.log(`Auto-aplicado con ahorro voluntario de diciembre: intake ${input.intakeId} -> voucher ${voluntaryVoucherId}`);
+                return { applied: true, voucherId: voluntaryVoucherId };
+            }
             const freshAllocation = input.familyResidualDependentIds?.length
                 ? await buildFamilyResidualAllocation(
                     this.allocation, input.userId, input.familyResidualDependentIds,
@@ -516,6 +559,21 @@ export class AutoApplyService {
         } finally {
             client.release();
         }
+    }
+
+    /**
+     * ¿Este comprobante cubre todo lo que vio la propuesta y le sobra al menos $1, de un solo socio,
+     * en un día en que el grupo recibe ahorro voluntario? La decisión final (con saldos vivos,
+     * multas incluidas) la toma VoluntarySavingsService dentro de la transacción.
+     */
+    private async voluntaryCandidate(input: AutoApplyInput): Promise<boolean> {
+        const result = input.allocationResult;
+        if (!this.voluntarySavings || !input.receiptDate || result.ambiguousExactMatch) return false;
+        if (result.partiallyCoveredChargeId !== null || result.leftoverAmount < VOLUNTARY_MIN_SURPLUS) return false;
+        if (input.familyResidualDependentIds?.length || input.typeFilterByUser) return false;
+        if (input.candidateUserIds?.some((id) => id !== input.userId)) return false;
+        const date = receiptAllocationDate(input.receiptDate, input.receivedAt ? new Date(input.receivedAt) : new Date());
+        return this.voluntarySavings.acceptsOn(input.groupId, date);
     }
 
     private isDateWithinProximity(dateStr: string | undefined, receivedAt?: Date | string): boolean {

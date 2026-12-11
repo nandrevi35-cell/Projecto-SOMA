@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { apiErrorMessage, loanRequestApprovalPayload, loanRequestPayload, loanRequestRejectionPayload, registrationPayload, userUpdatePayload } from './apiPayloads';
+import { apiErrorMessage, loanRequestApprovalPayload, loanRequestPayload, loanRequestRejectionPayload, registrationPayload, userUpdatePayload, voluntarySavingsPayload } from './apiPayloads';
+import { showsVoluntarySavings } from '@/components/admin/groups/[slug]/member-payment/ToVoluntarySavingsButton';
 
 describe('cuerpos para DTOs estrictos', () => {
     it('el registro envía solo los campos de RegisterDto (sin "celular")', () => {
@@ -39,5 +40,20 @@ describe('solicitudes de préstamo', () => {
 
     it('rechazar manda el motivo sin espacios sobrantes', () => {
         expect(loanRequestRejectionPayload({ reason: '  Sin fondos ' })).toEqual({ reason: 'Sin fondos' });
+    });
+
+    it('ahorro de diciembre: solo los campos de RegisterVoluntarySavingsDto', () => {
+        expect(voluntarySavingsPayload({ userId: ' u1 ', amount: '20.5', paidAt: '2026-12-09T17:00:00.000Z', intakeId: 'i1', transactionId: '', extra: 'x' } as never))
+            .toEqual({ userId: 'u1', amount: 20.5, paidAt: '2026-12-09T17:00:00.000Z', intakeId: 'i1' });
+    });
+});
+
+describe('botón de ahorro de diciembre', () => {
+    const skip = { fees: { enabled: true, skipDecember: true } };
+    it('solo en grupos sin cuota de diciembre y con un pago de diciembre', () => {
+        expect(showsVoluntarySavings(skip, '2026-12-09')).toBe(true);
+        expect(showsVoluntarySavings(skip, '2026-11-30')).toBe(false);
+        expect(showsVoluntarySavings({ fees: { enabled: true, skipDecember: false } }, '2026-12-09')).toBe(false);
+        expect(showsVoluntarySavings(null, '2026-12-09')).toBe(false);
     });
 });
