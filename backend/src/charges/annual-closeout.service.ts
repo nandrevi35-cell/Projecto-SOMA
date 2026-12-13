@@ -27,6 +27,7 @@ import { usesCapitalBooks } from '../capital/capital-funding';
 import { BucketCloseout, FrozenVenture, lateRecovery } from '../capital/closeout-capital';
 import { loadGroupCash } from '../capital/group-cash';
 import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
+import { liquiditySavingsUsedByUser } from '../capital/liquidity-savings-used';
 import {
   rankPerformers,
   RewardSplitError,
@@ -269,6 +270,14 @@ export class AnnualCloseoutService {
       item.agasajo = money(Math.max(0, item.agasajo - advance.agasajo));
       savingsByMember.set(userId, item);
     }
+    // Egresos no oficiales pagados con su ahorro de cuota (docs/pago-de-egreso-con-ahorro.md):
+    // ese ahorro ya se usó, así que se entrega menos. El interés no cambia (se paga en diciembre).
+    const savingsUsed = await liquiditySavingsUsedByUser(this.db, groupId);
+    for (const [userId, used] of savingsUsed) {
+      const item = savingsByMember.get(userId) || { fee: 0, agasajo: 0 };
+      item.fee = money(Math.max(0, item.fee - used));
+      savingsByMember.set(userId, item);
+    }
     const interestDetails = describeCloseoutInterest(distribution.current);
     return distribution.current.distribution.map((member) => {
       const amounts = savingsByMember.get(member.userId) || {
@@ -280,6 +289,7 @@ export class AnnualCloseoutService {
         fullName: member.fullName,
         status: member.status,
         feeRefund: amounts.fee,
+        ...(savingsUsed.get(member.userId) ? { savingsUsed: money(savingsUsed.get(member.userId)!) } : {}),
         interestRefund: member.payout,
         interestGenerated: member.interestGenerated,
         interestBreakdown: interestDetails.get(member.userId),

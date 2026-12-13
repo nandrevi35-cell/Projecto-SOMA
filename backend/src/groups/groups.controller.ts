@@ -1,18 +1,20 @@
 import { AnnualPolicyDto } from './dto/annual-policy.dto';
 import { SetCapitalBooksDto } from './dto/capital-books.dto';
-import { Controller, Get, Post, Body, Param, Query, Delete, Put, ForbiddenException, Header, StreamableFile } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Query, Delete, Put, ForbiddenException, Header, StreamableFile, ParseUUIDPipe } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, CreateCycleChargesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, CreateCycleChargesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, PayLiquidityWithSavingsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto } from './dto/groups.dto';
 import { GroupWelcomeService } from '../charges/group-welcome.service';
+import { LiquiditySavingsService } from './liquidity-savings.service';
 
 @Controller('groups')
 export class GroupsController {
     constructor(
         private readonly groupsService: GroupsService,
         private readonly groupWelcome: GroupWelcomeService,
+        private readonly liquiditySavings: LiquiditySavingsService,
     ) { }
 
     @Roles('admin')
@@ -283,6 +285,24 @@ export class GroupsController {
     @Post(':id/liquidity/movements/pay-many')
     payLiquidityMovements(@Param('id') id: string, @Body() body: PayLiquidityMovementsDto) {
         return this.groupsService.payLiquidityMovements(id, body.movementIds, body.amount);
+    }
+
+    @Roles('admin')
+    @Get(':id/liquidity/savings-sources')
+    getLiquiditySavingsSources(@Param('id') id: string) {
+        return this.liquiditySavings.sources(id);
+    }
+
+    @Roles('admin')
+    @Post(':id/liquidity/movements/pay-with-savings')
+    payLiquidityWithSavings(@Param('id') id: string, @Body() body: PayLiquidityWithSavingsDto, @CurrentUser() user: AuthUser) {
+        return this.liquiditySavings.pay(id, body, user?.sub ?? '');
+    }
+
+    @Roles('admin')
+    @Delete('liquidity/savings-payments/:paymentId')
+    undoLiquiditySavingsPayment(@Param('paymentId', ParseUUIDPipe) paymentId: string) {
+        return this.liquiditySavings.undo(paymentId);
     }
 
     @Roles('admin')

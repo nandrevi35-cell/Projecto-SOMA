@@ -15,6 +15,8 @@ interface Movement {
     date: string;
     period: string;
     created_at?: string | null;
+    /** Abonos hechos con el ahorro de cuota de un socio (docs/pago-de-egreso-con-ahorro.md). */
+    savings_payments?: { id: string; amount: string | number; paid_at: string; user_id: string; full_name: string }[];
 }
 
 interface MovementGroup {
@@ -187,6 +189,25 @@ export default function LiquidityDetailModal({
         }
     };
 
+    const undoSavingsPayment = async (paymentId: string) => {
+        setIsSaving(true);
+        try {
+            const res = await fetch(`/api/admin/groups/liquidity/savings-payments/${paymentId}`, { method: 'DELETE' });
+            const body: unknown = await res.json().catch(() => null);
+            if (!res.ok) {
+                const message = body && typeof body === 'object' && 'message' in body ? String((body as { message: unknown }).message) : 'No se pudo deshacer';
+                throw new Error(message);
+            }
+            toast.success('Abono con ahorro deshecho: el ahorro vuelve al socio');
+            fetchMovements();
+            onRefresh?.();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo deshacer');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
     const handlePay = async (id: string) => {
         setIsSaving(true);
         try {
@@ -286,6 +307,27 @@ export default function LiquidityDetailModal({
                         </button>
                     </div>
                 </div>
+
+                {(m.savings_payments ?? []).length > 0 && (
+                    <ul className="space-y-1.5" aria-label="Pagado con ahorro">
+                        {(m.savings_payments ?? []).map((p) => (
+                            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                                <span>
+                                    <b>${Number(p.amount).toFixed(2)}</b> pagados con el ahorro de <b className="capitalize">{p.full_name.toLocaleLowerCase('es')}</b>
+                                    <span className="text-emerald-700"> · se descuenta de su cierre</span>
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => undoSavingsPayment(p.id)}
+                                    disabled={isSaving}
+                                    className="min-h-11 rounded-lg px-3 font-bold text-emerald-800 hover:bg-white disabled:opacity-50 sm:min-h-0 sm:py-1"
+                                >
+                                    Deshacer
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
 
                 {/* Payment Action Area */}
                 <AnimatePresence>

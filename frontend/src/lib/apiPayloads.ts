@@ -157,6 +157,20 @@ export function voluntarySavingsPayload(form: {
     };
 }
 
+/**
+ * Campos de PayLiquidityWithSavingsDto: pagar egresos no oficiales con el ahorro de cuota de un
+ * socio (Detalle de Capital, docs/pago-de-egreso-con-ahorro.md). Sin monto se paga todo lo pendiente.
+ */
+export function liquiditySavingsPaymentPayload(form: { movementIds?: unknown; userId?: unknown; amount?: unknown }) {
+    const ids = Array.isArray(form.movementIds) ? form.movementIds.filter((id): id is string => typeof id === 'string') : [];
+    const amount = Number(form.amount);
+    return {
+        movementIds: ids,
+        userId: trimmed(form.userId),
+        ...(Number.isFinite(amount) && amount > 0 ? { amount } : {}),
+    };
+}
+
 /** Campos de RequestExtraSavingsWithdrawalDto (el socio sale del JWT). */
 export function withdrawalRequestPayload(form: { amount?: unknown; reason?: unknown }) {
     return { amount: Number(form.amount), ...optional('reason', form.reason) };

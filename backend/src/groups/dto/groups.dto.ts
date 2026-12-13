@@ -222,3 +222,21 @@ export class SetWelcomeDocumentDto {
     @MaxLength(7000000)
     contentBase64: string;
 }
+
+/** Pago de egresos con el ahorro de cuota de un socio (docs/pago-de-egreso-con-ahorro.md). */
+export class PayLiquidityWithSavingsDto {
+    @IsArray()
+    @ArrayMinSize(1)
+    @IsUUID('all', { each: true })
+    movementIds: string[];
+
+    /** Socio que paga con su ahorro. */
+    @IsUUID()
+    userId: string;
+
+    /** Sin monto se paga todo lo pendiente de esos egresos. */
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    @Min(0.01)
+    amount?: number;
+}

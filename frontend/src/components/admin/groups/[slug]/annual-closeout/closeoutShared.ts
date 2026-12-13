@@ -8,6 +8,8 @@ export type CloseoutMember = {
   fullName: string;
   status: string;
   feeRefund: number;
+  /** Ahorro de cuota ya usado para pagar egresos no oficiales (ya restado de feeRefund). */
+  savingsUsed?: number;
   interestRefund: number;
   interestBeforeSuspension?: number;
   suspensionWithheld?: number;

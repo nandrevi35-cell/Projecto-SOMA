@@ -6,6 +6,7 @@ import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfi
 import { CapitalBooksService } from '../capital/capital-books.service';
 import { usesCapitalBooks } from '../capital/capital-funding';
 import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
+import { liquiditySavingsUsedByUser } from '../capital/liquidity-savings-used';
 
 // Panel de Suspensión: acciones para dar de baja a un socio sin corromper los totales
 // del grupo -- liquidar ahorro contra deuda (internal_transfers), omitir cuotas
@@ -167,6 +168,10 @@ export class ChargesSuspensionService {
                 for (const [userId, advance] of advances) {
                     used.set(`${userId}|fee`, advance.fee);
                     used.set(`${userId}|agasajo`, advance.agasajo);
+                }
+                // Ahorro de cuota ya usado para pagar egresos no oficiales: tampoco se reutiliza.
+                for (const [userId, spent] of await liquiditySavingsUsedByUser(client, groupId)) {
+                    used.set(`${userId}|fee`, roundCents((used.get(`${userId}|fee`) ?? 0) + spent));
                 }
                 const newestFirst = [...sources].sort((a: any, b: any) => String(b.charge.period || '').localeCompare(String(a.charge.period || '')));
                 for (const source of newestFirst) {

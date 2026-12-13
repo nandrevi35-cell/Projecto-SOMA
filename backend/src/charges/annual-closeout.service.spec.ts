@@ -77,6 +77,8 @@ describe('AnnualCloseoutService preview', () => {
           });
         // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
         if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
+        // Egresos pagados con ahorro (docs/pago-de-egreso-con-ahorro.md): ninguno en estas pruebas.
+        if (sql.includes('savings_user_id')) return Promise.resolve({ rows: [] });
         throw new Error(`Unexpected query: ${sql}`);
       }),
     };
@@ -340,6 +342,8 @@ describe('AnnualCloseoutService payout safeguards', () => {
           return Promise.resolve({ rows: [{ id: 'attempt-1' }] });
         // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
         if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
+        // Egresos pagados con ahorro (docs/pago-de-egreso-con-ahorro.md): ninguno en estas pruebas.
+        if (sql.includes('savings_user_id')) return Promise.resolve({ rows: [] });
         throw new Error(`Unexpected query: ${sql}`);
       }),
       release: jest.fn(),

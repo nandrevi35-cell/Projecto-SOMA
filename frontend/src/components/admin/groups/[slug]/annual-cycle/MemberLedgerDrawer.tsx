@@ -52,7 +52,8 @@ export function MemberLedgerDrawer({ member, payouts, frozen, onClose, onPrepare
                     {member.capital && <CapitalReceipt member={member} thresholdPercent={thresholdPercent} />}
 
                     <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
-                        <Line color={PART_COLORS.fee} label="Cuotas que ahorró" value={member.feeRefund} />
+                        <Line color={PART_COLORS.fee} label="Cuotas que ahorró" value={member.feeRefund}
+                            note={(member.savingsUsed ?? 0) > 0.004 ? `Ya se descontaron ${money(member.savingsUsed ?? 0)} que usó para pagar egresos del grupo (Detalle de Capital).` : undefined} />
                         <div>
                             <Line color={PART_COLORS.interest} label="Interés ganado" value={member.interestRefund}
                                 extra={member.story && (

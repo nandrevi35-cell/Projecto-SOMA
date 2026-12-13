@@ -521,6 +521,10 @@ export class ChargesReportsService {
             SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0)
                  - COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0)
                  + COALESCE(SUM(CASE WHEN type = 'out' THEN paid_amount ELSE 0 END), 0)
+                 -- Lo pagado con el ahorro de un socio no trae efectivo (se descuenta de su cierre).
+                 - COALESCE((SELECT SUM(p.amount) FROM liquidity_movement_payments p
+                              JOIN liquidity_movements pm ON pm.id = p.movement_id
+                             WHERE pm.group_id = $1 AND pm.date <= $2 AND p.savings_user_id IS NOT NULL), 0)
                  AS movements_net
             FROM liquidity_movements
             WHERE group_id = $1 AND date <= $2
@@ -556,6 +560,7 @@ export class ChargesReportsService {
             FROM liquidity_movement_payments p
             JOIN liquidity_movements m ON p.movement_id = m.id
             WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY-MM') = $2
+              AND p.savings_user_id IS NULL
         `;
 
         // Remaining balance on active/approved loans (for reference)
