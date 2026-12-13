@@ -199,9 +199,15 @@ export class AdminFeePayoutService {
                  WHERE c.group_id = $1 AND c.type IN ('fee', 'agasajo')
                  GROUP BY 1, 2),
              adv AS (
-                SELECT user_id, SUM(fee_out) AS fee, SUM(agasajo_out) AS agasajo FROM admin_fee_advances WHERE group_id = $1 GROUP BY 1)
-             SELECT p.user_id, p.type, (p.net - CASE WHEN p.type = 'fee' THEN COALESCE(a.fee, 0) ELSE COALESCE(a.agasajo, 0) END)::text AS free
-               FROM paid p LEFT JOIN adv a ON a.user_id = p.user_id`,
+                SELECT user_id, SUM(fee_out) AS fee, SUM(agasajo_out) AS agasajo FROM admin_fee_advances WHERE group_id = $1 GROUP BY 1),
+             -- Ahorro de cuota ya usado para pagar egresos no oficiales (docs/pago-de-egreso-con-ahorro.md).
+             spent AS (
+                SELECT lp.savings_user_id AS user_id, SUM(lp.amount) AS fee
+                  FROM liquidity_movement_payments lp JOIN liquidity_movements lm ON lm.id = lp.movement_id
+                 WHERE lm.group_id = $1 AND lp.savings_user_id IS NOT NULL GROUP BY 1)
+             SELECT p.user_id, p.type,
+                    (p.net - CASE WHEN p.type = 'fee' THEN COALESCE(a.fee, 0) + COALESCE(s.fee, 0) ELSE COALESCE(a.agasajo, 0) END)::text AS free
+               FROM paid p LEFT JOIN adv a ON a.user_id = p.user_id LEFT JOIN spent s ON s.user_id = p.user_id`,
             [group.id],
         );
         for (const row of rowsOf<{ user_id: string; type: 'fee' | 'agasajo'; free: string }>(res)) {

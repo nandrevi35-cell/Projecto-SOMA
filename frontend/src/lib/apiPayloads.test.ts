@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiErrorMessage, loanRequestApprovalPayload, loanRequestPayload, loanRequestRejectionPayload, registrationPayload, userUpdatePayload, voluntarySavingsPayload } from './apiPayloads';
+import { apiErrorMessage, loanRequestApprovalPayload, loanRequestPayload, loanRequestRejectionPayload, registrationPayload, userUpdatePayload, voluntarySavingsPayload, liquiditySavingsPaymentPayload } from './apiPayloads';
 import { showsVoluntarySavings } from '@/components/admin/groups/[slug]/member-payment/ToVoluntarySavingsButton';
 
 describe('cuerpos para DTOs estrictos', () => {
@@ -55,5 +55,13 @@ describe('botón de ahorro de diciembre', () => {
         expect(showsVoluntarySavings(skip, '2026-11-30')).toBe(false);
         expect(showsVoluntarySavings({ fees: { enabled: true, skipDecember: false } }, '2026-12-09')).toBe(false);
         expect(showsVoluntarySavings(null, '2026-12-09')).toBe(false);
+    });
+});
+
+describe('egreso pagado con ahorro', () => {
+    it('manda solo los campos de PayLiquidityWithSavingsDto; sin monto paga todo', () => {
+        expect(liquiditySavingsPaymentPayload({ movementIds: ['m1', 3, 'm2'], userId: ' u1 ', amount: '90', extra: 'x' } as never))
+            .toEqual({ movementIds: ['m1', 'm2'], userId: 'u1', amount: 90 });
+        expect(liquiditySavingsPaymentPayload({ movementIds: ['m1'], userId: 'u1', amount: '' })).toEqual({ movementIds: ['m1'], userId: 'u1' });
     });
 });

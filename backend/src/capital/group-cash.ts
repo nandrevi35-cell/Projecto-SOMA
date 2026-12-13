@@ -96,11 +96,15 @@ export async function loadGroupCash(q: Queryable, groupId: string): Promise<Grou
         WHERE group_id = $1
     `;
     // Movimientos no oficiales (modal de Movimientos en Reportes): in suma, out reserva, lo
-    // recuperado de un out (paid_amount) vuelve a caja.
+    // recuperado de un out (paid_amount) vuelve a caja -- salvo lo pagado con el ahorro de un
+    // socio (savings_user_id): ahí no entra efectivo, se descuenta de su entrega del cierre.
     const movementsQuery = `
         SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0)
              - COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0)
              + COALESCE(SUM(CASE WHEN type = 'out' THEN paid_amount ELSE 0 END), 0)
+             - COALESCE((SELECT SUM(p.amount) FROM liquidity_movement_payments p
+                          JOIN liquidity_movements pm ON pm.id = p.movement_id
+                         WHERE pm.group_id = $1 AND p.savings_user_id IS NOT NULL), 0)
              AS movements_net
         FROM liquidity_movements
         WHERE group_id = $1

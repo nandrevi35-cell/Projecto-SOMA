@@ -6,6 +6,8 @@ export interface CloseoutMember {
   fullName: string;
   status: string;
   feeRefund: number;
+  /** Ahorro de cuota ya usado para pagar egresos no oficiales (ya descontado de feeRefund). */
+  savingsUsed?: number;
   interestRefund: number;
   interestBeforeSuspension?: number;
   suspensionWithheld?: number;

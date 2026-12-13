@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { GroupsController } from './groups.controller';
 import { GroupsService } from './groups.service';
+import { LiquiditySavingsService } from './liquidity-savings.service';
 import { TimeModule } from '../time/time.module';
 import { ChargesModule } from '../charges/charges.module';
 
@@ -11,7 +12,7 @@ import { ChargesModule } from '../charges/charges.module';
 @Module({
     imports: [ChargesModule, TimeModule],
     controllers: [GroupsController],
-    providers: [GroupsService],
+    providers: [GroupsService, LiquiditySavingsService],
     exports: [GroupsService],
 })
 export class GroupsModule { }

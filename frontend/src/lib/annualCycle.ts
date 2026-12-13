@@ -24,6 +24,8 @@ export interface DistributionReport {
 export interface CycleMember {
     userId: string; fullName: string; status: string;
     feeRefund: number; interestRefund: number; agasajoRefund: number; agasajoEligible: number;
+    /** Ahorro de cuota ya usado para pagar egresos no oficiales (ya restado de feeRefund). */
+    savingsUsed?: number;
     entitlement: number; paid: number; remaining: number; overpaid: number; outstandingDebt: number;
     paymentStatus: 'none' | 'pending' | 'partial' | 'paid';
     extraRefund?: number; rewardAmount?: number; recoveryAmount?: number;

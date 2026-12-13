@@ -77,7 +77,9 @@ export class CashStatementService {
             this.db.query(`SELECT p.id, p.amount, to_char(p.paid_at, 'YYYY-MM') AS month, to_char(p.paid_at, 'YYYY-MM-DD') AS day,
                     to_char(p.paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at, m.description, m.id AS ref_id
                 FROM liquidity_movement_payments p JOIN liquidity_movements m ON m.id = p.movement_id
-                WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY') = $2`, [groupId, String(year)]),
+                WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY') = $2
+                  -- Pagado con el ahorro de un socio: no entra efectivo (se descuenta de su cierre).
+                  AND p.savings_user_id IS NULL`, [groupId, String(year)]),
             this.db.query(`SELECT p.id, p.amount, p.paid_at, p.reversed_at, ${fullName('u')} AS name,
                     to_char(p.paid_at, 'YYYY-MM') AS month, to_char(p.paid_at, 'YYYY-MM-DD') AS day, to_char(p.paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at,
                     to_char(p.reversed_at, 'YYYY-MM') AS r_month, to_char(p.reversed_at, 'YYYY-MM-DD') AS r_day, to_char(p.reversed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS r_at

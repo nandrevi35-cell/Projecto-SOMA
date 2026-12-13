@@ -946,9 +946,16 @@ export class GroupsService {
         const group = await this.getGroup(slugOrId);
         if (!group) throw new BadRequestException('Group not found');
 
+        // savings_payments: abonos hechos con el ahorro de un socio (docs/pago-de-egreso-con-ahorro.md).
+        const select = `SELECT m.*, COALESCE((
+                SELECT json_agg(json_build_object('id', p.id, 'amount', p.amount, 'paid_at', p.paid_at,
+                        'user_id', p.savings_user_id, 'full_name', ${fullNameSql('u')}) ORDER BY p.paid_at)
+                  FROM liquidity_movement_payments p JOIN users u ON u.id = p.savings_user_id
+                 WHERE p.movement_id = m.id AND p.savings_user_id IS NOT NULL), '[]'::json) AS savings_payments
+            FROM liquidity_movements m`;
         const query = period
-            ? `SELECT * FROM liquidity_movements WHERE group_id = $1 AND period = $2 ORDER BY date DESC, created_at DESC`
-            : `SELECT * FROM liquidity_movements WHERE group_id = $1 ORDER BY date DESC, created_at DESC`;
+            ? `${select} WHERE m.group_id = $1 AND m.period = $2 ORDER BY m.date DESC, m.created_at DESC`
+            : `${select} WHERE m.group_id = $1 ORDER BY m.date DESC, m.created_at DESC`;
         const params = period ? [group.id, period] : [group.id];
         const res = await this.db.query(query, params);
         return res.rows;

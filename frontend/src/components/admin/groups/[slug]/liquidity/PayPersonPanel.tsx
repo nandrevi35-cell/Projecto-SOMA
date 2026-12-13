@@ -1,8 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { apiErrorMessage } from '@/lib/apiPayloads';
+import { Banknote, PiggyBank } from 'lucide-react';
+import SomaSelect from '@/components/ui/SomaSelect';
+import { apiErrorMessage, liquiditySavingsPaymentPayload } from '@/lib/apiPayloads';
 import { distributeLiquidityPayment } from '@/lib/liquidityPayment';
 
 export interface PayableMovement {
@@ -15,12 +17,19 @@ export interface PayableMovement {
 }
 
 const money = (n: number) => `$${n.toFixed(2)}`;
+
+/** Socio que puede pagar con su ahorro de cuota (GET .../liquidity/savings-sources). */
+interface SavingsSource { userId: string; fullName: string; available: number }
+interface SavingsSources { allowed: boolean; reason: string | null; members: SavingsSource[] }
 const shortDate = (d: string) => new Date(d).toLocaleDateString('es-EC', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Guayaquil' });
 
 /**
  * Pago sobre el total de una persona en Detalle de Capital: escribe cuánto paga y se reparte
  * del egreso más antiguo al más nuevo. Cada deuda muestra una barra con lo ya pagado (gris),
  * lo que cubre este pago (verde) y lo que seguirá debiendo.
+ *
+ * «Con su ahorro» (docs/pago-de-egreso-con-ahorro.md): desde diciembre, el admin elige qué socio
+ * paga con su ahorro de cuota. No entra dinero a la caja; ese socio recibe menos en el cierre.
  */
 export default function PayPersonPanel({ groupId, label, items, onPaid, onCancel }: {
     groupId: string;
@@ -31,6 +40,24 @@ export default function PayPersonPanel({ groupId, label, items, onPaid, onCancel
 }) {
     const [value, setValue] = useState('');
     const [busy, setBusy] = useState(false);
+    const [mode, setMode] = useState<'cash' | 'savings'>('cash');
+    const [sources, setSources] = useState<SavingsSources | null>(null);
+    const [payerId, setPayerId] = useState('');
+
+    useEffect(() => {
+        if (mode !== 'savings' || sources) return;
+        let alive = true;
+        fetch(`/api/admin/groups/${encodeURIComponent(groupId)}/liquidity/savings-sources`)
+            .then(async (res) => {
+                const body: unknown = await res.json().catch(() => null);
+                if (!res.ok) throw new Error(apiErrorMessage(body, 'No se pudo leer el ahorro de los socios'));
+                if (alive) setSources(body as SavingsSources);
+            })
+            .catch((e: unknown) => {
+                if (alive) setSources({ allowed: false, reason: e instanceof Error ? e.message : 'No se pudo leer el ahorro de los socios', members: [] });
+            });
+        return () => { alive = false; };
+    }, [mode, sources, groupId]);
     const debts = useMemo(() => items.filter((m) => m.type === 'out' && Number(m.amount) > Number(m.paid_amount)), [items]);
     const typed = Number(value);
     const plan = useMemo(() => distributeLiquidityPayment(debts, typed > 0 ? typed : 0), [debts, typed]);
@@ -41,21 +68,36 @@ export default function PayPersonPanel({ groupId, label, items, onPaid, onCancel
         || new Date(a.created_at ?? 0).getTime() - new Date(b.created_at ?? 0).getTime()
         || a.id.localeCompare(b.id));
     const invalid = value !== '' && !(typed > 0);
-    const blocked = busy || invalid || plan.excess > 0 || plan.applied <= 0;
+    const payer = sources?.members.find((m) => m.userId === payerId) ?? null;
+    const payerName = payer ? payer.fullName.toLocaleLowerCase('es') : '';
+    const short = mode === 'savings' && !!payer && plan.applied > payer.available + 0.004;
+    const savingsBlocked = mode === 'savings' && (!sources?.allowed || !payer || short);
+    const blocked = busy || invalid || plan.excess > 0 || plan.applied <= 0 || savingsBlocked;
 
     async function pay() {
         if (blocked) return;
         setBusy(true);
         try {
-            const res = await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}/liquidity/movements/pay-many`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(typed > 0 ? { movementIds: debts.map((d) => d.id), amount: typed } : { movementIds: debts.map((d) => d.id) }),
-            });
+            const movementIds = debts.map((d) => d.id);
+            const res = mode === 'savings'
+                ? await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}/liquidity/movements/pay-with-savings`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(liquiditySavingsPaymentPayload({ movementIds, userId: payerId, amount: typed })),
+                })
+                : await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}/liquidity/movements/pay-many`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(typed > 0 ? { movementIds, amount: typed } : { movementIds }),
+                });
             const body: unknown = await res.json().catch(() => null);
             if (!res.ok) throw new Error(apiErrorMessage(body, 'No se pudo registrar el pago'));
             const left = plan.pending - plan.applied;
-            toast.success(left > 0 ? `Pago de ${money(plan.applied)} registrado · ${label} aún debe ${money(left)}` : `${label} quedó al día`);
+            if (mode === 'savings' && payer) {
+                toast.success(`${money(plan.applied)} pagados con el ahorro de ${payerName}. En el cierre recibirá ${money(plan.applied)} menos.`);
+            } else {
+                toast.success(left > 0 ? `Pago de ${money(plan.applied)} registrado · ${label} aún debe ${money(left)}` : `${label} quedó al día`);
+            }
             onPaid();
         } catch (e) {
             toast.error(e instanceof Error ? e.message : 'No se pudo registrar el pago');
@@ -66,6 +108,55 @@ export default function PayPersonPanel({ groupId, label, items, onPaid, onCancel
 
     return (
         <div className="border-b border-slate-100 bg-emerald-50/50 px-4 py-4 sm:px-5">
+            <div role="radiogroup" aria-label="¿Con qué paga?" className="mb-3 grid grid-cols-2 gap-2 sm:max-w-md">
+                {([
+                    { id: 'cash', text: 'Entrega dinero', Icon: Banknote },
+                    { id: 'savings', text: 'Con su ahorro', Icon: PiggyBank },
+                ] as const).map(({ id, text, Icon }) => (
+                    <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={mode === id}
+                        onClick={() => setMode(id)}
+                        className={`press flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold transition ${mode === id ? 'border-emerald-600 bg-white text-emerald-800 shadow-sm' : 'border-transparent bg-white/60 text-slate-500 hover:bg-white'}`}
+                    >
+                        <Icon size={16} aria-hidden="true" />{text}
+                    </button>
+                ))}
+            </div>
+
+            {mode === 'savings' && (
+                <div className="mb-3 rounded-xl bg-white p-3 ring-1 ring-emerald-100">
+                    {!sources ? (
+                        <div className="skeleton h-11 rounded-xl" aria-label="Cargando el ahorro de los socios" />
+                    ) : !sources.allowed ? (
+                        <p className="text-sm font-bold text-amber-700">{sources.reason}</p>
+                    ) : sources.members.length === 0 ? (
+                        <p className="text-sm text-slate-600">Ningún socio tiene ahorro de cuota disponible.</p>
+                    ) : (
+                        <>
+                            <SomaSelect
+                                label="¿Quién paga con su ahorro?"
+                                value={payerId}
+                                onChange={setPayerId}
+                                options={[
+                                    { value: '', label: 'Elige al socio…' },
+                                    ...sources.members.map((m) => ({ value: m.userId, label: `${m.fullName} · ${money(m.available)} ahorrados` })),
+                                ]}
+                            />
+                            <p className="mt-2 text-xs text-slate-600">
+                                {payer
+                                    ? short
+                                        ? <b className="text-rose-600">A <span className="capitalize">{payerName}</span> solo le quedan {money(payer.available)} de ahorro de cuota.</b>
+                                        : <>No entra dinero a la caja: se descuenta de lo que <b className="capitalize">{payerName}</b> recibe en el cierre del ciclo (le quedarán {money(payer.available - plan.applied)} de ahorro de cuota). El interés que ya ganó no cambia.</>
+                                    : 'Se toma de su ahorro de cuota y se descuenta de lo que recibe en el cierre del ciclo.'}
+                            </p>
+                        </>
+                    )}
+                </div>
+            )}
+
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <label className="flex-1">
                     <span className="mb-1 block text-xs font-bold text-slate-600">¿Cuánto paga {label.toLowerCase()}?</span>
@@ -88,7 +179,7 @@ export default function PayPersonPanel({ groupId, label, items, onPaid, onCancel
                 <div className="flex gap-2">
                     <button type="button" onClick={onCancel} disabled={busy} className="h-11 rounded-xl px-4 text-sm font-bold text-slate-500 hover:bg-white">Cancelar</button>
                     <button type="button" onClick={pay} disabled={blocked} className="h-11 flex-1 rounded-xl bg-emerald-600 px-5 text-sm font-black text-white shadow-md shadow-emerald-600/15 transition hover:bg-emerald-700 active:scale-95 disabled:opacity-50 sm:flex-none">
-                        {busy ? 'Registrando…' : `Pagar ${money(plan.applied)}`}
+                        {busy ? 'Registrando…' : mode === 'savings' ? `Pagar ${money(plan.applied)} con ahorro` : `Pagar ${money(plan.applied)}`}
                     </button>
                 </div>
             </div>
