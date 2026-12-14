@@ -65,6 +65,12 @@ procedimiento que los otros parches de n8n: exportar y guardar el respaldo fuera
 parchear, importar, publicar y reiniciar n8n). **Desplegar el backend antes**: uno anterior
 rechaza los campos nuevos.
 
+## Al reprocesar («Reintentar»)
+
+Solo se respeta el grupo que el socio **eligió**, al contestar la pregunta (`group_choice_source = 'answer'`). Cualquier otro grupo que SOMA dedujo antes se vuelve a calcular con lo que debe en ese momento.
+
+Caso real (14 dic 2026): un comprobante de $525 llegó cuando el socio solo tenía cargos en 2027. Doce minutos después se generaron las cuotas de su préstamo en 2026, que sumaban justo $525. Antes, «Reintentar» lo volvía a mandar a 2027.
+
 ## Dónde está
 
 - Pura: `backend/src/receipts/group-choice.ts` (`chooseGroup`, `pendingFocus`, `groupByAmount`,

@@ -16,6 +16,8 @@ export interface GroupChoiceIntake {
     received_at: Date;
     chat_jid?: string | null;
     chosen_group_id?: string | null;
+    /** De dónde salió chosen_group_id: solo 'answer' (lo eligió el socio) se respeta al reprocesar. */
+    group_choice_source?: string | null;
 }
 
 // Una pregunta sin respuesta deja de esperar a los 3 días: el comprobante ya está en
@@ -70,8 +72,13 @@ export class ReceiptGroupChoiceService {
         const chatGroupId = (chatRes?.rows[0] as { id: string } | undefined)?.id ?? null;
         const text = await getContextText(this.db, intake.phone, intake.received_at, intake.caption);
         const pendingCharges = await this.pendingCharges(matches);
+        // Solo la respuesta del socio es definitiva. Un grupo deducido antes (por lo que debía en
+        // ese momento) se vuelve a calcular: caso real del 14 dic 2026, un comprobante llegó antes
+        // de que existieran las cuotas del préstamo en el grupo 2026, se dedujo 2027 y «Reintentar»
+        // lo volvía a mandar a 2027 aunque ya debía justo ese monto en 2026.
+        const answeredGroupId = intake.group_choice_source === 'answer' ? intake.chosen_group_id : null;
         const choice = chooseGroup({
-            options, answeredGroupId: intake.chosen_group_id, chatGroupId, text,
+            options, answeredGroupId, chatGroupId, text,
             pendingCharges, receivedAt: new Date(intake.received_at), amount,
         });
         if (choice) {
