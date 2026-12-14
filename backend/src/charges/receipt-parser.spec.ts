@@ -335,7 +335,7 @@ Nombre: Andrade Velez Nixon J...`;
 });
 
 
-it.each(['Cuerracestiro 7 0824', 'Currracestira 0824', 'Cuerracestira 2 0824', 'Cierra cestira 2 0824'])('recovers the destination suffix from the known pale Pichincha label: %s', label => {
+it.each(['Cuerracestiro 7 0824', 'Currracestira 0824', 'Cuerracestira 2 0824', 'Cierra cestira 2 0824', 'Cuertacestira 0824'])('recovers the destination suffix from the known pale Pichincha label: %s', label => {
     const parsed = parseReceiptText(PICHINCHA_APP.replace('Cuenta destino\n*** *** 0824', label));
     expect(parsed.destinationAccount).toBe('0824');
     expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
@@ -374,6 +374,25 @@ El 15 de octubre de 2026
 N xq cmprbnt 73617841
 — Verificala transacción con est 2QR |`;
     expect(parseReceiptText(text).transactionId).toBe('73617841');
+});
+
+it('lee el destino de Pichincha cuando el OCR convierte «Cuenta destino» en «Cuertacestira» (caso real, 14-dic-2026)', () => {
+    const text = `1 BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 108,85
+A Andrade Velez Nixon Josue
+El 14 de diciembre de 2026
+De Perez Lopez Ana Maria
+Cuertacestira 0824
+Barco cestira Banco Pichincha
+CLErtTa ONE 2206112208
+N.cocomprobarta 168749567
+Verificar la transacción con este OR.`;
+    const parsed = parseReceiptText(text);
+    expect(parsed.destinationAccount).toBe('0824');
+    expect(parsed.destinationName).toBe('Andrade Velez Nixon Josue');
+    expect(parsed.amount).toBe(108.85);
+    expect(parsed.transactionId).toBe('168749567');
 });
 
 it('does not extract a suffix from a longer account on a corrupted destination line', () => {

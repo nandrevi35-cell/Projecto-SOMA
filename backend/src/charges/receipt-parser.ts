@@ -251,12 +251,13 @@ export function parseReceiptText(text: string): ParsedReceipt {
         }
     }
 
-    // Pichincha's pale destination label/mask is sometimes read as "Cuerracestiro 7 0824"
-    // or "Cierra cestira 2 0824" (caso real, 04-nov-2026). Keep only the four printed digits
-    // from that known destination field. Verification of the holder and configured full
-    // account belongs to AutoApplyService.
+    // Pichincha's pale destination label/mask is sometimes read as "Cuerracestiro 7 0824",
+    // "Cierra cestira 2 0824" (caso real, 04-nov-2026) or "Cuertacestira 0824" (caso real,
+    // 14-dic-2026: «Cuenta» leída como «Cuerta»). Keep only the four printed digits from that
+    // known destination field. Verification of the holder and configured full account
+    // belongs to AutoApplyService.
     if (!destinationAccount && /pichincha/i.test(text)) {
-        const destinationLine = cleanLines.find(line => /^(?:cuerr?a|cur+r?a|cierr?a)\s*(?:cestir[ao]|cestino|destino|destira)\b/i.test(line));
+        const destinationLine = cleanLines.find(line => /^(?:cu[a-z]{1,4}a|cierr?a)\s*(?:cestir[ao]|cestino|destino|destira)\b/i.test(line));
         const suffix = destinationLine?.match(/(?:^|[^\d])(\d{4})\s*$/);
         if (suffix) destinationAccount = suffix[1];
     }
