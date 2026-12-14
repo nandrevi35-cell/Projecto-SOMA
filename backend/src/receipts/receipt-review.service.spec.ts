@@ -55,7 +55,7 @@ describe('ReceiptReviewService', () => {
 
         const health = await service.getHealthMetrics();
 
-        expect(health.last7d).toEqual({ ingested: 10, autoApplied: 6, manual: 2, pending: 1, unidentified: 1, duplicates: 3, unreadable: 0, allocationReview: 0, operational: 0, systemFailures: 0 });
+        expect(health.last7d).toEqual({ ingested: 10, autoApplied: 6, manual: 2, pending: 1, unidentified: 1, duplicates: 3, notReceipts: 0, unreadable: 0, allocationReview: 0, operational: 0, systemFailures: 0 });
         expect(health.last24h.ingested).toBe(10);
         expect(typeof health.last7d.autoApplied).toBe('number');
         // Dos consultas: una por ventana (24h y 7d), cada una con su intervalo bindeado.

@@ -223,6 +223,36 @@ describe('ShadowModeService.processIntake', () => {
         );
     });
 
+/* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/unbound-method -- mismos dobles `any` que el resto del archivo */
+    // docs/comprobantes-que-no-son-pago.md: caso real del 7 dic 2026.
+    it('descarta sola una captura de la app de SOMA: sin revisión, sin preguntar el grupo y sin avisar a nadie', async () => {
+        const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }]);
+        const { ocr, phoneResolution, allocation } = makeCollaborators({
+            receiptText: 'Ingresa tus credenciales para acceder a\ntu cuenta.\nUSUARIO O CÉDULA\n0900000000\nCONTRASEÑA ¿Olvidaste tu contraseña?\nDebes verificar tu número de\nWhatsApp primero.\nIniciar Sesión >',
+            matches: [
+                { userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', dependents: [] },
+                { userId: 'user-1', groupId: 'group-2', firstName: 'Jenny', lastName: 'Andrade', dependents: [] },
+            ],
+        });
+        const queue = makeNotificationQueue();
+        const autoApply = makeAutoApply();
+        const groupChoice = makeGroupChoice();
+        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, queue, makeHumanization(), autoApply, makeGroups(), groupChoice);
+
+        await service.processIntake('intake-1');
+
+        expect(db.query).toHaveBeenCalledWith(
+            expect.stringContaining("dismissed_by = 'auto'"),
+            ['intake-1', expect.stringContaining('No es un comprobante')],
+        );
+        expect(autoApply.tryApply).not.toHaveBeenCalled();
+        expect(autoApply.requestReview).not.toHaveBeenCalled();
+        expect(groupChoice.ask).not.toHaveBeenCalled();
+        expect(queue.enqueue).not.toHaveBeenCalled();
+        expect(allocation.buildAllocation).not.toHaveBeenCalled();
+    });
+
+/* eslint-enable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/unbound-method */
     it('no avisa de un supuesto error OCR si la imagen tampoco contiene monto ni señales de pago', async () => {
         const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }]);
         const { ocr, phoneResolution, allocation } = makeCollaborators({

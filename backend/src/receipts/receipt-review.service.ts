@@ -235,7 +235,8 @@ export class ReceiptReviewService {
                                      AND COALESCE(d.diagnosis->>'category', '') NOT IN ('not_incoming', 'duplicate')) AS pending,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND (d.phone_match_count IS NULL OR d.phone_match_count <> 1)
                                      AND i.processing_error IS NULL AND (d.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM receipt_diagnostic_events e WHERE e.intake_id = i.id AND e.reason_code = 'ocr_service_failure'))) AS unidentified,
-                    count(*) FILTER (WHERE i.dismissed_by = 'auto') AS duplicates,
+                    count(*) FILTER (WHERE i.dismissed_by = 'auto' AND COALESCE(d.diagnosis->>'category', '') <> 'not_a_receipt') AS duplicates,
+                    count(*) FILTER (WHERE i.dismissed_by = 'auto' AND d.diagnosis->>'category' = 'not_a_receipt') AS not_receipts,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.phone_match_count = 1 AND d.parsed_amount IS NULL) AS unreadable,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.diagnosis->>'category' = 'allocation') AS allocation_review,
                     count(*) FILTER (WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND d.diagnosis->>'category' = 'operational') AS operational,
@@ -257,6 +258,7 @@ export class ReceiptReviewService {
                 pending: Number(r.pending),
                 unidentified: Number(r.unidentified),
                 duplicates: Number(r.duplicates),
+                notReceipts: Number(r.not_receipts ?? 0),
                 unreadable: Number(r.unreadable),
                 allocationReview: Number(r.allocation_review ?? 0),
                 operational: Number(r.operational ?? 0),

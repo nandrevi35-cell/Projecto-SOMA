@@ -18,6 +18,7 @@ import { ecuadorPeriodKey } from '../notifications/fine-utils';
 import { buildAdminReceiptAlertMessage, buildReceiptTechnicalIssueMessage, ecDate, safeInline, title } from '../messaging/message-catalog';
 import { diagnoseReceipt, ReceiptDiagnosis } from './receipt-diagnosis';
 import { looksLikeOwnDestination } from './payment-direction';
+import { detectNotAReceipt, NotAReceiptVerdict } from './not-a-receipt';
 import { WhatsAppService } from '../whatsapp.service';
 import { resolveOwnTypeHint } from './single-user-intent';
 import { detectExtraSavingsIntent, ExtraSavingsIntent } from './extra-savings-intent';
@@ -211,6 +212,10 @@ export class ShadowModeService implements OnApplicationBootstrap {
         const allocationDate=receiptAllocationDate(parsed.date, new Date(intake.received_at));
         const classification = classifyReceipt(text, parsed);
         const unverifiedDocument = isUnverifiedDocument(text, parsed, classification);
+        // Una captura de la propia app de SOMA (login, panel, tabla del reparto) no es un pago:
+        // se descarta sola, sin preguntar el grupo, sin avisar a nadie y sin pasar a revisión
+        // (docs/comprobantes-que-no-son-pago.md).
+        const notAReceipt = detectNotAReceipt(text, parsed);
 
         const explicitGroups = [...String(intake.caption || '').matchAll(/#grupo:([a-z0-9-]+)/gi)].map(match => match[1].toLowerCase());
         const uniqueGroups = [...new Set(explicitGroups)];
@@ -252,7 +257,12 @@ export class ShadowModeService implements OnApplicationBootstrap {
         }
         // Save OCR and identity before allocation can fail. The intake remains visible.
         await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId,
-            null, [], null, text, diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection }));
+            null, [], null, text, diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection, notAReceipt }));
+
+        if (notAReceipt) {
+            await this.dismissNotAReceipt(intake.id, notAReceipt);
+            return;
+        }
 
         if (reversedDirection) {
             this.logger.log(`Modo sombra: intake ${intake.id} -> comprobante con dirección invertida (destinatario = remitente de WhatsApp), no se trata como pago entrante`);
@@ -529,6 +539,24 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 JSON.stringify(diagnosis),
             ],
         );
+    }
+
+    // Descarte automático de una imagen que no es un pago. Sin visto ni mensaje: SOMA no le
+    // contesta a esa imagen, así que el chat queda como estaba para que una persona responda.
+    private async dismissNotAReceipt(intakeId: string, verdict: NotAReceiptVerdict): Promise<void> {
+        const res = await this.db.query(
+            `UPDATE whatsapp_receipt_intakes
+             SET dismissed_at = NOW(), dismissed_by = 'auto', dismissed_reason = $2, processed_at = NOW()
+             WHERE id = $1 AND voucher_id IS NULL AND dismissed_at IS NULL`,
+            [intakeId, verdict.reason],
+        );
+        if (!res.rowCount) return;
+        try {
+            await this.recordDiagnosticEvent(intakeId, 'decision', 'dismissed', verdict.code, { markers: verdict.markers });
+        } catch (auditError) {
+            this.logger.error(`No se pudo auditar el descarte del intake ${intakeId}`, auditError as Error);
+        }
+        this.logger.log(`Intake ${intakeId} descartado: no es un comprobante (${verdict.markers.join(', ')})`);
     }
 
     private async recordDiagnosticEvent(

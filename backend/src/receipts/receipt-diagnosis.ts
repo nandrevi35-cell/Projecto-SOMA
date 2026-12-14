@@ -1,8 +1,10 @@
 import type { AllocationResult } from '../charges/allocation.service';
 import type { ParsedReceipt } from '../charges/receipt-parser';
+import type { NotAReceiptVerdict } from './not-a-receipt';
 
 export type ReceiptIssueCategory =
   | 'none'
+  | 'not_a_receipt'
   | 'duplicate'
   | 'not_incoming'
   | 'identity'
@@ -29,6 +31,8 @@ export interface ReceiptDiagnosisInput {
   allocation?: AllocationResult | null;
   duplicateOfIntakeId?: string | null;
   autoApply?: { applied: boolean; reason?: string } | null;
+  /** La imagen es, con certeza, otra cosa (pantalla de SOMA): se descarta sola. */
+  notAReceipt?: NotAReceiptVerdict | null;
 }
 
 const diagnosis = (
@@ -63,6 +67,16 @@ export function diagnoseReceipt(
     allocationCount: allocation?.allocations.length || 0,
     leftoverAmount: allocation?.leftoverAmount ?? null,
   };
+
+  if (input.notAReceipt) {
+    return diagnosis(
+      'not_a_receipt',
+      input.notAReceipt.code,
+      'No es un comprobante: captura de una pantalla de SOMA',
+      'Nada que registrar; se descartó automáticamente y no se avisó a nadie.',
+      evidence,
+    );
+  }
 
   if (autoApply?.reason === 'destination_account_unverified') {
     return diagnosis(
