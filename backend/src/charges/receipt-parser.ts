@@ -206,7 +206,7 @@ const BARE_NAME_LINE = /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ
 // configurado; nunca se completa aquí un nombre que no figure en el comprobante.
 const PICHINCHA_TRUNCATED_RECIPIENT = /^((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{1,}\s+){3,}[A-ZÁÉÍÓÚÑ][a-záéíóúñ]*)(?:\.{2,}|…)$/;
 
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
     const row = Array.from({ length: b.length + 1 }, (_, j) => j);
     for (let i = 1; i <= a.length; i++) {
         let diagonal = row[0];

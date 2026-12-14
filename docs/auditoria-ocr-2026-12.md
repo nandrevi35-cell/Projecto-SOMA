@@ -30,6 +30,16 @@ Las 3 «fechas distintas» que quedan no son errores del OCR: el comprobante dic
 
 Pruebas: `receipt-parser.spec.ts` → «lecturas OCR rotas de comprobantes reales».
 
+## Segunda fase: las imágenes reales
+
+La primera fase midió solo el parser sobre el texto guardado. Después se volvieron a leer **las 123 imágenes** con el OCR actual, con un banco de pruebas que queda en el repo (`docs/ocr-banco-de-pruebas.md`).
+
+Resultado: una sola lectura deja pasar errores que parecen válidos. Por eso ahora hay dos compuertas nuevas:
+- el monto confirmado por dos lecturas independientes;
+- la detección de duplicados tolerante a dígitos mal leídos.
+
+Detalle y números en `docs/ocr-banco-de-pruebas.md`.
+
 ## Propuestas pendientes (no implementadas, requieren decisión)
 
 1. **Depósitos en efectivo en un agente Pichincha** (recibo térmico «COPITIENDA EXPRESS»): 5 en el año, todos registrados a mano.
@@ -37,7 +47,4 @@ Pruebas: `receipt-parser.spec.ts` → «lecturas OCR rotas de comprobantes reale
    - Se podría aceptar con estas condiciones: prefijo y sufijo iguales a los de la cuenta del grupo, 10 dígitos y el nombre completo del titular impreso.
    - Es una verificación más débil que la de las transferencias (4 dígitos visibles en lugar de 4 más el titular de la app). Además, el recibo no dice quién depositó: el socio sale solo del teléfono.
    - Recomendación: dejarlos en revisión mientras sean pocos.
-2. **Releer la imagen cuando falta un dato clave:** hoy hay una segunda lectura con otro umbral solo para la cuenta destino de Pichincha (`OcrService`).
-   - Se podría extender a fecha o N.º de transacción faltantes.
-   - En los datos actuales no hace falta: después de estos arreglos no queda ninguna transferencia por app sin esos datos.
-3. **Ver el parser con datos nuevos cada cierto tiempo.** Repetir esta comparación con los comprobantes que se acumulen en lugar de esperar a un caso que falle. Basta con el texto guardado y los `vouchers`.
+2. **Correr el banco de pruebas una vez al mes en 2027** (`scripts/ocr-benchmark.sh --desde=2027-01-01`), para ver bancos o formatos nuevos antes de que se acumulen en Revisar Pagos.

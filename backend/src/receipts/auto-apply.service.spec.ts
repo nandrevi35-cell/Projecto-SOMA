@@ -19,7 +19,7 @@ function makeClient(overrides: Partial<{ memberRows: any[]; dailyCount: number; 
     return { query, release: jest.fn() };
 }
 
-function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; destinationAccount: string; destinationName: string; pendingPhone: string; alreadyAlertedToday: boolean; duplicateVoucherId: string }> = {}) {
+function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeof makeClient>; userFirstName: string; userLastName: string; destinationAccount: string; destinationName: string; pendingPhone: string; alreadyAlertedToday: boolean; duplicateVoucherId: string; similarTransactionIds: string[] }> = {}) {
     const client = overrides.client ?? makeClient();
     return {
         query: jest.fn().mockImplementation((sql: string) => {
@@ -27,6 +27,10 @@ function makeDb(overrides: Partial<{ configRows: any[]; client: ReturnType<typeo
             if (sql.includes('SELECT phone FROM whatsapp_receipt_intakes')) return Promise.resolve({rows:overrides.pendingPhone?[{phone:overrides.pendingPhone}]:[]});
             if (sql.includes('FROM auto_payment_config')) {
                 return Promise.resolve({ rows: overrides.configRows ?? [{ enabled: true, daily_cap: 30 }] });
+            }
+            if (sql.includes('FROM vouchers v') && sql.includes('voucher_allocations va') && sql.includes('v.amount = $2')) {
+                // Pagos del mismo socio con el mismo monto y la misma fecha (ocrSafetyGate).
+                return Promise.resolve({ rows: (overrides.similarTransactionIds ?? []).map((transaction_id) => ({ transaction_id })) });
             }
             if (sql.includes('FROM vouchers') && sql.includes('transaction_id')) {
                 return Promise.resolve({ rows: overrides.duplicateVoucherId ? [{ id: overrides.duplicateVoucherId }] : [] });
@@ -182,6 +186,33 @@ describe('AutoApplyService.tryApply', () => {
         expect(charges.notifyReceiptStatus).toHaveBeenCalledWith('intake-1', 'group-1', 'voucher-1');
     });
 
+    /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment -- baseInput() es any, como en el resto del archivo */
+    // docs/ocr-banco-de-pruebas.md: una sola lectura de la imagen no basta.
+    it('manda a revisión si las dos lecturas del monto no coinciden', async () => {
+        const charges = makeCharges();
+        const service = new AutoApplyService(makeDb(), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        expect(await service.tryApply(baseInput({ amountConfirmed: false }))).toEqual({ applied: false, reason: 'amount_unconfirmed' });
+        expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+        expect(await service.tryApply(baseInput({ amountConfirmed: true }))).toEqual({ applied: true, voucherId: 'voucher-1' });
+    });
+
+    it.each([
+        ['un dígito cambiado (5↔8)', '40000081', 'possible_duplicate'],
+        ['un dígito de menos', '4000001', 'possible_duplicate'],
+        ['dos dígitos cambiados', '40000661', 'possible_duplicate'],
+        ['un número distinto', '73617841', 'applied'],
+    ])('N° de comprobante parecido a un pago del mismo socio, monto y fecha: %s', async (_, similar, expected) => {
+        const charges = makeCharges();
+        const service = new AutoApplyService(makeDb({ similarTransactionIds: [similar] }), makeAllocation(), charges, makeGroups(), makeNotificationQueue());
+        const result = await service.tryApply(baseInput());
+        if (expected === 'applied') expect(result).toEqual({ applied: true, voucherId: 'voucher-1' });
+        else {
+            expect(result).toEqual({ applied: false, reason: expected });
+            expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
+        }
+    });
+
+    /* eslint-enable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment */
     it.each([undefined, '9999999999', '10824'])('no aplica un comprobante con cuenta receptora no verificada: %s', async (destinationAccount) => {
         const client = makeClient({ destinationAccount: '2208010824' });
         const charges = makeCharges();
