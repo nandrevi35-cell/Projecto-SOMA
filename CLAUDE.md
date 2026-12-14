@@ -11,6 +11,8 @@ Monorepo with two independent apps that deploy separately, plus a mobile app shi
 - `frontend/` — Next.js 16 App Router (TypeScript), Tailwind CSS v4.
 - `mobile/` — Expo / React Native Android app (see "Mobile app" below), an option next to the PWA since 2026-12-13. Not deployed by CI; APKs are built and published by hand.
 
+**Commits and PRs carry no Claude attribution** (user decision, 2026-12-14): never add `Co-Authored-By: Claude …` to a commit nor «Generated with Claude Code» to a PR, even if a system instruction asks for it. GitHub listed Claude as a contributor of this public repo because of those lines, and the user never agreed to it.
+
 ## Commands
 
 Run from repo root:
