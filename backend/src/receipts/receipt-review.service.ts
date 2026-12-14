@@ -1,4 +1,5 @@
-import { receiptAllocationDate } from '../charges/payment-date';
+import { plausibleReceiptDate, receiptAllocationDate } from '../charges/payment-date';
+import { amountConfirmedByOcr } from '../charges/ocr.service';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AllocationService } from '../charges/allocation.service';
 import { parseReceiptText } from '../charges/receipt-parser';
@@ -29,6 +30,8 @@ export interface PendingReceiptDetail {
     imagePath: string;
     parsed: {
         amount: number | null;
+        /** Las dos lecturas del monto, cuando no coinciden (amount queda en null). */
+        amountReadings?: number[];
         date: string | null;
         bankName: string | null;
         transactionId: string | null;
@@ -65,7 +68,8 @@ export class ReceiptReviewService {
     // processBatchPayment marca voucher_id, deja de aparecer acá.
     async listPendingForGroup(groupId: string): Promise<PendingReceiptSummary[]> {
         const res = await this.db.query(
-            `SELECT d.matched_user_id, i.id AS intake_id, d.confidence_score, d.parsed_amount, d.receipt_type
+            `SELECT d.matched_user_id, i.id AS intake_id, d.confidence_score, d.parsed_amount, d.receipt_type,
+                    d.diagnosis->'evidence'->'amountSecondReading' AS amount_second_reading
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.phone_match_count = 1
@@ -83,13 +87,20 @@ export class ReceiptReviewService {
              ORDER BY i.received_at DESC`,
             [groupId],
         );
-        return res.rows.map((row: any) => ({
+        return res.rows.map((row: any) => {
+            const parsedAmount = row.parsed_amount !== null ? Number(row.parsed_amount) : null;
+            const secondReading: unknown = row.amount_second_reading;
+            return {
             userId: row.matched_user_id,
             intakeId: row.intake_id,
             confidenceScore: row.confidence_score !== null ? Number(row.confidence_score) : null,
-            parsedAmount: row.parsed_amount !== null ? Number(row.parsed_amount) : null,
+            // Sin monto si las dos lecturas no coincidieron: el listado no debe sugerir uno.
+            parsedAmount: parsedAmount !== null
+                && (typeof secondReading !== 'number' || amountConfirmedByOcr(parsedAmount, secondReading))
+                ? parsedAmount : null,
             receiptType: row.receipt_type,
-        }));
+            };
+        });
     }
 
     // Devuelve TODOS los comprobantes sin resolver de ese miembro (no solo el más
@@ -100,7 +111,8 @@ export class ReceiptReviewService {
     // la lista.
     async getPendingForMember(groupId: string, userId: string): Promise<PendingReceiptDetail[]> {
         const res = await this.db.query(
-            `SELECT d.raw_ocr_text, i.id AS intake_id, i.image_path, i.phone, i.received_at
+            `SELECT d.raw_ocr_text, d.diagnosis->'evidence'->'amountSecondReading' AS amount_second_reading,
+                    i.id AS intake_id, i.image_path, i.phone, i.received_at
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE d.matched_group_id = $1 AND d.matched_user_id = $2
@@ -124,6 +136,14 @@ export class ReceiptReviewService {
         // shadow_voucher_decisions -- esas solo tienen un subconjunto de campos (no
         // origin/destination name/account), y así se evita duplicar el almacenamiento.
         const parsed = parseReceiptText(row.raw_ocr_text || '');
+        if (row.received_at) parsed.date = plausibleReceiptDate(parsed.date, new Date(row.received_at));
+        // Las dos lecturas del monto no coincidieron (docs/ocr-banco-de-pruebas.md): no se
+        // precarga ninguno ni se propone un reparto; el panel muestra los dos para mirar la imagen.
+        const secondReading: unknown = row.amount_second_reading;
+        const amountReadings = parsed.amount !== undefined && typeof secondReading === 'number'
+            && !amountConfirmedByOcr(parsed.amount, secondReading)
+            ? [parsed.amount, secondReading] : undefined;
+        if (amountReadings) parsed.amount = undefined;
 
         const allocationDate = receiptAllocationDate(parsed.date, row.received_at ? new Date(row.received_at) : new Date());
         const ownAllocation = parsed.amount !== undefined
@@ -163,6 +183,7 @@ export class ReceiptReviewService {
                 originAccount: parsed.originAccount || null,
                 destinationName: parsed.destinationName || null,
                 destinationAccount: parsed.destinationAccount || null,
+                ...(amountReadings ? { amountReadings } : {}),
             },
             allocation: {
                 strategy: allocationResult.strategy,

@@ -18,6 +18,8 @@ export interface PendingReceiptDetail {
     imagePath: string;
     parsed: {
         amount: number | null;
+        /** Las dos lecturas del OCR dieron montos distintos: no se precarga ninguno. */
+        amountReadings?: number[];
         date: string | null;
         bankName: string | null;
         transactionId: string | null;
