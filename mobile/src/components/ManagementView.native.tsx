@@ -19,6 +19,13 @@ export type ManagementViewProps = {
   onNavigate: (url: string) => void;
   onSessionEnd: () => void;
   onRootBack?: () => void;
+  /** URLs that count as a known screen (default: admin panels). */
+  isKnownLocation?: (url: string) => boolean;
+  loadingLabel?: string;
+  /** Runs before each page's content (same-origin guard inside the script). */
+  beforeContentScript?: string;
+  /** Appended to the WebView user agent so the web knows it runs inside the app. */
+  userAgentSuffix?: string;
 };
 const navigationScript = `(function(){
   if (window.__somaNavigation) return true;
@@ -34,6 +41,10 @@ export default function ManagementView({
   onNavigate,
   onSessionEnd,
   onRootBack,
+  isKnownLocation = (url) => managementLocation(url, apiOrigin) !== null,
+  loadingLabel = "Abriendo gestión…",
+  beforeContentScript,
+  userAgentSuffix,
 }: ManagementViewProps) {
   const web = useRef<WebView>(null);
   const canGoBack = useRef(false);
@@ -89,7 +100,7 @@ export default function ManagementView({
         void verifySession();
         return;
       }
-      if (managementLocation(url, apiOrigin)) {
+      if (isKnownLocation(url)) {
         onNavigate(url);
       }
     } catch {
@@ -111,10 +122,12 @@ export default function ManagementView({
         javaScriptCanOpenWindowsAutomatically={false}
         setSupportMultipleWindows
         startInLoadingState
+        applicationNameForUserAgent={userAgentSuffix}
+        injectedJavaScriptBeforeContentLoaded={beforeContentScript}
         renderLoading={() => (
           <View style={s.loading}>
-            <ActivityIndicator color="#008663" />
-            <Text style={s.muted}>Abriendo gestión…</Text>
+            <ActivityIndicator color="#1E4D2B" />
+            <Text style={s.muted}>{loadingLabel}</Text>
           </View>
         )}
         injectedJavaScript={navigationScript}

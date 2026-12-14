@@ -295,9 +295,29 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 ## Aplicación móvil (2026-10-01)
 
-> **Reemplazada por la web instalable (PWA) desde el 2026-11-24.** `/descargar` ya no ofrece el APK: enseña a instalar SOMA desde el navegador (detalles en `CLAUDE.md` → "Installable web app (PWA)"). Las APK ya instaladas siguen funcionando, porque los endpoints `mobile-release` y `/api/mobile/*` siguen activos. No publicar APK nuevas salvo que se revise esa decisión. Lo que sigue es la historia de la app Android.
+> **Retomada el 2026-12-13.** Del 2026-11-24 al 2026-12-13 la app quedó reemplazada por la web instalable (PWA). El usuario revisó esa decisión y ahora la app **convive con la PWA**: es una opción más, y la PWA sigue siendo la vía principal. La app **envuelve la web**: el socio ve dentro de ella el mismo panel que en el navegador. Es solo para Android y el APK se publica a mano, sin Play Store.
+>
+> Orden acordado:
+> 1. Panel web del socio dentro de la app, con la activación de cuenta. Hecho en la **0.4.0**, todavía no publicada.
+> 2. Entrar con huella.
+> 3. Subir comprobantes desde la app.
+> 4. Avisos push. Necesita un proyecto de Firebase del usuario.
+>
+> `/descargar` sigue ofreciendo solo la PWA hasta que se publique una 0.4.x. Toda publicación se confirma antes con el usuario. La PC de desarrollo ya no tiene el SDK de Android ni el JDK en `~/.local/opt/` (se perdieron al reinstalar): hay que instalarlos de nuevo antes de compilar.
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
+
+### Versión 0.4.0 (en desarrollo, no publicada)
+
+- **Socio:** después del ingreso nativo, la app abre el panel web del socio (Inicio, Pagos, Préstamo, Grupo, solicitudes de préstamo, cierre del año, gestión personal) en una WebView autenticada.
+  - La sesión se entrega por POST a `/api/mobile-session`, que ahora acepta las rutas del socio solo para tokens de socio.
+  - La app deja `localStorage.soma_user` (id y primer nombre) antes de cada página.
+  - El aviso «Instala SOMA» no aparece dentro de la app: se reconoce por `SomaApp/<versión>` en el user agent.
+- **Activación y contraseña:** si la cuenta está pendiente de activar, o el socio toca «Activa o recupera tu cuenta», se abre `/activar` dentro de la app. Al terminar, la app vuelve a su ingreso con la cédula escrita.
+- **Pantalla de ingreso:** nueva, con la marca (bosque, oro y Bricolage Grotesque).
+- **Admin:** sin cambios.
+- **Verificado:** pruebas, lint, tipos y exportación web de la app. La entrega de sesión al panel del socio se probó en el navegador contra el backend simulado del tutorial.
+- **Pendiente:** compilarla y probarla en un Android real.
 
 ### Versión publicada
 

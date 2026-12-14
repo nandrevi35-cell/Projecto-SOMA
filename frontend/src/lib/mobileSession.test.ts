@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFetch } from './backendFetch';
-import { managementTarget, mobileSession } from './mobileSession';
+import { managementTarget, memberTarget, mobileSession } from './mobileSession';
 vi.mock('./backendFetch', () => ({ backendFetch: vi.fn() }));
 const upstream = vi.mocked(backendFetch);
 const token = (role = 'admin', sid = 'session-1') =>
@@ -71,7 +71,9 @@ describe('native management session handoff', () => {
     '/admin/../api/auth/logout',
     '/admin?token=secret',
     '/admin/groups/g?tab=unknown',
-    '/dashboard',
+    '/dashboard/../admin',
+    '/groups/g/otra',
+    '/groups/g?member=x',
   ])('rejects unapproved targets %s', async (target) => {
     expect((await mobileSession(request(target))).status).toBe(400);
     expect(upstream).not.toHaveBeenCalled();
@@ -88,6 +90,36 @@ describe('native management session handoff', () => {
     expect((await mobileSession(request('/admin', token('user')))).status).toBe(
       403,
     );
+  });
+  it('opens the member panel for a member token', async () => {
+    const response = await mobileSession(
+      request('/groups/soma-2027/pagos', token('user')),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe('/groups/soma-2027/pagos');
+    const cookies = response.headers.get('set-cookie')!;
+    expect(cookies).toContain('soma_session=');
+    expect(cookies).toContain('HttpOnly');
+    expect(decodeURIComponent(cookies)).toContain('"role":"user"');
+  });
+  it('sends a member without target to their groups', async () => {
+    const response = await mobileSession(request('', token('user')));
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe('/dashboard');
+  });
+  it('keeps administrators out of the member panel', async () => {
+    expect((await mobileSession(request('/dashboard'))).status).toBe(403);
+  });
+  it('allows every member section', () => {
+    for (const path of [
+      '/dashboard',
+      '/dashboard/personal',
+      '/groups/soma-2027',
+      '/groups/soma-2027/pagos',
+      '/groups/soma-2027/prestamo',
+      '/groups/soma-2027/miembros',
+    ])
+      expect(memberTarget(path)).toBe(true);
   });
   it('rejects a different session id even if the upstream responds successfully', async () => {
     expect(

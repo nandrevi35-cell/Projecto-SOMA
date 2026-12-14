@@ -14,6 +14,15 @@ export function managementTarget(value: string): boolean {
   );
 }
 
+// Panel web del socio que la app Android abre dentro de su WebView (desde 0.4.0).
+export function memberTarget(value: string): boolean {
+  return (
+    value === '/dashboard' ||
+    value === '/dashboard/personal' ||
+    /^\/groups\/[a-zA-Z0-9-]{1,120}(?:\/(pagos|prestamo|miembros))?$/.test(value)
+  );
+}
+
 // Reuses a verified active native session; never issues a second login/session.
 export async function mobileSession(request: Request): Promise<Response> {
   const headers = {
@@ -39,10 +48,10 @@ export async function mobileSession(request: Request): Promise<Response> {
     if (raw.length > 8192) return fail('Solicitud no válida.', 400);
     const body = new URLSearchParams(raw);
     const token = body.get('token') || '';
-    const target = body.get('target') || '/admin/groups';
+    const requested = body.get('target') || '';
     if (
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) ||
-      !managementTarget(target)
+      (requested && !managementTarget(requested) && !memberTarget(requested))
     )
       return fail('Solicitud no válida.', 400);
     const verified = await backendFetch(
@@ -59,8 +68,13 @@ export async function mobileSession(request: Request): Promise<Response> {
     const claims = JSON.parse(
       Buffer.from(token.split('.')[1], 'base64url').toString(),
     );
-    if (claims.role !== 'admin')
-      return fail('Acceso exclusivo de administración.', 403);
+    // Each role opens only its own panel: a member token never reaches /admin.
+    const admin = claims.role === 'admin';
+    if (!admin && claims.role !== 'user')
+      return fail('Acceso no autorizado.', 403);
+    const target = requested || (admin ? '/admin/groups' : '/dashboard');
+    if (admin ? !managementTarget(target) : !memberTarget(target))
+      return fail(admin ? 'Ruta no disponible.' : 'Acceso exclusivo de administración.', 403);
     if (
       !claims.sub ||
       !claims.sid ||
@@ -82,7 +96,7 @@ export async function mobileSession(request: Request): Promise<Response> {
       JSON.stringify({
         role: claims.role,
         id: claims.sub,
-        name: 'Administración SOMA',
+        name: admin ? 'Administración SOMA' : '',
         token,
         sessionId: claims.sid,
       }),

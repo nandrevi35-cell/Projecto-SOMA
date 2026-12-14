@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { installPlatform, isIosDevice } from './pwa';
+import { installPlatform, isIosDevice, isSomaApp } from './pwa';
 
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; SM-A145M) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -25,5 +25,15 @@ describe('instalación de SOMA como app', () => {
     it('Android sin oferta automática muestra el menú del navegador; computadora aparte', () => {
         expect(installPlatform({ userAgent: ANDROID, standalone: false, canPrompt: false })).toBe('android');
         expect(installPlatform({ userAgent: WINDOWS, standalone: false, canPrompt: false })).toBe('desktop');
+    });
+});
+
+describe('isSomaApp', () => {
+    it('reconoce la WebView de la app Android de SOMA', () => {
+        expect(isSomaApp('Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 SomaApp/0.4.0')).toBe(true);
+    });
+    it('no confunde un navegador normal', () => {
+        expect(isSomaApp('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36')).toBe(false);
+        expect(isSomaApp('SomaAppX')).toBe(false);
     });
 });

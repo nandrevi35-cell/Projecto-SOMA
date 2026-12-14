@@ -55,7 +55,7 @@ describe('mobile gateway authorization and finance', () => {
     fetchMock.mockResolvedValue(Response.json({ token: token(), role: 'user', user: { id: 'member-1', first_name: 'Ana', second_name: 'Vera', cedula: 'private', password: 'private', recovery_token: 'private' } }));
     const result = await mobileGateway(new Request('https://bancasoma.online/api/mobile/auth/login', { method: 'POST', body: JSON.stringify({ identifier: '123', password: 'pass' }) }), ['auth', 'login']);
     const body = await result.json();
-    expect(body.user).toEqual({ id: 'member-1', name: 'Vera - Ana' });
+    expect(body.user).toEqual({ id: 'member-1', name: 'Vera - Ana', firstName: 'Ana' });
     expect(body).not.toHaveProperty('recovery_token');
     expect(fetchMock.mock.calls[0][2]).toBe('');
   });

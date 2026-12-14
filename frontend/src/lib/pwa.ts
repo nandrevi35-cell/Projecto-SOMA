@@ -8,6 +8,12 @@ export type InstallPlatform =
     | 'android'        // Android sin oferta automática (otro navegador o ya instalada): menú ⋮ → Instalar
     | 'desktop';       // computadora sin oferta automática
 
+// La app Android de SOMA abre la web en su WebView y se identifica con «SomaApp/<versión>»
+// en el user agent: ahí no tiene sentido ofrecer instalar la web.
+export function isSomaApp(userAgent: string): boolean {
+    return /\bSomaApp\/\d/.test(userAgent);
+}
+
 export function isIosDevice(userAgent: string, maxTouchPoints = 0): boolean {
     if (/iphone|ipad|ipod/i.test(userAgent)) return true;
     // iPadOS se presenta como Mac de escritorio; se distingue porque tiene pantalla táctil.
