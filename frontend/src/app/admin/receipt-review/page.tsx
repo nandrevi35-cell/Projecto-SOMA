@@ -72,6 +72,8 @@ interface WindowMetrics {
   pending: number;
   unidentified: number;
   duplicates: number;
+  /** Capturas de SOMA descartadas solas (no eran pagos). Falta en backends anteriores. */
+  notReceipts?: number;
   unreadable: number;
   allocationReview: number;
   operational: number;
@@ -434,6 +436,7 @@ const METRIC_TILES: {
   { key: "pending", label: "Pendientes", accent: "text-amber-600" },
   { key: "unidentified", label: "Sin identificar", accent: "text-rose-600" },
   { key: "duplicates", label: "Duplicados", accent: "text-slate-500" },
+  { key: "notReceipts", label: "No eran comprobantes", accent: "text-slate-500" },
   { key: "unreadable", label: "Sin monto detectado", accent: "text-sky-700" },
   {
     key: "allocationReview",
@@ -550,10 +553,10 @@ export default function ReceiptReviewPage() {
             >
               <div className="text-xs text-slate-500">{tile.label}</div>
               <div className={`text-2xl font-bold ${tile.accent}`}>
-                {health.last7d[tile.key]}
+                {health.last7d[tile.key] ?? 0}
               </div>
               <div className="text-[11px] text-slate-400">
-                24h: {health.last24h[tile.key]}
+                24h: {health.last24h[tile.key] ?? 0}
               </div>
             </div>
           ))}
