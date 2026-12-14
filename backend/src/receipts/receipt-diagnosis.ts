@@ -190,6 +190,24 @@ export function diagnoseReceipt(
       evidence,
     );
   }
+  if (autoApply?.reason === 'amount_unconfirmed') {
+    return diagnosis(
+      'extraction',
+      'amount_unconfirmed',
+      'Dos lecturas del monto no coinciden',
+      'Mirar el monto en la imagen y registrar el pago a mano si es correcto.',
+      evidence,
+    );
+  }
+  if (autoApply?.reason === 'possible_duplicate') {
+    return diagnosis(
+      'duplicate',
+      'possible_duplicate',
+      'Parecido a un pago ya registrado del mismo socio',
+      'Comparar con el pago del mismo monto y fecha: si es el mismo comprobante reenviado, descartarlo.',
+      evidence,
+    );
+  }
   if (autoApply?.reason === 'amount_above_auto_cap') {
     return diagnosis(
       'document_review',

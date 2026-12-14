@@ -6,12 +6,58 @@ import { parseReceiptText } from './receipt-parser';
 // (ReceiptOCRModal.tsx), gratis y sin costo por llamada. Aislado en su propia clase para
 // poder mockearlo en tests sin correr OCR real (lento, no determinístico, requiere red
 // para bajar los datos de idioma la primera vez).
+export interface OcrReading {
+    text: string;
+    /** Monto de la segunda lectura independiente; null si no se pudo leer. */
+    amountCheck: number | null;
+}
+
+interface TesseractModule {
+    recognize(image: Buffer | string, lang: string): Promise<{ data: { text?: string } }>;
+}
+
+// Se carga al usarse (no al arrancar): tesseract.js es pesado y solo lo usan los comprobantes.
+function loadTesseract(): TesseractModule {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('tesseract.js') as TesseractModule;
+}
+
+/** El monto vale solo si las dos lecturas independientes dan lo mismo. */
+export function amountConfirmedByOcr(amount: number | undefined, amountCheck: number | null): boolean {
+    return amount !== undefined && amountCheck !== null && Math.abs(amount - amountCheck) < 0.005;
+}
+
 @Injectable()
 export class OcrService {
     private readonly logger = new Logger(OcrService.name);
 
     async extractText(imagePath: string): Promise<string> {
-        const Tesseract = require('tesseract.js');
+        return this.readText(imagePath, loadTesseract());
+    }
+
+    /**
+     * Lectura para registrar pagos: el texto de siempre más una SEGUNDA lectura del monto,
+     * independiente, sobre la imagen procesada de otra forma (gris, sin umbral, más grande).
+     * Una sola lectura no basta: el banco de pruebas encontró un $119.50 leído como $119.80
+     * que parecía válido (docs/ocr-banco-de-pruebas.md). Contra los 93 pagos reales, las dos
+     * lecturas coinciden en 92 y la única diferencia es justo ese error.
+     * `amountCheck` es null si la segunda lectura no encontró monto.
+     */
+    async extractReceipt(imagePath: string): Promise<OcrReading> {
+        const Tesseract = loadTesseract();
+        const text = await this.readText(imagePath, Tesseract);
+        if (parseReceiptText(text).amount === undefined) return { text, amountCheck: null };
+        try {
+            const input = await sharp(imagePath).resize({ width: 1600 }).grayscale().normalize().png().toBuffer();
+            const { data } = await Tesseract.recognize(input, 'spa');
+            return { text, amountCheck: parseReceiptText(data.text || '').amount ?? null };
+        } catch (error) {
+            this.logger.warn(`Segunda lectura del monto falló para ${imagePath}: ${error}`);
+            return { text, amountCheck: null };
+        }
+    }
+
+    private async readText(imagePath: string, Tesseract: TesseractModule): Promise<string> {
         try {
             const input = await this.preprocess(imagePath);
             const { data } = await Tesseract.recognize(input, 'spa');

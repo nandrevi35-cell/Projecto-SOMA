@@ -4,7 +4,7 @@ import { AdminChannelService } from '../notifications/admin-channel.service';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
 import { AllocationService, AllocationResult } from '../charges/allocation.service';
-import { OcrService } from '../charges/ocr.service';
+import { amountConfirmedByOcr, OcrService } from '../charges/ocr.service';
 import { classifyReceipt, isUnverifiedDocument, parseReceiptText } from '../charges/receipt-parser';
 import { PhoneResolutionService } from './phone-resolution.service';
 import { findMentionedDependents } from './dependent-mention';
@@ -197,8 +197,9 @@ export class ShadowModeService implements OnApplicationBootstrap {
         };
 
         let text: string;
+        let amountCheck: number | null = null;
         try {
-            text = await this.ocr.extractText(intake.image_path);
+            ({ text, amountCheck } = await this.ocr.extractReceipt(intake.image_path));
         } catch (error) {
             // A service/OCR exception is a system failure, not an illegible receipt.
             try {
@@ -209,6 +210,9 @@ export class ShadowModeService implements OnApplicationBootstrap {
             throw error;
         }
         const parsed = parseReceiptText(text);
+        // Dos lecturas independientes del monto tienen que coincidir para registrarlo solo
+        // (docs/ocr-banco-de-pruebas.md); si no, AutoApplyService lo manda a revisión.
+        const amountConfirmed = amountConfirmedByOcr(parsed.amount, amountCheck);
         const allocationDate=receiptAllocationDate(parsed.date, new Date(intake.received_at));
         const classification = classifyReceipt(text, parsed);
         const unverifiedDocument = isUnverifiedDocument(text, parsed, classification);
@@ -300,6 +304,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                     destinationAccount: parsed.destinationAccount || undefined,
                     receiptDate: parsed.date || undefined,
                     receivedAt: intake.received_at,
+                    amountConfirmed,
                 };
                 const result = extraIntent === 'mixed'
                     ? await this.autoApply.requestReview(request, 'extra_savings_mixed')
@@ -394,6 +399,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 destinationAccount: parsed.destinationAccount || undefined,
                 receiptDate: parsed.date || undefined,
                 receivedAt: intake.received_at,
+                amountConfirmed,
                 allocationResult,
                 });
                 autoApplyOutcome = result.applied

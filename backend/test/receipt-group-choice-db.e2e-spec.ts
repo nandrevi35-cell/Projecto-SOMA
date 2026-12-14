@@ -1,3 +1,4 @@
+import { parseReceiptText } from '../src/charges/receipt-parser';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../src/database.service';
 import { AllocationService } from '../src/charges/allocation.service';
@@ -45,7 +46,7 @@ describeDb('Comprobantes de un teléfono en dos grupos (Postgres real)', () => {
         tryApplyExtraSavings: jest.fn(),
     } as unknown as AutoApplyService;
     let receiptText = '';
-    const ocr = { extractText: jest.fn(() => Promise.resolve(receiptText)) } as unknown as OcrService;
+    const ocr = { extractReceipt: jest.fn(() => Promise.resolve({ text: receiptText, amountCheck: parseReceiptText(receiptText).amount ?? null })) } as unknown as OcrService;
     const shadow = new ShadowModeService(db, ocr, new PhoneResolutionService(db), new AllocationService(db), queue,
         {} as unknown as HumanizationService, autoApply, { getGroupAdminPhones: () => Promise.resolve([]) } as unknown as GroupsService, groupChoice);
     const texts = new ReceiptsTextWebhookService(db, {} as unknown as ReceiptReviewService,

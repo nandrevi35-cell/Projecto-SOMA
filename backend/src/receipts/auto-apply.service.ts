@@ -14,6 +14,7 @@ import { toLocalEcuadorPhone } from './phone-resolution.service';
 import { ExtraSavingsService } from '../capital/extra-savings.service';
 import { VoluntarySavingsService } from '../charges/voluntary-savings.service';
 import { VOLUNTARY_MIN_SURPLUS } from '../charges/voluntary-savings';
+import { editDistance } from '../charges/receipt-parser';
 
 const REASON_LABELS: Record<string, string> = {
     strategy_not_exact_match: 'SOMA no pudo determinar una asignación inequívoca; el importe puede ser correcto',
@@ -24,6 +25,8 @@ const REASON_LABELS: Record<string, string> = {
     date_out_of_range: 'la fecha bancaria está fuera del margen de acreditación o de la ventana histórica permitida',
     family_link_changed: 'el vínculo familiar cambió y debe verificarse antes de asignar el pago',
     destination_account_unverified: 'la cuenta o el titular receptor no pudieron verificarse contra la configuración del grupo',
+    amount_unconfirmed: 'dos lecturas del monto en la imagen no coinciden; confirma el importe en el comprobante',
+    possible_duplicate: 'se parece a un pago ya registrado del mismo socio (mismo monto y fecha, N° de comprobante casi igual); puede ser el mismo comprobante reenviado',
     daily_cap_reached: 'se alcanzó el tope diario de pagos automáticos del grupo',
     amount_above_auto_cap: 'el monto supera el tope por comprobante del registro automático; confirma la transferencia en el banco',
     duplicate_receipt: 'el N° de comprobante ya fue usado antes',
@@ -77,6 +80,9 @@ export interface AutoApplyInput {
     destinationAccount?: string;
     receiptDate?: string;
     receivedAt?: Date | string;
+    // Dos lecturas independientes del monto coincidieron (OcrService.extractReceipt). false →
+    // revisión. undefined = el llamador no lee imágenes (ej. una prueba): no se exige.
+    amountConfirmed?: boolean;
     // Asignación ya calculada por ShadowModeService SIN lock, solo para un pre-chequeo
     // rápido que evita tomar el advisory lock cuando ya es obvio que no calificaría
     // (ej. estrategia sequential_fill). La decisión real se vuelve a calcular adentro
@@ -195,6 +201,8 @@ export class AutoApplyService {
             await this.dismissDuplicateIntake(input.intakeId, existingVoucherId);
             return { applied: false, reason: 'duplicate_receipt' };
         }
+        const ocrGate = await this.ocrSafetyGate(this.db, input, [input.userId]);
+        if (ocrGate) return this.reject(input as AutoApplyInput, ocrGate);
         if (!input.receiptDate) return this.reject(input as AutoApplyInput, 'missing_receipt_date');
         if (!this.isDateWithinProximity(input.receiptDate, input.receivedAt)) return this.reject(input as AutoApplyInput, 'date_out_of_range');
         const configRes = await this.db.query('SELECT * FROM auto_payment_config WHERE group_id = $1', [input.groupId]);
@@ -328,6 +336,8 @@ export class AutoApplyService {
             return { applied: false, reason: 'duplicate_receipt' };
         }
         if (!enabled) return this.acknowledgeManual(input);
+        const ocrGate = await this.ocrSafetyGate(this.db, input, [...new Set([...(input.candidateUserIds ?? []), input.userId])]);
+        if (ocrGate) return this.reject(input, ocrGate);
 
         // Sobra dinero después de cubrir todo lo que debe, en diciembre de un grupo sin cuota de
         // diciembre: lo que sobra se guarda como ahorro voluntario (mismas compuertas de abajo).
@@ -610,6 +620,38 @@ export class AutoApplyService {
         return { applied: false, reason: 'auto_apply_disabled' };
     }
 
+    /**
+     * Compuertas contra errores del OCR que parecen datos válidos (docs/ocr-banco-de-pruebas.md):
+     * - el monto lo confirmaron dos lecturas independientes de la imagen;
+     * - no hay ya un pago del mismo socio con el mismo monto, la misma fecha y un N° de
+     *   comprobante a 1 o 2 dígitos de distancia. La fuente del banco confunde 5↔8 y 0↔6: el
+     *   mismo comprobante reenviado (otra captura) puede leerse con otro número y pasar por
+     *   pago nuevo. En los 230 pagos con número de 2026 esta regla no junta dos pagos distintos.
+     */
+    private async ocrSafetyGate(
+        db: Pick<DatabaseService, 'query'>,
+        input: Pick<AutoApplyInput, 'amountConfirmed' | 'groupId' | 'amount' | 'receiptDate' | 'transactionId'>,
+        userIds: string[],
+    ): Promise<string | null> {
+        if (input.amountConfirmed === false) return 'amount_unconfirmed';
+        if (!input.receiptDate || !input.transactionId) return null;
+        const similar = await db.query(
+            `SELECT DISTINCT v.transaction_id
+             FROM vouchers v
+             JOIN voucher_allocations va ON va.voucher_id = v.id
+             JOIN charges c ON c.id = va.charge_id
+             WHERE v.group_id = $1 AND v.amount = $2
+               AND COALESCE(v.receipt_date, v.date::date) = $3::date
+               AND v.transaction_id IS NOT NULL AND v.transaction_id <> $4
+               AND c.user_id = ANY($5::uuid[])`,
+            [input.groupId, input.amount, input.receiptDate, input.transactionId, userIds],
+        );
+        const tx = input.transactionId.trim();
+        const close = (similar.rows as { transaction_id: string }[])
+            .some((row) => editDistance(String(row.transaction_id).trim(), tx) <= 2);
+        return close ? 'possible_duplicate' : null;
+    }
+
     private reject(input: AutoApplyInput, reason: string): AutoApplyOutcome {
         this.notifyPendingReview(input, reason).catch(err => this.logger.error('No se pudo confirmar la recepción para revisión', err));
         this.escalateToAdmin(input, reason).catch((err) => {
@@ -626,6 +668,8 @@ export class AutoApplyService {
         const explanations: Record<string, string> = {
             date_out_of_range: 'Hay que confirmar la fecha del comprobante.',
             destination_account_unverified: 'Hay que confirmar que la transferencia llegó a la cuenta del grupo.',
+            amount_unconfirmed: 'Hay que confirmar el monto del comprobante.',
+            possible_duplicate: 'Se parece a un pago tuyo que ya está registrado; la administración confirmará que no sea el mismo.',
             missing_transaction_id: 'No se ve el número del comprobante.',
             missing_receipt_date: 'No se ve la fecha del comprobante.',
             daily_cap_reached: 'Hoy ya se registraron varios pagos automáticos y este queda para la administración.',

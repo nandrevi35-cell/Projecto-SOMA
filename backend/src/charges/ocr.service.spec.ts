@@ -1,4 +1,4 @@
-import { OcrService } from './ocr.service';
+import { amountConfirmedByOcr, OcrService } from './ocr.service';
 
 const mockToBuffer = jest.fn();
 jest.mock('sharp', () => {
@@ -77,5 +77,34 @@ describe('destination account recovery',()=>{
         mockRecognize.mockResolvedValueOnce({data:{text}});
         expect(await new OcrService().extractText('/image.jpg')).toBe(text);
         expect(mockRecognize).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('OcrService.extractReceipt: segunda lectura independiente del monto', () => {
+    beforeEach(() => { jest.clearAllMocks(); mockToBuffer.mockResolvedValue(Buffer.from('image')); });
+    const receipt = 'BANCO GUAYAQUIL\nTransferencia exitosa\n$ 119,50\nReferencia: 40000001\nFecha: 06/10/2026';
+
+    it('devuelve el monto de la segunda lectura', async () => {
+        mockRecognize.mockResolvedValueOnce({ data: { text: receipt } }).mockResolvedValueOnce({ data: { text: receipt.replace('119,50', '119,80') } });
+        expect(await new OcrService().extractReceipt('/image.jpg')).toEqual({ text: receipt, amountCheck: 119.8 });
+        expect(mockRecognize).toHaveBeenCalledTimes(2);
+    });
+
+    it('no hace la segunda lectura si la primera no encontró monto', async () => {
+        mockRecognize.mockResolvedValueOnce({ data: { text: 'Hola' } });
+        expect(await new OcrService().extractReceipt('/image.jpg')).toEqual({ text: 'Hola', amountCheck: null });
+        expect(mockRecognize).toHaveBeenCalledTimes(1);
+    });
+
+    it('si la segunda lectura falla, el monto queda sin confirmar (nunca se inventa)', async () => {
+        mockRecognize.mockResolvedValueOnce({ data: { text: receipt } }).mockRejectedValueOnce(new Error('tesseract'));
+        expect(await new OcrService().extractReceipt('/image.jpg')).toEqual({ text: receipt, amountCheck: null });
+    });
+
+    it('el monto vale solo si las dos lecturas coinciden', () => {
+        expect(amountConfirmedByOcr(119.5, 119.5)).toBe(true);
+        expect(amountConfirmedByOcr(119.5, 119.8)).toBe(false);
+        expect(amountConfirmedByOcr(119.5, null)).toBe(false);
+        expect(amountConfirmedByOcr(undefined, 119.5)).toBe(false);
     });
 });

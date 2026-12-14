@@ -1,3 +1,4 @@
+import { parseReceiptText } from '../charges/receipt-parser';
 import type { ReceiptGroupChoiceService } from './receipt-group-choice.service';
 import { ShadowModeService } from './shadow-mode.service';
 
@@ -11,6 +12,12 @@ De Andrade Leones Jenny Maribel
 N. de comprobante
 40000001
 `;
+
+// Lo que devuelve OcrService.extractReceipt: el texto y una segunda lectura del monto que,
+// salvo que la prueba diga otra cosa, coincide con la primera.
+function ocrReading(text: string, amountCheck?: number | null) {
+    return { text, amountCheck: amountCheck === undefined ? parseReceiptText(text).amount ?? null : amountCheck };
+}
 
 function makeDb(intakeRows: any[], overrides: Partial<{ userFirstName: string; userLastName: string; failureHistoryRows: any[]; followUpTextRows: any[]; equivalentIntakeRows: any[]; cycleYear: number }> = {}) {
     const query = jest.fn().mockImplementation((sql: string) => {
@@ -77,7 +84,7 @@ function makeGroups(adminPhones: string[] = []) {
 }
 
 function makeCollaborators(overrides: Partial<{ matches: any[]; allocationResult: any; multiAllocationResult: any; receiptText: string }> = {}) {
-    const ocr = { extractText: jest.fn().mockResolvedValue(overrides.receiptText ?? SAMPLE_RECEIPT_TEXT) };
+    const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading(overrides.receiptText ?? SAMPLE_RECEIPT_TEXT)) };
     const phoneResolution = { findByPhone: jest.fn().mockResolvedValue(overrides.matches ?? []) };
     const allocation = {
         buildAllocation: jest.fn().mockResolvedValue(
@@ -276,7 +283,7 @@ describe('ShadowModeService.processIntake', () => {
 
         await service.processIntake('intake-1');
 
-        expect(ocr.extractText).not.toHaveBeenCalled();
+        expect(ocr.extractReceipt).not.toHaveBeenCalled();
         expect(db.query).toHaveBeenCalledTimes(1); // solo el SELECT, nada más
     });
 
@@ -405,7 +412,7 @@ N. de comprobante
         const { phoneResolution, allocation } = makeCollaborators({
             matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'A', lastName: 'B', familyHeadId: null, dependentUserIds: [] }],
         });
-        const ocr = { extractText: jest.fn().mockResolvedValue('texto sin ningún monto reconocible') };
+        const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading('texto sin ningún monto reconocible')) };
         const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), makeAutoApply(), makeGroups(), makeGroupChoice());
 
         await service.processIntake('intake-1');
@@ -578,7 +585,7 @@ N. de comprobante
         it('avisa "reenvía el comprobante" (no escala) en la 1ra falla de OCR, cuando el teléfono resuelve a un único miembro', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }], { failureHistoryRows: [] });
             const { phoneResolution, allocation } = makeCollaborators({ matches: failedOcrMatches });
-            const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+            const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading(failedOcrText)) };
             const notificationQueue = makeNotificationQueue();
             const humanization = makeHumanization();
             const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, notificationQueue, humanization, makeAutoApply(), makeGroups(), makeGroupChoice());
@@ -594,7 +601,7 @@ N. de comprobante
                 failureHistoryRows: [{ parsed_amount: null, voucher_id: null }],
             });
             const { phoneResolution, allocation } = makeCollaborators({ matches: failedOcrMatches });
-            const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+            const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading(failedOcrText)) };
             const humanization = makeHumanization();
             const notificationQueue = makeNotificationQueue();
             const groups = makeGroups(['0991234567']);
@@ -613,7 +620,7 @@ N. de comprobante
                 failureHistoryRows: [{ parsed_amount: null, voucher_id: 'voucher-viejo' }],
             });
             const { phoneResolution, allocation } = makeCollaborators({ matches: failedOcrMatches });
-            const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+            const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading(failedOcrText)) };
             const humanization = makeHumanization();
             const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), humanization, makeAutoApply(), makeGroups(), makeGroupChoice());
 
@@ -626,7 +633,7 @@ N. de comprobante
             const db: unknown = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }], { failureHistoryRows: [] });
             const twoGroups = [...failedOcrMatches, { ...failedOcrMatches[0], groupId: 'group-2' }];
             const { phoneResolution, allocation } = makeCollaborators({ matches: twoGroups }) as { phoneResolution: unknown; allocation: unknown };
-            const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+            const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading(failedOcrText)) };
             const notificationQueue = makeNotificationQueue() as { enqueue: jest.Mock };
             const humanization = makeHumanization() as { getResponse: jest.Mock };
             const service = new ShadowModeService(db as never, ocr as never, phoneResolution as never, allocation as never, notificationQueue as never, humanization, makeAutoApply() as never, makeGroups() as never, makeGroupChoice());
@@ -641,7 +648,7 @@ N. de comprobante
             for (const known of [true, false]) {
                 const db: unknown = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg', message_id: 'MSG-1', chat_jid: '173641568391207@lid' }], { failureHistoryRows: [] });
                 const { phoneResolution, allocation } = makeCollaborators({ matches: known ? failedOcrMatches : [] }) as { phoneResolution: unknown; allocation: unknown };
-                const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+                const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading(failedOcrText)) };
                 const whatsapp = { markAsRead: jest.fn().mockResolvedValue(true) };
                 const service = new ShadowModeService(db as never, ocr as never, phoneResolution as never, allocation as never, makeNotificationQueue() as never,
                     makeHumanization() as never, makeAutoApply() as never, makeGroups() as never, makeGroupChoice(), undefined, whatsapp as never);
@@ -656,7 +663,7 @@ N. de comprobante
         it('no notifica nada si el teléfono no matchea a ningún miembro (sin identidad clara a quién avisar)', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593000000000', image_path: '/x.jpg' }]);
             const { phoneResolution, allocation } = makeCollaborators({ matches: [] });
-            const ocr = { extractText: jest.fn().mockResolvedValue(failedOcrText) };
+            const ocr = { extractReceipt: jest.fn().mockResolvedValue(ocrReading(failedOcrText)) };
             const notificationQueue = makeNotificationQueue();
             const humanization = makeHumanization();
             const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, notificationQueue, humanization, makeAutoApply(), makeGroups(), makeGroupChoice());
