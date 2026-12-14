@@ -1,4 +1,4 @@
-import { receiptAllocationDate } from '../charges/payment-date';
+import { plausibleReceiptDate, receiptAllocationDate } from '../charges/payment-date';
 import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { AdminChannelService } from '../notifications/admin-channel.service';
 import { Cron } from '@nestjs/schedule';
@@ -210,6 +210,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
             throw error;
         }
         const parsed = parseReceiptText(text);
+        // Un año imposible («2094» en un recibo térmico de 2026) no se usa ni se muestra.
+        parsed.date = plausibleReceiptDate(parsed.date, new Date(intake.received_at));
         // Dos lecturas independientes del monto tienen que coincidir para registrarlo solo
         // (docs/ocr-banco-de-pruebas.md); si no, AutoApplyService lo manda a revisión.
         const amountConfirmed = amountConfirmedByOcr(parsed.amount, amountCheck);
@@ -261,7 +263,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         }
         // Save OCR and identity before allocation can fail. The intake remains visible.
         await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId,
-            null, [], null, text, diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection, notAReceipt }));
+            null, [], null, text, diagnoseReceipt({ parsed, ocrText: text, amountCheck, phoneMatchCount: matches.length, reversedDirection, notAReceipt }));
 
         if (notAReceipt) {
             await this.dismissNotAReceipt(intake.id, notAReceipt);
@@ -287,7 +289,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             matchedGroupId = matches[0].groupId;
             allocationStrategy = extraIntent === 'mixed' ? 'extra_savings_mixed' : 'extra_savings';
             await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, [], null, text,
-                diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection }));
+                diagnoseReceipt({ parsed, ocrText: text, amountCheck, phoneMatchCount: matches.length, reversedDirection }));
             shadowDecisionSaved = true;
             duplicateOfIntakeId = await this.findEquivalentPendingIntake(intake, parsed);
             if (!duplicateOfIntakeId && !unverifiedDocument) {
@@ -372,7 +374,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
             // se leía, y la notificación se perdía en silencio (sin error, sin fila en
             // notification_logs) -- caso real: comprobante de Nixon Andrade.
             await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text,
-                diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection, allocation: allocationForDiagnosis }));
+                diagnoseReceipt({ parsed, ocrText: text, amountCheck, phoneMatchCount: matches.length, reversedDirection, allocation: allocationForDiagnosis }));
             shadowDecisionSaved = true;
 
             // Se consulta antes de la autonomía: un reenvío idéntico no debe llegar a
@@ -432,12 +434,12 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
         if (!shadowDecisionSaved) {
             await this.insertShadowDecision(intake, classification, parsed, matches.length, matchedUserId, matchedGroupId, allocationStrategy, proposedAllocations, leftoverAmount, text,
-                diagnoseReceipt({ parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection, allocation: allocationForDiagnosis }));
+                diagnoseReceipt({ parsed, ocrText: text, amountCheck, phoneMatchCount: matches.length, reversedDirection, allocation: allocationForDiagnosis }));
             duplicateOfIntakeId = await this.findEquivalentPendingIntake(intake, parsed);
         }
 
         const finalDiagnosis = diagnoseReceipt({
-            parsed, ocrText: text, phoneMatchCount: matches.length, reversedDirection,
+            parsed, ocrText: text, amountCheck, phoneMatchCount: matches.length, reversedDirection,
             allocation: allocationForDiagnosis, duplicateOfIntakeId, autoApply: autoApplyOutcome,
         });
         try {

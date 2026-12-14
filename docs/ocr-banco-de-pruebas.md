@@ -53,3 +53,16 @@ Todos van a revisión: ninguno se registra con un dato equivocado.
 2. **El monto sí se confirma con una segunda lectura independiente** (gris, sin umbral, 1600 px). Coincide en 92 de 93, y la única diferencia es justo el monto mal leído. Es la compuerta `amount_unconfirmed`.
 3. **La fuente de Pichincha confunde 5↔8 y 0↔6** en el N.º de comprobante. El riesgo de un número mal leído es un **duplicado**: el mismo comprobante reenviado, en otra captura, puede leerse con otro número y pasar por pago nuevo. La compuerta `possible_duplicate` lo manda a revisión si ya hay un pago del mismo socio con el mismo monto, la misma fecha y un número a 1–2 dígitos de distancia. En los 230 pagos con número de 2026 no junta dos pagos distintos.
 4. **Algunos números guardados en `vouchers` están mal leídos**, por el OCR de entonces. Mirando las imágenes, el comprobante dice 14860164 y 53618915, y se guardó 11860164 y 55618915. No afecta el dinero, pero la «verdad registrada» no es perfecta. Cuando el banco de pruebas marca un número distinto, hay que mirar la imagen antes de dar por malo el OCR.
+
+## En Revisar Pagos
+
+**Caso real (14 dic 2026):** un recibo térmico de depósito por $106.50.
+- La primera lectura dio $106.80; la segunda, $106.50.
+- No se registró solo: le faltaba el N.º de documento y las lecturas no coincidían.
+- Aun así, el panel de pago precargaba $106.80 y la fecha con el año «2094».
+
+Ahora, cuando las dos lecturas del monto no coinciden (`diagnosis.evidence.amountSecondReading`):
+- el panel no precarga ningún monto ni propone un reparto;
+- muestra en rojo los dos valores leídos, para que quien registra mire la imagen.
+
+Una fecha a más de un año de cuando llegó el comprobante se descarta (`plausibleReceiptDate`): no se usa ni se muestra.

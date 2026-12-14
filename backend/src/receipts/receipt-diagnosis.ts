@@ -31,6 +31,8 @@ export interface ReceiptDiagnosisInput {
   allocation?: AllocationResult | null;
   duplicateOfIntakeId?: string | null;
   autoApply?: { applied: boolean; reason?: string } | null;
+  /** Monto de la segunda lectura independiente (OcrService.extractReceipt); se guarda como evidencia. */
+  amountCheck?: number | null;
   /** La imagen es, con certeza, otra cosa (pantalla de SOMA): se descarta sola. */
   notAReceipt?: NotAReceiptVerdict | null;
 }
@@ -66,6 +68,8 @@ export function diagnoseReceipt(
     alternativeExactMatches: allocation?.ambiguousExactMatch || false,
     allocationCount: allocation?.allocations.length || 0,
     leftoverAmount: allocation?.leftoverAmount ?? null,
+    // Revisar Pagos no precarga un monto en el que las dos lecturas no coinciden.
+    ...(input.amountCheck !== undefined ? { amountSecondReading: input.amountCheck } : {}),
   };
 
   if (input.notAReceipt) {

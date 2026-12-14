@@ -18,6 +18,7 @@ export function PaymentPanelHeader({
   pendingReceipts,
   receiptData,
   receiptDateWarning,
+  receiptAmountWarning,
   receiptImage,
   selectedMemberId,
   setAllocations,
@@ -41,6 +42,7 @@ export function PaymentPanelHeader({
   pendingReceipts: PendingReceiptDetail[];
   receiptData: ExtractedReceiptData | null;
   receiptDateWarning: string | null;
+  receiptAmountWarning?: string | null;
   receiptImage: string | null;
   selectedMemberId: string | null;
   setAllocations: Dispatch<SetStateAction<Record<string, PaymentAllocation>>>;
@@ -210,6 +212,12 @@ export function PaymentPanelHeader({
             </div>
         )}
 
+        {selectedMemberId && receiptAmountWarning && (
+            <div role="alert" className="flex items-center gap-2 mt-2 px-4 py-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 text-xs font-bold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {receiptAmountWarning}
+            </div>
+        )}
         {selectedMemberId && receiptDateWarning && (
             <div className="flex items-center gap-2 mt-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-700 text-xs font-bold">
                 <AlertTriangle className="w-4 h-4 shrink-0" />

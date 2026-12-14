@@ -88,6 +88,12 @@ export default function MemberPaymentPanel({
     // Aviso no bloqueante: la fecha impresa en el comprobante puede legítimamente
     // variar por unos días alrededor del corte de mes -- por eso solo se avisa cuando
     // la diferencia es mayor a 1 mes, nunca se bloquea el botón de pagar.
+    // Las dos lecturas del monto no coincidieron (docs/ocr-banco-de-pruebas.md): el monto no
+    // se precarga y hay que leerlo en la imagen.
+    const amountReadings = pendingReceipts.find(r => r.intakeId === activeIntakeId)?.parsed.amountReadings;
+    const receiptAmountWarning = amountReadings && amountReadings.length > 1
+        ? `SOMA leyó el monto de dos formas (${amountReadings.map(a => '$' + a.toFixed(2)).join(' y ')}). Mira el monto en la imagen y escríbelo antes de registrar.`
+        : null;
     let receiptDateWarning: string | null = null;
     if (receiptData?.date) {
         const receiptDateObj = new Date(`${receiptData.date}T00:00:00`);
@@ -664,6 +670,7 @@ export default function MemberPaymentPanel({
                   pendingReceipts={pendingReceipts}
                   receiptData={receiptData}
                   receiptDateWarning={receiptDateWarning}
+                  receiptAmountWarning={receiptAmountWarning}
                   receiptImage={receiptImage}
                   selectedMemberId={selectedMemberId}
                   setAllocations={setAllocations}

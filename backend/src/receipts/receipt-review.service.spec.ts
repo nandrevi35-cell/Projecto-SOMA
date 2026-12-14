@@ -172,6 +172,43 @@ describe('ReceiptReviewService', () => {
             });
         });
 
+        /* eslint-disable @typescript-eslint/no-unsafe-argument -- dobles any, como el resto del archivo */
+        // docs/ocr-banco-de-pruebas.md: caso real del 14 dic 2026, recibo térmico de $106.50
+        // leído $106.80 en la primera lectura y $106.50 en la segunda.
+        it('no precarga un monto en el que las dos lecturas no coinciden, ni propone reparto', async () => {
+            const db = makeDb([
+                { raw_ocr_text: RECEIPT_TEXT, amount_second_reading: 20.8, intake_id: 'intake-1', image_path: '/x.jpg' },
+            ]);
+            const allocation = makeAllocation();
+            const service = new ReceiptReviewService(db, allocation, makeAutoApply(), makePhoneResolution());
+
+            const [detail] = await service.getPendingForMember('group-1', 'user-1');
+
+            expect(detail.parsed.amount).toBeNull();
+            expect(detail.parsed.amountReadings).toEqual([20.5, 20.8]);
+            expect(allocation.buildAllocation).not.toHaveBeenCalled();
+            expect(detail.allocation.strategy).toBe('none');
+        });
+
+        it('precarga el monto cuando las dos lecturas coinciden (o el comprobante es anterior a la doble lectura)', async () => {
+            for (const amount_second_reading of [20.5, null]) {
+                const db = makeDb([{ raw_ocr_text: RECEIPT_TEXT, amount_second_reading, intake_id: 'intake-1', image_path: '/x.jpg' }]);
+                const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
+                const [detail] = await service.getPendingForMember('group-1', 'user-1');
+                expect(detail.parsed.amount).toBe(20.5);
+                expect(detail.parsed.amountReadings).toBeUndefined();
+            }
+        });
+
+        it('no muestra una fecha con un año imposible leído por el OCR', async () => {
+            const text = RECEIPT_TEXT.replace('El 06 de julio de 2026', 'El 06 de julio de 2094');
+            const db = makeDb([{ raw_ocr_text: text, intake_id: 'intake-1', image_path: '/x.jpg', received_at: new Date('2026-07-06T15:00:00Z') }]);
+            const service = new ReceiptReviewService(db, makeAllocation(), makeAutoApply(), makePhoneResolution());
+            const [detail] = await service.getPendingForMember('group-1', 'user-1');
+            expect(detail.parsed.date).toBeNull();
+        });
+
+        /* eslint-enable @typescript-eslint/no-unsafe-argument */
         it('muestra separado el pago actual del líder y el remanente familiar, sin anticipar cuotas', async () => {
             const text200 = RECEIPT_TEXT.replace('$ 20,50', '$ 200,00');
             const db = makeDb([{ raw_ocr_text: text200, intake_id: 'intake-familia', image_path: '/x.jpg', phone: '593999999999' }]);
