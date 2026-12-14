@@ -201,4 +201,26 @@ describeDb('Comprobantes de un teléfono en dos grupos (Postgres real)', () => {
         const [row] = rowsOf<{ group_choice_source: string }>(await db.query('SELECT group_choice_source FROM whatsapp_receipt_intakes WHERE id = $1', [id]));
         expect(row.group_choice_source).toBe('pending');
     });
+
+    it('«Reintentar» vuelve a calcular un grupo deducido: la deuda que apareció después decide', async () => {
+        // Caso real del 14 dic 2026: el comprobante llegó cuando solo debía en 2027; minutos
+        // después se generaron las cuotas de su préstamo en 2026 por justo ese monto.
+        await db.query("DELETE FROM charges WHERE group_id = $1 AND user_id = $2 AND status = 'pending'", [g26, rosa]);
+        await db.query(
+            `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status)
+             VALUES ($1, $2, 'fee', 20, NOW() + INTERVAL '2 months', '2027-01', 'pending')`, [g27, somaId]);
+        const id = await receipt();
+        expect(await decision(id)).toMatchObject({ phone_match_count: 1, matched_group_id: g27 });
+
+        await fee(g26, rosa);
+        await shadow.processIntake(id, true);
+        expect(await decision(id)).toMatchObject({ phone_match_count: 1, matched_group_id: g26, matched_user_id: rosa });
+    });
+
+    it('la respuesta del socio sí se respeta al reprocesar', async () => {
+        const id = await receipt();
+        await db.query("UPDATE whatsapp_receipt_intakes SET chosen_group_id = $2, group_choice_source = 'answer' WHERE id = $1", [id, g27]);
+        await shadow.processIntake(id, true);
+        expect(await decision(id)).toMatchObject({ phone_match_count: 1, matched_group_id: g27, matched_user_id: somaId });
+    });
 });

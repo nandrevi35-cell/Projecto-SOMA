@@ -185,7 +185,8 @@ export class ShadowModeService implements OnApplicationBootstrap {
             // chat_jid/chosen_group_id vía to_jsonb: así no falla en los minutos entre el
             // deploy y la migración que los agrega.
             `SELECT i.id, i.phone, i.image_path, i.caption, i.received_at, i.message_id,
-                    to_jsonb(i) ->> 'chat_jid' AS chat_jid, to_jsonb(i) ->> 'chosen_group_id' AS chosen_group_id
+                    to_jsonb(i) ->> 'chat_jid' AS chat_jid, to_jsonb(i) ->> 'chosen_group_id' AS chosen_group_id,
+                    to_jsonb(i) ->> 'group_choice_source' AS group_choice_source
              FROM whatsapp_receipt_intakes i WHERE i.id = $1 AND i.processed_at IS NULL AND i.voucher_id IS NULL AND i.dismissed_at IS NULL`,
             [intakeId],
         );
@@ -193,7 +194,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
 
         const intake = intakeRes.rows[0] as {
             id: string; phone: string; image_path: string; caption: string | null; received_at: Date;
-            chat_jid: string | null; chosen_group_id: string | null; message_id?: string | null;
+            chat_jid: string | null; chosen_group_id: string | null; group_choice_source?: string | null; message_id?: string | null;
         };
 
         let text: string;
