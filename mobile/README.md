@@ -2,7 +2,15 @@
 
 Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
 
-> **Reemplazada por la web instalable (PWA) desde el 2026-11-24.** `bancasoma.online/descargar` ya no ofrece el APK: enseña a instalar SOMA desde el navegador. Las APK instaladas siguen funcionando, porque los endpoints de `mobile-release` y `/api/mobile/*` no se tocaron. No publicar APK nuevas salvo que se revise esa decisión (ver `CLAUDE.md` → "Installable web app (PWA)").
+> **Retomada el 2026-12-13: la app convive con la web instalable (PWA) y envuelve la web.** Desde la 0.4.0, el socio ve dentro de la app el mismo panel que en el navegador: Inicio, Pagos, Préstamo, Grupo, solicitudes, cierre y gestión personal. La app solo agrega el ingreso, la activación de cuenta y, más adelante, huella, comprobantes y avisos push. Ver `CLAUDE.md` → "Mobile app". `/descargar` vuelve a ofrecer el APK solo cuando se publique una 0.4.x, y toda publicación se confirma antes con el usuario.
+
+## 0.4.0 — panel web del socio (sin publicar)
+
+- `MemberWorkspace` abre `/dashboard` mediante `/api/mobile-session`, con la misma `ManagementView` del admin. Las rutas del socio se validan en `src/webPanel.ts` y en `frontend/src/lib/mobileSession.ts` (`memberTarget`).
+- La WebView escribe `localStorage.soma_user` antes de cada página (`storedUserScript`) y agrega `SomaApp/<versión>` al user agent (`appUserAgent`). Con eso la web oculta su aviso de instalar la PWA.
+- `ActivationView` abre `/activar`, en modo incógnito y sin sesión, cuando el login responde `ACTIVATION_REQUIRED` o el socio toca «Activa o recupera tu cuenta». Cuando la web va a `/login`, la app vuelve a su ingreso.
+- `LoginScreen` usa la marca (`src/brand.ts`) y Bricolage Grotesque 800 (`assets/fonts/`, instancia estática de la variable de la web, licencia OFL al lado).
+- Las pantallas nativas de socio de 0.3.x quedan solo para el modo «consultas» del admin.
 
 ## Estado de la entrega — 2026-10-23
 

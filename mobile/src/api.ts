@@ -3,7 +3,7 @@ export type Session = {
   role: "admin" | "user";
   sessionId: string;
   expiresAt: number;
-  user: { id: string; name: string };
+  user: { id: string; name: string; firstName?: string };
 };
 export type Group = {
   id: string;

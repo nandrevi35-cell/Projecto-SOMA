@@ -41,7 +41,7 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
       }
       const data = await upstream('/auth/login', { method: 'POST', body: JSON.stringify({ identifier: body.identifier.trim(), password: body.password }) }, true);
       const claims = JSON.parse(Buffer.from(data.token.split('.')[1], 'base64url').toString());
-      return json({ token: data.token, role: data.role, sessionId: claims.sid, expiresAt: claims.exp * 1000, user: { id: claims.sub, name: data.user ? formatMemberName({ ...data.user, last_name: data.user.second_name }) : 'Administración SOMA' } });
+      return json({ token: data.token, role: data.role, sessionId: claims.sid, expiresAt: claims.exp * 1000, user: { id: claims.sub, name: data.user ? formatMemberName({ ...data.user, last_name: data.user.second_name }) : 'Administración SOMA', firstName: typeof data.user?.first_name === 'string' ? data.user.first_name : '' } });
     }
     if (!token) return json({ message: 'Inicia sesión para continuar.' }, 401);
     await upstream('/auth/session');

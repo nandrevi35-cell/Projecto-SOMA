@@ -1,24 +1,25 @@
 import AdminWorkspace from "./AdminWorkspace";
+import ActivationView from "./ActivationView";
+import LoginScreen from "./LoginScreen";
+import MemberWorkspace from "./MemberWorkspace";
+import { brand, display } from "../brand";
+import { useFonts } from "expo-font";
 import { UpdateProvider, useUpdates } from "./UpdateProvider";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
   BackHandler,
-  KeyboardAvoidingView,
-  Linking,
   Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
@@ -154,7 +155,8 @@ function Soma() {
   const [boot, setBoot] = useState(true);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [activation, setActivation] = useState<{ cedula: string } | null>(null);
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [groups, setGroups] = useState<Group[]>([]);
@@ -322,12 +324,13 @@ function Soma() {
   }, [session, selected, memberId, personalOpen, handleError]);
   useEffect(() => {
     // Route and session changes start an external request with its own loading state.
+    // Members use the web panel inside the app; only the admin's lookup screens are native.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (session?.role !== "admin" || params.mode === "consultas") void load();
+    if (session?.role === "admin" && params.mode === "consultas") void load();
   }, [load, session?.role, params.mode]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active" && (session?.role !== "admin" || params.mode === "consultas")) void load();
+      if (state === "active" && session?.role === "admin" && params.mode === "consultas") void load();
     });
     return () => listener.remove();
   }, [load, session?.role, params.mode]);
@@ -356,7 +359,7 @@ function Soma() {
     return false;
   }, [charge, logoutDialog, personalOpen, memberId, selected, setSelected, setMemberId]);
   useEffect(() => {
-    if (session?.role === "admin" && params.mode !== "consultas") return;
+    if (session?.role !== "admin" || params.mode !== "consultas") return;
     const listener = BackHandler.addEventListener("hardwareBackPress", back);
     return () => listener.remove();
   }, [back, session?.role, params.mode]);
@@ -371,8 +374,15 @@ function Soma() {
       });
       await saveSession(result);
       setPassword("");
+      setNotice("");
       setSession(result);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "ACTIVATION_REQUIRED") {
+        // Cuenta pendiente de activar: crea su contraseña con un código por WhatsApp.
+        setPassword("");
+        setActivation({ cedula: identifier.trim() });
+        return;
+      }
       setError(
         error instanceof Error ? error.message : "No se pudo iniciar sesión.",
       );
@@ -392,94 +402,50 @@ function Soma() {
       setBusy(false);
     }
   }
+  useTone(!session ? (activation ? "member" : "brand") : session.role === "user" ? "member" : "plain");
   if (boot)
     return (
       <View style={s.center}>
         <ActivityIndicator color={green} size="large" />
       </View>
     );
+  if (!session && activation)
+    return (
+      <ActivationView
+        cedula={activation.cedula}
+        onClose={() => setActivation(null)}
+        onDone={(cedula) => {
+          setActivation(null);
+          if (cedula) setIdentifier(cedula);
+          setPassword("");
+          setError("");
+          setNotice("Listo. Entra con tu cédula y la contraseña que acabas de crear.");
+        }}
+      />
+    );
   if (!session)
     return (
-      <KeyboardAvoidingView
-        style={s.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={s.login}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={s.logo}>
-            <Ionicons name="shield-checkmark-outline" size={30} color="#fff" />
-          </View>
-          <Text style={s.brand}>SOMA</Text>
-          <Text style={s.loginSubtitle}>Tu ahorro, siempre contigo.</Text>
-          <View style={s.loginCard}>
-            <Text style={s.title}>Bienvenido</Text>
-            <Text style={s.muted}>Ingresa con tu cuenta de SOMA</Text>
-            <Text style={s.fieldLabel}>Cédula o usuario</Text>
-            <TextInput
-              accessibilityLabel="Cédula o usuario"
-              value={identifier}
-              onChangeText={setIdentifier}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="username"
-              style={s.input}
-              placeholder="Tu identificación"
-            />
-            <Text style={s.fieldLabel}>Contraseña</Text>
-            <View style={s.password}>
-              <TextInput
-                accessibilityLabel="Contraseña"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-                autoComplete="current-password"
-                autoCapitalize="none"
-                style={[s.input, s.flex, { borderWidth: 0 }]}
-                placeholder="Tu contraseña"
-                onSubmitEditing={() => {
-                  if (!busy && password && identifier.trim()) void login();
-                }}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  showPassword ? "Ocultar contraseña" : "Mostrar contraseña"
-                }
-                onPress={() => setShowPassword(!showPassword)}
-                style={{ padding: 14 }}
-              >
-                <Ionicons
-                  name={showPassword ? "eye-off-outline" : "eye-outline"}
-                  size={22}
-                  color="#62748a"
-                />
-              </Pressable>
-            </View>
-            {!!error && (
-              <Text accessibilityRole="alert" style={s.error}>
-                {error}
-              </Text>
-            )}
-            <Button
-              title={busy ? "Ingresando…" : "Iniciar sesión"}
-              disabled={busy || !identifier.trim() || !password}
-              onPress={() => void login()}
-              icon="arrow-forward"
-            />
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => Linking.openURL("https://bancasoma.online/login")}
-              style={s.link}
-            >
-              <Text style={s.linkText}>Recuperar acceso</Text>
-            </Pressable>
-          </View>
-          <Text style={s.footer}>Ahorro · Crédito · Comunidad</Text>
-          <Pressable accessibilityRole="button" onPress={updates.check} style={s.link}><Text style={s.linkText}>Versión {updates.version} · Buscar actualizaciones</Text></Pressable>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      <LoginScreen
+        identifier={identifier}
+        onIdentifier={setIdentifier}
+        password={password}
+        onPassword={setPassword}
+        busy={busy}
+        error={error}
+        notice={notice}
+        version={updates.version}
+        onLogin={() => void login()}
+        onActivate={() => setActivation({ cedula: identifier.trim() })}
+        onCheckUpdates={updates.check}
+      />
+    );
+
+  if (session.role === "user")
+    return (
+      <MemberWorkspace
+        session={session}
+        onSessionEnd={() => void invalidate("Tu sesión terminó. Vuelve a ingresar.")}
+      />
     );
 
   if (session.role === "admin" && params.mode !== "consultas")
@@ -563,13 +529,6 @@ function Soma() {
           <PersonalView data={personal} />
         ) : !selected ? (
           <>
-            {personal && session.role === "user" && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Abrir mi gestión personal" onPress={() => setPersonalOpen(true)} style={s.groupCard}>
-                <View style={s.groupIcon}><Ionicons name="wallet-outline" size={28} color={green} /></View>
-                <View style={s.flex}><Text style={s.cardTitle}>Mi gestión personal</Text><Text style={s.small}>Movimientos, valores pendientes y presupuesto</Text></View>
-                <Ionicons name="chevron-forward" size={21} color="#8495a8" />
-              </Pressable>
-            )}
             <Text style={s.eyebrow}>TU COMUNIDAD</Text>
             <Text style={s.bigTitle}>
               {session.role === "admin" ? "Grupos de ahorro" : "Mis grupos"}
@@ -979,13 +938,40 @@ function ChargeRow({
     </Pressable>
   );
 }
+type Tone = "brand" | "member" | "plain";
+const ToneContext = createContext<(tone: Tone) => void>(() => {});
+const tones: Record<Tone, { top: string; body: string; bottom: string; bar: "light" | "dark" }> = {
+  brand: { top: brand.forest, body: brand.paper, bottom: brand.paper, bar: "light" },
+  member: { top: brand.forest, body: brand.paper, bottom: "#fff", bar: "light" },
+  plain: { top: "#f6f9fb", body: "#f6f9fb", bottom: "#f6f9fb", bar: "dark" },
+};
+// Colors the status bar and the navigation-bar strip to match the screen below them.
+function Frame({ children }: { children: React.ReactNode }) {
+  const [tone, setTone] = useState<Tone>("brand");
+  const insets = useSafeAreaInsets();
+  const colors = tones[tone];
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.top, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+      <StatusBar style={colors.bar} />
+      <View style={{ flex: 1, backgroundColor: colors.body }}>
+        <ToneContext.Provider value={setTone}>{children}</ToneContext.Provider>
+      </View>
+      <View style={{ height: insets.bottom, backgroundColor: colors.bottom }} />
+    </View>
+  );
+}
+function useTone(tone: Tone) {
+  const set = useContext(ToneContext);
+  useEffect(() => set(tone), [set, tone]);
+}
 export default function App() {
+  // Non-blocking: titles fall back to the system font until it loads.
+  useFonts({ [display]: require("../../assets/fonts/BricolageGrotesque-ExtraBold.ttf") });
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={s.safe}>
-        <StatusBar style="dark" />
+      <Frame>
         <UpdateProvider><Soma /></UpdateProvider>
-      </SafeAreaView>
+      </Frame>
     </SafeAreaProvider>
   );
 }

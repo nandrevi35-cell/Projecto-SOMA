@@ -8,6 +8,10 @@ export type ManagementViewProps = {
   onNavigate: (url: string) => void;
   onSessionEnd: () => void;
   onRootBack?: () => void;
+  isKnownLocation?: (url: string) => boolean;
+  loadingLabel?: string;
+  beforeContentScript?: string;
+  userAgentSuffix?: string;
 };
 // Native builds resolve ManagementView.native.tsx. Web preview never transfers a token to an iframe.
 export default function ManagementView({ target }: ManagementViewProps) {
@@ -22,11 +26,11 @@ export default function ManagementView({ target }: ManagementViewProps) {
       }}
     >
       <Text style={{ fontWeight: "800", fontSize: 22, color: "#172337" }}>
-        Gestión de SOMA
+        Panel de SOMA
       </Text>
       <Text style={{ color: "#63748b", textAlign: "center" }}>
-        Este panel se integra en la APK Android. En el navegador puedes abrir la
-        gestión web.
+        Este panel se integra en la APK Android. En el navegador puedes abrirlo
+        en la web.
       </Text>
       <Pressable
         accessibilityRole="link"

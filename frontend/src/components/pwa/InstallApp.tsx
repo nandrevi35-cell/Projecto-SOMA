@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { CheckCircle2, Download, EllipsisVertical, Share, SquarePlus, X } from 'lucide-react';
-import { installPlatform, type InstallPlatform } from '@/lib/pwa';
+import { installPlatform, isSomaApp, type InstallPlatform } from '@/lib/pwa';
 import { INSTALL_EVENT } from './PwaRegister';
 
 // Estado de instalación en este navegador: qué mostrar y, si se puede, instalar con un toque.
@@ -79,7 +79,7 @@ export function InstallApp() {
 export function InstallBanner() {
     const { platform, install } = useInstall();
     // Se lee al montar; en el servidor y en el primer cuadro `platform` es null, así que no hay diferencia al hidratar.
-    const [closed, setClosed] = useState(() => { try { return typeof window !== 'undefined' && localStorage.getItem('soma_install_banner') === 'cerrado'; } catch { return false; } });
+    const [closed, setClosed] = useState(() => { try { return typeof window !== 'undefined' && (localStorage.getItem('soma_install_banner') === 'cerrado' || isSomaApp(navigator.userAgent)); } catch { return false; } });
     if (platform !== 'prompt' || closed) return null;
     const close = () => { setClosed(true); try { localStorage.setItem('soma_install_banner', 'cerrado'); } catch { /* sin almacenamiento */ } };
     // En el celular el botón baja a su propia fila: antes el texto quedaba en una columna de 3 palabras.
