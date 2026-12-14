@@ -399,3 +399,59 @@ it('does not extract a suffix from a longer account on a corrupted destination l
     const parsed = parseReceiptText(PICHINCHA_APP.replace('Cuenta destino\n*** *** 0824', 'Cuerracestiro 9999990824'));
     expect(parsed.destinationAccount).toBe('');
 });
+
+// Auditoría OCR de dic 2026 contra los comprobantes guardados en producción (textos reales,
+// datos personales cambiados).
+describe('lecturas OCR rotas de comprobantes reales', () => {
+    const pichinchaApp = (destinationLine: string) => `' BANCO PICHINCHA
+¡Transferencia exitosa!
+$ 20,50
+A Andrade Velez Nixon Josue
+El 06 de jullo de 2026
+De Perez Lopez Ana Maria
+${destinationLine}
+Barco cestira Banco Pichincha
+CLEriro ariger 221537 5157
+N ce comprobarie 63901865
+Verificar la transacción con este OR.`;
+
+    it.each(['Crrrracestiroa 20824', 'Crerta cestiro 0824', 'Cierta cestiro 2 0824', 'CtePIAa Cstipo 7 0824', 'Cierra costiro 2: 0824', 'Currracestiro 20824'])(
+        'toma la cuenta destino de la línea anterior a «Banco destino»: %s',
+        (line) => {
+            const parsed = parseReceiptText(pichinchaApp(line));
+            expect(parsed.destinationAccount).toBe('0824');
+            expect(parsed.transactionId).toBe('63901865');
+        },
+    );
+
+    it('no toma una cuenta larga ni una línea sin etiqueta como cuenta destino', () => {
+        expect(parseReceiptText(pichinchaApp('Crrrracestiroa 9999990824')).destinationAccount).toBe('');
+        expect(parseReceiptText(pichinchaApp('20824')).destinationAccount).toBe('');
+    });
+
+    it('reconoce Pichincha cuando el OCR rompe el nombre del banco', () => {
+        expect(parseReceiptText('BANCO PICMINCIA\n¡Transferencia exitosa!\n$ 20,00').bankName).toBe('Banco Pichincha');
+        expect(parseReceiptText('BANCO ESCMINCHA CA.\nCUENTA DE AHORROS\nEfectivo. .: 176.50').bankName).toBe('Banco Pichincha');
+        expect(parseReceiptText('Bancodestino BancoPichincaa').bankName).toBe('Banco Pichincha');
+        expect(parseReceiptText('BANCO PRODUBANCO\nTransferencia $ 20,00').bankName).toBe('Produbanco');
+    });
+
+    it.each([
+        ['2026/ju1./11 07:54', '2026-07-11'],
+        ['2026/ag0./13 17:49', '2026-08-13'],
+        ['2026/0t ./13 15:99', '2026-10-13'],
+        ['2026/n0v,/12 12:51', '2026-11-12'],
+        ['2026/sep./11 12:47', '2026-09-11'],
+    ])('lee la fecha del recibo térmico de depósito: %s', (fecha, iso) => {
+        const parsed = parseReceiptText(`BANCO PICHINCHA C.A.\nDEPOSITO\nCUENTA DE AHORROS\nEfectivo..: 204.84\nDocumento. : 092359\nFecha.....: ${fecha}\nControl...: 32256873`);
+        expect(parsed.date).toBe(iso);
+    });
+
+    it('no adivina un mes ambiguo («ju» puede ser junio o julio)', () => {
+        expect(parseReceiptText('Fecha.....: 2026/ju./11 07:54').date).toBe('');
+    });
+
+    it('lee el N.º de documento aunque la D salga como P', () => {
+        expect(parseReceiptText('BANCO PICHINCHA C.A.\nDEPOSITO\nEfectivo. 176.50\npocumento : 084807\nControl... 49857804').transactionId).toBe('084807');
+    });
+});

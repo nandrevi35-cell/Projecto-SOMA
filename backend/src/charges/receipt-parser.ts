@@ -57,6 +57,26 @@ function monthKeyFor(rawMonth: string): string | undefined {
     return Object.keys(MONTH_MAP).find((k) => clean.startsWith(k));
 }
 
+// Mes abreviado leído por OCR en un recibo térmico: los dígitos que se parecen a letras se
+// corrigen (0→o, 1→l) y el mes vale solo si es inequívoco: la abreviatura empieza igual y
+// sus letras aparecen en orden («ot» → oct/out, ambos octubre). «ju» (junio o julio) no vale.
+function ocrMonth(raw: string): string | undefined {
+    if (!/[a-z]/i.test(raw)) return undefined;
+    const token = raw.toLowerCase().replace(/0/g, 'o').replace(/1/g, 'l').replace(/[^a-z]/g, '');
+    if (token.length < 2) return undefined;
+    const exact = monthKeyFor(token);
+    if (exact) return MONTH_MAP[exact];
+    const isSubsequence = (needle: string, hay: string) => {
+        let i = 0;
+        for (const ch of hay) if (ch === needle[i]) i++;
+        return i === needle.length;
+    };
+    const months = new Set(Object.keys(MONTH_MAP)
+        .filter((key) => key[0] === token[0] && isSubsequence(token.slice(0, 3), key))
+        .map((key) => MONTH_MAP[key]));
+    return months.size === 1 ? [...months][0] : undefined;
+}
+
 function validIsoDate(year: string, month: string, day: string): string | null {
     const y = Number(year);
     const m = Number(month);
@@ -97,12 +117,14 @@ function extractDate(cleanLines: string[], fullText: string): string {
             }
         }
 
-        // "2026/jun./13" (año primero, formato de recibos de depósito físico)
-        const reversedDateMatch = source.match(/(\d{4})[/.-]\s?([a-zA-Z]{3,})\.?[/.-]\s?(\d{1,2})/);
+        // "2026/jun./13" (año primero, formato de recibos de depósito físico). El OCR de
+        // esos recibos térmicos lee el mes con dígitos y signos: «2026/ju1./11»,
+        // «2026/ag0./13», «2026/n0v,/12», «2026/0t ./13» (casos reales jul–nov 2026).
+        const reversedDateMatch = source.match(/(\d{4})\s?[/.-]\s?([a-zA-Z0-9]{2,5})\s?[.,]?\s?[/.-]\s?(\d{1,2})\b/);
         if (reversedDateMatch) {
-            const key = monthKeyFor(reversedDateMatch[2]);
-            if (key) {
-                const date = validIsoDate(reversedDateMatch[1], MONTH_MAP[key], reversedDateMatch[3]);
+            const month = ocrMonth(reversedDateMatch[2]);
+            if (month) {
+                const date = validIsoDate(reversedDateMatch[1], month, reversedDateMatch[3]);
                 if (date) return date;
             }
         }
@@ -184,6 +206,20 @@ const BARE_NAME_LINE = /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ
 // configurado; nunca se completa aquí un nombre que no figure en el comprobante.
 const PICHINCHA_TRUNCATED_RECIPIENT = /^((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{1,}\s+){3,}[A-ZÁÉÍÓÚÑ][a-záéíóúñ]*)(?:\.{2,}|…)$/;
 
+function editDistance(a: string, b: string): number {
+    const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+        let diagonal = row[0];
+        row[0] = i;
+        for (let j = 1; j <= b.length; j++) {
+            const above = row[j];
+            row[j] = Math.min(row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+            diagonal = above;
+        }
+    }
+    return row[b.length];
+}
+
 export function parseReceiptText(text: string): ParsedReceipt {
     const cleanLines = text.split('\n').map((l) => l.trim()).filter((l) => l);
     const lowerText = text.toLowerCase();
@@ -261,6 +297,18 @@ export function parseReceiptText(text: string): ParsedReceipt {
         const suffix = destinationLine?.match(/(?:^|[^\d])(\d{4})\s*$/);
         if (suffix) destinationAccount = suffix[1];
     }
+    // Si ni así: la línea de la cuenta destino es la que precede a «Banco destino <banco>»,
+    // que el OCR lee como «Barco cestira Banco Pichincha» y nunca empieza por «Banco».
+    // La etiqueta llega de mil formas («Crrrracestiroa», «Cierta cestiro», «Cteria»,
+    // «CtePIAa Cstipo»: 16 comprobantes reales jul–dic 2026), y a veces el «***» de la
+    // máscara se pega a los cuatro dígitos como un 2 o un 7 («20824»). Solo se toman
+    // esos cuatro dígitos; el titular y la cuenta completa los verifica AutoApplyService.
+    if (!destinationAccount && /pichincha/i.test(text)) {
+        const bankLineIdx = cleanLines.findIndex((line, idx) => idx > 0 && /^\S+\s+\S+\s+banco\b/i.test(line) && !/^banco\b/i.test(line));
+        const accountLine = bankLineIdx > 0 ? cleanLines[bankLineIdx - 1] : '';
+        const suffix = /^[a-z]/i.test(accountLine) ? accountLine.match(/(?:^|[\s:|])[27]?(\d{4})\s*$/) : null;
+        if (suffix) destinationAccount = suffix[1];
+    }
 
     // Fallback: bancos que listan nombres de origen/destino sin ninguna etiqueta
     // (ej. app de Banco Guayaquil) — toma las primeras dos líneas que parecen "nombre
@@ -298,13 +346,21 @@ export function parseReceiptText(text: string): ParsedReceipt {
             }
         }
     }
+    // «BANCO PICMINCIA», «BANCO ESCMINCHA», «BancoPichincaa» (fotos reales de pantalla y de
+    // recibos térmicos): la palabra que sigue a «banco» a 3 letras o menos de «pichincha».
+    if (!bankName) {
+        for (const match of lowerText.matchAll(/banco\s*([a-z]{7,11})/g)) {
+            if (editDistance(match[1], 'pichincha') <= 3) { bankName = 'Banco Pichincha'; break; }
+        }
+    }
 
     // Los recibos físicos reales imprimen «Documento. - 123456» o incluso
     // «Documento. * 123456». El OCR conserva el número pero intercala esos
     // signos; exigir la etiqueta evita tomar un número de cuenta por referencia.
     // La barra vertical es el borde de la tarjeta de Pichincha leído como "|" (caso real:
     // "N. de comprobante | 73617841").
-    const txRegex = /(?:documento|comprobante|transacci[oó]n|referencia|no\.)[ \t.:*#|-]*(?:\r?\n[ \t]*)?(\d{5,})/i;
+    // «pocumento» es la D del recibo térmico leída como P (caso real, 13-oct-2026).
+    const txRegex = /(?:[dp]ocumento|comprobante|transacci[oó]n|referencia|no\.)[ \t.:*#|-]*(?:\r?\n[ \t]*)?(\d{5,})/i;
     let txMatch = text.match(txRegex);
     if (!txMatch) {
         // Bancos como Pichincha imprimen "N° de comprobante <dígitos>", pero tesseract
