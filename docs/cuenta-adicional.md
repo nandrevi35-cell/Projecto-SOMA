@@ -24,6 +24,10 @@ nuevo» (`MemberChargesModal`), como con quien entra tarde al grupo.
 - **Debajo de su dueño:** en Miembros y en Caja cada cuenta adicional se dibuja justo debajo de
   la persona a la que pertenece, sangrada y unida con una línea dorada (`lib/extraAccountOrder.ts`,
   `nestUnderOwner`). Si una búsqueda deja fuera al dueño, se ve sola, en su lugar.
+- **Debajo de su dueño se muestra solo su nombre** («Molly Andrade», iniciales MA), sin «de
+  <dueño>» ni la línea «Dueño:». La línea que la une ya dice de quién es (pedido del usuario,
+  15 dic 2026, `extraAccountShortName`). Es la única excepción a la regla de nombres completos.
+  Donde aparece sola (búsqueda, recibos, cierre, comprobantes) sigue el nombre completo.
 - **Sin sesión ni registro:** la cédula es interna (`C` + 9 caracteres, nunca 10 dígitos) y la
   contraseña `'!'` no es un hash. El login, la activación y la recuperación la rechazan, y no
   aparece en Usuarios ni en Pendientes.
