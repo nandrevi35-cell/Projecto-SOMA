@@ -143,6 +143,24 @@ export class SettleMemberSavingsDto {
     linkedUserIds?: string[];
 }
 
+/** «Pagar con ahorro» desde el panel de pago (docs/pagar-con-ahorro.md). */
+export class PayWithSavingsDto {
+    /** Socio cuyo ahorro de cuota paga (puede ser el mismo socio). */
+    @IsUUID('4')
+    sourceUserId!: string;
+
+    /** Cargos del socio a pagar, en el orden en que se pagan. */
+    @IsArray()
+    @ArrayMinSize(1)
+    @IsUUID('4', { each: true })
+    chargeIds!: string[];
+
+    /** true = solo calcula lo que pasaría, no mueve nada. */
+    @IsOptional()
+    @IsBoolean()
+    preview?: boolean;
+}
+
 export class DeletePendingFeesDto {
     @IsArray()
     @ArrayMinSize(1)

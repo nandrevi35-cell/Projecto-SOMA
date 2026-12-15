@@ -578,7 +578,7 @@ export default function SuspensionTab({
                                     {actions.map(a => (
                                         <div key={a.id} className="p-3.5 flex items-center justify-between gap-3">
                                             <div className="min-w-0">
-                                                <p className="text-sm font-bold text-slate-700">{a.snapshot?.kind === 'guarantor_charge' ? 'Cobró al aval' : ACTION_LABELS[a.action_type] || a.action_type}</p>
+                                                <p className="text-sm font-bold text-slate-700">{a.snapshot?.kind === 'guarantor_charge' ? 'Cobró al aval' : a.snapshot?.kind === 'pay_with_savings' ? 'Pagó con ahorro' : ACTION_LABELS[a.action_type] || a.action_type}</p>
                                                 <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
                                                     {new Date(a.performed_at).toLocaleString('es-ES')}
                                                 </p>

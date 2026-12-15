@@ -16,6 +16,7 @@ import type { ExtractedReceiptData, PendingReceiptDetail, PaymentAllocation } fr
 import { PaymentPanelFooter } from './member-payment/PaymentPanelFooter';
 import { PaymentPanelBody } from './member-payment/PaymentPanelBody';
 import { PaymentPanelHeader } from './member-payment/PaymentPanelHeader';
+import PayWithSavingsDialog, { PAYABLE_WITH_SAVINGS } from './member-payment/PayWithSavingsDialog';
 
 interface MemberPaymentPanelProps {
     isOpen: boolean;
@@ -60,6 +61,18 @@ export default function MemberPaymentPanel({
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
     const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(new Set());
     const [allocations, setAllocations] = useState<Record<string, PaymentAllocation>>({});
+    // «Pagar con ahorro» (docs/pagar-con-ahorro.md): el backend dice si hoy se puede (desde diciembre).
+    const [savingsPaymentAllowed, setSavingsPaymentAllowed] = useState(false);
+    const [showSavingsPayment, setShowSavingsPayment] = useState(false);
+    useEffect(() => {
+        if (!groupId || !isOpen) return;
+        let cancelled = false;
+        fetch(`/api/admin/charges/group/${encodeURIComponent(groupId)}/pay-with-savings/status`, { cache: 'no-store' })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((body: { allowed?: boolean } | null) => { if (!cancelled) setSavingsPaymentAllowed(body?.allowed === true); })
+            .catch(() => { if (!cancelled) setSavingsPaymentAllowed(false); });
+        return () => { cancelled = true; };
+    }, [groupId, isOpen]);
     const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
     const [editAmount, setEditAmount] = useState('');
 
@@ -671,6 +684,7 @@ export default function MemberPaymentPanel({
                   receiptData={receiptData}
                   receiptDateWarning={receiptDateWarning}
                   receiptAmountWarning={receiptAmountWarning}
+                  onPayWithSavings={savingsPaymentAllowed && groupId && selectedMemberId ? () => setShowSavingsPayment(true) : undefined}
                   receiptImage={receiptImage}
                   selectedMemberId={selectedMemberId}
                   setAllocations={setAllocations}
@@ -682,6 +696,32 @@ export default function MemberPaymentPanel({
                   setShowImageLightbox={setShowImageLightbox}
                   setShowReceiptModal={setShowReceiptModal}
                 />
+
+                {showSavingsPayment && groupId && selectedMemberId && (() => {
+                    const owner = members.find((m) => m.id === selectedMemberId);
+                    const savingsCharges = fees
+                        .filter((f) => f.user_id === selectedMemberId && ['pending', 'partial'].includes(f.status) && f.type in PAYABLE_WITH_SAVINGS)
+                        .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+                        .map((f) => ({ id: f.id, type: f.type, period: f.period, pending: r2(Number(f.amount) - (Number(f.paid_amount || 0) - Number(f.fine_amount || 0))) }))
+                        .filter((c) => c.pending > 0);
+                    const people = [...members]
+                        .map((m) => ({ id: m.id, name: formatMemberName(m) }))
+                        .sort((a, b) => (a.id === selectedMemberId ? -1 : b.id === selectedMemberId ? 1 : a.name.localeCompare(b.name)));
+                    return (
+                        <PayWithSavingsDialog
+                            groupId={groupId}
+                            memberId={selectedMemberId}
+                            memberName={owner ? formatMemberName(owner) : 'el socio'}
+                            people={people}
+                            charges={savingsCharges}
+                            onClose={() => setShowSavingsPayment(false)}
+                            onDone={() => {
+                                setShowSavingsPayment(false);
+                                if (onPaymentComplete) onPaymentComplete(true);
+                            }}
+                        />
+                    );
+                })()}
 
                 {/* Grupos con ahorro extra (bolsas de capital): el comprobante de WhatsApp completo como depósito */}
                 {intakeId && selectedMemberId && groupId && groupConfig?.extraSavings?.enabled && (

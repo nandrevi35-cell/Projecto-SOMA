@@ -7,6 +7,7 @@ import { CapitalBooksService } from '../capital/capital-books.service';
 import { usesCapitalBooks } from '../capital/capital-funding';
 import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
 import { liquiditySavingsUsedByUser } from '../capital/liquidity-savings-used';
+import { savingsPaymentBlocker } from '../groups/liquidity-savings';
 
 // Panel de Suspensión: acciones para dar de baja a un socio sin corromper los totales
 // del grupo -- liquidar ahorro contra deuda (internal_transfers), omitir cuotas
@@ -30,11 +31,31 @@ export interface SettleOptions {
     onlyOverdue?: boolean;
     /** Datos extra para el registro de la acción (p. ej. guarantorId). */
     snapshotExtra?: Record<string, unknown>;
+    /** Solo el ahorro de estas personas (el resto de linkedUserIds solo recibe). */
+    sourceUserIds?: string[];
+    /** Solo estos tipos de ahorro ('fee', 'agasajo'). Sin esto, los dos. */
+    sourceTypes?: Array<'fee' | 'agasajo'>;
+}
+
+/** Resultado de «Pagar con ahorro» desde el panel de pago (docs/pagar-con-ahorro.md). */
+export interface PayWithSavingsResult {
+    preview: boolean;
+    /** Ahorro de cuota que la persona elegida puede usar hoy. */
+    available: number;
+    /** Lo que falta de los cargos elegidos, con su multa al día. */
+    debt: number;
+    /** Lo que se paga (o se pagaría): el menor de los dos. */
+    applied: number;
+    paid: Array<{ id: string; type: string; period: string; covered: number; fine: number }>;
+    actionId: string | null;
 }
 
 @Injectable()
 export class ChargesSuspensionService {
     constructor(private db: DatabaseService, @Optional() private capital?: CapitalBooksService) { }
+
+    /** Reloj real para la ventana de «Pagar con ahorro» (las pruebas lo fijan). */
+    now: () => Date = () => new Date();
 
     // Panel de Suspensión (Fase 6): resuelve el grupo familiar plano de un socio a
     // partir de group_members.family_head_id -- mismo patrón que
@@ -142,8 +163,10 @@ export class ChargesSuspensionService {
                 const index = options.sourceUserOrder?.indexOf(userId) ?? -1;
                 return index < 0 ? Number.MAX_SAFE_INTEGER : index;
             };
+            const sourceTypes: string[] = options.sourceTypes ?? ['fee', 'agasajo'];
             const sources = chargesRes.rows
-                .filter((c: any) => ['fee', 'agasajo'].includes(c.type) && c.status === 'paid')
+                .filter((c: any) => sourceTypes.includes(c.type) && c.status === 'paid')
+                .filter((c: { user_id: string }) => !options.sourceUserIds || options.sourceUserIds.includes(c.user_id))
                 .sort((a: any, b: any) => sourceRank((a as { user_id: string }).user_id) - sourceRank((b as { user_id: string }).user_id) || String(a.period || '').localeCompare(String(b.period || '')))
                 .map((c: any) => ({
                     charge: c,
@@ -385,6 +408,55 @@ export class ChargesSuspensionService {
         } finally {
             client.release();
         }
+    }
+
+    /**
+     * «Pagar con ahorro» desde el panel de pago (docs/pagar-con-ahorro.md, decisión del usuario
+     * 15 dic 2026): paga los cargos elegidos de un socio con el ahorro de CUOTA de una persona del
+     * grupo (él mismo u otra). Es el mismo traspaso de la Suspensión (internal_transfers, se deshace
+     * igual), con las reglas de pagar un egreso con ahorro: solo desde diciembre del ciclo, nunca
+     * con el cierre aprobado ni en grupos con bolsas de capital. No entra dinero a la caja: el
+     * ahorro ya estaba ahí; el cierre le devuelve a esa persona lo que use menos.
+     */
+    async payWithSavings(groupId: string, userId: string, input: { sourceUserId: string; chargeIds: string[]; preview?: boolean }, performedBy?: string): Promise<PayWithSavingsResult> {
+        const blocker = await this.payWithSavingsBlocker(groupId);
+        if (blocker) throw new ConflictException(blocker);
+        const members = await this.db.query(
+            'SELECT user_id FROM group_members WHERE group_id = $1 AND user_id = ANY($2::uuid[])',
+            [groupId, [userId, input.sourceUserId]],
+        );
+        const found = new Set((members.rows as Array<{ user_id: string }>).map((r) => r.user_id));
+        if (!found.has(userId) || !found.has(input.sourceUserId)) throw new NotFoundException('Las dos personas tienen que ser socias de este grupo');
+        const result = await this.settleMemberSavings(groupId, userId, undefined, performedBy, input.chargeIds, [userId, input.sourceUserId], {
+            targetUserIds: [userId],
+            sourceUserIds: [input.sourceUserId],
+            sourceTypes: ['fee'],
+            dryRun: input.preview === true,
+            snapshotExtra: { kind: 'pay_with_savings', sourceUserId: input.sourceUserId },
+        });
+        return {
+            preview: input.preview === true,
+            available: result.favorBefore,
+            debt: result.debtBefore,
+            applied: result.applied,
+            paid: (result.touchedTargets as Array<{ id: string; type: string; period: string; covered: number; fine: number }>)
+                .map(({ id, type, period, covered, fine }) => ({ id, type, period, covered, fine })),
+            actionId: result.actionId,
+        };
+    }
+
+    /** Por qué hoy no se puede pagar con ahorro en este grupo (null = sí se puede). Reloj real. */
+    async payWithSavingsBlocker(groupId: string): Promise<string | null> {
+        const groupRes = await this.db.query('SELECT id, cycle_year, capital_books FROM savings_groups WHERE id = $1', [groupId]);
+        const group = groupRes.rows[0] as { id: string; cycle_year: number; capital_books?: boolean } | undefined;
+        if (!group) throw new NotFoundException('Grupo no encontrado');
+        const closeout = await this.db.query('SELECT status FROM annual_closeouts WHERE group_id = $1 AND year = $2', [group.id, group.cycle_year]);
+        return savingsPaymentBlocker({
+            cycleYear: Number(group.cycle_year),
+            capitalBooks: group.capital_books === true,
+            closeoutStatus: (closeout.rows[0] as { status: string } | undefined)?.status ?? null,
+            now: this.now(),
+        });
     }
 
     // Panel de Suspensión: borra los aportes (type='fee') pendientes/parciales de un

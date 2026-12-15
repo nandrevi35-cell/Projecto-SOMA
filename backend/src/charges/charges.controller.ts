@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Patch, Put, Delete, Query, ForbiddenException, StreamableFile, Header } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Patch, Put, Delete, Query, ForbiddenException, StreamableFile, Header, ParseUUIDPipe } from '@nestjs/common';
 import { ChargesService } from './charges.service';
 import { ChargesReportsService } from './charges-reports.service';
 import { ChargesMigrationsService } from './charges-migrations.service';
@@ -12,7 +12,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto, PayWithSavingsDto } from './dto/charges.dto';
 import { VoluntarySavingsService } from './voluntary-savings.service';
 import { DatabaseService } from '../database.service';
 import { assertCanReadMemberAccount, memberAccountId } from '../common/member-account';
@@ -353,6 +353,25 @@ export class ChargesController {
         @CurrentUser() currentUser: AuthUser,
     ) {
         return this.suspensionService.settleMemberSavings(groupId, userId, body.asOfDate, currentUser.sub, body.chargeIds, body.linkedUserIds);
+    }
+
+    // «Pagar con ahorro» desde el panel de pago (docs/pagar-con-ahorro.md): solo desde diciembre.
+    @Roles('admin')
+    @Get('group/:groupId/pay-with-savings/status')
+    async payWithSavingsStatus(@Param('groupId', ParseUUIDPipe) groupId: string) {
+        const blocker = await this.suspensionService.payWithSavingsBlocker(groupId);
+        return { allowed: blocker === null, reason: blocker };
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/member/:userId/pay-with-savings')
+    payWithSavings(
+        @Param('groupId', ParseUUIDPipe) groupId: string,
+        @Param('userId', ParseUUIDPipe) userId: string,
+        @Body() body: PayWithSavingsDto,
+        @CurrentUser() currentUser: AuthUser,
+    ) {
+        return this.suspensionService.payWithSavings(groupId, userId, body, currentUser.sub);
     }
 
     @Roles('admin')
