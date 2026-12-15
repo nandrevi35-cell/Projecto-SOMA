@@ -32,6 +32,20 @@ Así:
 - **El cierre le devuelve menos a quien puso el ahorro** (`feeRefund`).
 - **Los aportes del reparto del interés no cambian.** Se calculan con los comprobantes originales. El interés de préstamo pagado así sí cuenta como interés cobrado.
 
+## Avisos por WhatsApp
+
+Se agregaron el mismo día, a pedido del usuario: el primer pago real (una socia, con el ahorro de otro socio) no avisó a nadie.
+
+Al confirmar, SOMA manda dos avisos. Los dos siguen la regla de `messaging/recipients.ts`, así que si alguien tiene jefe de familia, le llega a él:
+- **Al socio, «Pago registrado»:** cuánto se pagó, con el ahorro de quién y qué valores (concepto y mes). Si le queda algo pendiente, cuánto; si no, «Ya no tienes nada más por pagar en este grupo».
+- **A quien puso el ahorro, «Se usó tu ahorro»:** cuánto se tomó, para quién, y que se descuenta de lo que se le devuelve en el cierre. Si el ahorro es del mismo socio, este no sale: el primero ya lo dice.
+
+Detalles:
+- Los textos son puros: `charges/savings-payment-message.ts`. Están en la galería de mensajes, en la categoría «Pagos».
+- Cada aviso se registra una sola vez (`receipt_key = savings-pay:<acción>:<member|payer>:<teléfono>`).
+- En el historial de la Suspensión, la fila «Pagó con ahorro» tiene **«Enviar avisos»** (`POST /charges/actions/:actionId/notify-savings-payment`). Sirve para un pago hecho antes de esto o para reintentar, y nunca repite un aviso ya enviado.
+- Un pago deshecho no se avisa.
+
 ## Deshacer
 
 Queda en el historial de acciones del socio, en la pestaña **Suspensión**, como **«Pagó con ahorro»**, con **Deshacer** (todo o nada, como cualquier liquidación).

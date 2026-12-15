@@ -374,6 +374,13 @@ export class ChargesController {
         return this.suspensionService.payWithSavings(groupId, userId, body, currentUser.sub);
     }
 
+    // Vuelve a mandar (sin duplicar) los avisos de un pago con ahorro ya hecho.
+    @Roles('admin')
+    @Post('actions/:actionId/notify-savings-payment')
+    notifySavingsPayment(@Param('actionId', ParseUUIDPipe) actionId: string) {
+        return this.suspensionService.notifySavingsPayment(actionId);
+    }
+
     @Roles('admin')
     @Get('group/:groupId/member/:userId/actions')
     getMemberActionLog(@Param('groupId') groupId: string, @Param('userId') userId: string) {

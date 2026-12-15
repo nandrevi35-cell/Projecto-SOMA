@@ -29,6 +29,7 @@ import {
   buildGroupMonthStartMessage,
 } from '../notifications/group-chat';
 import { buildGuarantorAssignedMessage, buildGuarantorChargedMessage } from '../families/guarantor-message-builder';
+import { buildSavingsPaymentMemberMessage, buildSavingsPaymentPayerMessage } from '../charges/savings-payment-message';
 import {
   buildLoanRequestAdjustedMessage,
   buildLoanRequestAdminAlertMessage,
@@ -272,6 +273,30 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       category: 'Familias y avales',
       label: 'Al aval: se usó su ahorro',
       message: buildGuarantorChargedMessage({ firstName, memberName: 'Luis Mora', groupName, fromMember: 40, fromGuarantor: 35.5, stillOwed: 0 }),
+    },
+    {
+      id: 'savings_payment',
+      category: 'Pagos',
+      label: 'Pago con el ahorro de otro socio',
+      message: buildSavingsPaymentMemberMessage({
+        firstName, groupName, payerName: 'Mora Díaz - Luis Alberto', amount: 210.5, stillOwed: 0,
+        items: [{ type: 'loan_capital', period: '2026-12', amount: 200 }, { type: 'loan_interest', period: '2026-12', amount: 10 }, { type: 'adminFee', period: '2026-12', amount: 0.5 }],
+      }),
+    },
+    {
+      id: 'savings_payment_own',
+      category: 'Pagos',
+      label: 'Pago con su propio ahorro',
+      message: buildSavingsPaymentMemberMessage({
+        firstName, groupName, payerName: null, amount: 20.5, stillOwed: 15,
+        items: [{ type: 'loan_interest', period: '2026-12', amount: 20.5 }],
+      }),
+    },
+    {
+      id: 'savings_payment_payer',
+      category: 'Pagos',
+      label: 'A quien puso el ahorro',
+      message: buildSavingsPaymentPayerMessage({ firstName: 'Luis', groupName, memberName: 'Pérez López - Ana María', amount: 210.5 }),
     },
     {
       id: 'receipt_group_question',

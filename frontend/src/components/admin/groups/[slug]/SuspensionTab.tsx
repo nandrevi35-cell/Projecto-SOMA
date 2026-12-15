@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { UserMinus, Search, ChevronRight, Wallet, Gift, Briefcase, Landmark, Percent, AlertTriangle, PiggyBank, ArrowLeftRight, History, Undo2, CheckCircle2, X, MessageCircle } from 'lucide-react';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
+import { toast } from 'sonner';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { Member, Fee } from '@/app/admin/groups/[slug]/types';
 import { ItemDetailModal } from './suspension/ItemDetailModal';
@@ -65,6 +66,22 @@ export default function SuspensionTab({
     const [loadingActions, setLoadingActions] = useState(false);
     const [confirmUndoActionId, setConfirmUndoActionId] = useState<string | null>(null);
     const [undoingActionId, setUndoingActionId] = useState<string | null>(null);
+    // «Pagar con ahorro» (docs/pagar-con-ahorro.md): reenvía, sin duplicar, los avisos al socio y a quien puso el ahorro.
+    const [notifyingActionId, setNotifyingActionId] = useState<string | null>(null);
+    const notifySavingsPayment = async (actionId: string) => {
+        setNotifyingActionId(actionId);
+        try {
+            const res = await fetch(`/api/admin/charges/actions/${encodeURIComponent(actionId)}/notify-savings-payment`, { method: 'POST' });
+            const body = await res.json().catch(() => null) as { queued?: number; message?: string } | null;
+            if (!res.ok) throw new Error(body?.message || 'No se pudieron enviar los avisos');
+            if ((body?.queued ?? 0) > 0) toast.success(body?.queued === 1 ? 'Se envió 1 aviso por WhatsApp' : `Se enviaron ${body?.queued} avisos por WhatsApp`);
+            else toast.info('Los avisos de este pago ya se habían enviado (o nadie tiene WhatsApp registrado).');
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : 'No se pudieron enviar los avisos');
+        } finally {
+            setNotifyingActionId(null);
+        }
+    };
     const [sendingReport, setSendingReport] = useState(false);
     // Vínculo libre (Nivel 2): linkMode ya no está atado a la familia -- arranca
     // sugiriendo la familia del socio (si tiene) pero extraLinkedIds permite agregar
@@ -589,6 +606,19 @@ export default function SuspensionTab({
                                                     Deshecha
                                                 </span>
                                             ) : (
+                                                <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                                                {a.snapshot?.kind === 'pay_with_savings' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void notifySavingsPayment(a.id)}
+                                                        disabled={notifyingActionId === a.id}
+                                                        className="flex min-h-11 sm:min-h-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-emerald-700 hover:bg-emerald-50 border border-emerald-200 transition-all disabled:opacity-50"
+                                                        title="Avisa por WhatsApp al socio y a quien puso el ahorro (no repite un aviso ya enviado)"
+                                                    >
+                                                        <MessageCircle className="w-3.5 h-3.5" />
+                                                        {notifyingActionId === a.id ? 'Enviando…' : 'Enviar avisos'}
+                                                    </button>
+                                                )}
                                                 <button
                                                     onClick={() => setConfirmUndoActionId(a.id)}
                                                     disabled={undoingActionId === a.id}
@@ -597,6 +627,7 @@ export default function SuspensionTab({
                                                     <Undo2 className="w-3.5 h-3.5" />
                                                     Deshacer
                                                 </button>
+                                                </div>
                                             )}
                                         </div>
                                     ))}

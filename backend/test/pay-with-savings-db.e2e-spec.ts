@@ -28,6 +28,7 @@ describeDb('Pagar con ahorro (Postgres real)', () => {
     let otro: string;
     let capital: string;
     let interes: string;
+    let otroActionId: string;
 
     const member = async (name: string) => {
         const id = rowsOf<{ id: string }>(await db.query(
@@ -93,6 +94,7 @@ describeDb('Pagar con ahorro (Postgres real)', () => {
         const done = await suspension.payWithSavings(groupId, jona, { sourceUserId: otro, chargeIds: [interes, capital] }, 'admin');
         expect(done).toMatchObject({ available: 20, debt: 55, applied: 20 });
         expect(done.actionId).toBeTruthy();
+        otroActionId = done.actionId!;
         // Primero el interés ($5), luego $15 del capital: el orden elegido.
         expect(await charge(interes)).toMatchObject({ status: 'paid' });
         expect(await charge(capital)).toMatchObject({ status: 'partial', paid_amount: '15.00' });
@@ -111,6 +113,20 @@ describeDb('Pagar con ahorro (Postgres real)', () => {
         await suspension.undoMemberAction(done.actionId!, "admin");
         expect(await charge(capital)).toMatchObject({ status: 'partial', paid_amount: '15.00' });
         expect(await refund(jona)).toBe(100);
+    });
+
+    it('avisa por WhatsApp al socio y a quien puso el ahorro, una sola vez', async () => {
+        const phone = () => `09${String(Math.floor(1e7 + Math.random() * 9e7))}`;
+        await db.query('UPDATE users SET telefono = $2 WHERE id = $1', [jona, phone()]);
+        await db.query('UPDATE users SET telefono = $2 WHERE id = $1', [otro, phone()]);
+        const enqueue = jest.fn().mockResolvedValue(true);
+        const notifier = new ChargesSuspensionService(db, undefined, { enqueue } as unknown as NotificationQueueService);
+        expect(await notifier.notifySavingsPayment(otroActionId)).toEqual({ queued: 2 });
+        const texts = (enqueue.mock.calls as unknown[][]).map((call) => String(call[1]));
+        expect(texts.some((t) => t.includes('Pago registrado') && t.includes('*$20.00*'))).toBe(true);
+        expect(texts.some((t) => t.includes('Se usó tu ahorro') && t.includes('*$20.00*'))).toBe(true);
+        // Otra vez: nada nuevo (receipt_key).
+        expect(await notifier.notifySavingsPayment(otroActionId)).toEqual({ queued: 0 });
     });
 
     it('la persona que paga tiene que ser del grupo', async () => {
