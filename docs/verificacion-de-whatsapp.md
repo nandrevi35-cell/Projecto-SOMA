@@ -39,7 +39,22 @@ Por eso el sistema **detecta** el problema y lo deja resolver en un toque:
 | Cualquier causa: el socio sigue sin verificar. | `OperationalMonitorService.unverifiedRegistrations`: a los 10 min de registrarse, un aviso por cuenta al canal de administración con el nombre completo, el número y la hora. |
 | Hay que destrabarlo. | Usuarios → «No WA · Verificar» (`POST /auth/admin/verify-whatsapp/:id`). Úsalo solo después de ver en el celular de SOMA que el mensaje vino del número registrado. Queda `admin:<sub>`. |
 
+## Todo lo que llega (comprobantes y textos)
+
+Las dos primeras capas de la tabla valen para **cualquier** mensaje, no solo para la cédula. El monitor del servidor no distingue: avisa de cualquier mensaje privado que WhatsApp no entregó a Evolution.
+
+El respaldo con n8n caído también es general: `InboundRecoveryService` (`receipts/inbound-recovery*.ts`).
+
+- **Cuándo corre:** cada 3 minutos.
+- **Qué mira:** los mensajes de las últimas 6 horas en Evolution que tienen más de 3 minutos.
+- **Qué elige:** los que n8n habría reenviado, con las mismas reglas que «Detectar Comprobante» y «Detectar Texto Suelto». Quedan fuera los mensajes propios, las cédulas, el canal de administración, los audios, las reacciones y las difusiones.
+- **Qué hace con ellos:** si SOMA no los tiene (`whatsapp_receipt_intakes`, `whatsapp_text_messages`), los pasa por el mismo camino que el webhook: `ReceiptsWebhookService.ingest` (la imagen se descarga de Evolution como hace n8n) o `ReceiptsTextWebhookService.ingest`.
+- **Registro:** cada mensaje recuperado queda una sola vez en `whatsapp_inbound_recoveries` (migración `1789280000000`) y nunca se vuelve a pasar. Así un texto viejo no puede responder a una propuesta de préstamo abierta después.
+- **Aviso:** la administración recibe «Mensajes recuperados» con cuántos fueron y cuántos no se pudieron recuperar. Si llega, n8n está fallando.
+
+**Comprobación del 2026-12-14:** se comparó lo guardado en Evolution en los 10 días anteriores contra SOMA. Fuera de las cédulas, no faltaba nada. Lo único ausente fueron dos textos del canal de administración y una foto repetida en un grupo de WhatsApp, que ya había llegado por privado 48 s antes.
+
 ## Probar
 
-- Backend: `npx jest src/auth/whatsapp-verification src/notifications/operational-monitor`.
+- Backend: `npx jest src/auth/whatsapp-verification src/notifications/operational-monitor src/receipts/inbound-recovery`.
 - Monitor del servidor: `DRY_RUN=1 soma-monitor` lista los «MENSAJE QUE NO LLEGÓ» de los últimos 11 minutos, sin enviar nada.

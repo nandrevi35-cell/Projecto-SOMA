@@ -94,7 +94,7 @@ export class WhatsAppService {
 
   /**
    * Mensajes que Evolution guardó entre dos instantes, del más reciente al más antiguo (todos
-   * los chats). Lo usa el respaldo de la verificación del número. Si Evolution no responde,
+   * los chats). Lo usan los respaldos de la verificación del número y de los mensajes entrantes. Si Evolution no responde,
    * lanza: «no sé» nunca se trata como «no hay mensajes».
    */
   async findMessagesBetween(from: Date, to: Date, maxPages = 5): Promise<unknown[]> {
@@ -110,6 +110,16 @@ export class WhatsAppService {
       if (rows.length < 100) break;
     }
     return records;
+  }
+
+  /**
+   * Imagen de un mensaje guardado en Evolution, descifrada, en base64 (lo mismo que hace el
+   * nodo «Descifrar Imagen» de n8n). Lanza si Evolution no la puede entregar.
+   */
+  async getMediaBase64(key: { id: string; remoteJid: string; fromMe: boolean }): Promise<{ base64: string; mimetype?: string }> {
+    const data = (await this.request('chat/getBase64FromMediaMessage', { message: { key } })) as { base64?: string; mimetype?: string } | null;
+    if (!data?.base64) throw new Error('Evolution no devolvió la imagen');
+    return { base64: data.base64, mimetype: data.mimetype };
   }
 
   async numberExists(number: string): Promise<boolean> {
