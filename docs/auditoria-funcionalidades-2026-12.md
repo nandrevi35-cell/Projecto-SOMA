@@ -56,6 +56,39 @@ SELECT id, amount, date FROM internal_transfers WHERE to_charge_id IS NULL OR fr
 -- A1/A2/A4/A5: el chequeo completo (también GET /charges/integrity-check)
 ```
 
+## A bis. Segunda pasada — corregidos en el PR #154 (falta fusionar)
+
+Todos son del mismo tipo: una acción deshace o reutiliza dinero que otra ya contó. Dos casos
+importan ahora mismo, porque el cierre 2026 se aprueba en estos días:
+- **A9:** liquidar con ahorro con el cierre ya aprobado.
+- **A8:** borrar un pago que el cierre aprobado ya contó.
+
+| # | Dónde | Qué pasaba | Qué se hizo |
+|---|---|---|---|
+| A7 | Borrar comprobante (`deleteVoucherWithClient`) | Se podía borrar el comprobante de una cuota o agasajo cuyo ahorro ya había pagado algo. Ese algo podía ser una deuda («Pagar con ahorro», Suspensión, aval), un egreso «Con su ahorro» o un anticipo del pago de gestión. Ese pago quedaba hecho con un ahorro que ya no existe. Con una deuda, la alerta nocturna lo detecta (`traspaso_mayor_que_ahorro`). Con un egreso, nada lo detecta, y el cierre devolvería menos de cero. | Se rechaza y se pide deshacer primero ese uso. Toma el lock `capital:<grupo>`, el mismo que esos pagos. |
+| A8 | Borrar comprobante con el cierre aprobado | Las entregas salen de la foto que se toma al aprobar el cierre. Borrar un pago que ya estaba en la foto hacía entregar dinero que nunca entró a la caja. | Se rechaza si el comprobante es anterior a la aprobación. Los pagos posteriores se borran igual que antes. No existe forma de reabrir un cierre. |
+| A9 | «Liquidar con ahorro» (Suspensión) y cobro al aval con el cierre aprobado | El ahorro ya es la entrega de cada socio. Usarlo para pagar deudas lo entregaba dos veces. «Pagar con ahorro» de Caja y el egreso con ahorro ya lo bloqueaban; `settleMemberSavings` no. | Se rechaza y se indica usar «Descontar» del fondo del cierre. |
+| A10 | «Deshacer» en Suspensión y en «Pagado con ahorro» con el cierre aprobado | Deshacer una acción que el cierre ya contó reabría deudas y devolvía ahorro sin cambiar la entrega. El «deshacer» del egreso con ahorro ya lo bloqueaba. | Se rechaza si la acción es anterior a la aprobación. |
+
+Prueba contra Postgres real: `test/voucher-delete-used-savings-db.e2e-spec.ts`.
+- Los dos primeros commits del PR llevan solo la prueba. En CI fallaron los tres casos de A7 y A8: los borrados se hacían, y el primero dejó el libro descuadrado.
+- Con la corrección pasa.
+
+---
+
+## A ter. Encontrado y no corregido (decide el usuario)
+
+- **Ahorro extra con el cierre aprobado (solo grupos con bolsas, desde diciembre de 2027).**
+  - Qué falta: `ExtraSavingsService` no revisa el cierre al pedir, aprobar o entregar un retiro, ni al registrar un depósito.
+  - Retiro después de aprobar: el cierre ya incluyó ese ahorro extra completo, así que se entregaría dos veces.
+  - Depósito después de aprobar: no está en la foto y no se devolvería.
+  - Préstamos y actividades no tienen el problema: ninguno puede crearse en diciembre.
+  - El arreglo es pequeño, el mismo bloqueo que A9. No urge hasta diciembre de 2027.
+- **Reestructurar préstamo pierde un centavo de capital.**
+  - Causa: `restructureLoan` calcula el capital que falta como `monto ÷ plazo × meses pagados`. No usa lo que realmente sumaban las cuotas pagadas.
+  - Ejemplo, $100 a 3 meses: las cuotas son 33.33, 33.33 y 33.34. Si se reestructura con 2 pagadas, la última queda en 33.33. El socio paga 99.99 y el centavo falta en las bolsas de quien financió.
+  - Arreglo: restar las cuotas de capital pagadas reales. Solo afecta reestructuras futuras.
+
 ---
 
 ## B. Lógica repetida que da números distintos
@@ -219,8 +252,11 @@ Prioridad: **baja**.
 
 ## E. Qué decide el usuario
 
-1. Fusionar el **PR #152** (A1–A6). Después, revisar en producción la consulta de A3.
+1. Fusionar los **PR #152** (A1–A6) y **#154** (A7–A10). Conviene hacerlo antes de aprobar el
+   cierre 2026. Después, revisar en producción la consulta de A3.
 2. **B1** (multa en las pantallas del administrador): ¿se unifica, aceptando que cambien los
    números del administrador?
-3. **B2:** ¿la gestión cobrada y no entregada está en la caja? Según eso, una sola fórmula.
+3. **B2:** para 2026 no importa (decisión del usuario, 15/12/2026: el grupo está por cerrar). Queda
+   decidir para 2027 si la gestión cobrada y no entregada está en la caja.
 4. **B3, B4, B5 y C:** limpieza sin cambio de números. ¿Se hace y en qué orden?
+5. **A ter:** el bloqueo del ahorro extra con el cierre aprobado y el centavo de la reestructura.
