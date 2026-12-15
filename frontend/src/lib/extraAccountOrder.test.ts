@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nestUnderOwner } from './extraAccountOrder';
+import { extraAccountShortName, nestUnderOwner, shortNameInitials } from './extraAccountOrder';
 
 const people = [
     { id: 'a', owner: null },
@@ -19,5 +19,15 @@ describe('nestUnderOwner', () => {
     });
     it('no cambia una lista sin cuentas adicionales', () => {
         expect(nest(people.filter((p) => !p.owner))).toEqual(['a', 'j', 'z']);
+    });
+});
+
+describe('extraAccountShortName', () => {
+    it('debajo del dueño muestra solo el nombre de la cuenta', () => {
+        expect(extraAccountShortName('Cuenta Molly Andrade')).toBe('Molly Andrade');
+        expect(extraAccountShortName('Cuenta 2')).toBe('Cuenta 2');
+        expect(shortNameInitials('Molly Andrade')).toBe('MA');
+        expect(shortNameInitials('Cuenta 2')).toBe('C2');
+        expect(shortNameInitials('Mateo')).toBe('MA');
     });
 });

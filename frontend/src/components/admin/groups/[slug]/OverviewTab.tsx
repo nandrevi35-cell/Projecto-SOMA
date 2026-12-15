@@ -9,7 +9,7 @@ import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { RecipientsModal } from './NotificationsPanel';
 import SomaMemberCard from './SomaMemberCard';
 import ExtraAccountNameDialog from './ExtraAccountNameDialog';
-import { extraAccountOwner, nestUnderOwner } from '@/lib/extraAccountOrder';
+import { extraAccountOwner, extraAccountShortName, nestUnderOwner, shortNameInitials } from '@/lib/extraAccountOrder';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 
@@ -89,6 +89,9 @@ export default function OverviewTab({
     // Cada cuenta adicional va justo debajo de la persona a la que pertenece.
     const visibleMembers = nestUnderOwner(filteredMembers, (member) => member.id, extraAccountOwner);
     const ownerVisible = (member: Member) => !!member.is_extra_account && visibleMembers.some((m) => m.id === member.family_head_id);
+    // Debajo de su dueño, la cuenta adicional muestra solo su nombre: la línea que la une ya dice de quién es.
+    const displayName = (member: Member) => (ownerVisible(member) ? extraAccountShortName(member.first_name) : formatMemberName(member));
+    const initials = (member: Member) => (ownerVisible(member) ? shortNameInitials(extraAccountShortName(member.first_name)) : `${member.first_name[0]}${member.last_name[0]}`);
 
     return (
         <>
@@ -162,8 +165,8 @@ export default function OverviewTab({
                     {visibleMembers.map(member => (
                         <article key={member.id} className={`border-l-4 px-4 py-3 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'} ${ownerVisible(member) ? '!border-t-0 bg-[#FBF7EC]/50 pl-10 sm:pl-14 relative before:absolute before:left-6 before:top-0 before:h-7 before:w-3 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60 sm:before:left-9' : ''}`}>
                             <div className="flex min-w-0 items-center gap-3">
-                                <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
-                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : member.is_extra_account ? 'Cuenta adicional' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && <p className="mt-1 text-xs text-slate-500">{member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Familia'}: {member.family_head_name}</p>}</div>
+                                <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{initials(member)}</div>
+                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{displayName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : member.is_extra_account ? 'Cuenta adicional' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && !ownerVisible(member) && <p className="mt-1 text-xs text-slate-500">{member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Familia'}: {member.family_head_name}</p>}</div>
                                 <button type="button" onClick={() => setOpenMemberId(id => id === member.id ? null : member.id)} aria-expanded={openMemberId === member.id} aria-controls={`member-tools-${member.id}`} aria-label={`Gestionar a ${formatMemberName(member)}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${openMemberId === member.id ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500'}`}>
                                     <ChevronDown className={`h-5 w-5 transition-transform ${openMemberId === member.id ? 'rotate-180' : ''}`} aria-hidden="true" />
                                 </button>
@@ -247,17 +250,17 @@ export default function OverviewTab({
                                         <td className={`py-6 px-6 ${ownerVisible(member) ? 'pl-16' : ''}`}>
                                             <div className={`flex items-center gap-4 ${ownerVisible(member) ? 'relative before:absolute before:-left-7 before:-top-10 before:h-16 before:w-5 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60' : ''}`}>
                                                 <div className={`w-12 h-12 rounded-2xl border-2 border-white flex items-center justify-center font-black text-sm shrink-0 shadow-sm ${getAvatarColor(member.first_name, member.last_name)} text-white`}>
-                                                    {member.first_name[0]}{member.last_name[0]}
+                                                    {initials(member)}
                                                 </div>
                                                 <div>
                                                     <button type="button" onClick={() => onOpenMemberReport(member.id)} className="block whitespace-nowrap text-left font-bold text-slate-900 transition-colors hover:text-emerald-700 hover:underline">
-                                                        {formatMemberName(member)}
+                                                        {displayName(member)}
                                                     </button>
                                                     <div className="flex flex-col gap-0.5">
                                                         <div className="text-xs font-medium text-slate-500 mt-0.5">
                                                             Unido: {member.joined_at ? member.joined_at.slice(0, 10).split('-').reverse().join('/') : 'Sin fecha'}
                                                         </div>
-                                                        {member.family_head_id && (
+                                                        {member.family_head_id && !ownerVisible(member) && (
                                                             <div className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded w-fit flex items-center gap-1 border border-slate-200 mt-0.5">
                                                                 <Users className="w-2.5 h-2.5" />
                                                                 {member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Fam'}: {member.family_head_name}

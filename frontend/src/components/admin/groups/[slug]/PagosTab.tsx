@@ -18,7 +18,7 @@ import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, 
 import { roundMoney } from '@/utils/money';
 import { toast } from 'sonner';
 import type { AdminLoanRequest } from '@/lib/loanRequests';
-import { extraAccountOwner, nestUnderOwner } from '@/lib/extraAccountOrder';
+import { extraAccountOwner, extraAccountShortName, nestUnderOwner, shortNameInitials } from '@/lib/extraAccountOrder';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -406,6 +406,15 @@ export default function PagosTab({
             .filter((m) => { const owner = extraAccountOwner(m); return !!owner && listed.has(owner); })
             .map((m) => m.user_id || m.id));
     }, [groupedByMember, members]);
+    // Debajo de su dueño, la cuenta adicional muestra solo su nombre («Molly Andrade»).
+    const shortNames = useMemo(() => new Map(members
+        .filter((m) => nestedIds.has(m.user_id || m.id))
+        .map((m) => [m.user_id || m.id, extraAccountShortName(m.first_name)] as const)), [members, nestedIds]);
+    const shownName = (g: { memberId: string; memberName: string }) => shortNames.get(g.memberId) ?? g.memberName;
+    const shownInitials = (g: { memberId: string; firstName: string; lastName: string }) => {
+        const short = shortNames.get(g.memberId);
+        return short ? shortNameInitials(short) : `${g.firstName[0] ?? ''}${g.lastName[0] ?? ''}`;
+    };
     const suspendedIds = new Set((rosterMembers || []).filter(member => member.status === 'suspended').map(member => member.user_id || member.id));
 
     // Fetch monthly collections from voucher data (real payment dates)
@@ -735,9 +744,9 @@ export default function PagosTab({
                                 const memberOverdue = group.rows.some(row => row.daysOverdue > 0 || row.status === 'overdue');
                                 return (
                                     <button onClick={() => setSelectedMemberId(group.memberId)} className="press flex min-h-12 w-full items-center gap-3 text-left" aria-label={`Cobrar a ${group.memberName}`}>
-                                        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(group.firstName, group.lastName)}`}>{group.firstName[0]}{group.lastName[0]}</span>
+                                        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black ${getAvatarColor(group.firstName, group.lastName)}`}>{shownInitials(group)}</span>
                                         <span className="min-w-0 flex-1">
-                                            <span className="block break-words font-bold leading-snug text-slate-900">{group.memberName}</span>
+                                            <span className="block break-words font-bold leading-snug text-slate-900">{shownName(group)}</span>
                                             {group.rows.length === 0
                                                 ? <span className="text-xs font-semibold text-emerald-700">Al día este mes</span>
                                                 : <span className={`text-xs font-semibold ${memberOverdue ? 'text-rose-700' : 'text-amber-700'}`}>{group.rows.length} {group.rows.length === 1 ? 'cargo' : 'cargos'} · {memberOverdue ? 'vencido' : 'pendiente'}</span>}
@@ -783,11 +792,11 @@ export default function PagosTab({
                                                 className={`flex items-center gap-4 text-left w-full group/name ${nestedIds.has(group.memberId) ? 'relative before:absolute before:-left-7 before:-top-10 before:h-16 before:w-5 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60' : ''}`}
                                             >
                                                 <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm shadow-sm border-2 border-white shrink-0 ${avatarColor}`}>
-                                                    {group.firstName[0]}{group.lastName[0]}
+                                                    {shownInitials(group)}
                                                 </div>
                                                 <div>
                                                     <div className="font-bold text-slate-900 group-hover/name:text-emerald-600 transition-colors">
-                                                        {group.memberName}
+                                                        {shownName(group)}
                                                     </div>
                                                 </div>
                                             </button>
