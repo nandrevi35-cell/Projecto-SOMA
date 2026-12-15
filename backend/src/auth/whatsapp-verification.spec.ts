@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { AuthService, normalizeEcuadorMobile } from './auth.service';
 import { WhatsappVerificationController } from './whatsapp-verification.controller';
 import { HumanizationService } from '../humanization/humanization.service';
@@ -20,8 +20,8 @@ describe('normalizeEcuadorMobile', () => {
 });
 
 describe('verificación del número en el registro', () => {
-    const make = (row: Record<string, unknown> | undefined) => {
-        const db = { query: jest.fn().mockResolvedValueOnce({ rows: row ? [row] : [] }).mockResolvedValue({ rows: [] }) };
+    const make = (row: Record<string, unknown> | undefined, updated: unknown[] = [{ id: 'u1' }]) => {
+        const db = { query: jest.fn().mockResolvedValueOnce({ rows: row ? [row] : [] }).mockResolvedValue({ rows: updated }) };
         const service = new AuthService(db as never, {} as never, {} as never, new HumanizationService(), {} as never, {} as never);
         return { db, service };
     };
@@ -34,6 +34,22 @@ describe('verificación del número en el registro', () => {
         const result = await service.verifyWhatsappNumber({ cedula: '1712345678', phone: '593991234535@s.whatsapp.net' });
         expect(result.status).toBe('success');
         expect(verifyCalls(db)).toHaveLength(1);
+    });
+
+    it('registra por qué camino se verificó (n8n o el respaldo)', async () => {
+        const { db, service } = make(pending);
+        await service.verifyWhatsappNumber({ cedula: '1712345678', phone: '593991234535', via: 'respaldo' });
+        expect(verifyCalls(db)[0][1]).toEqual(['u1', 'respaldo']);
+        const normal = make(pending);
+        await normal.service.verifyWhatsappNumber({ cedula: '1712345678', phone: '593991234535' });
+        expect(verifyCalls(normal.db)[0][1]).toEqual(['u1', 'whatsapp']);
+    });
+
+    it('si otro proceso lo verificó en el mismo instante, responde «ya verificado» y no «verificado» otra vez', async () => {
+        const { db, service } = make(pending, []);
+        const result = await service.verifyWhatsappNumber({ cedula: '1712345678', phone: '593991234535' });
+        expect(result.status).toBe('verified');
+        expect(String(verifyCalls(db)[0][0])).toContain('whatsapp_verified = false');
     });
 
     it('no verifica si otra persona envía la cédula desde su propio WhatsApp', async () => {
@@ -67,5 +83,30 @@ describe('verificación del número en el registro', () => {
         const controller = new WhatsappVerificationController(auth as never);
         await expect(controller.verify({ cedula: '1712345678' }, 'otro')).rejects.toBeInstanceOf(UnauthorizedException);
         await expect(controller.verify({ cedula: '1712345678', phone: '0991234535' }, 'secreto')).resolves.toEqual({ status: 'success' });
+    });
+
+    describe('verificación manual del administrador', () => {
+        const admin = (responses: unknown[][]) => {
+            const db = { query: jest.fn() };
+            for (const rows of responses) db.query.mockResolvedValueOnce({ rows });
+            const service = new AuthService(db as never, {} as never, {} as never, new HumanizationService(), {} as never, {} as never);
+            return { db, service };
+        };
+
+        it('marca la cuenta y deja quién lo hizo', async () => {
+            const { db, service } = admin([[{ id: 'u1' }]]);
+            await expect(service.adminVerifyWhatsapp('u1', 'admin')).resolves.toEqual({ verified: true, changed: true });
+            const [sql, params] = db.query.mock.calls[0] as [string, unknown[]];
+            expect(sql).toContain('whatsapp_verified = false');
+            expect(sql).toContain('is_soma');
+            expect(params).toEqual(['u1', 'admin:admin']);
+        });
+
+        it('una cuenta ya verificada no cambia y una inexistente da 404', async () => {
+            const done = admin([[], [{ whatsapp_verified: true }]]);
+            await expect(done.service.adminVerifyWhatsapp('u1', 'admin')).resolves.toEqual({ verified: true, changed: false });
+            const missing = admin([[], []]);
+            await expect(missing.service.adminVerifyWhatsapp('u9', 'admin')).rejects.toBeInstanceOf(NotFoundException);
+        });
     });
 });

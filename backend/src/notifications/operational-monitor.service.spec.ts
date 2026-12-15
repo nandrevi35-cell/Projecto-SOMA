@@ -2,6 +2,7 @@ import {
   OperationalMonitorService,
   buildOperationalAlertText,
   buildStaleReceiptsText,
+  buildUnverifiedRegistrationText,
   ecuadorWeekStart,
 } from './operational-monitor.service';
 
@@ -151,5 +152,54 @@ describe('monitor con canal de administración', () => {
     await service.monitor();
     expect(queue.enqueue.mock.calls[0][0]).toBe('0999999999');
     expect(queue.enqueue.mock.calls[0][1]).toContain('canal de administración');
+  });
+});
+
+describe('aviso de registro sin verificar', () => {
+  const carla = { id: 'u1', full_name: 'Coloma Pérez - Carla Andrea', telefono: '0939347792', created_at: '2026-12-15T00:12:59Z' };
+  const make = (rows: unknown[], inserted = true) => {
+    const db = {
+      query: jest.fn((sql: string) =>
+        Promise.resolve({ rows: sql.includes('INSERT INTO notification_logs') ? (inserted ? [{ id: 'log-1' }] : []) : rows }),
+      ),
+    };
+    const queue = { enqueue: jest.fn().mockResolvedValue(true) };
+    return { db, queue, service: new OperationalMonitorService(db as never, queue as never) };
+  };
+  beforeEach(() => { process.env.ADMIN_WHATSAPP_PHONE = '0999999999'; });
+  afterEach(() => { delete process.env.ADMIN_WHATSAPP_PHONE; });
+
+  it('nombra a la persona completa, su número y la hora de Ecuador, y dice qué hacer', () => {
+    const text = buildUnverifiedRegistrationText(carla);
+    expect(text).toContain('Coloma Pérez - Carla Andrea');
+    expect(text).toContain('0939347792');
+    expect(text).toContain('14/12/2026 a las 19:12');
+    expect(text).toContain('Verificar WhatsApp');
+  });
+
+  it('busca cuentas sin verificar de más de 10 minutos y menos de 3 días, sin SOMA', async () => {
+    const { db, service } = make([]);
+    await service.unverifiedRegistrations();
+    const [sql, params] = (db.query.mock.calls as unknown as Array<[string, unknown[]]>)[0];
+    expect(sql).toContain('whatsapp_verified = false');
+    expect(sql).toContain('is_soma');
+    expect(params).toEqual([10, 72]);
+  });
+
+  it('un aviso por cuenta, con una clave que no se repite', async () => {
+    const { db, queue, service } = make([carla, { ...carla, id: 'u2' }]);
+    await service.unverifiedRegistrations();
+    expect(queue.enqueue).toHaveBeenCalledTimes(2);
+    const keys = (db.query.mock.calls as unknown as Array<[string, unknown[]]>)
+      .filter(([sql]) => sql.includes('INSERT INTO notification_logs'))
+      .map(([, params]) => String(params[2]));
+    expect(keys[0]).toMatch(/^unverified-registration:u1:/);
+    expect(keys[1]).toMatch(/^unverified-registration:u2:/);
+  });
+
+  it('si ya se avisó de esa cuenta no lo vuelve a encolar', async () => {
+    const { queue, service } = make([carla], false);
+    await service.unverifiedRegistrations();
+    expect(queue.enqueue).not.toHaveBeenCalled();
   });
 });

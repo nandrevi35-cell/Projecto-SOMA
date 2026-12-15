@@ -120,11 +120,37 @@ if [ -n "$PG" ]; then
     && log "CONTEOS $counts" || log "ERROR al consultar conteos: $counts"
 fi
 
+# ---------------------------------------------------------------- mensajes que no llegaron
+# WhatsApp a veces muestra un mensaje en el celular de SOMA pero no se lo entrega al
+# dispositivo vinculado (Evolution): n8n nunca lo ve y nadie responde (2026-12-14: dos
+# «Mi cédula es…»). La única huella es que, al abrir ese chat en el celular, Evolution recibe
+# el «leído» de un mensaje que no tiene y escribe «Original message not found for update».
+# Se avisa una vez por mensaje (docs/verificacion-de-whatsapp.md).
+lost_message_keys() { # stdin: log de Evolution → líneas "id chat" de mensajes entrantes perdidos
+  sed 's/\x1b\[[0-9;]*m//g' | grep -o 'Original message not found for update\. Skipping\. Key: {[^}]*}' \
+    | grep '"fromMe":false' | grep -v -e '@g\.us' -e '@broadcast' -e '@newsletter' \
+    | while IFS= read -r line; do
+        id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+        jid=$(printf '%s' "$line" | sed -n 's/.*"remoteJid":"\([^"]*\)".*/\1/p')
+        [ -n "$id" ] && printf '%s %s\n' "$id" "${jid:-desconocido}"
+      done | sort -u
+}
+LOST_SEEN="$STATE/lost_messages_seen"
+LOST=()
+if [ -n "$EVO" ]; then
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    grep -qxF "${entry%% *}" "$LOST_SEEN" 2>/dev/null || LOST+=("$entry")
+  done < <(docker logs --since 11m "$EVO" 2>&1 | lost_message_keys)
+fi
+[ ${#LOST[@]} -gt 0 ] && log "MENSAJES QUE NO LLEGARON: $(printf '%s; ' "${LOST[@]}")"
+
 # ---------------------------------------------------------------- avisar
 # DRY_RUN=1 soma-monitor: muestra lo que detectó, sin enviar nada ni tocar el estado.
 if [ -n "${DRY_RUN:-}" ]; then
   echo "WhatsApp listo para avisar: $([ "$WA_OK" = 1 ] && echo sí || echo no)"
   if [ ${#PROBLEMS[@]} -eq 0 ]; then echo "OK, sin problemas"; else printf 'PROBLEMA: %s\n' "${PROBLEMS[@]}"; fi
+  [ ${#LOST[@]} -gt 0 ] && printf 'MENSAJE QUE NO LLEGÓ: %s\n' "${LOST[@]}"
   exit 0
 fi
 
@@ -157,6 +183,19 @@ if [ -n "${TEST_ALERT:-}" ]; then
   send "*SOMA · Servidor*
 Prueba: los avisos del monitor llegan." && log "AVISO enviado: prueba" && exit 0
   log "AVISO no enviado: prueba"; exit 1
+fi
+
+if [ ${#LOST[@]} -gt 0 ]; then
+  n=${#LOST[@]}; chats=$(printf '%s\n' "${LOST[@]}" | cut -d' ' -f2- | sort -u | paste -sd, - | sed 's/,/, /g')
+  if send "*SOMA · Mensaje que no llegó al servidor*
+WhatsApp mostró en el celular de SOMA $n mensaje$([ "$n" -gt 1 ] && echo s) que el servidor nunca recibió, así que SOMA no $([ "$n" -gt 1 ] && echo los || echo lo) respondió (chat: $chats).
+Revisa los chats que abriste hace poco en el celular de SOMA:
+- si es «Mi cédula es…», verifica a la persona en *Usuarios* → «Verificar WhatsApp»;
+- si es un comprobante, regístralo en *Revisar Pagos*."; then
+    printf '%s\n' "${LOST[@]}" | cut -d' ' -f1 >> "$LOST_SEEN"
+    tail -n 500 "$LOST_SEEN" > "$LOST_SEEN.tmp" && mv "$LOST_SEEN.tmp" "$LOST_SEEN"
+    log "AVISO enviado: $n mensaje(s) que no llegaron"
+  else log "AVISO no enviado: mensajes que no llegaron"; fi
 fi
 
 KEYFILE="$STATE/last_problems"; SENTFILE="$STATE/last_sent"

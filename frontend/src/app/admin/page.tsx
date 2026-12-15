@@ -308,6 +308,32 @@ function AdminPageContent() {
         });
     };
 
+    // Respaldo de la verificación del número (docs/verificacion-de-whatsapp.md): solo después de
+    // ver en el celular de SOMA que «Mi cédula es…» llegó desde el número registrado.
+    const handleVerifyWhatsapp = async (user: UserData) => {
+        setConfirmData({
+            isOpen: true,
+            title: '¿Verificar su WhatsApp?',
+            message: `Hazlo solo si en el celular de SOMA ves el mensaje «Mi cédula es: ${user.cedula}» enviado desde ${user.telefono || 'su número registrado'}. ${formatMemberName(user)} podrá entrar enseguida. Queda registrado que lo verificaste tú.`,
+            type: 'info',
+            action: async () => {
+                try {
+                    const res = await fetch(`/api/admin/users/verify-whatsapp/${user.id}`, { method: 'POST' });
+                    if (res.ok) {
+                        showToast('WhatsApp verificado: ya puede entrar', 'success');
+                        fetchUsers();
+                    } else {
+                        const data = await res.json().catch(() => ({}));
+                        showToast(data.message || 'No se pudo verificar', 'error');
+                    }
+                } catch {
+                    showToast('Error de conexión', 'error');
+                }
+                setConfirmData(prev => ({ ...prev, isOpen: false }));
+            }
+        });
+    };
+
     const handleBulkDelete = async (ids: string[]) => {
         setConfirmData({
             isOpen: true,
@@ -438,6 +464,7 @@ function AdminPageContent() {
                             users={filteredUsers}
                             onApprove={handleBulkApprove}
                             onSuspend={handleBulkSuspend}
+                            onVerifyWhatsapp={handleVerifyWhatsapp}
                             onEdit={(u) => { setEditingUser(u); setEditForm(u); }}
                             onDelete={handleDeleteUser}
                             onBulkDelete={handleBulkDelete}
