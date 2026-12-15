@@ -43,12 +43,12 @@ Al confirmar, SOMA manda dos avisos. Los dos siguen la regla de `messaging/recip
 Detalles:
 - Los textos son puros: `charges/savings-payment-message.ts`. Están en la galería de mensajes, en la categoría «Pagos».
 - Cada aviso se registra una sola vez (`receipt_key = savings-pay:<acción>:<member|payer>:<teléfono>`).
-- En el historial de la Suspensión, la fila «Pagó con ahorro» tiene **«Enviar avisos»** (`POST /charges/actions/:actionId/notify-savings-payment`). Sirve para un pago hecho antes de esto o para reintentar, y nunca repite un aviso ya enviado.
+- En el panel de pago del socio (Caja), la sección **«Pagado con ahorro»** lista cada pago con ahorro: cuánto, con el ahorro de quién, **«Enviar avisos»** (`POST /charges/actions/:actionId/notify-savings-payment`) y **«Deshacer»**. «Enviar avisos» sirve para un pago hecho antes de esto o para reintentar, y nunca repite un aviso ya enviado. Al principio estuvo en la pestaña Suspensión, pero no es un caso de suspensión (pedido del usuario).
 - Un pago deshecho no se avisa.
 
 ## Deshacer
 
-Queda en el historial de acciones del socio, en la pestaña **Suspensión**, como **«Pagó con ahorro»**, con **Deshacer** (todo o nada, como cualquier liquidación).
+Desde la sección **«Pagado con ahorro»** de su panel de pago en Caja, con **Deshacer** (todo o nada, como cualquier liquidación). También aparece en el historial general de acciones del socio (pestaña Suspensión) como «Pagó con ahorro».
 
 ## Piezas
 
