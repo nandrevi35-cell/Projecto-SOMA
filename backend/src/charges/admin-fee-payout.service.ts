@@ -122,7 +122,14 @@ export class AdminFeePayoutService {
                 await client.query('COMMIT');
                 return [];
             }
-            const available = await this.availableSavings(client, group);
+            // Con el cierre aprobado, el ahorro de cada socio ya es su entrega del cierre: tomarlo
+            // como anticipo lo entregaría dos veces. Lo que falta lo pone el grupo y queda como
+            // deuda del socio, que se cobra con «Descontar» del fondo del cierre.
+            const frozen = await client.query(
+                `SELECT 1 FROM annual_closeouts WHERE group_id = $1 AND status = 'frozen' LIMIT 1`,
+                [group.id],
+            );
+            const available = frozen.rows.length ? new Map<string, SavingsAvailable>() : await this.availableSavings(client, group);
             const plan = planAdminFeeCover(rows.map((r) => ({
                 chargeId: r.id,
                 userId: r.user_id,
