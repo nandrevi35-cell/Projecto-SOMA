@@ -24,9 +24,9 @@ describe('nestUnderOwner', () => {
 
 describe('extraAccountShortName', () => {
     it('debajo del dueño muestra solo el nombre de la cuenta', () => {
-        expect(extraAccountShortName('Cuenta Molly Andrade')).toBe('Molly Andrade');
+        expect(extraAccountShortName('Cuenta Mateo Ruiz')).toBe('Mateo Ruiz');
         expect(extraAccountShortName('Cuenta 2')).toBe('Cuenta 2');
-        expect(shortNameInitials('Molly Andrade')).toBe('MA');
+        expect(shortNameInitials('Mateo Ruiz')).toBe('MR');
         expect(shortNameInitials('Cuenta 2')).toBe('C2');
         expect(shortNameInitials('Mateo')).toBe('MA');
     });

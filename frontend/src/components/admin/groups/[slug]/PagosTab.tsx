@@ -406,7 +406,7 @@ export default function PagosTab({
             .filter((m) => { const owner = extraAccountOwner(m); return !!owner && listed.has(owner); })
             .map((m) => m.user_id || m.id));
     }, [groupedByMember, members]);
-    // Debajo de su dueño, la cuenta adicional muestra solo su nombre («Molly Andrade»).
+    // Debajo de su dueño, la cuenta adicional muestra solo su nombre («Mateo Ruiz»).
     const shortNames = useMemo(() => new Map(members
         .filter((m) => nestedIds.has(m.user_id || m.id))
         .map((m) => [m.user_id || m.id, extraAccountShortName(m.first_name)] as const)), [members, nestedIds]);

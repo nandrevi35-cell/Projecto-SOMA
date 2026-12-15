@@ -1,5 +1,5 @@
 import { roundMoney } from '../common/money';
-import { Injectable, NotFoundException, ConflictException, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ConflictException, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase } from '../notifications/fine-utils';
@@ -8,6 +8,10 @@ import { usesCapitalBooks } from '../capital/capital-funding';
 import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
 import { liquiditySavingsUsedByUser } from '../capital/liquidity-savings-used';
 import { savingsPaymentBlocker } from '../groups/liquidity-savings';
+import { NotificationQueueService } from '../notifications/notification-queue.service';
+import { greetingFields, noticeRecipientsFor } from '../messaging/recipients';
+import { fullNameSql } from '../common/member-name';
+import { buildSavingsPaymentMemberMessage, buildSavingsPaymentPayerMessage } from './savings-payment-message';
 
 // Panel de Suspensión: acciones para dar de baja a un socio sin corromper los totales
 // del grupo -- liquidar ahorro contra deuda (internal_transfers), omitir cuotas
@@ -52,7 +56,13 @@ export interface PayWithSavingsResult {
 
 @Injectable()
 export class ChargesSuspensionService {
-    constructor(private db: DatabaseService, @Optional() private capital?: CapitalBooksService) { }
+    private readonly logger = new Logger(ChargesSuspensionService.name);
+
+    constructor(
+        private db: DatabaseService,
+        @Optional() private capital?: CapitalBooksService,
+        @Optional() private queue?: NotificationQueueService,
+    ) { }
 
     /** Reloj real para la ventana de «Pagar con ahorro» (las pruebas lo fijan). */
     now: () => Date = () => new Date();
@@ -434,6 +444,10 @@ export class ChargesSuspensionService {
             dryRun: input.preview === true,
             snapshotExtra: { kind: 'pay_with_savings', sourceUserId: input.sourceUserId },
         });
+        if (input.preview !== true && result.actionId && result.applied > 0) {
+            void this.notifySavingsPayment(result.actionId).catch((error: Error) =>
+                this.logger.error(`Aviso de pago con ahorro falló (${result.actionId}): ${error.message}`));
+        }
         return {
             preview: input.preview === true,
             available: result.favorBefore,
@@ -443,6 +457,74 @@ export class ChargesSuspensionService {
                 .map(({ id, type, period, covered, fine }) => ({ id, type, period, covered, fine })),
             actionId: result.actionId,
         };
+    }
+
+    /**
+     * Avisos por WhatsApp de un «Pagar con ahorro» (docs/pagar-con-ahorro.md): la confirmación del
+     * pago a quien debía (o a quien recibe sus avisos) y, si el ahorro era de otra persona, cuánto
+     * se tomó de su ahorro. Idempotente por `receipt_key` (se puede llamar otra vez sin duplicar);
+     * no avisa una acción deshecha. Devuelve cuántos mensajes nuevos quedaron en cola.
+     */
+    async notifySavingsPayment(actionId: string): Promise<{ queued: number }> {
+        if (!this.queue) return { queued: 0 };
+        const actionRes = await this.db.query(
+            `SELECT l.id, l.group_id, l.user_id, l.undone_at, l.snapshot ->> 'kind' AS kind, l.snapshot ->> 'sourceUserId' AS source_id,
+                    g.name AS group_name
+             FROM member_action_log l JOIN savings_groups g ON g.id = l.group_id
+             WHERE l.id = $1`,
+            [actionId],
+        );
+        const action = actionRes.rows[0] as { group_id: string; user_id: string; undone_at: Date | null; kind: string | null; source_id: string | null; group_name: string } | undefined;
+        if (!action || action.kind !== 'pay_with_savings') throw new NotFoundException('No es un pago con ahorro');
+        if (action.undone_at) throw new ConflictException('Ese pago con ahorro se deshizo: no se avisa');
+        const transfers = await this.db.query(
+            `SELECT c.type, c.period, it.amount FROM internal_transfers it JOIN charges c ON c.id = it.to_charge_id
+             WHERE it.action_id = $1 ORDER BY c.due_date, c.period`,
+            [actionId],
+        );
+        const items = (transfers.rows as Array<{ type: string; period: string; amount: string }>)
+            .map((r) => ({ type: r.type, period: r.period, amount: Number(r.amount) }));
+        const amount = roundCents(items.reduce((sum, item) => sum + item.amount, 0));
+        if (amount <= 0) return { queued: 0 };
+        const owedRes = await this.db.query(
+            `SELECT COALESCE(SUM(GREATEST(c.amount - (COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0)), 0)), 0) AS owed
+             FROM charges c WHERE c.group_id = $1 AND c.user_id = $2 AND c.status IN ('pending', 'partial')`,
+            [action.group_id, action.user_id],
+        );
+        const stillOwed = roundCents(Number((owedRes.rows[0] as { owed: string }).owed));
+        const sourceId = action.source_id && action.source_id !== action.user_id ? action.source_id : null;
+        const names = await this.db.query(`SELECT u.id, ${fullNameSql('u')} AS full_name FROM users u WHERE u.id = ANY($1::uuid[])`,
+            [[action.user_id, ...(sourceId ? [sourceId] : [])]]);
+        const nameOf = new Map((names.rows as Array<{ id: string; full_name: string }>).map((r) => [r.id, r.full_name]));
+
+        let queued = 0;
+        const send = async (userId: string, role: 'member' | 'payer', text: (reader: ReturnType<typeof greetingFields>) => string) => {
+            for (const reader of await noticeRecipientsFor(this.db, action.group_id, userId)) {
+                const message = text(greetingFields(reader));
+                const log = await this.db.query(
+                    `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
+                     VALUES ($1, $2, $3, $4, 'custom', $5, $6, 'queued', $7)
+                     ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+                    [action.group_id, userId, nameOf.get(userId) ?? null, reader.phone,
+                        role === 'member' ? 'savings_payment' : 'savings_payment_payer', message,
+                        `savings-pay:${actionId}:${role}:${reader.phoneKey}`],
+                );
+                const logId = (log.rows[0] as { id: string } | undefined)?.id;
+                if (!logId) continue;
+                await this.queue!.enqueue(reader.phone, message, async () => { }, { logIds: [logId] });
+                queued++;
+            }
+        };
+        await send(action.user_id, 'member', (reader) => buildSavingsPaymentMemberMessage({
+            ...reader, groupName: action.group_name, payerName: sourceId ? nameOf.get(sourceId) ?? null : null,
+            amount, items, stillOwed,
+        }));
+        if (sourceId) {
+            await send(sourceId, 'payer', (reader) => buildSavingsPaymentPayerMessage({
+                ...reader, groupName: action.group_name, memberName: nameOf.get(action.user_id) ?? 'otro socio', amount,
+            }));
+        }
+        return { queued };
     }
 
     /** Por qué hoy no se puede pagar con ahorro en este grupo (null = sí se puede). Reloj real. */

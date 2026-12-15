@@ -26,7 +26,7 @@ export const extraAccountOwner = (member: { is_extra_account?: boolean; family_h
 
 /**
  * Lo que se muestra de una cuenta adicional cuando ya aparece debajo de su dueño: solo su
- * nombre («Molly Andrade»), porque la línea que la une a él ya dice de quién es. Sin nombre
+ * nombre («Mateo Ruiz»), porque la línea que la une a él ya dice de quién es. Sin nombre
  * elegido queda «Cuenta 2». Donde aparece sola se usa el nombre completo de siempre.
  */
 export function extraAccountShortName(firstName: string | null | undefined): string {
@@ -35,7 +35,7 @@ export function extraAccountShortName(firstName: string | null | undefined): str
     return !label || /^\d+$/.test(label) ? name : label;
 }
 
-/** Iniciales para el avatar de esa cuenta: «Molly Andrade» → «MA», «Cuenta 2» → «C2». */
+/** Iniciales para el avatar de esa cuenta: «Mateo Ruiz» → «MR», «Cuenta 2» → «C2». */
 export function shortNameInitials(shortName: string): string {
     const words = shortName.split(/\s+/).filter(Boolean);
     return (words.length > 1 ? words[0][0] + words[1][0] : shortName.slice(0, 2)).toUpperCase();
