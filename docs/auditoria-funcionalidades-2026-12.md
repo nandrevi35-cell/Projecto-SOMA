@@ -69,6 +69,8 @@ importan ahora mismo, porque el cierre 2026 se aprueba en estos días:
 | A8 | Borrar comprobante con el cierre aprobado | Las entregas salen de la foto que se toma al aprobar el cierre. Borrar un pago que ya estaba en la foto hacía entregar dinero que nunca entró a la caja. | Se rechaza si el comprobante es anterior a la aprobación. Los pagos posteriores se borran igual que antes. No existe forma de reabrir un cierre. |
 | A9 | «Liquidar con ahorro» (Suspensión) y cobro al aval con el cierre aprobado | El ahorro ya es la entrega de cada socio. Usarlo para pagar deudas lo entregaba dos veces. «Pagar con ahorro» de Caja y el egreso con ahorro ya lo bloqueaban; `settleMemberSavings` no. | Se rechaza y se indica usar «Descontar» del fondo del cierre. |
 | A10 | «Deshacer» en Suspensión y en «Pagado con ahorro» con el cierre aprobado | Deshacer una acción que el cierre ya contó reabría deudas y devolvía ahorro sin cambiar la entrega. El «deshacer» del egreso con ahorro ya lo bloqueaba. | Se rechaza si la acción es anterior a la aprobación. |
+| A11 | Pago automático de la gestión (cron del día siguiente al vencimiento) con el cierre aprobado | La gestión impaga se cubría con un anticipo del ahorro del socio. Ese ahorro el cierre ya lo entrega entero. La documentación supone que el pago ocurre antes de aprobar. En diciembre de 2026 el corte es el 16. | Con el cierre aprobado, lo que falta lo pone el grupo y queda como deuda del socio, que se cobra con «Descontar» del fondo. |
+| A12 | Ahorro voluntario de diciembre con el cierre aprobado | El sobrante se guardaba como cuota de diciembre que la foto del cierre no incluye. Nunca se devolvía. | Se rechaza. Un comprobante automático va a revisión. |
 
 Prueba contra Postgres real: `test/voucher-delete-used-savings-db.e2e-spec.ts`.
 - Los dos primeros commits del PR llevan solo la prueba. En CI fallaron los tres casos de A7 y A8: los borrados se hacían, y el primero dejó el libro descuadrado.
@@ -78,6 +80,14 @@ Prueba contra Postgres real: `test/voucher-delete-used-savings-db.e2e-spec.ts`.
 
 ## A ter. Encontrado y no corregido (decide el usuario)
 
+- **Una cuota o agasajo atrasado que se paga después de aprobar el cierre no se devuelve nunca.**
+  - Causa: la foto del cierre solo incluye el ahorro pagado hasta ese momento. Pagos después de aprobar, sea por WhatsApp automático o registrados a mano, entran a la caja, pero no a la entrega del socio.
+  - Lo mismo pasa con el interés de un préstamo cobrado después de aprobar: queda en la caja y no se reparte.
+  - Opciones:
+    1. Exigir, para aprobar, que no haya cuotas ni agasajo pendientes. Suspender o borrar antes.
+    2. Rechazar después de aprobar los pagos de cuota y agasajo.
+    3. Sumar esos pagos tardíos a la entrega del socio, como hoy se hace con la recuperación en los grupos con bolsas.
+  - Para el cierre 2026 conviene revisar, antes de aprobar, quién tiene cuotas o agasajo pendientes.
 - **Ahorro extra con el cierre aprobado (solo grupos con bolsas, desde diciembre de 2027).**
   - Qué falta: `ExtraSavingsService` no revisa el cierre al pedir, aprobar o entregar un retiro, ni al registrar un depósito.
   - Retiro después de aprobar: el cierre ya incluyó ese ahorro extra completo, así que se entregaría dos veces.
@@ -252,11 +262,14 @@ Prioridad: **baja**.
 
 ## E. Qué decide el usuario
 
-1. Fusionar los **PR #152** (A1–A6) y **#154** (A7–A10). Conviene hacerlo antes de aprobar el
+1. Fusionar los **PR #152** (A1–A6) y **#154** (A7–A12). Conviene hacerlo antes de aprobar el
    cierre 2026. Después, revisar en producción la consulta de A3.
 2. **B1** (multa en las pantallas del administrador): ¿se unifica, aceptando que cambien los
    números del administrador?
 3. **B2:** para 2026 no importa (decisión del usuario, 15/12/2026: el grupo está por cerrar). Queda
    decidir para 2027 si la gestión cobrada y no entregada está en la caja.
 4. **B3, B4, B5 y C:** limpieza sin cambio de números. ¿Se hace y en qué orden?
-5. **A ter:** el bloqueo del ahorro extra con el cierre aprobado y el centavo de la reestructura.
+5. **A ter:**
+   - qué hacer con las cuotas pagadas después de aprobar el cierre (es lo más urgente);
+   - el bloqueo del ahorro extra con el cierre aprobado;
+   - el centavo de la reestructura.
