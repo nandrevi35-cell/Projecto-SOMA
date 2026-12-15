@@ -20,6 +20,8 @@ export interface Member {
     family_head_name?: string;
     // SOMA como socio ahorrador: su family_head_* es su responsable (puede no ser socio).
     is_soma?: boolean;
+    /** Cuenta adicional de otro socio (docs/cuenta-adicional.md): sus avisos van a su dueño. */
+    is_extra_account?: boolean;
     family_head_phone?: string | null;
     notification_mode?: 'own' | 'head_only' | 'both';
     // Recibe por WhatsApp las alertas de casos dudosos que el sistema automático de

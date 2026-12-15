@@ -35,6 +35,8 @@ interface MemberRow {
     last_name: string;
     second_last_name: string | null;
     is_soma: boolean;
+    /** Cuenta adicional de otro socio (docs/cuenta-adicional.md). */
+    is_extra_account?: boolean;
     fecha_nacimiento: string | null;
     telefono: string | null;
     status: string | null;
@@ -73,7 +75,7 @@ export class FamiliesService {
     async listFamilies() {
         const [relationsRes, peopleRes] = await Promise.all([
             this.db.query('SELECT id, user_a, user_b, kind, a_role, b_role, created_at FROM family_relationships ORDER BY created_at'),
-            this.db.query('SELECT id, second_name AS last_name FROM users WHERE NOT is_soma'),
+            this.db.query(`SELECT id, second_name AS last_name FROM users WHERE NOT is_soma AND (to_jsonb(users) ->> 'account_owner_id') IS NULL`),
         ]);
         const relationships = (relationsRes.rows as RelationshipRow[]).map(toRelationship);
         const families = buildFamilies(relationships, (peopleRes.rows as Array<{ id: string; last_name: string | null }>).map((p) => ({ id: p.id, lastName: p.last_name })));
@@ -97,10 +99,11 @@ export class FamiliesService {
             throw new BadRequestException((error as Error).message);
         }
         const ids = [...new Set(rels.flatMap((rel) => [rel.userA, rel.userB]))];
-        const peopleRes = await this.db.query('SELECT id, is_soma FROM users WHERE id = ANY($1::uuid[])', [ids]);
-        const people = peopleRes.rows as Array<{ id: string; is_soma: boolean }>;
+        const peopleRes = await this.db.query(`SELECT id, is_soma, (to_jsonb(users) ->> 'account_owner_id') IS NOT NULL AS is_extra FROM users WHERE id = ANY($1::uuid[])`, [ids]);
+        const people = peopleRes.rows as Array<{ id: string; is_soma: boolean; is_extra: boolean }>;
         if (people.length !== ids.length) throw new BadRequestException('Alguna de las personas no está registrada.');
         if (people.some((p) => p.is_soma)) throw new BadRequestException('SOMA no tiene parientes.');
+        if (people.some((p) => p.is_extra)) throw new BadRequestException('Una cuenta adicional no tiene parientes: es de su dueño.');
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
@@ -146,7 +149,8 @@ export class FamiliesService {
     private async loadMembers(group: GroupRow): Promise<MemberRow[]> {
         const res = await this.db.query(
             `SELECT gm.user_id AS id, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name,
-                    u.is_soma, u.fecha_nacimiento, u.telefono, gm.status, gm.family_head_id,
+                    u.is_soma, (to_jsonb(u) ->> 'account_owner_id') IS NOT NULL AS is_extra_account,
+                    u.fecha_nacimiento, u.telefono, gm.status, gm.family_head_id,
                     ${fullNameSql('h')} AS family_head_name,
                     gm.notification_mode, gm.guarantor_id, gm.guarantor_set_at, gm.joined_at,
                     COALESCE((SELECT array_agg(DISTINCT g2.cycle_year ORDER BY g2.cycle_year)
@@ -190,6 +194,7 @@ export class FamiliesService {
                 lastName: m.last_name,
                 secondLastName: m.second_last_name,
                 isSoma: m.is_soma,
+                isExtraAccount: m.is_extra_account === true,
                 age: ageOn(m.fecha_nacimiento, today),
                 hasPhone: !!(m.telefono || '').trim(),
                 status: m.status,
@@ -199,7 +204,8 @@ export class FamiliesService {
                 guarantorId: m.guarantor_id,
                 guarantorSetAt: m.guarantor_set_at,
                 priorCycles: (m.prior_cycles || []).map(Number),
-                isNew: !m.is_soma && (m.prior_cycles || []).length === 0,
+                // Una cuenta adicional es de alguien que ya está en el grupo: no necesita aval propio.
+                isNew: !m.is_soma && !m.is_extra_account && (m.prior_cycles || []).length === 0,
                 canGuarantee: guarantorEligibility({ isSoma: m.is_soma, status: m.status, birthDate: m.fecha_nacimiento, priorCycles: m.prior_cycles || [] }, today),
                 relatives: relationships
                     .filter((rel) => rel.userA === m.id || rel.userB === m.id)

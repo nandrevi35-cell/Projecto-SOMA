@@ -1,13 +1,15 @@
-import { Controller, Get, Post, Body, Param, Put, Delete, Patch, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Put, Delete, Patch } from '@nestjs/common';
 import { LoansService } from './loans.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { DatabaseService } from '../database.service';
+import { assertCanReadMemberAccount } from '../common/member-account';
 import { CreateLoanDto, UpdateLoanStatusDto, RestructureLoanDto, WaiveInterestDto, ConsolidateLoanCapitalDto, NotifyLoanPlansThisMonthDto } from './dto/loans.dto';
 
 @Controller('loans')
 export class LoansController {
-    constructor(private readonly loansService: LoansService) { }
+    constructor(private readonly loansService: LoansService, private readonly db: DatabaseService) { }
 
     @Roles('admin')
     @Post()
@@ -31,9 +33,8 @@ export class LoansController {
         @Param('groupId') groupId: string,
         @CurrentUser() currentUser: AuthUser,
     ) {
-        if (currentUser.role !== 'admin' && currentUser.sub !== userId) {
-            throw new ForbiddenException('No puedes acceder a los datos de otro usuario');
-        }
+        // El dueño de una cuenta adicional también ve sus préstamos (docs/cuenta-adicional.md).
+        await assertCanReadMemberAccount(this.db, currentUser, userId);
         return this.loansService.getLoansByUserInGroup(userId, groupId);
     }
 

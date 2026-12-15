@@ -14,6 +14,7 @@ import { useMemberFailures } from './useMemberFailures';
 import FailedMonthsCard from '@/components/user/panel/FailedMonthsCard';
 import { DueCard, NextPayment, SavingsHero, LoanBrief } from '@/components/user/panel/HomeCards';
 import HowToPay from '@/components/user/panel/HowToPay';
+import AccountSwitcher from '@/components/user/panel/AccountSwitcher';
 import { Card, PanelError, PanelLoading } from '@/components/user/panel/ui';
 import { monthsLabel } from '@/lib/loanRequests';
 import { fmtMoney2 } from '@/lib/memberFinance';
@@ -23,15 +24,18 @@ import { ecShortDateTime } from '@/lib/loanSuggestions';
 // "¿cuánto llevo ahorrado?" y "¿cómo va mi préstamo?". El detalle de cada respuesta vive
 // en su sección (Pagos, Préstamo); aquí cada número aparece una sola vez.
 export default function MemberHomePage() {
-    const { slug, firstName, loading, error, group, groupConfig, today, kpis, due, loanViews, months, goal, fineGrowth } = useMemberFinance();
-    const loanRequests = useLoanRequests(groupConfig?.loans?.enabled ? slug : undefined);
+    const { slug, firstName, loading, error, group, groupConfig, today, kpis, due, loanViews, months, goal, fineGrowth, extraAccount } = useMemberFinance();
+    // Mirando su cuenta adicional (docs/cuenta-adicional.md): mismos datos de esa cuenta, sin
+    // pedir préstamos ni retiros desde aquí (los registra el administrador).
+    const account = extraAccount?.id ?? null;
+    const loanRequests = useLoanRequests(groupConfig?.loans?.enabled && !account ? slug : undefined);
     // Grupos con bolsas de capital y ahorro extra (docs/ahorro-extra.md).
-    const capital = useMemberCapital(group?.capital_books ? slug : undefined);
+    const capital = useMemberCapital(group?.capital_books ? slug : undefined, account);
     // Cierre del año (solo con el cierre aprobado): lo que le toca en diciembre.
-    const closeout = useMemberCloseout(slug);
-    const failures = useMemberFailures(slug);
+    const closeout = useMemberCloseout(slug, account);
+    const failures = useMemberFailures(slug, account);
     // Camino al 65 % (docs/sugerencias-de-prestamo.md): solo una línea aquí, el detalle en Préstamo.
-    const suggestion = useLoanSuggestion(group?.capital_books && groupConfig?.loans?.enabled ? slug : undefined);
+    const suggestion = useLoanSuggestion(group?.capital_books && groupConfig?.loans?.enabled && !account ? slug : undefined);
     const [howToPay, setHowToPay] = useState(false);
 
     if (loading) return <PanelLoading label="Cargando tu resumen…" />;
@@ -47,9 +51,11 @@ export default function MemberHomePage() {
 
     return (
         <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
+            <AccountSwitcher slug={slug} />
+
             {closeout && <MemberCloseoutCard data={closeout} />}
 
-            <SavingsHero firstName={firstName} groupName={group?.name} goal={goal} cuotas={kpis.ahorroCuotas} agasajo={kpis.ahorroAgasajo} months={months} />
+            <SavingsHero firstName={firstName} accountLabel={extraAccount?.label} groupName={group?.name} goal={goal} cuotas={kpis.ahorroCuotas} agasajo={kpis.ahorroAgasajo} months={months} />
 
             <DueCard due={due} today={today} fineGrowth={fineGrowth} pagosHref={`${base}/pagos`} onHowToPay={() => setHowToPay(true)} />
 
@@ -59,7 +65,7 @@ export default function MemberHomePage() {
 
             {/* Mi capital trabajando: bolsas, historia del dinero y retiros (grupos con bolsas) */}
             {capital.data?.books?.enabled && (
-                <MemberCapitalCard data={capital.data} onRequestWithdrawal={capital.requestWithdrawal} onCancelWithdrawal={capital.cancelWithdrawal} />
+                <MemberCapitalCard data={capital.data} readOnly={!!account} onRequestWithdrawal={capital.requestWithdrawal} onCancelWithdrawal={capital.cancelWithdrawal} />
             )}
 
             {activeLoans.map((loan) => <LoanBrief key={loan.id} loan={loan} href={`${base}/prestamo`} />)}

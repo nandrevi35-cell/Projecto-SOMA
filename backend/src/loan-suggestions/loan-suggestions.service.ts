@@ -225,7 +225,7 @@ export class LoanSuggestionsService {
             this.capital.loadBookInputs(this.db, group.id),
             this.capital.usersWithOpenWithdrawal(this.db, group.id),
             this.db.query(
-                `SELECT gm.user_id, COALESCE(gm.status, 'active') AS status, COALESCE(u.is_soma, false) AS is_soma,
+                `SELECT gm.user_id, COALESCE(gm.status, 'active') AS status, COALESCE(u.is_soma, false) AS is_soma, (to_jsonb(u) ->> 'account_owner_id') IS NOT NULL AS is_extra_account,
                         u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
                    FROM group_members gm JOIN users u ON u.id = gm.user_id
                   WHERE gm.group_id = $1`, [group.id]),
@@ -278,9 +278,11 @@ export class LoanSuggestionsService {
         for (const l of cycleLoans) lentBy.set(l.userId, (lentBy.get(l.userId) ?? 0) + l.amountCents);
 
         const members: SuggestionMemberInput[] = [];
-        for (const row of rowsOf<{ user_id: string; status: string; is_soma: boolean; first_name: string | null; middle_name: string | null; last_name: string | null; second_last_name: string | null }>(membersRes)) {
+        for (const row of rowsOf<{ user_id: string; status: string; is_soma: boolean; is_extra_account?: boolean; first_name: string | null; middle_name: string | null; last_name: string | null; second_last_name: string | null }>(membersRes)) {
             const participant = participants.get(row.user_id);
-            if (row.is_soma || !participant) continue;
+            // SOMA y las cuentas adicionales (docs/cuenta-adicional.md) no reciben propuestas: el
+            // préstamo de una cuenta adicional lo pide su dueño al administrador.
+            if (row.is_soma || row.is_extra_account || !participant) continue;
             const own = byUser.get(row.user_id) ?? [];
             const taken = own.filter((c) => ['loan_capital', 'loan_interest', 'loan_payment'].includes(c.type)).map((c) => c.period);
             members.push({

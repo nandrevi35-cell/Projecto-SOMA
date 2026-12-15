@@ -4,6 +4,8 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CapitalBooksService } from './capital-books.service';
 import { ExtraSavingsService } from './extra-savings.service';
+import { DatabaseService } from '../database.service';
+import { memberAccountId } from '../common/member-account';
 import {
     ApproveExtraSavingsWithdrawalDto,
     DeliverExtraSavingsWithdrawalDto,
@@ -47,13 +49,14 @@ export class CapitalController {
 
 @Controller('extra-savings')
 export class ExtraSavingsController {
-    constructor(private readonly extraSavings: ExtraSavingsService) { }
+    constructor(private readonly extraSavings: ExtraSavingsService, private readonly db: DatabaseService) { }
 
     // ── Socio ──
     @Roles('user')
     @Get('mine/group/:group')
-    getMine(@Param('group') group: string, @CurrentUser() user: AuthUser) {
-        return this.extraSavings.getMineBySlugOrId(user.sub, group);
+    async getMine(@Param('group') group: string, @CurrentUser() user: AuthUser, @Query('cuenta') account?: string) {
+        // `cuenta`: el dueño viendo su cuenta adicional (docs/cuenta-adicional.md).
+        return this.extraSavings.getMineBySlugOrId(await memberAccountId(this.db, user, account), group);
     }
 
     @Roles('user')

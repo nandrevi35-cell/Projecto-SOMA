@@ -84,7 +84,7 @@ export default function ResponsibilitiesTab({ groupSlug, onChanged }: { groupSlu
         await postJson(`${base}/members/${userId}/guarantor`, { guarantorId }, 'No se pudo guardar el aval');
     }, guarantorId ? 'Aval registrado: se le avisó por WhatsApp' : 'Aval quitado');
 
-    const memberOptions = (exclude: string[]) => members.filter((m) => !m.isSoma && !exclude.includes(m.id));
+    const memberOptions = (exclude: string[]) => members.filter((m) => !m.isSoma && !m.isExtraAccount && !exclude.includes(m.id));
 
     return (
         <div className="flex flex-col gap-6 text-[#13251A]">
@@ -169,7 +169,8 @@ export default function ResponsibilitiesTab({ groupSlug, onChanged }: { groupSlu
                                                     {relation && !('outside' in head) && <span className="text-xs text-[#4B5A50]"><span className="capitalize">{head.firstName.toLowerCase()}</span> es su {relation}</span>}
                                                     {d.isSoma && <span className="text-xs text-[#4B5A50]">{d.notificationMode ? NOTIFICATION_MODE_LABEL[d.notificationMode] : ''}</span>}
                                                 </span>
-                                                {d.isSoma ? <span className="text-xs text-[#4B5A50]">Se cambia en «SOMA como socio»</span> : <>
+                                                {d.isSoma ? <span className="text-xs text-[#4B5A50]">Se cambia en «SOMA como socio»</span>
+                                                    : d.isExtraAccount ? <span className="text-xs text-[#4B5A50]">Cuenta adicional: siempre a su dueño</span> : <>
                                                     <select aria-label={`A quién le llegan los avisos de ${shortName(d)}`} value={d.notificationMode || 'own'} disabled={busy !== null}
                                                         onChange={(e) => void route(d.id, head.id, e.target.value as Mode)} className="min-h-11 rounded-xl border border-[#D5DED8] bg-white px-2 text-sm">
                                                         <option value="head_only">Solo al responsable</option>

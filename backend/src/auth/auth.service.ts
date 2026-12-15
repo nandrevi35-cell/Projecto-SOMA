@@ -48,6 +48,7 @@ export interface LoginUser extends Record<string, unknown> {
     id: string;
     password: string;
     is_soma?: boolean;
+    account_owner_id?: string | null;
     password_set_at?: unknown;
     whatsapp_verified: boolean;
     is_active: boolean;
@@ -133,7 +134,7 @@ export class AuthService {
     async adminVerifyWhatsapp(id: string, actor: string) {
         const result = await this.db.query(
             `UPDATE users SET whatsapp_verified = true, whatsapp_verified_at = NOW(), whatsapp_verified_by = $2, updated_at = NOW()
-             WHERE id = $1 AND whatsapp_verified = false AND COALESCE(is_soma, false) = false
+             WHERE id = $1 AND whatsapp_verified = false AND COALESCE(is_soma, false) = false AND account_owner_id IS NULL
              RETURNING id`,
             [id, `admin:${actor}`],
         );
@@ -272,8 +273,9 @@ export class AuthService {
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [identifier]);
         const user = result.rows[0] as LoginUser | undefined;
 
-        // SOMA como socio no tiene sesión: lo maneja su responsable.
-        if (!user || user.is_soma) throw invalid();
+        // SOMA como socio y las cuentas adicionales no tienen sesión: las maneja su
+        // responsable o su dueño (docs/cuenta-adicional.md).
+        if (!user || user.is_soma || user.account_owner_id) throw invalid();
 
         // Cuenta pendiente de activar (password_set_at NULL): ninguna contraseña sirve; el
         // frontend usa `code` para llevar al socio a "Activar mi cuenta" (código por WhatsApp).
@@ -314,7 +316,7 @@ export class AuthService {
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
             LEFT JOIN savings_groups sg ON gm.group_id = sg.id
-            WHERE u.is_active = false AND NOT u.is_soma
+            WHERE u.is_active = false AND NOT u.is_soma AND u.account_owner_id IS NULL
             GROUP BY u.id
             ORDER BY u.created_at DESC
         `);
@@ -328,7 +330,7 @@ export class AuthService {
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
             LEFT JOIN savings_groups sg ON gm.group_id = sg.id
-            WHERE NOT u.is_soma
+            WHERE NOT u.is_soma AND u.account_owner_id IS NULL
             GROUP BY u.id
             ORDER BY u.second_name ASC, u.second_last_name ASC, u.first_name ASC
         `);
@@ -428,7 +430,7 @@ export class AuthService {
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
         const user = result.rows[0] as RecoveryUser | undefined;
 
-        if (!user || (user as { is_soma?: boolean }).is_soma) {
+        if (!user || (user as { is_soma?: boolean }).is_soma || (user as { account_owner_id?: string | null }).account_owner_id) {
             // Security: Don't reveal if user exists or not, but for UX we might want to say "Check your info"
             throw new BadRequestException('No encontramos un usuario con esa cédula.');
         }
@@ -479,7 +481,7 @@ export class AuthService {
         const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
         const user = result.rows[0] as RecoveryUser | undefined;
 
-        if (!user || (user as { is_soma?: boolean }).is_soma) {
+        if (!user || (user as { is_soma?: boolean }).is_soma || (user as { account_owner_id?: string | null }).account_owner_id) {
             throw new BadRequestException('Usuario no encontrado.');
         }
 
@@ -614,6 +616,8 @@ export class AuthService {
         );
         if ((soma.rows as Array<{ is_soma: boolean }>).some((row) => row.is_soma)) throw new ConflictException('La cuenta de SOMA no se puede eliminar.');
         if (soma.rows.length > 0) throw new ConflictException('Esa persona es responsable de SOMA en un grupo: cambia primero el responsable.');
+        const extra = await client.query('SELECT 1 FROM users WHERE account_owner_id = ANY($1::uuid[]) LIMIT 1', [ids]);
+        if (extra.rows.length > 0) throw new ConflictException('Esa persona tiene una cuenta adicional: quítala primero de su grupo.');
         const res = await client.query(
             `SELECT u.id, trim(concat_ws(' ', u.first_name, u.second_name)) AS name
              FROM users u

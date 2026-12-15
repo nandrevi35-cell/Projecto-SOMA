@@ -43,8 +43,8 @@ function SavingsJar({ fee, agasajo, target, pct }: { fee: number; agasajo: numbe
 }
 
 /** Inicio, arriba: «¿cuánto llevo ahorrado?» con la vasija y los 12 meses del ciclo. */
-export function SavingsHero({ firstName, goal, cuotas, agasajo, months, groupName }: {
-    firstName: string; goal: SavingsGoal; cuotas: number; agasajo: number; months: MonthCell[]; groupName?: string;
+export function SavingsHero({ firstName, goal, cuotas, agasajo, months, groupName, accountLabel }: {
+    firstName: string; accountLabel?: string; goal: SavingsGoal; cuotas: number; agasajo: number; months: MonthCell[]; groupName?: string;
 }) {
     const overdueMonths = months.filter((m) => m.state === 'overdue');
     const pipColor = (m: MonthCell) => m.state === 'paid' ? ON_FOREST.paid
@@ -61,7 +61,7 @@ export function SavingsHero({ firstName, goal, cuotas, agasajo, months, groupNam
         <Hero>
             <div className="flex items-end gap-3">
                 <div className="min-w-0 flex-1">
-                    <p className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#C9A24A]">{firstName ? `Hola, ${firstName}` : 'Mi ahorro'}</p>
+                    <p className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#C9A24A]">{accountLabel ? `Tu ${accountLabel.toLowerCase()}` : firstName ? `Hola, ${firstName}` : 'Mi ahorro'}</p>
                     {groupName && <p className="mt-0.5 truncate text-sm text-[#CFE0D2]">{groupName}</p>}
                     <p className="mt-2"><BigMoney value={goal.saved} className="text-[44px] sm:text-5xl" /></p>
                     <p className="mt-2 text-[13px] text-[#CFE0D2]">

@@ -15,6 +15,8 @@ export interface ResponsibilityMember {
     lastName: string;
     secondLastName?: string | null;
     isSoma: boolean;
+    /** Cuenta adicional de otro socio: sus avisos van siempre a su dueño (docs/cuenta-adicional.md). */
+    isExtraAccount?: boolean;
     age: number | null;
     hasPhone: boolean;
     status: string | null;

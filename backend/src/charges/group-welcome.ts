@@ -1,7 +1,7 @@
 // Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md). Puro: resume lo que el socio
 // tiene por pagar en el grupo y arma el texto. Lo usan GroupWelcomeService para enviar y
 // message-previews.ts para la galería.
-import { ecDate, money, payToLine, safeInline, title, type PayTo } from '../messaging/message-catalog';
+import { ecDate, memberMention, money, payToLine, safeInline, title, type PayTo } from '../messaging/message-catalog';
 import { fromCents, toCents } from '../common/money';
 import { ecuadorYMD } from '../notifications/fine-utils';
 import { joinNames, noticeRoutes } from '../messaging/recipients';
@@ -206,7 +206,7 @@ export function buildGroupWelcomeMessage(input: {
     const greeting = input.isSoma
         ? `Hola, ${safeInline(input.recipientName || '', 'responsable')}. Te escribimos como responsable de SOMA, que ahorra en el grupo.`
         : input.recipientName
-            ? `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${safeInline(input.firstName, 'tu familiar')}, que empieza el ciclo en el grupo.`
+            ? `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${memberMention(input.firstName)}, que empieza el ciclo en el grupo.`
             : `Hola, ${safeInline(input.firstName, 'socio')}. Te damos la bienvenida al nuevo ciclo de ahorro.`;
     const parts = [title('Bienvenida al grupo'), `Grupo: ${safeInline(input.groupName)}`, greeting];
     if (input.dueDayChange) parts.push(dueDayChangeLine(input.dueDayChange));
@@ -266,7 +266,7 @@ export function buildGroupWelcomeFamilyMessage(input: {
     payTo?: PayTo | null;
 }): string {
     const label = (p: WelcomePerson) => (p.own ? 'Tú' : p.isSoma ? 'SOMA' : safeInline(p.firstName, 'Tu familiar'));
-    const others = input.people.filter((p) => !p.own).map((p) => (p.isSoma ? 'SOMA (como su responsable)' : safeInline(p.firstName, 'tu familiar')));
+    const others = input.people.filter((p) => !p.own).map((p) => (p.isSoma ? 'SOMA (como su responsable)' : memberMention(p.firstName)));
     const hasOwn = input.people.some((p) => p.own);
     const name = safeInline(input.recipientName, 'socio');
     const greeting = hasOwn

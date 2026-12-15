@@ -14,6 +14,8 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto } from './dto/charges.dto';
 import { VoluntarySavingsService } from './voluntary-savings.service';
+import { DatabaseService } from '../database.service';
+import { assertCanReadMemberAccount, memberAccountId } from '../common/member-account';
 
 @Controller('charges')
 export class ChargesController {
@@ -28,6 +30,7 @@ export class ChargesController {
         private readonly cashStatement: CashStatementService,
         private readonly adminFeePayouts: AdminFeePayoutService,
         private readonly voluntarySavings: VoluntarySavingsService,
+        private readonly db: DatabaseService,
     ) { }
 
     @Public()
@@ -145,8 +148,8 @@ export class ChargesController {
     /** Meses fallados del propio socio (docs/meses-fallados.md). El socio sale del JWT. */
     @Roles('user')
     @Get('failed-months/mine/group/:group')
-    getMyFailedMonths(@Param('group') group: string, @CurrentUser() user: AuthUser) {
-        return this.failedMonths.getMine(user.sub, group);
+    async getMyFailedMonths(@Param('group') group: string, @CurrentUser() user: AuthUser, @Query('cuenta') account?: string) {
+        return this.failedMonths.getMine(await memberAccountId(this.db, user, account), group);
     }
 
     /** Meses fallados de todos los socios del grupo: quién llegó al límite (para suspender). */
@@ -166,8 +169,8 @@ export class ChargesController {
     /** El cierre propio del socio (después de aprobar). El socio sale del JWT, nunca de la URL. */
     @Roles('user')
     @Get('closeout/mine/group/:group')
-    getMyCloseout(@Param('group') group: string, @CurrentUser() user: AuthUser) {
-        return this.closeoutService.getMineBySlugOrId(user.sub, group);
+    async getMyCloseout(@Param('group') group: string, @CurrentUser() user: AuthUser, @Query('cuenta') account?: string) {
+        return this.closeoutService.getMineBySlugOrId(await memberAccountId(this.db, user, account), group);
     }
 
     @Roles('admin')
@@ -280,8 +283,9 @@ export class ChargesController {
 
     @Roles('admin', 'user')
     @Get('user/:userId/group/:groupId')
-    getChargesByUserInGroup(@Param('userId') userId: string, @Param('groupId') groupId: string, @CurrentUser() currentUser: AuthUser) {
-        this.assertSelfOrAdmin(userId, currentUser);
+    async getChargesByUserInGroup(@Param('userId') userId: string, @Param('groupId') groupId: string, @CurrentUser() currentUser: AuthUser) {
+        // El dueño de una cuenta adicional también la ve (docs/cuenta-adicional.md).
+        await assertCanReadMemberAccount(this.db, currentUser, userId);
         return this.reportsService.getChargesByUserInGroup(userId, groupId);
     }
 
