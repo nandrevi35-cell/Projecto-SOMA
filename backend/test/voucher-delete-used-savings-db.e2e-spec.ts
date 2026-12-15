@@ -121,6 +121,37 @@ describeDb('Borrar un comprobante cuyo ahorro ya se usó (Postgres real)', () =>
         }
     });
 
+    it('con el cierre aprobado no se deshace un pago con ahorro que el cierre ya contó', async () => {
+        const otherGroup = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, capital_books, modules_config) VALUES ($1, $1, 2026, false, $2) RETURNING id`,
+            [`cierre-deshacer-${randomUUID().slice(0, 8)}`, JSON.stringify({ fees: { enabled: true, amount: 20, paymentDayOfMonth: 15, fineType: 'none' } })],
+        ))[0].id;
+        const mainGroup = groupId;
+        groupId = otherGroup;
+        try {
+            const eva = await member('Eva');
+            await paidFee(eva);
+            const capital = rowsOf<{ id: string }>(await db.query(
+                `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, paid_amount)
+                 VALUES ($1, $2, 'loan_capital', 20, '2030-12-16T04:59:59Z', '2026-12', 'pending', 0) RETURNING id`,
+                [otherGroup, eva],
+            ))[0].id;
+            const done = await suspension.payWithSavings(otherGroup, eva, { sourceUserId: eva, chargeIds: [capital] }, 'admin');
+            await db.query(
+                `INSERT INTO annual_closeouts (group_id, year, status, snapshot, frozen_at, frozen_by)
+                 VALUES ($1, 2026, 'frozen', '{"members": []}'::jsonb, NOW(), 'admin')`,
+                [otherGroup],
+            );
+            // El cierre ya le descontó ese ahorro: deshacerlo reabriría la deuda sin devolverle nada.
+            await expect(suspension.undoMemberAction(done.actionId!, 'admin')).rejects.toBeInstanceOf(ConflictException);
+            const [row] = rowsOf<{ status: string }>(await db.query('SELECT status FROM charges WHERE id = $1', [capital]));
+            expect(row.status).toBe('paid');
+            expect(await integrity()).toEqual([]);
+        } finally {
+            groupId = mainGroup;
+        }
+    });
+
     it('sí borra el comprobante de una cuota cuyo ahorro nadie usó', async () => {
         const caro = await member('Caro');
         const voucher = await paidFee(caro);

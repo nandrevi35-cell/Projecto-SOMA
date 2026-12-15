@@ -664,6 +664,20 @@ export class ChargesSuspensionService {
                 await client.query('ROLLBACK');
                 throw new ConflictException('Esta acción ya fue deshecha anteriormente.');
             }
+            // El cierre aprobado ya contó esta acción (ahorro usado, cuotas borradas, interés
+            // condonado): deshacerla cambiaría deudas y ahorros sin cambiar lo que se entrega.
+            const counted = await client.query(
+                `SELECT ac.year FROM annual_closeouts ac JOIN member_action_log m ON m.group_id = ac.group_id
+                  WHERE m.id = $1 AND ac.status = 'frozen' AND ac.frozen_at IS NOT NULL AND m.performed_at <= ac.frozen_at
+                  LIMIT 1`,
+                [actionLogId],
+            );
+            if (counted.rows.length) {
+                await client.query('ROLLBACK');
+                throw new ConflictException(
+                    `El cierre ${(counted.rows[0] as { year: number }).year} ya está aprobado y cuenta esta acción: ya no se puede deshacer.`,
+                );
+            }
             const snapshot = log.snapshot;
 
             if (log.action_type === 'delete_pending_fees') {

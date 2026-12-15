@@ -746,6 +746,8 @@ describe('ChargesSuspensionService.undoMemberAction', () => {
             if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return Promise.resolve({ rows: [] });
             if (sql.includes('SELECT * FROM member_action_log WHERE id')) return Promise.resolve({ rows: log ? [log] : [] });
             if (sql.includes('SELECT 1 FROM charges WHERE group_id')) return Promise.resolve({ rows: conflict ? [{ ok: 1 }] : [] });
+            // ¿El cierre aprobado ya contó la acción? Por defecto no (Postgres real: test/voucher-delete-used-savings-db.e2e-spec.ts).
+            if (sql.includes('FROM annual_closeouts ac JOIN member_action_log m')) return Promise.resolve({ rows: [] });
             if (sql.includes('UPDATE member_action_log SET undone_at')) return Promise.resolve({ rows: [] });
             throw new Error(`Unexpected query: ${sql}`);
         });
