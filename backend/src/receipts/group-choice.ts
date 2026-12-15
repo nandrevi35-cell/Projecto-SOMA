@@ -15,7 +15,7 @@ export interface GroupOption {
     closed?: boolean;
 }
 
-export type GroupChoiceSource = 'answer' | 'whatsapp_group' | 'text' | 'open' | 'pending' | 'amount';
+export type GroupChoiceSource = 'answer' | 'whatsapp_group' | 'text' | 'exact' | 'open' | 'pending' | 'amount';
 
 /** Un cargo pendiente o parcial del remitente (o de quien paga con su teléfono). */
 export interface PendingCharge {
@@ -108,12 +108,15 @@ export function groupOptionLabel(option: GroupOption): string {
  * 2. El grupo de WhatsApp de donde llegó, si está vinculado a uno de sus grupos y ese grupo
  *    está entre los que hoy le cobran (o ninguno le cobra nada).
  * 3. Lo que escribió junto al comprobante.
- * 4. Si solo uno de sus grupos sigue abierto, ese: un grupo cerrado (su ciclo terminó o su
+ * 4. El único grupo ABIERTO donde el monto se reparte exacto entre lo que debe hoy
+ *    (`exactGroupIds`, calculado con AllocationService: solo cargos vencidos o del mes, sin
+ *    ambigüedad). Es la prueba más fuerte de a dónde va un pago; si calza en dos, no decide.
+ * 5. Si solo uno de sus grupos sigue abierto, ese: un grupo cerrado (su ciclo terminó o su
  *    cierre se congeló) ya no recibe pagos sin que el socio lo diga.
- * 5. El único grupo donde tiene algo vencido o por vencer este mes (`pendingFocus`); si en
+ * 6. El único grupo donde tiene algo vencido o por vencer este mes (`pendingFocus`); si en
  *    ninguno vence nada este mes, el del vencimiento más próximo. Un pago de cuotas no va a
  *    un grupo que todavía no empieza mientras en otro debe algo hoy.
- * 6. Si en varios debe algo ahora, el único donde el monto es justo lo que debe ahí.
+ * 7. Si en varios debe algo ahora, el único donde el monto es justo lo que debe ahí.
  *
  * `pendingCharges` son los cargos pendientes o parciales del remitente o de quienes pagan con
  * su teléfono. Un depósito de ahorro extra no paga cargos, así que para él no cuentan.
@@ -127,6 +130,8 @@ export function chooseGroup(input: {
     pendingCharges?: PendingCharge[] | null;
     receivedAt?: Date | null;
     amount?: number | null;
+    /** Grupos donde el monto se reparte exacto y sin ambigüedad (ver regla 4). */
+    exactGroupIds?: string[] | null;
 }): { groupId: string; source: GroupChoiceSource } | null {
     const has = (id?: string | null) => !!id && input.options.some((o) => o.groupId === id);
     if (has(input.answeredGroupId)) return { groupId: input.answeredGroupId!, source: 'answer' };
@@ -140,6 +145,8 @@ export function chooseGroup(input: {
     const fromText = input.text ? groupFromText(input.text, input.options) : null;
     if (fromText) return { groupId: fromText, source: 'text' };
     const open = input.options.filter((o) => !o.closed);
+    const exact = deposit ? [] : [...new Set(input.exactGroupIds ?? [])].filter((id) => open.some((o) => o.groupId === id));
+    if (exact.length === 1) return { groupId: exact[0], source: 'exact' };
     if (open.length === 1 && open.length < input.options.length) return { groupId: open[0].groupId, source: 'open' };
     if (focus.groupIds.length === 1) return { groupId: focus.groupIds[0], source: 'pending' };
     const byAmount = groupByAmount(focus.charges, focus.groupIds, input.amount);

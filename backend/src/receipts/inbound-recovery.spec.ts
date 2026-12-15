@@ -86,7 +86,7 @@ describe('InboundRecoveryService', () => {
     expect(texts.ingest).toHaveBeenCalledWith({
       messageId: 'TXT1', phone: '593982222222', text: 'quiero un préstamo', chatJid: '120363387500918221@g.us', fromMe: false,
     });
-    const ledger = (query.mock.calls as Array<[string, unknown[]]>).filter(([sql]) => sql.includes('INSERT INTO whatsapp_inbound_recoveries'));
+    const ledger = (query.mock.calls as unknown as Array<[string, unknown[]]>).filter(([sql]) => sql.includes('INSERT INTO whatsapp_inbound_recoveries'));
     expect(ledger.map(([, p]) => [p[0], p[5]])).toEqual([['IMG1', 'ingested'], ['TXT1', 'ingested']]);
     expect(queue.enqueue).toHaveBeenCalledWith('593990000000', expect.stringContaining('1 comprobante y 1 mensaje de texto'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
   });
@@ -103,7 +103,7 @@ describe('InboundRecoveryService', () => {
     const { service, query, whatsapp, queue } = make(['TXT1']);
     whatsapp.getMediaBase64.mockRejectedValue(new Error('Evolution respondió HTTP 400'));
     expect(await service.run(now)).toBe(1);
-    const ledger = (query.mock.calls as Array<[string, unknown[]]>).filter(([sql]) => sql.includes('INSERT INTO whatsapp_inbound_recoveries'));
+    const ledger = (query.mock.calls as unknown as Array<[string, unknown[]]>).filter(([sql]) => sql.includes('INSERT INTO whatsapp_inbound_recoveries'));
     expect(ledger[0][1].slice(5)).toEqual(['failed', 'Evolution respondió HTTP 400']);
     expect(queue.enqueue).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('no se pudo recuperar'), expect.any(Function), expect.anything());
   });
