@@ -146,6 +146,14 @@ describeDb('Borrar un comprobante cuyo ahorro ya se usó (Postgres real)', () =>
             await expect(suspension.undoMemberAction(done.actionId!, 'admin')).rejects.toBeInstanceOf(ConflictException);
             const [row] = rowsOf<{ status: string }>(await db.query('SELECT status FROM charges WHERE id = $1', [capital]));
             expect(row.status).toBe('paid');
+            // Tampoco se liquida con ahorro (Suspensión, cobro al aval): ese ahorro ya es su entrega.
+            const debt = rowsOf<{ id: string }>(await db.query(
+                `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, paid_amount)
+                 VALUES ($1, $2, 'loan_interest', 5, '2030-12-16T04:59:59Z', '2026-12', 'pending', 0) RETURNING id`,
+                [otherGroup, eva],
+            ))[0].id;
+            await expect(suspension.settleMemberSavings(otherGroup, eva, DEC15.toISOString(), 'admin', [debt])).rejects.toBeInstanceOf(ConflictException);
+            expect((await db.query('SELECT 1 FROM internal_transfers WHERE to_charge_id = $1', [debt])).rows).toHaveLength(0);
             expect(await integrity()).toEqual([]);
         } finally {
             groupId = mainGroup;

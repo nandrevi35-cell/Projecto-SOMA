@@ -38,6 +38,10 @@ function makeClient(overrides: Partial<{
         if (sql.includes('SELECT modules_config, capital_books FROM savings_groups')) {
             return Promise.resolve({ rows: [{ modules_config: groupConfig }] });
         }
+        // Cierre aprobado: por defecto no (Postgres real en test/voucher-delete-used-savings-db.e2e-spec.ts).
+        if (sql.includes("FROM annual_closeouts WHERE group_id = $1 AND status = 'frozen'")) {
+            return Promise.resolve({ rows: [] });
+        }
         if (sql.includes('FROM charges c') && sql.includes('LEFT JOIN loans l') && sql.includes('FOR UPDATE OF c')) {
             return Promise.resolve({ rows: charges });
         }
