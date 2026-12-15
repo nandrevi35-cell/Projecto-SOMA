@@ -298,16 +298,18 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 > **Retomada el 2026-12-13.** Del 2026-11-24 al 2026-12-13 la app quedó reemplazada por la web instalable (PWA). El usuario revisó esa decisión y ahora la app **convive con la PWA**: es una opción más, y la PWA sigue siendo la vía principal. La app **envuelve la web**: el socio ve dentro de ella el mismo panel que en el navegador. Es solo para Android y el APK se publica a mano, sin Play Store.
 >
 > Orden acordado:
-> 1. Panel web del socio dentro de la app, con la activación de cuenta. Hecho en la **0.4.0**, todavía no publicada.
+> 1. Panel web del socio dentro de la app, con la activación de cuenta. Hecho en la **0.4.0**, publicada el 2026-12-14.
 > 2. Entrar con huella.
 > 3. Subir comprobantes desde la app.
 > 4. Avisos push. Necesita un proyecto de Firebase del usuario.
 >
-> `/descargar` sigue ofreciendo solo la PWA hasta que se publique una 0.4.x. Toda publicación se confirma antes con el usuario. La PC de desarrollo ya no tiene el SDK de Android ni el JDK en `~/.local/opt/` (se perdieron al reinstalar): hay que instalarlos de nuevo antes de compilar.
+> `/descargar` ofrece primero la PWA y, debajo, la app de Android, solo mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
+>
+> El SDK de Android y el JDK 21 se reinstalaron el 2026-12-13 en `~/.local/opt/` (`jdk21` = Temurin 21.0.13, `android-sdk`). `sdkmanager` ahora es un envoltorio del nuevo «Android CLI», que recolecta métricas de uso. Para instalar paquetes sin métricas: `android --no-metrics --sdk=$ANDROID_HOME sdk install "<paquete>"` (el binario está en `cmdline-tools/latest/bin`).
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
-### Versión 0.4.0 (en desarrollo, no publicada)
+### Versión 0.4.0
 
 - **Socio:** después del ingreso nativo, la app abre el panel web del socio (Inicio, Pagos, Préstamo, Grupo, solicitudes de préstamo, cierre del año, gestión personal) en una WebView autenticada.
   - La sesión se entrega por POST a `/api/mobile-session`, que ahora acepta las rutas del socio solo para tokens de socio.
@@ -317,19 +319,19 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 - **Pantalla de ingreso:** nueva, con la marca (bosque, oro y Bricolage Grotesque).
 - **Admin:** sin cambios.
 - **Verificado:** pruebas, lint, tipos y exportación web de la app. La entrega de sesión al panel del socio se probó en el navegador contra el backend simulado del tutorial.
-- **Pendiente:** compilarla y probarla en un Android real.
+- **Publicada el 2026-12-14** sin una prueba previa en un teléfono físico, por decisión del usuario. Falta revisarla en un Android real: ingreso, panel, activación, teclado y tecla Atrás.
 
 ### Versión publicada
 
-La última versión Android publicada es la 0.3.3. Ya no se ofrece en `/descargar`; quien la tiene instalada recibiría versiones nuevas con **Menú → Actualizar aplicación**. Quien tenga la 0.3.2 o una anterior debe desinstalarla e instalar la 0.3.3 a mano (ver el aviso de arriba).
+La última versión Android publicada es la 0.4.0. Se ofrece en `/descargar`, debajo de la PWA. Quien tiene la 0.3.3 la recibe con el aviso de actualización de la app, porque comparten firma. Quien tenga la 0.3.2 o una anterior debe desinstalarla e instalar la nueva a mano (ver el aviso de arriba).
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.3.3` / `9` |
+| Versión / código Android | `0.4.0` / `10` (antes `0.3.3` / `9`) |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 58 002 638 bytes, aproximadamente 55,3 MiB |
-| SHA-256 del APK | `bbd66b8f0ed3bf97aa6be2ea5156af8062ae3c35f48afe96b14205334707b5e0` |
+| Tamaño | 57 602 482 bytes, aproximadamente 54,9 MiB |
+| SHA-256 del APK | `f44c5c72bf53b5ef9b569b2f98769b59e7e2fc49c8679edb807210a45c1c1258` (0.3.3: `bbd66b8f…07b5e0`) |
 | SHA-256 del certificado | `6bfc639fed647242fb9f0098819dd16e3c3a390832d96cdc8e5df8664394acb4` (nuevo desde 0.3.3) |
 
 ### Actualizador Android y verificación del desarrollador

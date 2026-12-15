@@ -2,9 +2,13 @@
 
 Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
 
-> **Retomada el 2026-12-13: la app convive con la web instalable (PWA) y envuelve la web.** Desde la 0.4.0, el socio ve dentro de la app el mismo panel que en el navegador: Inicio, Pagos, Préstamo, Grupo, solicitudes, cierre y gestión personal. La app solo agrega el ingreso, la activación de cuenta y, más adelante, huella, comprobantes y avisos push. Ver `CLAUDE.md` → "Mobile app". `/descargar` vuelve a ofrecer el APK solo cuando se publique una 0.4.x, y toda publicación se confirma antes con el usuario.
+> **Retomada el 2026-12-13: la app convive con la web instalable (PWA) y envuelve la web.** Desde la 0.4.0, el socio ve dentro de la app el mismo panel que en el navegador: Inicio, Pagos, Préstamo, Grupo, solicitudes, cierre y gestión personal. La app solo agrega el ingreso, la activación de cuenta y, más adelante, huella, comprobantes y avisos push. Ver `CLAUDE.md` → "Mobile app". `/descargar` ofrece la app debajo de la PWA mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
 
-## 0.4.0 — panel web del socio (sin publicar)
+## 0.4.0 — panel web del socio (publicada el 2026-12-14)
+
+57 602 482 bytes, SHA-256 `f44c5c72bf53b5ef9b569b2f98769b59e7e2fc49c8679edb807210a45c1c1258`. Está firmada con el mismo certificado de la 0.3.3 (`6bfc639f…94acb4`), así que se instala encima. Arquitecturas arm64-v8a y armeabi-v7a. La descarga pública se verificó con el mismo hash y tamaño. Por decisión del usuario se publicó sin probarla antes en un teléfono físico, y esa prueba sigue pendiente.
+
+En la PC, `sdkmanager` ahora envuelve el nuevo «Android CLI», que recolecta métricas de uso. Para evitarlo: `android --no-metrics --sdk=$ANDROID_HOME sdk install "<paquete>"`.
 
 - `MemberWorkspace` abre `/dashboard` mediante `/api/mobile-session`, con la misma `ManagementView` del admin. Las rutas del socio se validan en `src/webPanel.ts` y en `frontend/src/lib/mobileSession.ts` (`memberTarget`).
 - La WebView escribe `localStorage.soma_user` antes de cada página (`storedUserScript`) y agrega `SomaApp/<versión>` al user agent (`appUserAgent`). Con eso la web oculta su aviso de instalar la PWA.
