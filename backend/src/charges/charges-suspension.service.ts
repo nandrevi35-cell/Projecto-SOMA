@@ -125,6 +125,9 @@ export class ChargesSuspensionService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
+            // Mismo candado que todo lo que gasta ahorro del grupo (egreso con ahorro, pago de
+            // gestión, bolsas): sin él, dos acciones a la vez podían usar el mismo ahorro.
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`capital:${groupId}`]);
 
             let familyIds: string[];
             if (linkedUserIds && linkedUserIds.length > 0) {
