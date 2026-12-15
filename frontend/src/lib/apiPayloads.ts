@@ -250,3 +250,9 @@ export function adminFeePayoutConfigBody(form: { enabled?: unknown; recipientUse
 export function extraAccountNamePayload(form: { name?: unknown }) {
     return { name: typeof form.name === 'string' ? form.name.trim().slice(0, 40) : '' };
 }
+
+/** «Pagar con ahorro» (PayWithSavingsDto): quién paga, qué cargos y si es solo vista previa. */
+export function payWithSavingsPayload(form: { sourceUserId?: unknown; chargeIds?: unknown; preview?: unknown }) {
+    const chargeIds = Array.isArray(form.chargeIds) ? form.chargeIds.filter((id): id is string => typeof id === 'string') : [];
+    return { sourceUserId: String(form.sourceUserId ?? ''), chargeIds, preview: form.preview === true };
+}

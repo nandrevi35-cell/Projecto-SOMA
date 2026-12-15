@@ -1,6 +1,6 @@
 "use client";
 
-import { X, Users, ArrowLeft, Loader2, Upload, MessageCircle, ZoomIn, AlertTriangle } from 'lucide-react';
+import { X, Users, ArrowLeft, Loader2, Upload, MessageCircle, ZoomIn, AlertTriangle, PiggyBank } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
 import { RECEIPT_COLORS } from './paymentPanelShared';
 import type { ExtractedReceiptData, PendingReceiptDetail, PaymentAllocation } from './paymentPanelShared';
@@ -19,6 +19,7 @@ export function PaymentPanelHeader({
   receiptData,
   receiptDateWarning,
   receiptAmountWarning,
+  onPayWithSavings,
   receiptImage,
   selectedMemberId,
   setAllocations,
@@ -43,6 +44,8 @@ export function PaymentPanelHeader({
   receiptData: ExtractedReceiptData | null;
   receiptDateWarning: string | null;
   receiptAmountWarning?: string | null;
+  /** «Pagar con ahorro»: solo llega desde diciembre (docs/pagar-con-ahorro.md). */
+  onPayWithSavings?: () => void;
   receiptImage: string | null;
   selectedMemberId: string | null;
   setAllocations: Dispatch<SetStateAction<Record<string, PaymentAllocation>>>;
@@ -207,6 +210,15 @@ export function PaymentPanelHeader({
                         >
                             <Upload className="w-3.5 h-3.5" /> Subir comprobante
                         </button>
+                        {onPayWithSavings && (
+                            <button
+                                type="button"
+                                onClick={onPayWithSavings}
+                                className="flex min-h-11 items-center gap-2 px-4 py-2 bg-[#FBF7EC] text-[#6B5414] ring-1 ring-[#C9A24A]/50 text-sm sm:text-xs font-bold rounded-xl hover:bg-[#F5ECD3] transition-colors shrink-0"
+                            >
+                                <PiggyBank className="w-3.5 h-3.5" /> Pagar con ahorro
+                            </button>
+                        )}
                     </div>
                 )}
             </div>
