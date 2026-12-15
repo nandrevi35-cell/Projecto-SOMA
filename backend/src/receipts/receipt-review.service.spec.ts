@@ -544,3 +544,72 @@ describe('ReceiptReviewService.dismissIntake — aviso al socio', () => {
         expect(queue.enqueue).not.toHaveBeenCalled();
     });
 });
+
+describe('ReceiptReviewService — el grupo se vuelve a elegir al reintentar (caso del 14 dic)', () => {
+    const text = [
+        'BANCO PICHINCHA', '¡Transferencia exitosa!', '$ 525.00', 'A Andrade Velez Nixon Josue',
+        'El 14 de diciembre de 2026', 'De Perez Lopez Ana Maria', 'N. de comprobante 192539999',
+    ].join('\n');
+    const receivedAt = new Date('2026-12-14T23:30:00Z');
+    const intakeRow = {
+        matched_user_id: 'ana-27', matched_group_id: 'g27', raw_ocr_text: text, phone: '593981111111', caption: null,
+        received_at: receivedAt, chat_jid: '120363387500918221@g.us', chosen_group_id: 'g27', group_choice_source: 'pending', second_reading: 525,
+    };
+    const matches = [
+        { userId: 'ana-26', groupId: 'g26', firstName: 'Ana', lastName: 'Perez', dependents: [] },
+        { userId: 'ana-27', groupId: 'g27', firstName: 'Ana', lastName: 'Perez', dependents: [] },
+    ];
+    const exact = { allocations: [{ chargeId: 'cap', amount: 505.5, fine: 0 }, { chargeId: 'int', amount: 19.5, fine: 0 }], leftoverAmount: 0, fullyCoveredChargeIds: ['cap', 'int'], partiallyCoveredChargeId: null, strategy: 'exact_match' };
+    const none = { allocations: [], leftoverAmount: 525, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'none' };
+
+    function make(choice: { groupId: string; source: string } | null) {
+        const query = jest.fn((sql: string) => {
+            if (sql.includes('JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id')) return Promise.resolve({ rows: [intakeRow] });
+            if (sql.includes('auto_apply_reason = ANY')) return Promise.resolve({ rows: [{ id: 'intake-1' }] });
+            return Promise.resolve({ rows: [] });
+        });
+        const allocation = {
+            buildAllocation: jest.fn((_user: string, group: string) => Promise.resolve(group === 'g26' ? exact : none)),
+            buildAllocationForCandidates: jest.fn().mockResolvedValue(none),
+        };
+        const autoApply = makeAutoApply() as unknown as { tryApply: jest.Mock };
+        const groupChoice = { resolve: jest.fn().mockResolvedValue(choice) };
+        const service = new ReceiptReviewService({ query } as never, allocation as never, autoApply as never, makePhoneResolution(matches) as never, undefined, groupChoice as never);
+        return { service, query, allocation, autoApply, groupChoice };
+    }
+    const groupUpdates = (query: jest.Mock) => (query.mock.calls as unknown as Array<[string, unknown[]]>)
+        .filter(([sql]) => sql.includes('SET matched_user_id = $2, matched_group_id = $3'));
+
+    it('«Reintentar» pasa el comprobante al grupo donde ahora calza y lo registra', async () => {
+        const { service, query, autoApply, groupChoice } = make({ groupId: 'g26', source: 'exact' });
+        expect(await service.retryAutoApply('intake-1')).toEqual({ applied: true, voucherId: 'voucher-1' });
+        expect(groupChoice.resolve).toHaveBeenCalledWith(expect.objectContaining({ id: 'intake-1', group_choice_source: 'pending' }), matches, 525, expect.any(Date));
+        expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'ana-26', groupId: 'g26', amount: 525, amountConfirmed: true }));
+        expect(groupUpdates(query)[0][1]).toEqual(['intake-1', 'ana-26', 'g26']);
+    });
+
+    it('la reevaluación automática registra solo lo que ahora calza exacto', async () => {
+        const { service, autoApply } = make({ groupId: 'g26', source: 'exact' });
+        expect(await service.reevaluatePending()).toBe(1);
+        expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'g26' }));
+    });
+
+    it('si sigue sin calzar, la reevaluación no escribe nada ni intenta registrar', async () => {
+        const { service, query, autoApply } = make(null);
+        expect(await service.reevaluatePending()).toBe(0);
+        expect(autoApply.tryApply).not.toHaveBeenCalled();
+        expect(groupUpdates(query)).toEqual([]);
+        expect((query.mock.calls as unknown as Array<[string]>).some(([sql]) => sql.includes('receipt_diagnostic_events'))).toBe(false);
+    });
+
+    it('si la segunda lectura del monto no coincidió, el reintento no lo da por confirmado', async () => {
+        const { service, autoApply } = make({ groupId: 'g26', source: 'exact' });
+        intakeRow.second_reading = 525.3;
+        try {
+            await service.retryAutoApply('intake-1');
+            expect(autoApply.tryApply).toHaveBeenCalledWith(expect.objectContaining({ amountConfirmed: false }));
+        } finally {
+            intakeRow.second_reading = 525;
+        }
+    });
+});

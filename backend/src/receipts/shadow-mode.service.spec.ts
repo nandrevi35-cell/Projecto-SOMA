@@ -321,23 +321,53 @@ describe('ShadowModeService.processIntake', () => {
         expect(updateCall[1]).toEqual(['intake-1']);
     });
 
-    it('descarta un reenvío idéntico antes de auto-aplicarlo, sin modificar ningún voucher ni cargo', async () => {
-        const db = makeDb(
-            [{ id: 'intake-2', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }],
-            { equivalentIntakeRows: [{ id: 'intake-1' }] },
-        );
-        const { ocr, phoneResolution, allocation } = makeCollaborators({
-            matches: [{ userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', familyHeadId: null, dependentUserIds: [] }],
+    describe('reenvío del mismo comprobante (mismo N.º, banco y monto) con una copia pendiente', () => {
+        type Calls = Array<[string, unknown[]]>;
+        const member = [{ userId: 'user-1', groupId: 'group-1', firstName: 'Jenny', lastName: 'Andrade', familyHeadId: null, dependentUserIds: [] }];
+        const setup = (outcome: { applied: boolean; reason?: string; voucherId?: string }, allocationResult?: unknown) => {
+            const db = makeDb(
+                [{ id: 'intake-2', phone: '593999999999', image_path: '/app/storage/receipts/x.jpg' }],
+                { equivalentIntakeRows: [{ id: 'intake-1' }] },
+            ) as unknown as { query: jest.Mock };
+            const c = makeCollaborators(allocationResult ? { matches: member, allocationResult } : { matches: member }) as unknown as { ocr: never; phoneResolution: never; allocation: never };
+            const autoApply = makeAutoApply(outcome) as unknown as { tryApply: jest.Mock };
+            const service = new ShadowModeService(db as never, c.ocr, c.phoneResolution, c.allocation, makeNotificationQueue() as never,
+                makeHumanization() as never, autoApply as never, makeGroups() as never, makeGroupChoice());
+            const calls = () => db.query.mock.calls as unknown as Calls;
+            return { service, autoApply, calls };
+        };
+        const param = (params: unknown[], i: number) => (typeof params[i] === 'string' ? params[i] : '');
+
+        it('si no calza exacto, lo descarta antes de auto-aplicarlo, sin tocar vouchers ni cargos', async () => {
+            const { service, autoApply, calls } = setup({ applied: true, voucherId: 'should-not-exist' },
+                { allocations: [], leftoverAmount: 20.5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: null, strategy: 'sequential_fill' });
+
+            await service.processIntake('intake-2');
+
+            expect(autoApply.tryApply).not.toHaveBeenCalled();
+            const updateCall = calls().find(([sql]) => sql.includes("dismissed_by = 'auto'") && !sql.includes('i.id <> $1'));
+            expect(updateCall?.[1]).toEqual(['intake-2', 'Reenvío duplicado del comprobante intake-1']);
         });
-        const autoApply = makeAutoApply({ applied: true, voucherId: 'should-not-exist' });
-        const service = new ShadowModeService(db, ocr as any, phoneResolution as any, allocation as any, makeNotificationQueue(), makeHumanization(), autoApply, makeGroups(), makeGroupChoice());
 
-        await service.processIntake('intake-2');
+        it('si ESTA copia calza exacto y se registra, descarta la copia vieja pendiente y no esta (caso real del 14 dic)', async () => {
+            const { service, autoApply, calls } = setup({ applied: true, voucherId: 'voucher-1' });
 
-        expect(autoApply.tryApply).not.toHaveBeenCalled();
-        const updateCall = db.query.mock.calls.find(([sql]: [string]) => sql.includes("dismissed_by = 'auto'"));
-        expect(updateCall).toBeDefined();
-        expect(updateCall[1]).toEqual(['intake-2', 'Reenvío duplicado del comprobante intake-1']);
+            await service.processIntake('intake-2');
+
+            expect(autoApply.tryApply).toHaveBeenCalledTimes(1);
+            const superseded = calls().find(([, params]) => param(params, 5).startsWith('Reemplazado por el reenvío intake-2'));
+            expect(superseded?.[0]).toContain('i.id <> $1');
+            expect(calls().some(([, params]) => param(params, 1) === 'Reenvío duplicado del comprobante intake-1')).toBe(false);
+        });
+
+        it('si calza exacto pero no pasa las compuertas, se descarta esta copia como antes', async () => {
+            const { service, calls } = setup({ applied: false, reason: 'date_out_of_range' });
+
+            await service.processIntake('intake-2');
+
+            expect(calls().some(([, params]) => param(params, 1) === 'Reenvío duplicado del comprobante intake-1')).toBe(true);
+            expect(calls().some(([, params]) => param(params, 5).startsWith('Reemplazado'))).toBe(false);
+        });
     });
 
     it('no trata como pago entrante un comprobante con la dirección invertida (el remitente de WhatsApp es el DESTINATARIO de la plata, ej. desembolso de préstamo reenviado)', async () => {

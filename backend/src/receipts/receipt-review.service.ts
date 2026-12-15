@@ -1,13 +1,16 @@
 import { plausibleReceiptDate, receiptAllocationDate } from '../charges/payment-date';
 import { amountConfirmedByOcr } from '../charges/ocr.service';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { AllocationService } from '../charges/allocation.service';
 import { parseReceiptText } from '../charges/receipt-parser';
 import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { buildReceiptDismissedMessage } from '../messaging/message-catalog';
 import { AutoApplyService, AutoApplyOutcome } from './auto-apply.service';
-import { PhoneResolutionService } from './phone-resolution.service';
+import { PhoneMatch, PhoneResolutionService } from './phone-resolution.service';
+import { ReceiptGroupChoiceService } from './receipt-group-choice.service';
+import { AllocationResult } from '../charges/allocation.service';
 import { getContextText } from './context-text';
 import { resolveMultiUserAllocation } from './multi-user-allocation';
 import { buildFamilyResidualAllocation } from './multi-user-allocation';
@@ -60,7 +63,8 @@ export class ReceiptReviewService {
         private readonly allocation: AllocationService,
         private readonly autoApply: AutoApplyService,
         private readonly phoneResolution: PhoneResolutionService,
-        private readonly notificationQueue?: NotificationQueueService,
+        @Optional() private readonly notificationQueue?: NotificationQueueService,
+        @Optional() private readonly groupChoice?: ReceiptGroupChoiceService,
     ) { }
 
     // "Sin resolver" = matcheó a exactamente un miembro (no ambiguo) y todavía no se
@@ -460,9 +464,73 @@ export class ReceiptReviewService {
     // texto crudo ya guardado con el parser actualizado y se le da otra oportunidad
     // al gate de autonomía. Mismas guardas que listPendingForGroup (no ambiguo, sin
     // voucher todavía, no descartado) para no tocar nada ya resuelto.
+    /**
+     * «Reintentar» de Revisar Pagos / Caja, y el reintento tras un texto del socio: vuelve a
+     * leer el texto guardado, VUELVE A ELEGIR EL GRUPO (salvo que lo haya dicho el socio o un
+     * «#grupo:») y pasa otra vez por la autonomía. Hasta dic 2026 se quedaba con el grupo
+     * deducido la primera vez: caso real, un pago de $525 llegó antes de que existieran las
+     * cuotas del préstamo en 2026, se dedujo 2027 y cada «Reintentar» lo volvía a mandar ahí.
+     */
     async retryAutoApply(intakeId: string): Promise<AutoApplyOutcome> {
+        const prepared = await this.prepareRetry(intakeId, true);
+        if ('outcome' in prepared) return prepared.outcome;
+        return this.applyPrepared(prepared);
+    }
+
+    /**
+     * Cada 15 minutos (hora real) revisa los comprobantes en revisión de los últimos 3 días:
+     * si ahora el monto se reparte EXACTO (se crearon las cuotas, cambió el grupo que le
+     * corresponde, llegó un texto…), lo registra por el camino normal, con todas sus
+     * compuertas. Si sigue sin calzar no escribe nada ni avisa a nadie: no hay ruido.
+     */
+    @Cron('7,22,37,52 * * * *', { name: 'receipt-review-reevaluation' })
+    async reevaluatePending(): Promise<number> {
+        if (this.reevaluating) return 0;
+        this.reevaluating = true;
+        let applied = 0;
+        try {
+            const res = await this.db.query(
+                `SELECT i.id FROM whatsapp_receipt_intakes i
+                 JOIN shadow_voucher_decisions d ON d.intake_id = i.id
+                 WHERE i.voucher_id IS NULL AND i.dismissed_at IS NULL AND i.processed_at IS NOT NULL
+                   AND i.received_at > NOW() - INTERVAL '3 days'
+                   AND d.phone_match_count = 1 AND d.parsed_amount IS NOT NULL
+                   AND d.auto_apply_reason = ANY($1::text[])
+                 ORDER BY i.received_at`,
+                [REEVALUABLE_REASONS],
+            );
+            for (const row of res.rows as Array<{ id: string }>) {
+                try {
+                    const prepared = await this.prepareRetry(row.id, false);
+                    if ('outcome' in prepared || !isCleanExact(prepared.allocationResult)) continue;
+                    const outcome = await this.applyPrepared(prepared);
+                    if (outcome.applied) {
+                        applied++;
+                        this.logger.log(`Comprobante ${row.id} registrado al reevaluarlo: ahora calza exacto`);
+                    }
+                } catch (error) {
+                    if (!(error instanceof NotFoundException)) this.logger.error(`No se pudo reevaluar el comprobante ${row.id}`, error as Error);
+                }
+            }
+        } finally {
+            this.reevaluating = false;
+        }
+        return applied;
+    }
+
+    private reevaluating = false;
+
+    /**
+     * Todo lo del reintento antes de tocar dinero. `persistGroup`: si el grupo cambió, lo
+     * guarda en la decisión (el reintento manual); la reevaluación automática solo lo guarda
+     * cuando de verdad registra el pago.
+     */
+    private async prepareRetry(intakeId: string, persistGroup: boolean): Promise<{ outcome: AutoApplyOutcome } | PreparedRetry> {
         const res = await this.db.query(
-            `SELECT d.matched_user_id, d.matched_group_id, d.raw_ocr_text, i.phone, i.caption, i.received_at
+            `SELECT d.matched_user_id, d.matched_group_id, d.raw_ocr_text, i.phone, i.caption, i.received_at,
+                    to_jsonb(i) ->> 'chat_jid' AS chat_jid, to_jsonb(i) ->> 'chosen_group_id' AS chosen_group_id,
+                    to_jsonb(i) ->> 'group_choice_source' AS group_choice_source,
+                    d.diagnosis->'evidence'->'amountSecondReading' AS second_reading
              FROM shadow_voucher_decisions d
              JOIN whatsapp_receipt_intakes i ON i.id = d.intake_id
              WHERE i.id = $1 AND d.phone_match_count = 1
@@ -473,27 +541,55 @@ export class ReceiptReviewService {
             throw new NotFoundException('Comprobante no encontrado, ya resuelto o descartado');
         }
 
-        const { matched_user_id: userId, matched_group_id: groupId, raw_ocr_text: rawText, phone, caption, received_at: receivedAt } = res.rows[0] as {
+        const row = res.rows[0] as {
             matched_user_id: string; matched_group_id: string; raw_ocr_text: string | null;
             phone: string; caption: string | null; received_at: Date;
+            chat_jid: string | null; chosen_group_id: string | null; group_choice_source: string | null;
+            second_reading: unknown;
         };
+        let userId = row.matched_user_id;
+        let groupId = row.matched_group_id;
+        const { raw_ocr_text: rawText, phone, caption, received_at: receivedAt } = row;
         const parsed = parseReceiptText(rawText || '');
+        // Igual que el primer proceso: un año imposible no se usa, y si la segunda lectura del
+        // monto no coincidió, el reintento tampoco lo da por confirmado.
+        if (receivedAt) parsed.date = plausibleReceiptDate(parsed.date, new Date(receivedAt));
+        const amountConfirmed = typeof row.second_reading === 'number' ? amountConfirmedByOcr(parsed.amount, row.second_reading) : undefined;
         const allocationDate=receiptAllocationDate(parsed.date, receivedAt ? new Date(receivedAt) : new Date());
         if (parsed.amount === undefined) {
-            await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'no_amount_parsed' });
-            return { applied: false, reason: 'no_amount_parsed' };
+            if (persistGroup) await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'no_amount_parsed' });
+            return { outcome: { applied: false, reason: 'no_amount_parsed' } };
         }
 
         const phoneMatches = phone ? await this.phoneResolution.findByPhone(phone) : [];
+        // El grupo se vuelve a elegir con lo que hay HOY (cuotas, textos, monto). Solo la
+        // respuesta del socio o un «#grupo:» en el comprobante son definitivos.
+        const explicitGroup = /#grupo:/i.test(caption || '');
+        if (this.groupChoice && !explicitGroup && ReceiptGroupChoiceService.spansGroups(phoneMatches)) {
+            const choice = await this.groupChoice.resolve(
+                { id: intakeId, phone, caption, received_at: receivedAt, chat_jid: row.chat_jid, chosen_group_id: row.chosen_group_id, group_choice_source: row.group_choice_source },
+                phoneMatches, parsed.amount, allocationDate,
+            );
+            const chosen = choice ? phoneMatches.find((m) => m.groupId === choice.groupId) : undefined;
+            if (chosen && chosen.groupId !== groupId) {
+                this.logger.log(`Comprobante ${intakeId}: el grupo pasa a ${chosen.groupId} (${choice!.source})`);
+                groupId = chosen.groupId;
+                userId = chosen.userId;
+            }
+        }
+        const groupChanged = groupId !== row.matched_group_id || userId !== row.matched_user_id;
+        if (groupChanged && persistGroup) await this.saveMatchedGroup(intakeId, userId, groupId);
+
         const matchedPhone = phoneMatches.find((m) => m.groupId === groupId && m.userId === userId);
         if (phone && !matchedPhone) {
-            await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'identity_changed' }, false, phoneMatches.length);
-            return { applied: false, reason: 'identity_changed' };
+            if (persistGroup) await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'identity_changed' }, false, phoneMatches.length);
+            return { outcome: { applied: false, reason: 'identity_changed' } };
         }
         if (matchedPhone && looksLikeOwnDestination(parsed.destinationName, matchedPhone)
             && !await this.autoApply.isVerifiedGroupDestination(groupId, parsed)) {
+            if (!persistGroup) return { outcome: { applied: false, reason: 'reversed_direction' } };
             await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', null, { applied: false, reason: 'reversed_direction' }, true);
-            return this.autoApply.requestReview({ intakeId, userId, groupId, amount: parsed.amount, transactionId: parsed.transactionId }, 'reversed_direction');
+            return { outcome: await this.autoApply.requestReview({ intakeId, userId, groupId, amount: parsed.amount, transactionId: parsed.transactionId }, 'reversed_direction') };
         }
 
         // Mismo criterio que ShadowModeService.processIntake: si el pago propio no
@@ -506,7 +602,7 @@ export class ReceiptReviewService {
         let candidateUserIds = [userId];
         let typeFilterByUser: Record<string, string[]> | undefined;
         let familyResidualDependentIds: string[] | undefined;
-        const match = phoneMatches.find((m) => m.groupId === groupId);
+        const match: PhoneMatch | undefined = phoneMatches.find((m) => m.groupId === groupId);
         const dependents = match?.dependents || [];
         const needsContext = dependents.length > 0 || allocationResult.strategy !== 'exact_match' || allocationResult.ambiguousExactMatch;
         const contextText = needsContext ? await getContextText(this.db, phone, receivedAt, caption) : '';
@@ -534,14 +630,22 @@ export class ReceiptReviewService {
             }
         }
 
+        return {
+            intakeId, userId, groupId, groupChanged, parsed, rawText: rawText || '', receivedAt, amountConfirmed,
+            allocationResult, candidateUserIds, typeFilterByUser, familyResidualDependentIds,
+        };
+    }
+
+    private async applyPrepared(p: PreparedRetry): Promise<AutoApplyOutcome> {
+        const { parsed } = p;
         const result = await this.autoApply.tryApply({
-            intakeId,
-            userId,
-            candidateUserIds,
-            typeFilterByUser,
-            familyResidualDependentIds,
-            groupId,
-            amount: parsed.amount,
+            intakeId: p.intakeId,
+            userId: p.userId,
+            candidateUserIds: p.candidateUserIds,
+            typeFilterByUser: p.typeFilterByUser,
+            familyResidualDependentIds: p.familyResidualDependentIds,
+            groupId: p.groupId,
+            amount: parsed.amount!,
             transactionId: parsed.transactionId || undefined,
             bankName: parsed.bankName || undefined,
             originName: parsed.originName || undefined,
@@ -549,11 +653,21 @@ export class ReceiptReviewService {
             destinationName: parsed.destinationName || undefined,
             destinationAccount: parsed.destinationAccount || undefined,
             receiptDate: parsed.date || undefined,
-            receivedAt,
-            allocationResult,
+            receivedAt: p.receivedAt,
+            amountConfirmed: p.amountConfirmed,
+            allocationResult: p.allocationResult,
         });
-        await this.recordRetryDiagnosis(intakeId, parsed, rawText || '', allocationResult, result);
+        // La reevaluación automática solo guarda el grupo nuevo si el pago quedó registrado.
+        if (result.applied && p.groupChanged) await this.saveMatchedGroup(p.intakeId, p.userId, p.groupId);
+        await this.recordRetryDiagnosis(p.intakeId, parsed, p.rawText, p.allocationResult, result);
         return result;
+    }
+
+    private async saveMatchedGroup(intakeId: string, userId: string, groupId: string): Promise<void> {
+        await this.db.query(
+            'UPDATE shadow_voucher_decisions SET matched_user_id = $2, matched_group_id = $3 WHERE intake_id = $1',
+            [intakeId, userId, groupId],
+        );
     }
 
     private async recordRetryDiagnosis(
@@ -587,4 +701,26 @@ export class ReceiptReviewService {
         }
         return { imagePath: res.rows[0].image_path, mimetype: res.rows[0].mimetype };
     }
+}
+
+/** Motivos de revisión que se pueden resolver solos si cambian las cuotas o el grupo. */
+const REEVALUABLE_REASONS = ['strategy_not_exact_match', 'ambiguous_exact_match', 'strategy_changed_on_recheck', 'family_link_changed', 'identity_changed'];
+
+function isCleanExact(result: AllocationResult): boolean {
+    return result.strategy === 'exact_match' && !result.ambiguousExactMatch && result.allocations.length > 0;
+}
+
+interface PreparedRetry {
+    intakeId: string;
+    userId: string;
+    groupId: string;
+    groupChanged: boolean;
+    parsed: ReturnType<typeof parseReceiptText>;
+    rawText: string;
+    receivedAt: Date;
+    amountConfirmed?: boolean;
+    allocationResult: AllocationResult;
+    candidateUserIds: string[];
+    typeFilterByUser?: Record<string, string[]>;
+    familyResidualDependentIds?: string[];
 }

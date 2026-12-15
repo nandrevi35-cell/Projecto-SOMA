@@ -7,6 +7,7 @@ import { getContextText } from './context-text';
 import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGroupAnswer, parseLinkCommand, PendingCharge } from './group-choice';
 import { PhoneMatch, toLocalEcuadorPhone } from './phone-resolution.service';
 import { openGroupSql } from '../groups/group-closed';
+import { AllocationService } from '../charges/allocation.service';
 
 /** Lo que hace falta de un comprobante para decidir su grupo. */
 export interface GroupChoiceIntake {
@@ -39,6 +40,7 @@ export class ReceiptGroupChoiceService {
         private readonly db: DatabaseService,
         private readonly notificationQueue: NotificationQueueService,
         @Optional() private readonly adminChannel?: AdminChannelService,
+        @Optional() private readonly allocation?: AllocationService,
     ) { }
 
     static spansGroups(matches: PhoneMatch[]): boolean {
@@ -63,7 +65,7 @@ export class ReceiptGroupChoiceService {
     }
 
     /** Elige el grupo si hay cómo saberlo, y deja anotado de dónde salió. */
-    async resolve(intake: GroupChoiceIntake, matches: PhoneMatch[], amount?: number | null): Promise<{ groupId: string; source: GroupChoiceSource } | null> {
+    async resolve(intake: GroupChoiceIntake, matches: PhoneMatch[], amount?: number | null, allocationDate?: Date): Promise<{ groupId: string; source: GroupChoiceSource } | null> {
         if (!ReceiptGroupChoiceService.spansGroups(matches)) return null;
         const options = await this.options(matches);
         const chatRes = intake.chat_jid
@@ -77,9 +79,10 @@ export class ReceiptGroupChoiceService {
         // de que existieran las cuotas del préstamo en el grupo 2026, se dedujo 2027 y «Reintentar»
         // lo volvía a mandar a 2027 aunque ya debía justo ese monto en 2026.
         const answeredGroupId = intake.group_choice_source === 'answer' ? intake.chosen_group_id : null;
+        const exactGroupIds = answeredGroupId ? [] : await this.exactGroups(matches, amount, allocationDate ?? new Date(intake.received_at));
         const choice = chooseGroup({
             options, answeredGroupId, chatGroupId, text,
-            pendingCharges, receivedAt: new Date(intake.received_at), amount,
+            pendingCharges, receivedAt: new Date(intake.received_at), amount, exactGroupIds,
         });
         if (choice) {
             await this.db.query(
@@ -87,6 +90,24 @@ export class ReceiptGroupChoiceService {
                 [intake.id, choice.groupId, choice.source]);
         }
         return choice;
+    }
+
+    /**
+     * Grupos donde el monto se reparte EXACTO y sin ambigüedad entre lo que el remitente debe
+     * hoy (vencido o del mes). Un fallo calculando un grupo solo lo deja fuera: nunca decide.
+     */
+    async exactGroups(matches: PhoneMatch[], amount: number | null | undefined, allocationDate: Date): Promise<string[]> {
+        if (!this.allocation || amount === undefined || amount === null || !(amount > 0)) return [];
+        const exact: string[] = [];
+        for (const match of matches) {
+            try {
+                const result = await this.allocation.buildAllocation(match.userId, match.groupId, amount, allocationDate);
+                if (result.strategy === 'exact_match' && !result.ambiguousExactMatch && result.allocations.length > 0) exact.push(match.groupId);
+            } catch (error) {
+                this.logger.warn(`No se pudo probar el reparto en el grupo ${match.groupId}: ${String(error)}`);
+            }
+        }
+        return [...new Set(exact)];
     }
 
     /** Cargos por pagar del remitente (o de quien paga con su teléfono) en cada uno de sus grupos. */

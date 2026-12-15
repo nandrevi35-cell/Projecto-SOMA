@@ -63,6 +63,29 @@ describe('chooseGroup', () => {
     // Lo de la captura: debe $1 en el 2026 y SOMA ya tiene los valores del 2027 (vencen desde enero).
     const decemberCase = [due('g26', '2026-12-16', 1), due('g27', '2027-01-13'), due('g27', '2027-02-13'), due('g27', '2027-04-13', 10)];
 
+    it('el único grupo abierto donde el monto calza exacto gana a «lo que debe ahora»', () => {
+        // Caso del 14 dic: el pago del préstamo de 2026 no debe ir a 2027 solo porque allá hay cuotas.
+        const charges = [due('g27', '2027-01-13'), due('g26', '2026-12-16', 525)];
+        expect(chooseGroup({ options, text: '', pendingCharges: charges, receivedAt: dec7, amount: 525, exactGroupIds: ['g26'] }))
+            .toEqual({ groupId: 'g26', source: 'exact' });
+    });
+
+    it('si calza exacto en dos grupos, o en uno cerrado, la regla del monto exacto no decide', () => {
+        expect(chooseGroup({ options, text: '', pendingCharges: [due('g26', '2026-12-16')], receivedAt: dec7, amount: 20, exactGroupIds: ['g26', 'g27'] }))
+            .toEqual({ groupId: 'g26', source: 'pending' });
+        const closed2026 = [{ ...g2026, closed: true }, g2027];
+        expect(chooseGroup({ options: closed2026, text: '', amount: 20, exactGroupIds: ['g26'] })).toEqual({ groupId: 'g27', source: 'open' });
+    });
+
+    it('lo que dijo el socio, el chat vinculado o el texto siguen mandando sobre el monto exacto', () => {
+        expect(chooseGroup({ options, answeredGroupId: 'g27', exactGroupIds: ['g26'] })).toEqual({ groupId: 'g27', source: 'answer' });
+        expect(chooseGroup({ options, text: 'enero 2027', exactGroupIds: ['g26'] })).toEqual({ groupId: 'g27', source: 'text' });
+    });
+
+    it('un depósito de ahorro extra no se ubica por el reparto de cuotas', () => {
+        expect(chooseGroup({ options, text: 'ahorro extra', amount: 20, exactGroupIds: ['g26'] })).toBeNull();
+    });
+
     it('si solo un grupo tiene algo por pagar, va ahí sin preguntar', () => {
         expect(chooseGroup({ options, text: '', pendingCharges: [due('g26', '2026-12-16')], receivedAt: dec7 })).toEqual({ groupId: 'g26', source: 'pending' });
         expect(chooseGroup({ options, text: null, pendingCharges: [due('g27', '2027-01-13'), due('otro', '2026-12-16')], receivedAt: dec7 }))

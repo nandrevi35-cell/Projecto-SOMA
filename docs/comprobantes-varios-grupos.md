@@ -9,12 +9,17 @@ solo se resolvía a mano en Revisar Pagos. Ahora SOMA elige el grupo así, en es
 1. **`#grupo:<código>` en el texto de la foto**, si está (lo que ya existía).
 2. **La respuesta del socio a la pregunta de SOMA** (ver abajo).
 3. **El grupo de WhatsApp por donde llegó**, si está vinculado a uno de sus grupos (con el
-   código del grupo, ver abajo; salvo lo del punto 5).
+   código del grupo, ver abajo; salvo lo del punto 6).
 4. **Lo que escribió** junto al comprobante o en un mensaje cercano (±20 min): el año del
    ciclo («cuota de enero 2027»), el código o el nombre completo del grupo, o «a nombre de
    SOMA» / «de parte de SOMA». Solo cuenta si coincide con UN grupo; «el pago de soma» no
    cuenta (SOMA suele ser la caja).
-5. **El grupo donde debe algo ahora.** Un pago de cuotas va donde hoy tiene algo vencido o que
+5. **El único grupo abierto donde el monto calza exacto** con lo que debe hoy: cargos vencidos o
+   del mes, repartidos sin sobrante y de una sola forma (`AllocationService`, la misma búsqueda
+   que registra el pago; `group_choice_source = 'exact'`). Es la señal más fuerte de a dónde va
+   un pago. Si calza en dos grupos, o solo en uno cerrado, esta regla no decide y se sigue con
+   las de abajo. No cuenta para un depósito de «ahorro extra».
+6. **El grupo donde debe algo ahora.** Un pago de cuotas va donde hoy tiene algo vencido o que
    vence en el mes del comprobante (hora de Ecuador), sin preguntar (`group_choice_source =
    'pending'`). Un grupo que todavía no empieza (en diciembre, el del año siguiente, con valores
    que vencen desde enero) nunca le gana a uno donde hoy debe algo. Si en ningún grupo vence nada
@@ -29,7 +34,7 @@ solo se resolvía a mano en Revisar Pagos. Ahora SOMA elige el grupo así, en es
    Caso real (7 dic 2026): un comprobante de $1,00 de alguien que debía $1 en el 2026 y es
    responsable de SOMA en el 2027 (valores desde enero) preguntaba «¿Para qué grupo?»; antes
    contaba como deuda cualquier cargo pendiente, también los del año que no empezaba.
-6. Si nada alcanza: **SOMA le pregunta por WhatsApp**, una sola vez por comprobante,
+7. Si nada alcanza: **SOMA le pregunta por WhatsApp**, una sola vez por comprobante,
    «¿Para qué grupo es este pago?» con las opciones numeradas (la de SOMA dice «a nombre de
    SOMA»). Se responde con el número, el año o «SOMA». La respuesta vale 3 días y reprocesa el
    comprobante entero: elige el socio, los cargos e intenta registrarlo solo como cualquier
@@ -65,21 +70,42 @@ procedimiento que los otros parches de n8n: exportar y guardar el respaldo fuera
 parchear, importar, publicar y reiniciar n8n). **Desplegar el backend antes**: uno anterior
 rechaza los campos nuevos.
 
-## Al reprocesar («Reintentar»)
+## Al reprocesar («Reintentar») y la reevaluación automática
 
-Solo se respeta el grupo que el socio **eligió**, al contestar la pregunta (`group_choice_source = 'answer'`). Cualquier otro grupo que SOMA dedujo antes se vuelve a calcular con lo que debe en ese momento.
+Solo se respetan el grupo que el socio **eligió** al contestar la pregunta (`group_choice_source = 'answer'`) y un `#grupo:` en el comprobante. Cualquier otro grupo que SOMA dedujo antes se vuelve a calcular con lo que debe en ese momento.
 
-Caso real (14 dic 2026): un comprobante de $525 llegó cuando el socio solo tenía cargos en 2027. Doce minutos después se generaron las cuotas de su préstamo en 2026, que sumaban justo $525. Antes, «Reintentar» lo volvía a mandar a 2027.
+Vale para los dos botones:
+- **«Reintentar»** de Revisar Pagos: reproceso completo (`/retry-processing`).
+- **«Reintentar»** de Caja: reintento sobre el texto guardado (`/reprocess`, `ReceiptReviewService.retryAutoApply`). Este hasta el 14 dic se quedaba con el grupo deducido la primera vez.
+
+**Reevaluación automática** (`ReceiptReviewService.reevaluatePending`):
+- **Cuándo:** cada 15 min, con hora real.
+- **Qué comprobantes:** los que están en revisión desde hace menos de 3 días porque el reparto no calzaba (`strategy_not_exact_match`, `ambiguous_exact_match`, `strategy_changed_on_recheck`, `family_link_changed`, `identity_changed`).
+- **Qué hace:** vuelve a elegir el grupo y a repartir. Si ahora calza exacto, lo registra por el camino normal, con todas las compuertas.
+- **Si sigue sin calzar:** no escribe nada ni avisa a nadie.
+
+**Reenvíos del mismo comprobante** (mismo remitente, N.º, banco y monto):
+- Si hay una copia pendiente y la nueva **calza exacto y se registra**, se descarta la vieja («Reemplazado por el reenvío …»).
+- Si la nueva no calza, se descarta la nueva, como antes.
+
+Caso real (14 dic 2026):
+- Un comprobante de $525 llegó por un grupo de WhatsApp cuando el socio solo tenía cargos en 2027.
+- Doce minutos después se generaron las cuotas de su préstamo en 2026, que sumaban justo $525.
+- El reenvío por privado calzaba exacto, pero se descartó por «duplicado» de la copia pendiente.
+- «Reintentar» lo volvía a mandar a 2027 y terminó registrándose a mano.
+
+Con estos cambios, el reenvío se habría registrado solo, o la reevaluación lo habría registrado en menos de 15 minutos.
 
 ## Dónde está
 
-- Pura: `backend/src/receipts/group-choice.ts` (`chooseGroup`, `pendingFocus`, `groupByAmount`,
+- Pura: `backend/src/receipts/group-choice.ts` (`chooseGroup` con `exactGroupIds`, `pendingFocus`, `groupByAmount`,
   `groupFromText`, `parseGroupAnswer`, `parseLinkCommand`).
-- `ReceiptGroupChoiceService` (`resolve`, `ask`, `tryAnswer`, `tryLinkCommand`), llamado
-  desde `ShadowModeService.processClaimedIntake` y `ReceiptsTextWebhookService.ingest`.
+- `ReceiptGroupChoiceService` (`resolve`, `exactGroups`, `ask`, `tryAnswer`, `tryLinkCommand`), llamado
+  desde `ShadowModeService.processClaimedIntake`, `ReceiptReviewService.retryAutoApply`/`reevaluatePending`
+  y `ReceiptsTextWebhookService.ingest`.
 - Migración `1789150000000_group-link-code`: el código único y el trigger que lo crea.
 - Migración `1789130000000_receipt-group-choice`: `whatsapp_receipt_intakes.chat_jid`,
-  `chosen_group_id`, `group_choice_source` (`answer`/`whatsapp_group`/`text`),
+  `chosen_group_id`, `group_choice_source` (`answer`/`whatsapp_group`/`text`/`exact`/`open`/`pending`/`amount`),
   `whatsapp_text_messages.chat_jid`, `savings_groups.whatsapp_chat_jid` y la tabla
   `receipt_group_questions`.
 - Mensaje: `buildReceiptGroupQuestionMessage` (galería de mensajes, «Comprobantes»).

@@ -233,7 +233,7 @@ export class ShadowModeService implements OnApplicationBootstrap {
         // vinculado o lo que escribió deciden a cuál va (docs/comprobantes-varios-grupos.md).
         if (uniqueGroups.length === 0 && ReceiptGroupChoiceService.spansGroups(matches)) {
             try {
-                const choice = await this.groupChoice.resolve(intake, matches, parsed.amount);
+                const choice = await this.groupChoice.resolve(intake, matches, parsed.amount, allocationDate);
                 if (choice) matches = matches.filter((match) => match.groupId === choice.groupId);
             } catch (error) {
                 this.logger.error(`No se pudo elegir el grupo del intake ${intake.id}`, error as Error);
@@ -380,11 +380,18 @@ export class ShadowModeService implements OnApplicationBootstrap {
             // Se consulta antes de la autonomía: un reenvío idéntico no debe llegar a
             // aplicar dinero ni siquiera si el primero todavía espera revisión.
             duplicateOfIntakeId = await this.findEquivalentPendingIntake(intake, parsed);
+            // Salvo que ESTA copia calce exacto y la anterior no: caso real del 14 dic 2026,
+            // la primera copia llegó antes de que existieran las cuotas (y por un grupo de
+            // WhatsApp que la llevó al grupo equivocado); el reenvío por privado calzaba exacto
+            // y se descartaba por «duplicado». Una copia que se puede registrar le gana a una
+            // que espera revisión. Si se registra, la vieja se descarta; si no, se descarta esta.
+            const supersedesPending = !!duplicateOfIntakeId && allocationResult.strategy === 'exact_match'
+                && !allocationResult.ambiguousExactMatch && allocationResult.allocations.length > 0;
 
             // Autonomía real (Fase 8B): si califica, se aplica el pago de verdad acá
             // mismo -- ver AutoApplyService para los criterios concretos y el blindaje
             // de concurrencia (advisory lock por usuario).
-            if (!duplicateOfIntakeId && !unverifiedDocument) {
+            if ((!duplicateOfIntakeId || supersedesPending) && !unverifiedDocument) {
                 const result = await this.autoApply.tryApply({
                 intakeId: intake.id,
                 userId: matchedUserId,
@@ -407,6 +414,10 @@ export class ShadowModeService implements OnApplicationBootstrap {
                 autoApplyOutcome = result.applied
                     ? { applied: true }
                     : { applied: false, reason: result.reason };
+                if (result.applied && duplicateOfIntakeId) {
+                    await this.dismissSupersededCopies(intake, parsed);
+                    duplicateOfIntakeId = null;
+                }
             } else if (unverifiedDocument) {
                 // Capturas de estadísticas/conversaciones reales producían montos y
                 // fechas OCR y alertas al admin, sin un solo indicio bancario. Se
@@ -575,6 +586,34 @@ export class ShadowModeService implements OnApplicationBootstrap {
              VALUES ($1, $2, $3, $4, $5)`,
             [intakeId, stage, outcome, reasonCode, JSON.stringify(evidence)],
         );
+    }
+
+    /**
+     * Copias anteriores, todavía pendientes, del comprobante que este intake acaba de registrar
+     * (mismo remitente, N.º, banco y monto): se descartan solas, sin avisar a nadie.
+     */
+    private async dismissSupersededCopies(
+        intake: { id: string; phone: string },
+        parsed: { amount?: number; bankName?: string; transactionId?: string },
+    ): Promise<void> {
+        if (!parsed.transactionId || parsed.amount === undefined) return;
+        const res = await this.db.query(
+            `UPDATE whatsapp_receipt_intakes i
+             SET dismissed_at = NOW(), dismissed_by = 'auto', dismissed_reason = $6,
+                 processed_at = COALESCE(i.processed_at, NOW())
+             FROM shadow_voucher_decisions d
+             WHERE d.intake_id = i.id AND i.id <> $1 AND i.phone = $2
+               AND i.voucher_id IS NULL AND i.dismissed_at IS NULL
+               AND d.parsed_transaction_id = $3
+               AND COALESCE(d.parsed_bank_name, '') = COALESCE($4, '')
+               AND d.parsed_amount = $5
+             RETURNING i.id`,
+            [intake.id, intake.phone, parsed.transactionId, parsed.bankName || null, parsed.amount,
+                `Reemplazado por el reenvío ${intake.id}, que se registró solo`],
+        );
+        for (const row of res.rows as Array<{ id: string }>) {
+            this.logger.log(`Intake ${row.id} descartado: lo reemplazó el reenvío ${intake.id}, que se registró solo`);
+        }
     }
 
     private async findEquivalentPendingIntake(
