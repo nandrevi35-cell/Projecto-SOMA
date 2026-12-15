@@ -54,6 +54,44 @@ describe('annual closeout member message', () => {
     expect(message).not.toMatch(/multa|agasajo|tus préstamos|\$0\.00/i);
   });
 
+  it('fondo del cierre: cuenta lo descontado y la transferencia final sin comprobante ni referencia', () => {
+    // docs/fondo-del-cierre.md: 145.50 = 30 descontados (préstamo suyo + multa de Ana) + 115.50 transferidos.
+    const message = buildAnnualCloseoutMessage({
+      groupName: 'SOMA',
+      year: 2026,
+      member: daniel,
+      groupMembers: [daniel, ana],
+      amount: 115.5,
+      feeAmount: 90,
+      interestAmount: 15.5,
+      agasajoAmount: 10,
+      paidTotal: 145.5,
+      paidAt: new Date('2026-12-20T18:00:00Z'),
+      reference: '',
+      hasProof: false,
+      fundDebits: [
+        { amount: 25, forName: null, items: [{ type: 'loan_capital', period: '2026-12', amount: 20 }, { type: 'loan_interest', period: '2026-12', amount: 5 }] },
+        { amount: 5, forName: 'Ana', items: [{ type: 'fine', period: '2026-11', amount: 5 }] },
+      ],
+    });
+    expect(message).toContain('*De lo que te corresponde se pagaron $30.00 en valores pendientes:*');
+    expect(message).toContain('• Préstamo (capital) de diciembre: *$20.00*');
+    expect(message).toContain('De Ana:\n• Multa de noviembre: *$5.00*');
+    expect(message).toContain('*Te transferimos $115.50* el 20/12/2026.');
+    expect(message).not.toMatch(/referencia|Comprobante adjunto/);
+    expect(message).toContain('✅ Con esto recibiste todo lo que te corresponde.');
+  });
+
+  it('fondo del cierre con saldo por entregar: separa lo recibido de lo pagado con el fondo', () => {
+    const message = buildAnnualCloseoutMessage({
+      groupName: 'SOMA', year: 2026, member: daniel, groupMembers: [daniel, ana],
+      amount: 50, feeAmount: 50, interestAmount: 0, agasajoAmount: 0, paidTotal: 80,
+      paidAt: new Date('2026-12-20T18:00:00Z'), reference: 'TR-2',
+      fundDebits: [{ amount: 30, forName: null, items: [{ type: 'loan_capital', period: '2026-12', amount: 30 }] }],
+    });
+    expect(message).toContain('Hasta hoy recibiste $50.00 y se pagaron $30.00 con tu fondo; *falta entregarte $65.50*.');
+  });
+
   it('shows actual member activity and the components of a partial transfer', () => {
     const message = buildAnnualCloseoutMessage({
       groupName: 'SOMA',

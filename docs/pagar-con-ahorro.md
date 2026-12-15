@@ -15,7 +15,7 @@ El botón solo aparece cuando hoy se puede: `GET /charges/group/:groupId/pay-wit
 
 Son las mismas de pagar un egreso con ahorro (`savingsPaymentBlocker`):
 - **Solo desde diciembre del ciclo,** en hora de Ecuador y con el reloj real. Antes, ese ahorro todavía pesa en el reparto del interés.
-- **Nunca con el cierre aprobado** (sus montos están congelados).
+- **Nunca con el cierre aprobado** (sus montos están congelados). Con el cierre aprobado se usa el fondo del cierre (`docs/fondo-del-cierre.md`): ahí sí se puede pagar con todo lo que le toca, intereses y agasajo incluidos.
 - **No en grupos con bolsas de capital** (2027+): ahí el ahorro puede estar prestado.
 - **Solo ahorro de cuota.** El agasajo se gasta en el agasajo.
 - **No se usa dos veces el mismo ahorro.** Se descuenta la gestión ya cubierta con ese ahorro y lo usado en egresos no oficiales.

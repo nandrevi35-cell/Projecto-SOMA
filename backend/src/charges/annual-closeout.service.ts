@@ -26,7 +26,10 @@ import { CapitalBooksService } from '../capital/capital-books.service';
 import { usesCapitalBooks } from '../capital/capital-funding';
 import { BucketCloseout, FrozenVenture, lateRecovery } from '../capital/closeout-capital';
 import { loadGroupCash } from '../capital/group-cash';
-import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
+import { adminFeeAdvancesByUser, adminFeePayoutsReady } from '../capital/admin-fee-advances';
+import { ChargesService } from './charges.service';
+import { fundPayable, FUND_PAYABLE_EXCLUDED, planFundDebit, type FundCharge } from './closeout-fund';
+import { fullNameSql } from '../common/member-name';
 import { liquiditySavingsUsedByUser } from '../capital/liquidity-savings-used';
 import {
   rankPerformers,
@@ -89,7 +92,7 @@ export interface CloseoutCapitalSummary {
   lateRecovery: number;
 }
 
-type PayoutMethod = 'cash' | 'transfer' | 'other';
+type PayoutMethod = 'cash' | 'transfer' | 'other' | 'fund';
 type SettingRow = {
   status: 'draft' | 'frozen';
   agasajo_mode: AgasajoMode;
@@ -130,6 +133,10 @@ type PayoutRow = {
   notification_attempts?: number | null;
   correction_status?: string | null;
   correction_error?: string | null;
+  voucher_id?: string | null;
+  beneficiary_user_id?: string | null;
+  beneficiary_name?: string | null;
+  fund_items?: Array<{ type: string; period: string; amount: number }> | null;
 };
 const cents = (value: number) => toCents(value);
 const money = (value: number) => roundMoney(value);
@@ -156,6 +163,7 @@ export class AnnualCloseoutService {
     private readonly reports: ChargesReportsService,
     @Optional() private readonly notifications?: NotificationQueueService,
     @Optional() private readonly capitalBooks?: CapitalBooksService,
+    @Optional() private readonly charges?: ChargesService,
   ) {}
 
   private assertYear(year: number) {
@@ -612,8 +620,13 @@ export class AnnualCloseoutService {
                 , notice.message AS notification_message
                 , (SELECT COUNT(*)::int FROM annual_closeout_delivery_attempts attempt WHERE attempt.payout_id = p.id) AS notification_attempts
                 , correction.status AS correction_status, correction.error AS correction_error
+                , ${fullNameSql('b')} AS beneficiary_name
+                , (SELECT json_agg(json_build_object('type', c.type, 'period', c.period, 'amount', va.amount) ORDER BY c.due_date, c.period)
+                     FROM voucher_allocations va JOIN charges c ON c.id = va.charge_id
+                    WHERE va.voucher_id = p.voucher_id) AS fund_items
          FROM annual_closeout_payouts p
          LEFT JOIN users u ON u.id = p.user_id
+         LEFT JOIN users b ON b.id = p.beneficiary_user_id
          LEFT JOIN annual_closeout_payout_proofs proof ON proof.payout_id = p.id
          LEFT JOIN notification_logs notice ON notice.closeout_payout_id = p.id
          LEFT JOIN notification_logs correction ON correction.closeout_reversal_payout_id = p.id
@@ -662,11 +675,16 @@ export class AnnualCloseoutService {
     }[];
     const activePayouts = payoutRows.filter((item) => !item.reversed_at);
     const paidByMember = new Map<string, number>();
+    // Fondo del cierre (docs/fondo-del-cierre.md): lo descontado para pagar valores pendientes.
+    const fundByMember = new Map<string, number>();
     for (const item of activePayouts) {
       paidByMember.set(
         item.user_id,
         money((paidByMember.get(item.user_id) || 0) + Number(item.amount)),
       );
+      if (item.method === 'fund') {
+        fundByMember.set(item.user_id, money((fundByMember.get(item.user_id) || 0) + Number(item.amount)));
+      }
     }
     const members = base.map((member) =>
       closeoutBalance(member, paidByMember.get(member.userId) || 0),
@@ -690,6 +708,7 @@ export class AnnualCloseoutService {
       ...member,
       outstandingDebt: debts.get(member.userId) || 0,
       phone: phones.get(member.userId) || null,
+      fundDebited: fundByMember.get(member.userId) || 0,
     }));
     return {
       groupId,
@@ -739,6 +758,10 @@ export class AnnualCloseoutService {
         notificationAttempts: Number(item.notification_attempts || 0),
         correctionStatus: item.correction_status || null,
         correctionError: item.correction_error || null,
+        voucherId: item.voucher_id || null,
+        beneficiaryUserId: item.beneficiary_user_id || null,
+        beneficiaryName: item.beneficiary_name || null,
+        fundItems: (item.fund_items || []).map((fundItem) => ({ ...fundItem, amount: Number(fundItem.amount) })),
         attempts: attemptRows
           .filter((attempt) => attempt.payout_id === item.id)
           .map((attempt) => ({
@@ -1083,8 +1106,14 @@ export class AnnualCloseoutService {
       Math.abs(body.amount * 100 - cents(body.amount)) > 0.001
     )
       throw new BadRequestException('Importe inválido');
-    if (!body.reference?.trim())
+    if (body.method === 'fund')
+      throw new BadRequestException('Los descuentos del fondo se registran con «Descontar»');
+    // La transferencia («Ya le transferí») puede ir sin referencia ni comprobante: el aviso sale
+    // igual, con lo que haya (docs/fondo-del-cierre.md). En efectivo u otro medio, la referencia
+    // sigue siendo la constancia.
+    if (body.method !== 'transfer' && !body.reference?.trim())
       throw new BadRequestException('Indica una referencia de entrega');
+    const reference = (body.reference || '').trim();
     const paidAt = new Date(body.paidAt);
     if (
       Number.isNaN(paidAt.getTime()) ||
@@ -1103,10 +1132,6 @@ export class AnnualCloseoutService {
         await client.query('COMMIT');
         return { id: duplicate.rows[0].id, duplicate: true };
       }
-      if (body.method === 'transfer' && !body.proofId)
-        throw new BadRequestException(
-          'Adjunta el comprobante de la transferencia',
-        );
       const closeout = await client.query<{
         snapshot: { groupName?: string; members: CloseoutMember[] };
         frozen_at: Date;
@@ -1209,7 +1234,7 @@ export class AnnualCloseoutService {
           split.recovery,
           paidAt,
           body.method,
-          body.reference.trim(),
+          reference,
           body.idempotencyKey,
           actor,
         ],
@@ -1227,7 +1252,7 @@ export class AnnualCloseoutService {
         payoutId: string;
         attemptId: string;
       } | null = null;
-      if (body.method === 'transfer' && proof) {
+      if (body.method === 'transfer') {
         const contact = await client.query<{ group_name: string }>(
           'SELECT name AS group_name FROM savings_groups WHERE id = $1',
           [groupId],
@@ -1244,8 +1269,11 @@ export class AnnualCloseoutService {
             contact.rows[0]?.group_name ||
             'Grupo de ahorro',
           year,
-          member,
+          // La deuda de hoy, no la de la foto: lo pagado con el fondo ya no se debe.
+          member: { ...member, outstandingDebt: debts.get(body.userId) || 0 },
           groupMembers: snapshotMembers,
+          fundDebits: await this.fundDebitsForMessage(client, groupId, year, body.userId),
+          hasProof: !!proof,
           amount: money(body.amount),
           feeAmount: split.fee,
           interestAmount: split.interest,
@@ -1255,7 +1283,7 @@ export class AnnualCloseoutService {
           recoveryAmount: split.recovery,
           paidTotal,
           paidAt,
-          reference: body.reference.trim(),
+          reference,
         });
         const phone = reader?.phone || '';
         const notice = await client.query<{ id: string }>(
@@ -1289,8 +1317,7 @@ export class AnnualCloseoutService {
         }
       }
       await client.query('COMMIT');
-      if (notification && proof)
-        this.enqueuePayoutNotification(notification, proof);
+      if (notification) this.enqueuePayoutNotification(notification, proof ?? null);
       return { id: inserted.rows[0].id, duplicate: false };
     } catch (error) {
       await client.query('ROLLBACK');
@@ -1298,6 +1325,197 @@ export class AnnualCloseoutService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Valores pendientes de `userId` que se pueden pagar con un fondo del cierre, con su multa al
+   * día (docs/fondo-del-cierre.md). Sin cuotas, agasajo ni ahorro extra (ver `fundPayable`), y sin
+   * la gestión ya cubierta con su propio ahorro (ese dinero ya se descontó de su cierre).
+   */
+  private async loadFundCharges(
+    client: PoolClient,
+    groupId: string,
+    userId: string,
+    ids: string[] | null,
+  ): Promise<FundCharge[]> {
+    if (!this.charges) throw new Error('ChargesService no disponible');
+    const advanced = (await adminFeePayoutsReady(client))
+      ? `AND NOT EXISTS (SELECT 1 FROM admin_fee_advances a WHERE a.charge_id = c.id AND (a.fee_out + a.agasajo_out) > 0)`
+      : '';
+    const res = await client.query(
+      `SELECT c.id, c.type, c.period, c.due_date, c.amount, c.paid_amount, c.fine_amount, c.rules_config,
+              c.interest_waived, c.loan_id, c.group_id, c.user_id
+         FROM charges c
+        WHERE c.group_id = $1 AND c.user_id = $2 AND c.status IN ('pending', 'partial')
+          AND c.type <> ALL($3::text[]) ${advanced}
+          ${ids ? 'AND c.id = ANY($4::uuid[])' : ''}
+        ORDER BY c.due_date, c.period
+        ${ids ? 'FOR UPDATE OF c' : ''}`,
+      ids ? [groupId, userId, [...FUND_PAYABLE_EXCLUDED], ids] : [groupId, userId, [...FUND_PAYABLE_EXCLUDED]],
+    );
+    const asOf = new Date();
+    const out: FundCharge[] = [];
+    for (const row of res.rows as Array<Record<string, unknown> & {
+      id: string; type: string; period: string; due_date: Date | null; amount: string; paid_amount: string | null; fine_amount: string | null;
+    }>) {
+      if (!fundPayable(row.type)) continue;
+      const basePaid = Math.max(0, Number(row.paid_amount || 0) - Number(row.fine_amount || 0));
+      out.push({
+        id: row.id,
+        type: row.type,
+        period: row.period,
+        dueDate: row.due_date,
+        pendingBase: money(Math.max(0, Number(row.amount) - basePaid)),
+        fine: money(await this.charges.liveFineForCharge(client, row, groupId, asOf)),
+      });
+    }
+    return out;
+  }
+
+  /** Lo que queda en el fondo de un socio (centavos): lo que le toca menos lo entregado o descontado. */
+  private async fundAvailableCents(client: PoolClient, groupId: string, year: number, member: CloseoutMember) {
+    const paid = await client.query<{ amount: string }>(
+      `SELECT COALESCE(SUM(amount), 0) AS amount FROM annual_closeout_payouts
+        WHERE group_id = $1 AND year = $2 AND user_id = $3 AND reversed_at IS NULL`,
+      [groupId, year, member.userId],
+    );
+    return closeoutEntitlementCents(member) - cents(Number(paid.rows[0]?.amount || 0));
+  }
+
+  /** Para el diálogo «Descontar»: los valores pendientes de una persona del grupo. */
+  async fundCharges(groupId: string, year: number, userId: string) {
+    await this.assertGroupCycle(groupId, year);
+    const member = await this.db.query('SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
+    if (!member.rows.length) throw new NotFoundException('La persona no es socia de este grupo');
+    const charges = await this.loadFundCharges(this.db as unknown as PoolClient, groupId, userId, null);
+    return {
+      charges: charges.map((charge) => ({ ...charge, total: money(charge.pendingBase + charge.fine) })),
+      owed: money(charges.reduce((sum, charge) => sum + charge.pendingBase + charge.fine, 0)),
+    };
+  }
+
+  /**
+   * Descontar del fondo del cierre de `userId` para pagar valores pendientes de
+   * `beneficiaryUserId` (él mismo u otra persona del grupo). El dinero no sale ni entra a la
+   * caja: se registra como una entrega `fund` (sale del cierre) ligada al comprobante interno que
+   * paga esos cargos (entra a la caja). No manda mensajes: el descuento se cuenta en el aviso
+   * de la transferencia final. Con `preview`, solo calcula.
+   */
+  async fundDebit(
+    groupId: string,
+    year: number,
+    body: { userId: string; beneficiaryUserId?: string; chargeIds: string[]; preview?: boolean; idempotencyKey: string },
+    actor: string,
+  ) {
+    await this.assertGroupCycle(groupId, year);
+    if (!this.charges) throw new Error('ChargesService no disponible');
+    const beneficiaryId = body.beneficiaryUserId || body.userId;
+    const chargeIds = [...new Set(body.chargeIds || [])];
+    if (!chargeIds.length) throw new BadRequestException('Elige al menos un valor pendiente');
+    const client = await this.db.getClient();
+    try {
+      await client.query('BEGIN');
+      await this.lock(client, groupId, year);
+      const duplicate = await client.query<{ id: string }>(
+        'SELECT id FROM annual_closeout_payouts WHERE group_id = $1 AND idempotency_key = $2',
+        [groupId, body.idempotencyKey],
+      );
+      if (duplicate.rows.length && !body.preview) {
+        await client.query('COMMIT');
+        return { id: duplicate.rows[0].id, duplicate: true };
+      }
+      const closeout = await client.query<{ snapshot: { groupName?: string; members: CloseoutMember[] }; frozen_at: Date }>(
+        'SELECT snapshot, frozen_at FROM annual_closeouts WHERE group_id = $1 AND year = $2 AND status = $3',
+        [groupId, year, 'frozen'],
+      );
+      if (!closeout.rows.length) throw new ConflictException('Aprueba primero el cierre anual: el fondo de cada socio nace al aprobar');
+      const members = await this.frozenMembers(groupId, closeout.rows[0].snapshot);
+      const member = members.find((item) => item.userId === body.userId);
+      if (!member) throw new NotFoundException('Socio no incluido en el cierre aprobado');
+      const beneficiary = await client.query<{ full_name: string }>(
+        `SELECT ${fullNameSql('u')} AS full_name FROM group_members gm JOIN users u ON u.id = gm.user_id
+          WHERE gm.group_id = $1 AND gm.user_id = $2`,
+        [groupId, beneficiaryId],
+      );
+      if (!beneficiary.rows.length) throw new NotFoundException('La persona no es socia de este grupo');
+      const charges = await this.loadFundCharges(client, groupId, beneficiaryId, chargeIds);
+      if (charges.length !== chargeIds.length) {
+        throw new BadRequestException('Algún valor ya no está pendiente o no se puede pagar con el fondo (cuotas, agasajo y ahorro extra no)');
+      }
+      const available = await this.fundAvailableCents(client, groupId, year, member);
+      if (available <= 0) throw new ConflictException('Su fondo del cierre ya está vacío');
+      const plan = planFundDebit(charges, available);
+      if (plan.total <= 0) throw new ConflictException('No hay nada que pagar con esos valores');
+      const result = {
+        preview: body.preview === true,
+        available: money(available / 100),
+        owed: plan.owed,
+        total: plan.total,
+        remainingAfter: money((available - cents(plan.total)) / 100),
+        items: plan.items,
+        beneficiaryName: beneficiary.rows[0].full_name,
+      };
+      if (body.preview) {
+        await client.query('ROLLBACK');
+        return result;
+      }
+      const paid = await client.query<{ fee: string; interest: string; agasajo: string; extra: string; reward: string; recovery: string }>(
+        `SELECT COALESCE(SUM(fee_amount), 0) AS fee, COALESCE(SUM(interest_amount), 0) AS interest,
+                COALESCE(SUM(agasajo_amount), 0) AS agasajo, COALESCE(SUM(extra_amount), 0) AS extra,
+                COALESCE(SUM(reward_amount), 0) AS reward, COALESCE(SUM(recovery_amount), 0) AS recovery
+           FROM annual_closeout_payouts WHERE group_id = $1 AND year = $2 AND user_id = $3 AND reversed_at IS NULL`,
+        [groupId, year, body.userId],
+      );
+      const before = paid.rows[0];
+      const split = splitCloseoutPayment(member, {
+        fee: Number(before.fee), interest: Number(before.interest), agasajo: Number(before.agasajo),
+        extra: Number(before.extra || 0), reward: Number(before.reward || 0), recovery: Number(before.recovery || 0),
+      }, plan.total);
+      const now = new Date();
+      const { voucherId } = await this.charges.applyVoucherWithClient(client, {
+        charges: plan.items.map((item) => ({ id: item.id, amount: item.amount, fine: item.fine })),
+        notes: JSON.stringify({ closeoutFund: { year, fromUserId: body.userId } }),
+        paidAt: now.toISOString(),
+        groupId,
+        bankName: 'Fondo del cierre',
+        originName: member.fullName,
+      });
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO annual_closeout_payouts
+         (group_id, year, user_id, amount, fee_amount, interest_amount, agasajo_amount, extra_amount, reward_amount, recovery_amount,
+          paid_at, method, reference, idempotency_key, created_by, voucher_id, beneficiary_user_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'fund',$12,$13,$14,$15,$16) RETURNING id`,
+        [groupId, year, body.userId, plan.total, split.fee, split.interest, split.agasajo, split.extra, split.reward, split.recovery,
+          now, 'Pago de valores pendientes', body.idempotencyKey, actor, voucherId, beneficiaryId],
+      );
+      await client.query('COMMIT');
+      return { ...result, id: inserted.rows[0].id, voucherId, duplicate: false };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Los descuentos activos del fondo de un socio, para contarlos en el aviso de la transferencia. */
+  private async fundDebitsForMessage(q: { query: DatabaseService['query'] } | PoolClient, groupId: string, year: number, userId: string) {
+    const res = await (q as PoolClient).query(
+      `SELECT p.amount, NULLIF(p.beneficiary_user_id, p.user_id) AS other_id,
+              CASE WHEN p.beneficiary_user_id IS DISTINCT FROM p.user_id THEN b.first_name END AS other_name,
+              (SELECT json_agg(json_build_object('type', c.type, 'period', c.period, 'amount', va.amount) ORDER BY c.due_date, c.period)
+                 FROM voucher_allocations va JOIN charges c ON c.id = va.charge_id WHERE va.voucher_id = p.voucher_id) AS items
+         FROM annual_closeout_payouts p LEFT JOIN users b ON b.id = p.beneficiary_user_id
+        WHERE p.group_id = $1 AND p.year = $2 AND p.user_id = $3 AND p.method = 'fund' AND p.reversed_at IS NULL
+        ORDER BY p.paid_at`,
+      [groupId, year, userId],
+    );
+    return (res.rows as Array<{ amount: string; other_name: string | null; items: Array<{ type: string; period: string; amount: number | string }> | null }>)
+      .map((row) => ({
+        amount: Number(row.amount),
+        forName: row.other_name,
+        items: (row.items || []).map((item) => ({ type: item.type, period: item.period, amount: Number(item.amount) })),
+      }));
   }
 
   async previewPayoutMessage(
@@ -1308,6 +1526,9 @@ export class AnnualCloseoutService {
       amount: number;
       paidAt: string;
       reference: string;
+      method?: PayoutMethod;
+      /** ¿Irá con comprobante adjunto? Cambia una línea del aviso. */
+      hasProof?: boolean;
     },
   ) {
     const closeout = await this.getPreview(groupId, year);
@@ -1321,7 +1542,7 @@ export class AnnualCloseoutService {
       cents(body.amount) > cents(member.remaining)
     )
       throw new BadRequestException('Importe fuera del saldo del socio');
-    if (!body.reference?.trim())
+    if (body.method !== 'transfer' && !body.reference?.trim())
       throw new BadRequestException('Indica una referencia de entrega');
     const paidAt = new Date(body.paidAt);
     if (Number.isNaN(paidAt.getTime()))
@@ -1394,6 +1615,10 @@ export class AnnualCloseoutService {
         year,
         member: messageMembers.find((item) => item.userId === body.userId) || member,
         groupMembers: messageMembers,
+        fundDebits: closeout.status === 'frozen'
+          ? await this.fundDebitsForMessage(this.db, groupId, year, body.userId)
+          : [],
+        hasProof: body.hasProof !== false,
         amount: body.amount,
         feeAmount: split.fee,
         interestAmount: split.interest,
@@ -1403,7 +1628,7 @@ export class AnnualCloseoutService {
         recoveryAmount: split.recovery,
         paidTotal: money(member.paid + body.amount),
         paidAt,
-        reference: body.reference.trim(),
+        reference: (body.reference || '').trim(),
         isDraft: closeout.status === 'draft',
       }),
       breakdown: split,
@@ -1508,20 +1733,12 @@ export class AnnualCloseoutService {
       attemptId: string;
     },
     proof: {
-      content: Buffer;
-      mime_type: 'image/jpeg' | 'image/png' | 'application/pdf';
-      file_name: string;
-    },
+      content: Buffer | null;
+      mime_type: 'image/jpeg' | 'image/png' | 'application/pdf' | null;
+      file_name: string | null;
+    } | null,
   ) {
-    void this.notifications?.enqueueMedia(
-      notice.phone,
-      notice.message,
-      {
-        content: proof.content,
-        mimeType: proof.mime_type,
-        fileName: proof.file_name,
-      },
-      async (success, error) => {
+    const done = async (success: boolean, error?: string) => {
         await this.db.query(
           `UPDATE notification_logs SET status = $1, error = $2,
          sent_at = CASE WHEN $4 THEN NOW() ELSE sent_at END WHERE id = $3`,
@@ -1541,18 +1758,30 @@ export class AnnualCloseoutService {
             );
           }
         }
+    };
+    const options = {
+      priority: 'high' as const,
+      shouldSend: async () => {
+        const result = await this.db.query(
+          `SELECT 1 FROM annual_closeout_payouts WHERE id = $1 AND reversed_at IS NULL`,
+          [notice.payoutId],
+        );
+        return result.rows.length > 0;
       },
-      {
-        priority: 'high',
-        shouldSend: async () => {
-          const result = await this.db.query(
-            `SELECT 1 FROM annual_closeout_payouts WHERE id = $1 AND reversed_at IS NULL`,
-            [notice.payoutId],
-          );
-          return result.rows.length > 0;
-        },
-      logIds: [notice.id]},
-    );
+      logIds: [notice.id],
+    };
+    // Con comprobante, el aviso lo lleva adjunto; sin él («Ya le transferí» sin archivo), solo texto.
+    if (proof?.content && proof.mime_type && proof.file_name) {
+      void this.notifications?.enqueueMedia(
+        notice.phone,
+        notice.message,
+        { content: proof.content, mimeType: proof.mime_type, fileName: proof.file_name },
+        done,
+        options,
+      );
+    } else {
+      void this.notifications?.enqueue(notice.phone, notice.message, done, options);
+    }
   }
 
   private async correctPayoutReversedDuringSend(payoutId: string) {
@@ -1622,15 +1851,15 @@ export class AnnualCloseoutService {
         phone: string;
         user_id: string;
         message: string;
-        content: Buffer;
-        mime_type: 'image/jpeg' | 'image/png' | 'application/pdf';
-        file_name: string;
+        content: Buffer | null;
+        mime_type: 'image/jpeg' | 'image/png' | 'application/pdf' | null;
+        file_name: string | null;
       }>(
         `SELECT notice.id, notice.phone, payout.user_id, notice.message, proof.content, proof.mime_type, proof.file_name
          FROM notification_logs notice
          JOIN annual_closeout_payouts payout ON payout.id = notice.closeout_payout_id
          JOIN users ON users.id = payout.user_id
-         JOIN annual_closeout_payout_proofs proof ON proof.payout_id = payout.id
+         LEFT JOIN annual_closeout_payout_proofs proof ON proof.payout_id = payout.id
          WHERE payout.group_id = $1 AND payout.year = $2 AND payout.id = $3
            AND payout.reversed_at IS NULL AND notice.status = 'failed' FOR UPDATE OF notice`,
         [groupId, year, payoutId],
@@ -1693,11 +1922,18 @@ export class AnnualCloseoutService {
       await this.lock(client, groupId, year);
       const result = await client.query(
         `UPDATE annual_closeout_payouts SET reversed_at = NOW(), reversed_by = $4, reversal_reason = $5
-         WHERE id = $1 AND group_id = $2 AND year = $3 AND reversed_at IS NULL RETURNING id`,
+         WHERE id = $1 AND group_id = $2 AND year = $3 AND reversed_at IS NULL RETURNING id, method, voucher_id`,
         [payoutId, groupId, year, actor, reason.trim()],
       );
       if (!result.rows.length)
         throw new NotFoundException('Entrega no encontrada o ya revertida');
+      // Un descuento del fondo (docs/fondo-del-cierre.md): se borra el comprobante interno que
+      // pagó los cargos, que vuelven a quedar pendientes, y el dinero vuelve al fondo del socio.
+      const reversed = result.rows[0] as { method?: string; voucher_id?: string | null };
+      if (reversed.method === 'fund' && reversed.voucher_id) {
+        if (!this.charges) throw new Error('ChargesService no disponible');
+        await this.charges.deleteVoucherWithClient(client, reversed.voucher_id, `Descuento del fondo revertido: ${reason.trim()}`, actor, { fromCloseoutFund: true });
+      }
       const original = await client.query<{
         status: string;
         phone: string;

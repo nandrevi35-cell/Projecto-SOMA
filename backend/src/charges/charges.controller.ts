@@ -12,7 +12,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto, PayWithSavingsDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, CloseoutFundDebitDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto, PayWithSavingsDto } from './dto/charges.dto';
 import { VoluntarySavingsService } from './voluntary-savings.service';
 import { DatabaseService } from '../database.service';
 import { assertCanReadMemberAccount, memberAccountId } from '../common/member-account';
@@ -207,6 +207,19 @@ export class ChargesController {
     @Post('group/:groupId/closeout/:year/payouts/preview')
     previewAnnualPayoutMessage(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: RecordCloseoutPayoutDto) {
         return this.closeoutService.previewPayoutMessage(groupId, Number(year), body);
+    }
+
+    // Fondo del cierre (docs/fondo-del-cierre.md): valores que se pueden pagar con él y el descuento.
+    @Roles('admin')
+    @Get('group/:groupId/closeout/:year/fund/charges/:userId')
+    getCloseoutFundCharges(@Param('groupId') groupId: string, @Param('year') year: string, @Param('userId', ParseUUIDPipe) userId: string) {
+        return this.closeoutService.fundCharges(groupId, Number(year), userId);
+    }
+
+    @Roles('admin')
+    @Post('group/:groupId/closeout/:year/fund/debits')
+    debitCloseoutFund(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: CloseoutFundDebitDto, @CurrentUser() actor: AuthUser) {
+        return this.closeoutService.fundDebit(groupId, Number(year), body, actor.sub);
     }
 
     @Roles('admin')

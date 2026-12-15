@@ -1,6 +1,7 @@
 import { toCents } from '../common/money';
 import { ecDate, money, safeInline, title, noticeGreeting, readByOther, type NoticeReader } from '../messaging/message-catalog';
 import { CloseoutMember, closeoutEntitlementCents } from './annual-closeout-calculator';
+import { itemLines, type SavingsPaidItem } from './savings-payment-message';
 
 type PayoutMessage = NoticeReader & {
   groupName: string;
@@ -18,6 +19,11 @@ type PayoutMessage = NoticeReader & {
   paidAt: Date;
   reference: string;
   isDraft?: boolean;
+  /** Lo descontado del fondo del cierre para pagar valores pendientes (docs/fondo-del-cierre.md).
+   * `forName`: nombre de pila de otra persona del grupo cuyos valores se pagaron; null = los suyos. */
+  fundDebits?: Array<{ amount: number; forName: string | null; items: SavingsPaidItem[] }>;
+  /** ¿El aviso lleva el comprobante adjunto? Por defecto sí. */
+  hasProof?: boolean;
 };
 
 // Mismo formato de dinero que el resto de WhatsApp ($4,800.50). Antes este mensaje usaba
@@ -87,13 +93,30 @@ export function buildAnnualCloseoutMessage(input: PayoutMessage): string {
       ...(hasAmount(input.rewardAmount) ? [`premio ${format(input.rewardAmount!)}`] : []),
       ...(hasAmount(input.recoveryAmount) ? [`cobrado después ${format(input.recoveryAmount!)}`] : []),
     ];
+    const debits = (input.fundDebits || []).filter((debit) => hasAmount(debit.amount));
+    const debited = debits.reduce((sum, debit) => sum + toCents(debit.amount), 0) / 100;
+    if (debits.length) {
+      const own = debits.filter((debit) => !debit.forName);
+      const others = debits.filter((debit) => debit.forName);
+      lines.push('', v(`*De lo que te corresponde se pagaron ${format(debited)} en valores pendientes:*`,
+        `*De lo que le corresponde se pagaron ${format(debited)} en valores pendientes:*`));
+      if (own.length) lines.push(...itemLines(own.flatMap((debit) => debit.items)));
+      for (const debit of others) {
+        lines.push(`De ${safeInline(debit.forName, 'otro socio')}:`, ...itemLines(debit.items));
+      }
+    }
+    const ref = input.reference?.trim() ? ` (referencia ${safeInline(input.reference)})` : '';
+    const delivered = Math.max(0, (toCents(input.paidTotal) - toCents(debited)) / 100);
     lines.push(
       '',
-      `*${v('Te transferimos', 'Transferimos')} ${format(input.amount)}* el ${ecDate(input.paidAt)} (referencia ${safeInline(input.reference)}). Comprobante adjunto.`,
+      `*${v('Te transferimos', 'Transferimos')} ${format(input.amount)}* el ${ecDate(input.paidAt)}${ref}.${input.hasProof === false ? '' : ' Comprobante adjunto.'}`,
       ...(components.length > 1 ? [`Incluye: ${components.join(' · ')}.`] : []),
       hasAmount(remaining)
-        ? v(`Hasta hoy recibiste ${format(input.paidTotal)}; *falta entregarte ${format(remaining)}*.`,
-          `Hasta hoy ${name} recibió ${format(input.paidTotal)}; *falta entregarle ${format(remaining)}*.`)
+        ? debits.length
+          ? v(`Hasta hoy recibiste ${format(delivered)} y se pagaron ${format(debited)} con tu fondo; *falta entregarte ${format(remaining)}*.`,
+            `Hasta hoy ${name} recibió ${format(delivered)} y se pagaron ${format(debited)} con su fondo; *falta entregarle ${format(remaining)}*.`)
+          : v(`Hasta hoy recibiste ${format(input.paidTotal)}; *falta entregarte ${format(remaining)}*.`,
+            `Hasta hoy ${name} recibió ${format(input.paidTotal)}; *falta entregarle ${format(remaining)}*.`)
         : v('✅ Con esto recibiste todo lo que te corresponde.', `✅ Con esto ${name} recibió todo lo que le corresponde.`),
     );
   }

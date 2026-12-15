@@ -11,6 +11,9 @@ import { DraftMessageModal } from './annual-closeout/DraftMessageModal';
 import { ConfirmFreezeModal } from './annual-closeout/ConfirmFreezeModal';
 import { CloseoutPayoutHistory } from './annual-closeout/CloseoutPayoutHistory';
 import { CloseoutOverviewGrid } from './annual-closeout/CloseoutOverviewGrid';
+import { CloseoutFundsPanel } from './annual-closeout/CloseoutFundsPanel';
+import { FundDebitModal } from './annual-closeout/FundDebitModal';
+import { TransferDoneModal } from './annual-closeout/TransferDoneModal';
 import InterestAdjustmentsModal from './InterestAdjustmentsModal';
 import { CycleJourney, type JourneyStep } from './annual-cycle/CycleJourney';
 import { CycleTotalsHero } from './annual-cycle/CycleTotalsHero';
@@ -62,6 +65,9 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
   const [reversalReason, setReversalReason] = useState("");
   const [cashRestored, setCashRestored] = useState(false);
   const [confirmFreeze, setConfirmFreeze] = useState(false);
+  // Fondo del cierre (docs/fondo-del-cierre.md): «Descontar» y «Ya le transferí».
+  const [fundOwner, setFundOwner] = useState<CloseoutMember | null>(null);
+  const [transferMember, setTransferMember] = useState<CloseoutMember | null>(null);
 
   const baseUrl = `/api/admin/charges/group/${groupId}/closeout/${year}`;
   const load = useCallback(async (silent = false) => {
@@ -393,7 +399,7 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
     }] : []),
     { view: "members", title: "Recibo de cada socio", short: "Recibos", caption: `${data.members.length} socios`, done: data.status === "frozen" },
     { view: "approval", title: "Agasajo y aprobación", short: "Aprobar", caption: data.status === "frozen" ? "Aprobado" : freezeAllowed ? "Listo para aprobar" : "Desde diciembre", done: data.status === "frozen" },
-    { view: "deliveries", title: "Entregas", short: "Entregas", caption: data.status === "frozen" ? `${deliveredCount} de ${owedCount} entregados` : "Tras aprobar", done: data.status === "frozen" && data.totals.remaining <= 0.009 },
+    { view: "deliveries", title: "Fondo y entregas", short: "Entregas", caption: data.status === "frozen" ? `${deliveredCount} de ${owedCount} entregados` : "Tras aprobar", done: data.status === "frozen" && data.totals.remaining <= 0.009 },
   ] : [];
 
   const runNextAction = () => {
@@ -501,6 +507,9 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
                 year={year}
               />
             )}
+            {activeView === "deliveries" && data.status === "frozen" && (
+              <CloseoutFundsPanel data={data} saving={saving} onDebit={setFundOwner} onTransfer={setTransferMember} />
+            )}
             {activeView === "deliveries" && (
               <CloseoutPayoutHistory
                 baseUrl={baseUrl}
@@ -575,6 +584,14 @@ export default function AnnualCloseoutTab({ groupId, cycleYear, onOpenSuspension
           setProofPreviewUrl={setProofPreviewUrl}
           setReference={setReference}
         />
+      )}
+      {fundOwner && data && (
+        <FundDebitModal baseUrl={baseUrl} owner={fundOwner} members={data.members} onClose={() => setFundOwner(null)}
+          onDone={() => run(async () => undefined, "Descontado del fondo").then(() => undefined)} />
+      )}
+      {transferMember && (
+        <TransferDoneModal baseUrl={baseUrl} member={transferMember} onClose={() => setTransferMember(null)}
+          onDone={() => run(async () => undefined, "Transferencia registrada").then(() => undefined)} />
       )}
       {reversing && (
         <ReversePayoutModal

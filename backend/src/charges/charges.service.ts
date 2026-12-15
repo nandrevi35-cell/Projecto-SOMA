@@ -261,6 +261,39 @@ export class ChargesService implements OnApplicationBootstrap {
     // sin ningún rollback.
     async deleteVoucherById(id: string, reason?: string, deletedBy?: string): Promise<{ success: boolean }> {
         const client = await this.db.getClient();
+        let deleted: { groupId: string | null; amountByUser: Map<string, number> };
+        try {
+            await client.query('BEGIN');
+            deleted = await this.deleteVoucherWithClient(client, id, reason, deletedBy);
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK');
+            this.logger.error(`Error al borrar voucher ${id}`, error as Error);
+            throw error;
+        } finally {
+            client.release();
+        }
+
+        this.logger.log(`Voucher ${id} eliminado (${deleted.amountByUser.size} miembro(s) afectado(s))`);
+
+        // Avisa a CADA miembro afectado, UN mensaje por teléfono -- fire-and-forget, nunca debe
+        // hacer fallar el borrado que ya se aplicó.
+        this.notifyVoucherDeletedByPhone(deleted.groupId, deleted.amountByUser, reason).catch((err) => {
+            this.logger.error(`Fallo al notificar borrado de voucher ${id}`, err);
+        });
+
+        return { success: true };
+    }
+
+    /**
+     * Borra un comprobante y reabre lo que pagó, dentro de la transacción de quien llama. Un
+     * comprobante que paga con el fondo del cierre (docs/fondo-del-cierre.md) solo se borra
+     * revirtiendo ese descuento (`fromCloseoutFund`): si no, el fondo quedaría descontado por
+     * cargos que vuelven a estar pendientes.
+     */
+    async deleteVoucherWithClient(
+        client: PoolClient, id: string, reason?: string, deletedBy?: string, options: { fromCloseoutFund?: boolean } = {},
+    ): Promise<{ groupId: string | null; amountByUser: Map<string, number> }> {
         // Un voucher puede cubrir cargos de más de un miembro (pago conjunto de
         // familia, o "sum-agasajo-" que agrupa varios cargos) -- se audita y notifica a
         // CADA miembro afectado, no solo al primero.
@@ -268,13 +301,18 @@ export class ChargesService implements OnApplicationBootstrap {
         let groupId: string | null = null;
         let voucherAmount = 0;
 
-        try {
-            await client.query('BEGIN');
-
+        {
             const voucherRes = await client.query('SELECT * FROM vouchers WHERE id = $1 FOR UPDATE', [id]);
             if (voucherRes.rows.length === 0) {
-                await client.query('ROLLBACK');
                 throw new NotFoundException('Voucher not found');
+            }
+            if (!options.fromCloseoutFund) {
+                const fund = await client.query(
+                    `SELECT EXISTS (SELECT 1 FROM annual_closeout_payouts WHERE voucher_id = $1 AND reversed_at IS NULL) AS fund`, [id],
+                );
+                if ((fund.rows[0] as { fund?: boolean } | undefined)?.fund === true) {
+                    throw new ConflictException('Este pago se hizo con el fondo del cierre: revierte el descuento desde el cierre del ciclo (Entregas).');
+                }
             }
             const voucher = voucherRes.rows[0];
             groupId = voucher.group_id || null;
@@ -400,25 +438,14 @@ export class ChargesService implements OnApplicationBootstrap {
             if (emptiedExtraSavings.length) {
                 await client.query(`DELETE FROM charges WHERE id = ANY($1::uuid[]) AND type = 'extra_savings'`, [emptiedExtraSavings]);
             }
-
-            await client.query('COMMIT');
-        } catch (error) {
-            await client.query('ROLLBACK');
-            this.logger.error(`Error al borrar voucher ${id}`, error as Error);
-            throw error;
-        } finally {
-            client.release();
         }
+        return { groupId, amountByUser };
+    }
 
-        this.logger.log(`Voucher ${id} eliminado (${amountByUser.size} miembro(s) afectado(s))`);
-
-        // Avisa a CADA miembro afectado, UN mensaje por teléfono -- fire-and-forget, nunca debe
-        // hacer fallar el borrado que ya se aplicó.
-        this.notifyVoucherDeletedByPhone(groupId, amountByUser, reason).catch((err) => {
-            this.logger.error(`Fallo al notificar borrado de voucher ${id}`, err);
-        });
-
-        return { success: true };
+    /** Multa al día de un cargo, para cobrarla junto con su saldo (fondo del cierre). */
+    async liveFineForCharge(client: PoolClient, charge: Record<string, unknown>, groupId: string, asOf: Date): Promise<number> {
+        const fine = await this.computeLiveFineForCharge(client, charge, groupId, asOf);
+        return fine?.outstanding ?? 0;
     }
 
     /**

@@ -245,10 +245,11 @@ export function cycleNextStep(closeout: CycleCloseout, opts: { year: number; con
         };
     }
     const failed = closeout.payouts.filter(p => !p.reversedAt && p.notificationStatus === 'failed').length;
+    // Fondo del cierre (docs/fondo-del-cierre.md): se descuenta lo que deben y se transfiere el resto.
     if (pendingMembers > 0) return {
-        stage: 'deliver', tone: 'action', action: 'deliver', actionLabel: 'Entregar al siguiente',
+        stage: 'deliver', tone: 'action', action: 'deliveries', actionLabel: 'Ir al fondo de cada socio',
         title: `Faltan ${pendingMembers} ${pendingMembers === 1 ? 'socio' : 'socios'} por recibir su dinero`,
-        detail: `Quedan ${money(closeout.totals.remaining)} por entregar${failed ? ` y ${failed} ${failed === 1 ? 'aviso falló' : 'avisos fallaron'}` : ''}.`,
+        detail: `Quedan ${money(closeout.totals.remaining)} en sus fondos: descuenta lo que deben y transfiere el resto${failed ? `; ${failed} ${failed === 1 ? 'aviso falló' : 'avisos fallaron'}` : ''}.`,
     };
     if (failed) return {
         stage: 'done', tone: 'warning', action: 'deliveries', actionLabel: 'Ver avisos',
