@@ -80,6 +80,11 @@ export class VoluntarySavingsService {
         if (!period) {
             throw new BadRequestException('Este grupo solo recibe ahorro voluntario en diciembre de su año, cuando no cobra la cuota de diciembre');
         }
+        // Con el cierre aprobado, las entregas ya están fijadas: un ahorro nuevo no se devolvería.
+        const frozen = await client.query(`SELECT 1 FROM annual_closeouts WHERE group_id = $1 AND status = 'frozen' LIMIT 1`, [groupId]);
+        if (frozen.rows.length) {
+            throw new BadRequestException('El cierre del año ya está aprobado: un ahorro nuevo no se devolvería. Aplica el pago solo a lo que el socio debe.');
+        }
 
         const member = await client.query('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2 FOR SHARE', [groupId, input.userId]);
         const status = (member.rows[0] as { status?: string } | undefined)?.status;

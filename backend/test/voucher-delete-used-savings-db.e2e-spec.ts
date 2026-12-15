@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../src/database.service';
 import { ChargesService } from '../src/charges/charges.service';
@@ -6,6 +6,8 @@ import { ChargesSuspensionService } from '../src/charges/charges-suspension.serv
 import { GroupsService } from '../src/groups/groups.service';
 import { LiquiditySavingsService } from '../src/groups/liquidity-savings.service';
 import { AdminFeePayoutService } from '../src/charges/admin-fee-payout.service';
+import { AllocationService } from '../src/charges/allocation.service';
+import { VoluntarySavingsService } from '../src/charges/voluntary-savings.service';
 import { rowsOf } from '../src/capital/group-cash';
 import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
 import type { NotificationQueueService } from '../src/notifications/notification-queue.service';
@@ -196,6 +198,30 @@ describeDb('Borrar un comprobante cuyo ahorro ya se usó (Postgres real)', () =>
             expect(item.charge_id).toBe(gestion);
             expect([item.from_fee, item.from_agasajo, item.from_fund].map(Number)).toEqual([0, 0, 0.5]);
             expect(await integrity()).toEqual([]);
+        } finally {
+            groupId = mainGroup;
+        }
+    });
+
+    it('con el cierre aprobado no se registra ahorro voluntario de diciembre (no se devolvería)', async () => {
+        const voluntary = new VoluntarySavingsService(db, new AllocationService(db), charges);
+        const otherGroup = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, capital_books, modules_config) VALUES ($1, $1, 2026, false, $2) RETURNING id`,
+            [`cierre-voluntario-${randomUUID().slice(0, 8)}`, JSON.stringify({ fees: { enabled: true, amount: 20, paymentDayOfMonth: 15, skipDecember: true, fineType: 'none' } })],
+        ))[0].id;
+        const mainGroup = groupId;
+        groupId = otherGroup;
+        try {
+            const gabi = await member('Gabi');
+            await db.query(
+                `INSERT INTO annual_closeouts (group_id, year, status, snapshot, frozen_at, frozen_by)
+                 VALUES ($1, 2026, 'frozen', '{"members": []}'::jsonb, NOW(), 'admin')`,
+                [otherGroup],
+            );
+            await expect(voluntary.register(otherGroup, {
+                userId: gabi, amount: 20, paidAt: new Date('2026-12-09T17:00:00Z'), transactionId: `T-${randomUUID()}`, bankName: 'Banco Pichincha',
+            })).rejects.toBeInstanceOf(BadRequestException);
+            expect((await db.query(`SELECT 1 FROM charges WHERE group_id = $1 AND voluntary`, [otherGroup])).rows).toHaveLength(0);
         } finally {
             groupId = mainGroup;
         }
