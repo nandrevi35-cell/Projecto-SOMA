@@ -8,9 +8,8 @@ import { ChargesService, BatchPaymentInput } from '../charges/charges.service';
 import { GroupsService } from '../groups/groups.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
 import { ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
-import { buildAdminReceiptAlertMessage, buildReceiptPendingReviewMessage } from '../messaging/message-catalog';
+import { buildAdminReceiptAlertMessage } from '../messaging/message-catalog';
 import { buildFamilyResidualAllocation } from './multi-user-allocation';
-import { toLocalEcuadorPhone } from './phone-resolution.service';
 import { ExtraSavingsService } from '../capital/extra-savings.service';
 import { VoluntarySavingsService } from '../charges/voluntary-savings.service';
 import { VOLUNTARY_MIN_SURPLUS } from '../charges/voluntary-savings';
@@ -208,7 +207,7 @@ export class AutoApplyService {
         const configRes = await this.db.query('SELECT * FROM auto_payment_config WHERE group_id = $1', [input.groupId]);
         if (!(configRes.rows[0] as { enabled?: boolean } | undefined)?.enabled) {
             // Sin autonomía en el grupo: igual que un pago normal, queda para el admin sin alerta.
-            return this.acknowledgeManual(input);
+            return this.acknowledgeManual();
         }
         if (exceedsAutoAmountCap(configRes.rows[0] as AutoPaymentConfigRow, input.amount)) {
             return this.reject(input as AutoApplyInput, 'amount_above_auto_cap');
@@ -306,23 +305,22 @@ export class AutoApplyService {
     }
 
     async requestReview(input: PendingReviewInput, reason: string): Promise<AutoApplyOutcome> {
-        const results = await Promise.allSettled([
-            this.notifyPendingReview(input, reason),
-            this.escalateToAdmin(input, reason),
-        ]);
-        for (const result of results) {
-            if (result.status === 'rejected') this.logger.error(`Fallo al notificar revisión del intake ${input.intakeId}`, result.reason);
+        // Al socio no se le escribe que su comprobante quedó en revisión (decisión del
+        // usuario, 2026-12-14: confundía). Solo se avisa a la administración.
+        try {
+            await this.escalateToAdmin(input, reason);
+        } catch (err) {
+            this.logger.error(`Fallo al notificar revisión del intake ${input.intakeId}`, err);
         }
         return { applied: false, reason };
     }
 
     async tryApply(input: AutoApplyInput): Promise<AutoApplyOutcome> {
-        // Con el registro automático apagado, TODO comprobante lo registra la administración:
-        // el socio siempre recibe «Comprobante en revisión» (antes unos lo recibían y otros no,
-        // según el orden de las comprobaciones) y no se alerta a la administración por cada uno.
+        // Con el registro automático apagado, TODO comprobante lo registra la administración
+        // a mano: no se alerta a la administración por cada uno ni se le escribe al socio.
         const enabled = await this.autoApplyEnabled(input.groupId);
         if (!input.transactionId) {
-            return enabled ? this.reject(input, 'missing_transaction_id') : this.acknowledgeManual(input);
+            return enabled ? this.reject(input, 'missing_transaction_id') : this.acknowledgeManual();
         }
 
         // Un mismo comprobante puede llegar por el chat privado y por el grupo. Antes
@@ -335,7 +333,7 @@ export class AutoApplyService {
             this.logger.log(`Comprobante duplicado descartado antes de asignar: intake ${input.intakeId} -> voucher ${existingVoucherId}`);
             return { applied: false, reason: 'duplicate_receipt' };
         }
-        if (!enabled) return this.acknowledgeManual(input);
+        if (!enabled) return this.acknowledgeManual();
         const ocrGate = await this.ocrSafetyGate(this.db, input, [...new Set([...(input.candidateUserIds ?? []), input.userId])]);
         if (ocrGate) return this.reject(input, ocrGate);
 
@@ -614,9 +612,8 @@ export class AutoApplyService {
         return (res.rows[0] as { enabled?: boolean } | undefined)?.enabled === true;
     }
 
-    /** Registro automático apagado: se le confirma al socio que llegó, sin alertar al admin. */
-    private acknowledgeManual(input: PendingReviewInput): AutoApplyOutcome {
-        this.notifyPendingReview(input, 'auto_apply_disabled').catch(err => this.logger.error('No se pudo confirmar la recepción para revisión', err));
+    /** Registro automático apagado: queda en Revisar Pagos, sin alertar al admin ni escribir al socio. */
+    private acknowledgeManual(): AutoApplyOutcome {
         return { applied: false, reason: 'auto_apply_disabled' };
     }
 
@@ -653,56 +650,10 @@ export class AutoApplyService {
     }
 
     private reject(input: AutoApplyInput, reason: string): AutoApplyOutcome {
-        this.notifyPendingReview(input, reason).catch(err => this.logger.error('No se pudo confirmar la recepción para revisión', err));
         this.escalateToAdmin(input, reason).catch((err) => {
             this.logger.error(`Fallo al escalar a administrador (intake ${input.intakeId})`, err);
         });
         return { applied: false, reason };
-    }
-
-    private async notifyPendingReview(input: PendingReviewInput, reason: string): Promise<void> {
-        const intake = await this.db.query('SELECT phone FROM whatsapp_receipt_intakes WHERE id=$1 AND voucher_id IS NULL AND dismissed_at IS NULL', [input.intakeId]);
-        const phone = (intake.rows[0] as { phone?: string } | undefined)?.phone;
-        if (!phone) return;
-        // Motivos en palabras de un socio: qué hay que confirmar, nunca el código interno.
-        const explanations: Record<string, string> = {
-            date_out_of_range: 'Hay que confirmar la fecha del comprobante.',
-            destination_account_unverified: 'Hay que confirmar que la transferencia llegó a la cuenta del grupo.',
-            amount_unconfirmed: 'Hay que confirmar el monto del comprobante.',
-            possible_duplicate: 'Se parece a un pago tuyo que ya está registrado; la administración confirmará que no sea el mismo.',
-            missing_transaction_id: 'No se ve el número del comprobante.',
-            missing_receipt_date: 'No se ve la fecha del comprobante.',
-            daily_cap_reached: 'Hoy ya se registraron varios pagos automáticos y este queda para la administración.',
-            amount_above_auto_cap: 'Los pagos de este monto los confirma la administración antes de registrarlos.',
-            reversed_direction: 'Parece una transferencia enviada por el grupo, no un pago hacia el grupo.',
-            extra_savings_mixed: 'Pediste ahorro extra junto con otro pago; la administración lo va a repartir.',
-            extra_savings_has_overdue: 'Tienes pagos atrasados: la administración decidirá si este dinero va primero a esa deuda o a tu ahorro extra.',
-            extra_savings_not_accepted: 'Ahora el grupo no está recibiendo ahorro extra de forma automática; la administración lo revisará.',
-            auto_apply_disabled: 'En este grupo la administración registra cada pago a mano.',
-        };
-        // Saludo a la persona dueña del teléfono (nunca a «SOMA») y el grupo, como los demás
-        // avisos de comprobantes.
-        const context = await this.db.query(
-            `SELECT (SELECT name FROM savings_groups WHERE id = $1) AS group_name,
-                    (SELECT first_name FROM users WHERE telefono = $2 AND NOT is_soma ORDER BY created_at LIMIT 1) AS first_name`,
-            [input.groupId, toLocalEcuadorPhone(phone)]);
-        const { group_name: groupName, first_name: firstName } = (context.rows[0] ?? {}) as { group_name?: string | null; first_name?: string | null };
-        const message = buildReceiptPendingReviewMessage({
-            amount: input.amount,
-            reference: input.transactionId,
-            detail: explanations[reason],
-            firstName,
-            groupName,
-        });
-        const log = await this.db.query(`INSERT INTO notification_logs(group_id,user_id,phone,category,subtype,message,status,receipt_key)
-            VALUES ($1,$2,$3,'receipt_status','pending_review',$4,'queued',$5)
-            ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
-            // Una vez por transacción, no por intake: dos copias del mismo comprobante (otra
-            // captura del mismo pago) no deben avisar dos veces al socio.
-            [input.groupId,input.userId,phone,message,input.transactionId?.trim()
-                ? `review:tx:${input.userId}:${input.transactionId.trim()}`
-                : `review:${input.intakeId}`]);
-        if (log.rows.length) await this.notificationQueue.enqueue(phone,message,async()=>{}, { priority:'high',logIds:[log.rows[0].id] });
     }
 
     private async escalateToAdmin(input: PendingReviewInput, reason: string): Promise<void> {

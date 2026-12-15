@@ -22,6 +22,7 @@ Escribe para un socio que no conoce términos financieros ni las reglas del grup
 - **Sin jerga**: «lo prestado» en vez de «capital» en el plan de préstamo; nada de «regularización», «importe aplicado», «redistribución del interés no asignado» o «promedio del fondo» sin explicar.
 - **Promesas**: si un mensaje dice «te escribiremos», tiene que existir el aviso que lo cumple (p. ej. `buildReceiptDismissedMessage` cuando la administración descarta un comprobante en revisión).
 - **Alertas al admin**: nombre del socio y conteos, nunca UUID.
+- **Comprobantes que no se registran solos** (decisión del usuario, 2026-12-14): al socio que envió el comprobante **nunca** se le escribe que quedó «en revisión», que hubo un problema técnico ni que la administración lo revisará — le confundía. Esos casos solo los ve la administración (alerta + Revisar Pagos). Lo único que el socio puede recibir cuando su comprobante no se registra es la primera foto ilegible («envía una captura más nítida», sin hablar de revisión). Se quitaron `buildReceiptPendingReviewMessage`, `buildReceiptTechnicalIssueMessage` y `receipt_escalated`.
 
 «Responde a este mensaje» es válido: además de quedar como pista para comprobantes, las respuestas las lee la administración directamente en el WhatsApp del número de SOMA.
 

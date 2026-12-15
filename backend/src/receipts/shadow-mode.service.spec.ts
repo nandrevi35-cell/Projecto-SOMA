@@ -596,7 +596,7 @@ N. de comprobante
             expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', 'mock', expect.any(Function), expect.objectContaining({ priority: 'high', delaySeconds: 15 }));
         });
 
-        it('escala a un administrador (no pide reenviar de nuevo) si ya hubo una falla previa de OCR para ese teléfono', async () => {
+        it('solo avisa a un administrador (nada al socio) si ya hubo una falla previa de OCR para ese teléfono', async () => {
             const db = makeDb([{ id: 'intake-1', phone: '593999999999', image_path: '/x.jpg' }], {
                 failureHistoryRows: [{ parsed_amount: null, voucher_id: null }],
             });
@@ -609,9 +609,10 @@ N. de comprobante
 
             await service.processIntake('intake-1');
 
-            expect(humanization.getResponse).toHaveBeenCalledWith('receipt_escalated', { firstName: 'Jenny' });
+            // Solo al administrador: al socio no se le escribe «Comprobante en revisión».
+            expect(humanization.getResponse).not.toHaveBeenCalled();
             expect(groups.getGroupAdminPhones).toHaveBeenCalledWith('group-1');
-            // 1 mensaje al miembro (593999999999) + 1 al administrador (0991234567)
+            expect(notificationQueue.enqueue).toHaveBeenCalledTimes(1);
             expect(notificationQueue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('Jenny'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
         });
 
@@ -738,4 +739,19 @@ it('keeps identity and a retryable system diagnosis when allocation fails', asyn
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('SET processing_error = $2'),[intake.id,'column reference ambiguous',120]);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE shadow_voucher_decisions SET diagnosis'),[intake.id,expect.stringContaining('processing_failure')]);
     expect(db.query.mock.calls.some(([sql]:[string])=>sql.includes('SET processed_at'))).toBe(false);
+});
+
+it('un fallo técnico solo se avisa a la administración, nunca al socio que envió el comprobante', async () => {
+    const query = jest.fn((sql: string) => {
+        if (sql.includes('FROM whatsapp_receipt_intakes i LEFT JOIN shadow_voucher_decisions')) {
+            return Promise.resolve({ rows: [{ phone: '593999999999', matched_user_id: 'user-1', matched_group_id: 'group-1', parsed_transaction_id: '123', parsed_bank_name: 'Pichincha', received_at: new Date('2026-12-14T15:00:00Z'), member_name: 'Andrade - Jenny' }] });
+        }
+        if (sql.includes('INSERT INTO notification_logs')) return Promise.resolve({ rows: [{ id: 'log-1' }] });
+        return Promise.resolve({ rows: [] });
+    });
+    const queue = makeNotificationQueue();
+    const service = new ShadowModeService({ query } as never, {} as never, {} as never, {} as never, queue, makeHumanization(), makeAutoApply(), makeGroups(['0991234567']), makeGroupChoice());
+    await (service as unknown as { notifySystemFailure(id: string): Promise<void> }).notifySystemFailure('intake-x');
+    expect(queue.enqueue).toHaveBeenCalledWith('0991234567', expect.stringContaining('error técnico'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
+    expect(queue.enqueue).not.toHaveBeenCalledWith('593999999999', expect.anything(), expect.anything(), expect.anything());
 });
