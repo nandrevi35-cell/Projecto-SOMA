@@ -18,7 +18,7 @@ export interface MemberCloseout {
         entitlement: number; paid: number; remaining: number; paymentStatus: 'none' | 'pending' | 'partial' | 'paid';
     };
     interestLines?: string[];
-    payouts?: Array<{ amount: number; paidAt: string; method: 'cash' | 'transfer' | 'other' }>;
+    payouts?: Array<{ amount: number; paidAt: string; method: 'cash' | 'transfer' | 'other' | 'fund' }>;
 }
 
 export interface CloseoutLine { key: string; label: string; amount: number; color: string }
@@ -49,7 +49,7 @@ export function deliveredShare(m: NonNullable<MemberCloseout['member']>): number
     return Math.min(100, Math.max(0, (m.paid / m.entitlement) * 100));
 }
 
-export const METHOD_LABEL = { cash: 'En efectivo', transfer: 'Por transferencia', other: 'Otro medio' } as const;
+export const METHOD_LABEL = { cash: 'En efectivo', transfer: 'Por transferencia', other: 'Otro medio', fund: 'Pagó valores pendientes' } as const;
 
 export const moneyEs = (n: number): string => {
     const v = roundMoney(Number(n) || 0);

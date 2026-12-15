@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export class BulkChargeItemDto {
     @IsUUID()
@@ -275,6 +275,34 @@ export class RecordCloseoutPayoutDto {
 
     @IsBoolean()
     debtReviewed: boolean;
+
+    /** Solo para la vista previa del aviso: ¿irá con comprobante adjunto? */
+    @IsOptional()
+    @IsBoolean()
+    hasProof?: boolean;
+}
+
+/** Descontar del fondo del cierre para pagar valores pendientes (docs/fondo-del-cierre.md). */
+export class CloseoutFundDebitDto {
+    @IsUUID('4')
+    userId: string;
+
+    @IsOptional()
+    @IsUUID('4')
+    beneficiaryUserId?: string;
+
+    @IsArray()
+    @ArrayMinSize(1)
+    @ArrayMaxSize(200)
+    @IsUUID('4', { each: true })
+    chargeIds: string[];
+
+    @IsOptional()
+    @IsBoolean()
+    preview?: boolean;
+
+    @IsUUID('4')
+    idempotencyKey: string;
 }
 
 export class UploadCloseoutProofDto {

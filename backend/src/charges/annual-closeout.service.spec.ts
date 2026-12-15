@@ -304,6 +304,9 @@ describe('AnnualCloseoutService payout safeguards', () => {
               },
             ],
           });
+        // Descuentos del fondo para el aviso (docs/fondo-del-cierre.md): ninguno.
+        if (sql.includes("p.method = 'fund'"))
+          return Promise.resolve({ rows: [] });
         if (sql.includes('COALESCE(SUM(fee_amount)'))
           return Promise.resolve({
             rows: [
@@ -428,16 +431,27 @@ describe('AnnualCloseoutService payout safeguards', () => {
     ).toBe(false);
   });
 
-  it('requires a proof for transfer and links it to the payout and one durable notice', async () => {
-    const { service, client } = makePayoutService(100);
+  it('«Ya le transferí»: sin comprobante también avisa; con comprobante lo enlaza a la entrega y a un aviso durable', async () => {
+    // docs/fondo-del-cierre.md: la transferencia ya no exige archivo ni referencia.
+    const plain = makePayoutService(100);
     await expect(
-      service.recordPayout(
+      plain.service.recordPayout(
         'group',
         2026,
-        { ...payout, method: 'transfer' },
+        { ...payout, method: 'transfer', reference: '', idempotencyKey: 'key-plain' },
         'admin',
       ),
-    ).rejects.toThrow('comprobante');
+    ).resolves.toMatchObject({ duplicate: false });
+    expect(
+      plain.client.query.mock.calls.some(([sql]: [string]) =>
+        sql.includes('INSERT INTO notification_logs'),
+      ),
+    ).toBe(true);
+    await expect(
+      plain.service.recordPayout('group', 2026, { ...payout, method: 'cash', reference: ' ' }, 'admin'),
+    ).rejects.toThrow('referencia');
+
+    const { service, client } = makePayoutService(100);
     await expect(
       service.recordPayout(
         'group',

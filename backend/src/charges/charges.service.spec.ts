@@ -460,6 +460,10 @@ describe('ChargesService.deleteVoucherById', () => {
             if (sql.includes('DELETE FROM charges WHERE id')) {
                 return Promise.resolve({ rows: [] });
             }
+            // ¿Lo pagó el fondo del cierre? En estos casos, no (docs/fondo-del-cierre.md).
+            if (sql.includes('FROM annual_closeout_payouts WHERE voucher_id')) {
+                return Promise.resolve({ rows: [{ fund: false }] });
+            }
             throw new Error(`Unexpected client query: ${sql}`);
         });
         return { query, release: jest.fn() };

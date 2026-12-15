@@ -4,6 +4,7 @@ import { History, Paperclip, RotateCcw, Send } from 'lucide-react';
 import WhatsAppMessagePreview from '@/components/ui/WhatsAppMessagePreview';
 import type { Dispatch, SetStateAction } from 'react';
 import { money, methodLabel } from './closeoutShared';
+import { fundChargeLabel } from '@/lib/closeoutFund';
 import type { Payout, Closeout } from './closeoutShared';
 
 export function CloseoutPayoutHistory({
@@ -63,8 +64,14 @@ export function CloseoutPayoutHistory({
                 </p>
                 <p className="text-xs text-slate-600">
                   {new Date(payout.paidAt).toLocaleString("es-EC")} ·{" "}
-                  {methodLabel[payout.method]} · {payout.reference}
+                  {methodLabel[payout.method]}{payout.reference ? ` · ${payout.reference}` : ""}
                 </p>
+                {payout.method === "fund" && (
+                  <p className="text-xs text-[#7A5B12]">
+                    Pagó{payout.beneficiaryName && payout.beneficiaryUserId !== payout.userId ? ` valores de ${payout.beneficiaryName}` : " sus valores"}:{" "}
+                    {(payout.fundItems ?? []).map((item) => `${fundChargeLabel(item.type, item.period)} ${money(item.amount)}`).join(" · ") || "comprobante revertido"}
+                  </p>
+                )}
                 <p className="text-[11px] text-slate-500">
                   Cuotas {money(payout.feeAmount)} · Interés{" "}
                   {money(payout.interestAmount)} · Agasajo{" "}

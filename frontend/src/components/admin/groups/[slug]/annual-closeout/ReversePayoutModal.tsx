@@ -41,7 +41,7 @@ export function ReversePayoutModal({
       >
         <div>
           <h3 id="reverse-title" className="text-xl font-black">
-            Revertir entrega
+            {reversing.method === "fund" ? "Revertir descuento del fondo" : "Revertir entrega"}
           </h3>
           <p className="mt-1 text-sm text-slate-600">
             {reversing.fullName} · {money(reversing.amount)}. El registro
@@ -66,8 +66,9 @@ export function ReversePayoutModal({
             className="mt-0.5 accent-rose-700"
           />
           <span>
-            Confirmo que esta entrega no ocurrió o que el dinero regresó al
-            grupo. La reversión restaurará ese importe en caja.
+            {reversing.method === "fund"
+              ? `Confirmo revertirlo: los valores pagados${reversing.beneficiaryName ? ` de ${reversing.beneficiaryName}` : ""} vuelven a quedar pendientes y el dinero vuelve a su fondo. La caja no cambia.`
+              : "Confirmo que esta entrega no ocurrió o que el dinero regresó al grupo. La reversión restaurará ese importe en caja."}
           </span>
         </label>
         {error && (

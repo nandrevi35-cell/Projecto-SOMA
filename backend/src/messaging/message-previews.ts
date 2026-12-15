@@ -648,6 +648,17 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
+      id: 'annual_closeout_fund',
+      category: 'Cierre',
+      label: 'Cierre anual con descuentos del fondo («Ya le transferí»)',
+      message: buildAnnualCloseoutMessage({
+        groupName, year: 2026, member: closeoutMember, groupMembers: [closeoutMember],
+        amount: 266.42, feeAmount: 210, interestAmount: 36.42, agasajoAmount: 20, paidTotal: 296.42,
+        paidAt: new Date('2026-12-20T17:00:00Z'), reference: '', hasProof: false,
+        fundDebits: [{ amount: 30, forName: null, items: [{ type: 'loan_capital', period: '2026-12', amount: 25 }, { type: 'loan_interest', period: '2026-12', amount: 5 }] }],
+      }),
+    },
+    {
       id: 'annual_closeout_2027',
       category: 'Cierre',
       label: 'Cierre anual con ahorro extra y premio (grupos con bolsas)',

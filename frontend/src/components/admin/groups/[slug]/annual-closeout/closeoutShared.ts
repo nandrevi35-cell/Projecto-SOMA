@@ -23,6 +23,8 @@ export type CloseoutMember = {
   outstandingDebt: number;
   phone: string | null;
   paymentStatus: "none" | "pending" | "partial" | "paid";
+  /** Lo descontado de su fondo del cierre para pagar valores pendientes (docs/fondo-del-cierre.md). */
+  fundDebited?: number;
   // Grupos 2027+ (bolsas de capital).
   extraRefund?: number;
   rewardAmount?: number;
@@ -41,8 +43,13 @@ export type Payout = {
   rewardAmount?: number;
   recoveryAmount?: number;
   paidAt: string;
-  method: "cash" | "transfer" | "other";
+  method: "cash" | "transfer" | "other" | "fund";
   reference: string;
+  /** Descuento del fondo: a quién se le pagaron valores y cuáles. */
+  voucherId?: string | null;
+  beneficiaryUserId?: string | null;
+  beneficiaryName?: string | null;
+  fundItems?: { type: string; period: string; amount: number }[];
   reversedAt: string | null;
   reversalReason: string | null;
   proofId: string | null;
@@ -82,6 +89,7 @@ export const methodLabel = {
   cash: "Efectivo",
   transfer: "Transferencia",
   other: "Otro",
+  fund: "Descuento del fondo",
 };
 
 export async function responseOrError(response: Response | Promise<Response>) {

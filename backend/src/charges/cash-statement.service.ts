@@ -80,7 +80,7 @@ export class CashStatementService {
                 WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY') = $2
                   -- Pagado con el ahorro de un socio: no entra efectivo (se descuenta de su cierre).
                   AND p.savings_user_id IS NULL`, [groupId, String(year)]),
-            this.db.query(`SELECT p.id, p.amount, p.paid_at, p.reversed_at, ${fullName('u')} AS name,
+            this.db.query(`SELECT p.id, p.amount, p.paid_at, p.reversed_at, p.method, ${fullName('u')} AS name,
                     to_char(p.paid_at, 'YYYY-MM') AS month, to_char(p.paid_at, 'YYYY-MM-DD') AS day, to_char(p.paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at,
                     to_char(p.reversed_at, 'YYYY-MM') AS r_month, to_char(p.reversed_at, 'YYYY-MM-DD') AS r_day, to_char(p.reversed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS r_at
                 FROM annual_closeout_payouts p LEFT JOIN users u ON u.id = p.user_id
@@ -108,9 +108,13 @@ export class CashStatementService {
                 title: `Devolución: ${r.description?.trim() || 'salida'}`, detail: 'Vuelve a la caja', refId: r.ref_id });
         }
         const inYear = (month: string | null) => Boolean(month && month.startsWith(`${year}-`));
-        for (const p of rowsOf<SimpleRow & { r_month: string | null; r_day: string | null; r_at: string | null }>(payouts)) {
+        for (const p of rowsOf<SimpleRow & { r_month: string | null; r_day: string | null; r_at: string | null; method?: string }>(payouts)) {
+            // Un descuento del fondo del cierre (docs/fondo-del-cierre.md) no saca efectivo: sale del
+            // cierre y vuelve a entrar como el pago de esos valores (la fila «Pago de…» del mismo día).
+            const fund = p.method === 'fund';
             if (inYear(p.month)) entries.push({ id: `c:${p.id}`, kind: 'closeout_payout', month: p.month, day: p.day, at: p.at, amount: -Number(p.amount),
-                title: p.name ? `Entrega del cierre a ${p.name}` : 'Entrega del cierre', detail: 'Cierre del ciclo' });
+                title: fund ? (p.name ? `Descontado del fondo del cierre de ${p.name}` : 'Descontado del fondo del cierre') : p.name ? `Entrega del cierre a ${p.name}` : 'Entrega del cierre',
+                detail: fund ? 'Paga valores pendientes: vuelve a entrar como pago' : 'Cierre del ciclo' });
             if (p.r_month && inYear(p.r_month)) entries.push({ id: `r:${p.id}`, kind: 'closeout_reversal', month: p.r_month, day: p.r_day!, at: p.r_at!, amount: p.amount,
                 title: p.name ? `Reversión de la entrega a ${p.name}` : 'Reversión de una entrega', detail: 'Cierre del ciclo' });
         }

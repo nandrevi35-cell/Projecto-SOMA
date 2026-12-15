@@ -15,8 +15,9 @@ const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 
 
 export interface SavingsPaidItem { type: string; period: string; amount: number }
 
-/** «• Préstamo (capital) de diciembre: $195.00». Suma los tramos del mismo cargo. */
-function itemLines(items: SavingsPaidItem[]): string[] {
+/** «• Préstamo (capital) de diciembre: $195.00». Suma los tramos del mismo cargo. También lo usa
+ * el aviso del cierre para lo descontado del fondo (docs/fondo-del-cierre.md). */
+export function itemLines(items: SavingsPaidItem[]): string[] {
     const merged = new Map<string, SavingsPaidItem>();
     for (const item of items) {
         const key = `${item.type}|${item.period}`;

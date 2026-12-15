@@ -6,6 +6,8 @@ El flujo nuevo está implementado en `AnnualCloseoutService` y `AnnualCloseoutTa
 
 La migración `1787500000000_closeout-payout-proofs.ts` es aditiva y debe aplicarse en producción con `npm run migrate:up:prod` antes de desplegar el código de aplicación que consulta las tablas nuevas. El despliegue de la migración y el de la aplicación son pasos separados. La aceptación de Evolution API se presenta como envío, no como lectura del socio. El primer envío real con comprobante requiere comprobar el archivo y el texto recibidos en un caso controlado.
 
+**Desde el 15 dic 2026** las transferencias se registran con «Ya le transferí» desde el fondo de cada socio, y el comprobante es opcional; ver `docs/fondo-del-cierre.md`.
+
 ## Punto de partida antes de esta implementación
 
 - El cierre de `savings_groups.cycle_year` se puede previsualizar, aprobar desde diciembre y congelar por socio. Una entrega descuenta el saldo y el efectivo disponible; admite parcialidades, referencia, método, clave de idempotencia y reversión auditada.
