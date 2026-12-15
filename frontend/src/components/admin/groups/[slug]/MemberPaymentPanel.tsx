@@ -17,6 +17,7 @@ import { PaymentPanelFooter } from './member-payment/PaymentPanelFooter';
 import { PaymentPanelBody } from './member-payment/PaymentPanelBody';
 import { PaymentPanelHeader } from './member-payment/PaymentPanelHeader';
 import PayWithSavingsDialog, { PAYABLE_WITH_SAVINGS } from './member-payment/PayWithSavingsDialog';
+import SavingsPaymentsList from './member-payment/SavingsPaymentsList';
 
 interface MemberPaymentPanelProps {
     isOpen: boolean;
@@ -64,6 +65,8 @@ export default function MemberPaymentPanel({
     // «Pagar con ahorro» (docs/pagar-con-ahorro.md): el backend dice si hoy se puede (desde diciembre).
     const [savingsPaymentAllowed, setSavingsPaymentAllowed] = useState(false);
     const [showSavingsPayment, setShowSavingsPayment] = useState(false);
+    // Sube al pagar con ahorro: la lista «Pagado con ahorro» del panel se vuelve a leer.
+    const [savingsPaymentsVersion, setSavingsPaymentsVersion] = useState(0);
     useEffect(() => {
         if (!groupId || !isOpen) return;
         let cancelled = false;
@@ -697,6 +700,16 @@ export default function MemberPaymentPanel({
                   setShowReceiptModal={setShowReceiptModal}
                 />
 
+                {groupId && selectedMemberId && (
+                    <SavingsPaymentsList
+                        groupId={groupId}
+                        memberId={selectedMemberId}
+                        refreshKey={savingsPaymentsVersion}
+                        nameOf={(userId) => { const m = members.find((x) => x.id === userId); return m ? formatMemberName(m) : 'otro socio'; }}
+                        onChanged={() => { if (onPaymentComplete) onPaymentComplete(true); }}
+                    />
+                )}
+
                 {showSavingsPayment && groupId && selectedMemberId && (() => {
                     const owner = members.find((m) => m.id === selectedMemberId);
                     const savingsCharges = fees
@@ -717,6 +730,7 @@ export default function MemberPaymentPanel({
                             onClose={() => setShowSavingsPayment(false)}
                             onDone={() => {
                                 setShowSavingsPayment(false);
+                                setSavingsPaymentsVersion((v) => v + 1);
                                 if (onPaymentComplete) onPaymentComplete(true);
                             }}
                         />
