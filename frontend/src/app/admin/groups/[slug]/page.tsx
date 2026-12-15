@@ -235,6 +235,7 @@ export default function GroupDetailPage() {
                             onSetGroupAdmin={handleSetGroupAdmin}
                             notificationsEnabled={notificationsEnabled}
                             onRefresh={fetchGroupDetails}
+                            onExtraAccountCreated={(userId) => { if (fees.length > 0) setNewMemberIds([userId]); }}
                         />
                     ) : activeTab === 'config' ? (
                         <GroupConfigTab

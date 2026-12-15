@@ -3,6 +3,7 @@ import { useCachedResource } from '@/lib/memoryCache';
 import { useParams, useRouter } from 'next/navigation';
 import { useTime } from '@/context/TimeContext';
 import { RawCharge, enrichAll, computeKpis, savingsSeriesStacked, buildLoanViews } from '@/lib/memberFinance';
+import { useMemberAccount } from '@/lib/memberAccount';
 import { buildDueSummary, buildPaidHistory, buildYearMonths, ecuadorDay, savingsGoal, fineGrowthPerDay } from '@/lib/memberPanel';
 
 // Hook único del panel del socio dentro de un grupo (Inicio, Pagos, Préstamo). Reúne cargos +
@@ -30,10 +31,14 @@ export function useMemberFinance() {
     const { currentTime } = useTime();
 
     // El socio se lee de localStorage al montar (en el servidor no existe: ahí no hay caché).
-    const [{ id: userId, firstName }] = useState(() => readUser());
+    const [{ id: ownId, firstName: ownFirstName }] = useState(() => readUser());
     useEffect(() => {
-        if (!userId) router.push('/login');
-    }, [userId, router]);
+        if (!ownId) router.push('/login');
+    }, [ownId, router]);
+    // Su cuenta adicional, si la eligió (docs/cuenta-adicional.md): mismas pantallas, otros datos.
+    const account = useMemberAccount(params.slug as string | undefined);
+    const userId = account.selected?.id ?? ownId;
+    const firstName = account.selected?.label ?? ownFirstName;
 
     // Caché en memoria: al volver a esta sección (o pasar a otra) los datos aparecen al
     // instante y se refrescan por detrás. Ver lib/memoryCache.ts.
@@ -69,6 +74,8 @@ export function useMemberFinance() {
     return {
         slug: params.slug as string,
         firstName,
+        /** La cuenta adicional que está mirando (null = la suya). */
+        extraAccount: account.selected,
         loading, error,
         group, groupConfig, currentTime, today,
         charges, kpis, savingsStacked, due, paidHistory, year, months, goal, fineGrowth,

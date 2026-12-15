@@ -1,3 +1,4 @@
+import { accountQuery } from '@/lib/memberAccount';
 import { useCallback } from 'react';
 import { useCachedResource } from '@/lib/memoryCache';
 import { apiErrorMessage, withdrawalRequestPayload } from '@/lib/apiPayloads';
@@ -5,9 +6,9 @@ import type { MemberCapital } from '@/lib/capitalBooks';
 
 // Bolsas, depósitos y retiros de ahorro extra del socio (grupos 2027+). El backend lo identifica
 // por el JWT de la sesión; aquí no se manda ningún userId.
-export function useMemberCapital(slug: string | undefined) {
-    const resource = useCachedResource<MemberCapital>(slug ? `capital:${slug}` : null, async () => {
-        const res = await fetch(`/api/user/groups/${encodeURIComponent(slug ?? '')}/extra-savings`, { cache: 'no-store' });
+export function useMemberCapital(slug: string | undefined, account: string | null = null) {
+    const resource = useCachedResource<MemberCapital>(slug ? `capital:${slug}:${account ?? ''}` : null, async () => {
+        const res = await fetch(`/api/user/groups/${encodeURIComponent(slug ?? '')}/extra-savings${accountQuery(account)}`, { cache: 'no-store' });
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(apiErrorMessage(body, 'No pudimos cargar tu capital.'));
         return body as MemberCapital;

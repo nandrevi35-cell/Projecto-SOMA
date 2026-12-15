@@ -10,6 +10,8 @@ import { roundMoney } from '../common/money';
 import { distributeLiquidityPayment, type PendingMovement } from './liquidity-payment';
 import { buildChargeTemplate, COPYABLE_TYPES, type TemplateSourceRow } from './member-charges';
 import { fullNameSql } from '../common/member-name';
+import { randomBytes } from 'crypto';
+import { extraAccountNames } from './extra-account';
 
 @Injectable()
 export class GroupsService {
@@ -175,6 +177,7 @@ export class GroupsService {
                             'whatsapp_verified', u.whatsapp_verified,
                             'is_active', u.is_active,
                             'is_soma', u.is_soma,
+                            'is_extra_account', u.account_owner_id IS NOT NULL,
                             'family_head_phone', u_head.telefono,
                             'fecha_nacimiento', u.fecha_nacimiento,
                             'created_at', u.created_at,
@@ -257,11 +260,93 @@ export class GroupsService {
         return (res.rowCount ?? 0) > 0;
     }
 
+    /**
+     * Cuenta adicional de un socio (docs/cuenta-adicional.md): una cuenta más en el grupo para
+     * la misma persona, sin un segundo registro. Es una fila de `users` sin teléfono ni inicio de
+     * sesión, con el socio como dueño, responsable fijo y único destinatario de sus avisos.
+     * Lleva sus propias cuotas, préstamos y reparto como cualquier socio.
+     */
+    async createExtraAccount(slugOrId: string, ownerId: string) {
+        const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
+        const group = groupRes.rows[0] as { id: string } | undefined;
+        if (!group) throw new BadRequestException('Grupo no encontrado');
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`extra-account:${ownerId}`]);
+            const ownerRes = await client.query(
+                `SELECT u.id, u.first_name, u.middle_name, u.second_name, u.second_last_name, u.is_soma, u.account_owner_id, gm.status
+                 FROM users u JOIN group_members gm ON gm.user_id = u.id AND gm.group_id = $1
+                 WHERE u.id = $2`,
+                [group.id, ownerId],
+            );
+            const owner = ownerRes.rows[0] as {
+                id: string; first_name: string; middle_name: string | null; second_name: string; second_last_name: string | null;
+                is_soma: boolean; account_owner_id: string | null; status: string | null;
+            } | undefined;
+            if (!owner) throw new BadRequestException('El dueño tiene que ser socio de este grupo');
+            if (owner.is_soma) throw new BadRequestException('SOMA no puede tener cuentas adicionales');
+            if (owner.account_owner_id) throw new BadRequestException('Una cuenta adicional no puede tener otra cuenta adicional');
+            if (owner.status === 'suspended' || owner.status === 'settled') {
+                throw new BadRequestException('El socio está suspendido: no se le puede abrir otra cuenta');
+            }
+            const countRes = await client.query('SELECT count(*)::int AS n FROM users WHERE account_owner_id = $1', [ownerId]);
+            const number = Number((countRes.rows[0] as { n: number }).n) + 2;
+            const names = extraAccountNames(owner, number);
+            const token = randomBytes(6).toString('hex').toUpperCase();
+            // Cédula interna: empieza con «C», nunca son 10 dígitos, así que nadie puede
+            // registrarse, activarla ni entrar con ella. La contraseña '!' no es un hash.
+            const created = await client.query(
+                `INSERT INTO users (first_name, middle_name, second_name, second_last_name, cedula, email, password,
+                                    is_active, whatsapp_verified, password_set_at, account_owner_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, '!', true, true, NOW(), $7)
+                 RETURNING id, ${fullNameSql('users')} AS full_name`,
+                [names.firstName, names.middleName, names.lastName, names.secondLastName,
+                    `C${token.slice(0, 9)}`, `cuenta-${token.toLowerCase()}@cuentas.bancasoma.online`, ownerId],
+            );
+            const account = created.rows[0] as { id: string; full_name: string };
+            await client.query(
+                `INSERT INTO group_members (group_id, user_id, family_head_id, notification_mode)
+                 VALUES ($1, $2, $3, 'head_only')`,
+                [group.id, account.id, ownerId],
+            );
+            await client.query('COMMIT');
+            return { success: true, userId: account.id, fullName: account.full_name, number };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /** Las cuentas adicionales de `ownerId` en el grupo, para que las vea en su panel. */
+    async listOwnExtraAccounts(slugOrId: string, ownerId: string): Promise<Array<{ id: string; label: string; fullName: string }>> {
+        const res = await this.db.query(
+            `SELECT u.id, u.first_name AS label, ${fullNameSql('u')} AS full_name
+             FROM users u
+             JOIN group_members gm ON gm.user_id = u.id
+             JOIN savings_groups g ON g.id = gm.group_id
+             WHERE (g.slug = $1 OR g.id::text = $1) AND u.account_owner_id::text = $2
+             ORDER BY u.created_at`,
+            [slugOrId, ownerId],
+        );
+        return (res.rows as Array<{ id: string; label: string; full_name: string }>).map((r) => ({ id: r.id, label: r.label, fullName: r.full_name }));
+    }
+
     async removeMember(groupId: string, userId: string) {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`member:${groupId}:${userId}`]);
+            const extraOfOwner = await client.query(
+                `SELECT 1 FROM group_members gm JOIN users u ON u.id = gm.user_id
+                 WHERE gm.group_id = $1 AND u.account_owner_id = $2 LIMIT 1`,
+                [groupId, userId],
+            );
+            if (extraOfOwner.rows.length) {
+                throw new ConflictException('Este socio tiene una cuenta adicional en el grupo: quítala primero.');
+            }
             // Quitar la fila de group_members dejaba sus cargos, pagos y préstamos en el grupo
             // pero fuera de toda lista (y fuera del cierre anual). Con historial se suspende.
             const history = await client.query(
@@ -281,6 +366,20 @@ export class GroupsService {
             // Sin dinero: sus cuotas sin pagar se van con él, para no dejar deuda de alguien que ya no está.
             const removedCharges = await client.query('DELETE FROM charges WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
             await client.query('DELETE FROM group_members WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
+            // Una cuenta adicional que ya no está en ningún grupo no le sirve a nadie: se borra
+            // (si quedó algo que la referencia, se deja, sin estorbar: no aparece en ninguna lista).
+            await client.query('SAVEPOINT extra_account');
+            try {
+                await client.query(
+                    `DELETE FROM users u WHERE u.id = $1 AND u.account_owner_id IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.user_id = u.id)
+                       AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.user_id = u.id)`,
+                    [userId],
+                );
+                await client.query('RELEASE SAVEPOINT extra_account');
+            } catch {
+                await client.query('ROLLBACK TO SAVEPOINT extra_account');
+            }
             await client.query('COMMIT');
             return { success: true, removedCharges: removedCharges.rowCount ?? 0 };
         } catch (error) {
@@ -523,12 +622,19 @@ export class GroupsService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-            const somaRes = await client.query('SELECT id, is_soma FROM users WHERE id = ANY($1::uuid[])', [[userId, headId].filter(Boolean)]);
-            const soma = ((somaRes?.rows ?? []) as Array<{ id: string; is_soma?: boolean }>).filter((row) => row.is_soma === true);
+            const somaRes = await client.query(
+                `SELECT id, is_soma, (to_jsonb(users) ->> 'account_owner_id') IS NOT NULL AS is_extra_account
+                 FROM users WHERE id = ANY($1::uuid[])`, [[userId, headId].filter(Boolean)]);
+            const special = (somaRes?.rows ?? []) as Array<{ id: string; is_soma?: boolean; is_extra_account?: boolean }>;
+            const soma = special.filter((row) => row.is_soma === true);
             if (soma.some((row) => row.id === userId)) {
                 throw new BadRequestException('El responsable de SOMA se cambia desde «SOMA como socio».');
             }
             if (soma.length > 0) throw new BadRequestException('SOMA no puede ser responsable de otro socio.');
+            // Cuenta adicional (docs/cuenta-adicional.md): siempre a cargo de su dueño.
+            const extra = special.filter((row) => row.is_extra_account === true);
+            if (extra.some((row) => row.id === userId)) throw new BadRequestException('Los avisos de una cuenta adicional van siempre a su dueño.');
+            if (extra.length > 0) throw new BadRequestException('Una cuenta adicional no puede ser responsable de otro socio.');
             const result = await client.query('SELECT user_id, family_head_id FROM group_members WHERE group_id = $1 FOR UPDATE', [groupId]);
             const members = new Map<string, string | null>(result.rows.map(row => [row.user_id, row.family_head_id]));
             if (!members.has(userId) || (headId && !members.has(headId))) {
@@ -614,8 +720,11 @@ export class GroupsService {
             groupId = groupRes.rows[0].id;
         }
 
-        const somaRes = await this.db.query('SELECT 1 FROM users WHERE id = $1 AND is_soma', [userId]);
-        if (somaRes.rows.length > 0) throw new BadRequestException('Los avisos de SOMA siempre van a su responsable.');
+        const somaRes = await this.db.query(
+            `SELECT is_soma, (to_jsonb(users) ->> 'account_owner_id') IS NOT NULL AS is_extra_account FROM users WHERE id = $1`, [userId]);
+        const special = somaRes.rows[0] as { is_soma?: boolean; is_extra_account?: boolean } | undefined;
+        if (special?.is_soma === true) throw new BadRequestException('Los avisos de SOMA siempre van a su responsable.');
+        if (special?.is_extra_account === true) throw new BadRequestException('Los avisos de una cuenta adicional van siempre a su dueño.');
 
         if (mode !== 'own') {
             const memberRes = await this.db.query(

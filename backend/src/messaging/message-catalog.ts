@@ -1,4 +1,5 @@
 /** Copy shared by WhatsApp flows. Financial facts are supplied by their owning service. */
+import { isExtraAccountLabel } from '../groups/extra-account';
 import { fromCents, roundMoney, toCents } from '../common/money';
 
 // Formato ÚNICO de dinero en WhatsApp: punto decimal y coma de miles ($4,800.50), igual
@@ -48,12 +49,21 @@ export interface NoticeReader {
 }
 
 /** «Hola, Eva.» · «Hola, Ana. Te escribimos por Eva.» · «… como responsable de SOMA…». */
+/**
+ * Cómo se nombra al socio en un aviso que lee otra persona. Una cuenta adicional
+ * («Cuenta 2», docs/cuenta-adicional.md) la lee su dueño: «tu cuenta 2».
+ */
+export function memberMention(firstName: string | null | undefined, fallback = 'tu familiar'): string {
+  const name = String(firstName || '').trim();
+  return isExtraAccountLabel(name) ? `tu ${name.toLowerCase()}` : safeInline(name, fallback);
+}
+
 export function noticeGreeting(input: { firstName: string } & NoticeReader): string {
   if (input.isSoma) {
     return `Hola, ${safeInline(input.recipientName || '', 'responsable')}. Te escribimos como responsable de SOMA, que ahorra en el grupo.`;
   }
   if (input.recipientName) {
-    return `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${safeInline(input.firstName, 'tu familiar')}.`;
+    return `Hola, ${safeInline(input.recipientName, 'socio')}. Te escribimos por ${memberMention(input.firstName)}.`;
   }
   return hello(input.firstName);
 }

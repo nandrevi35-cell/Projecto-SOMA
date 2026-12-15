@@ -74,7 +74,9 @@ export class GroupsController {
         }
         const group = await this.groupsService.getGroupForMember(id);
         if (!group) throw new ForbiddenException('Grupo no encontrado');
-        return group;
+        // Sus cuentas adicionales en este grupo (docs/cuenta-adicional.md): las ve desde su panel.
+        const extraAccounts = currentUser.role === 'admin' ? [] : await this.groupsService.listOwnExtraAccounts(id, currentUser.sub);
+        return { ...group, extraAccounts };
     }
 
     @Roles('admin')
@@ -136,6 +138,13 @@ export class GroupsController {
     @Post(':id/soma-member')
     setSomaMember(@Param('id') groupId: string, @Body() body: SetSomaMemberDto) {
         return this.groupsService.setSomaMember(groupId, body.responsibleId);
+    }
+
+    // Cuenta adicional de un socio: una cuenta más sin un segundo registro (docs/cuenta-adicional.md).
+    @Roles('admin')
+    @Post(':id/members/:userId/extra-account')
+    createExtraAccount(@Param('id') groupId: string, @Param('userId', ParseUUIDPipe) userId: string) {
+        return this.groupsService.createExtraAccount(groupId, userId);
     }
 
     // Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md).

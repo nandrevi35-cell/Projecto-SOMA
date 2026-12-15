@@ -18,8 +18,10 @@ const cut = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('es-EC', {
  * "Mi capital trabajando" (grupos 2027+, docs/ahorro-extra.md): la vasija con lo que está en
  * caja, las tres bolsas, la historia de su dinero (sin nombres de deudores) y su retiro.
  */
-export default function MemberCapitalCard({ data, onRequestWithdrawal, onCancelWithdrawal }: {
+export default function MemberCapitalCard({ data, readOnly = false, onRequestWithdrawal, onCancelWithdrawal }: {
     data: MemberCapital;
+    /** Cuenta adicional que mira su dueño: sin pedir ni cancelar retiros (docs/cuenta-adicional.md). */
+    readOnly?: boolean;
     onRequestWithdrawal: (form: { amount: number; reason: string }) => Promise<void>;
     onCancelWithdrawal: (id: string) => Promise<void>;
 }) {
@@ -136,7 +138,7 @@ export default function MemberCapitalCard({ data, onRequestWithdrawal, onCancelW
                         <>
                             <div className="flex items-baseline justify-between gap-3">
                                 <h2 className="font-display text-lg font-extrabold text-[#1B3B6E]">Tu retiro de {money(open.approvedAmount ?? open.requestedAmount)}</h2>
-                                <button type="button" disabled={busy} onClick={async () => { if (!window.confirm('¿Cancelar tu retiro?')) return; try { await onCancelWithdrawal(open.id); toast.success('Retiro cancelado'); } catch (e) { toast.error(e instanceof Error ? e.message : 'No se pudo cancelar'); } }} className="min-h-11 text-sm font-semibold text-[#1B3B6E]">Cancelar</button>
+                                {!readOnly && <button type="button" disabled={busy} onClick={async () => { if (!window.confirm('¿Cancelar tu retiro?')) return; try { await onCancelWithdrawal(open.id); toast.success('Retiro cancelado'); } catch (e) { toast.error(e instanceof Error ? e.message : 'No se pudo cancelar'); } }} className="min-h-11 text-sm font-semibold text-[#1B3B6E]">Cancelar</button>}
                             </div>
                             <ol className="relative mt-4 grid grid-cols-4">
                                 <span aria-hidden="true" className="absolute left-[12%] right-[12%] top-[13px] h-1 rounded-full bg-[#C5D3EA]" />
@@ -156,7 +158,7 @@ export default function MemberCapitalCard({ data, onRequestWithdrawal, onCancelW
                                 <h2 className="font-display text-lg font-extrabold text-[#1B3B6E]">Tu ahorro extra: {money(extra.free + extra.lent)}</h2>
                                 <p className="text-sm text-[#1B3B6E]">{data.config?.depositsOpen ? `Para depositar, envía el comprobante por WhatsApp y escribe «ahorro extra». Mínimo ${money(data.config.minDeposit)}.` : 'Este mes el grupo no recibe depósitos de ahorro extra.'}</p>
                             </div>
-                            {data.canRequestWithdrawal && extra.free + extra.lent > 0 && (
+                            {!readOnly && data.canRequestWithdrawal && extra.free + extra.lent > 0 && (
                                 <button type="button" onClick={() => setAsking(true)} className="min-h-12 rounded-2xl bg-[#1B3B6E] px-5 text-[15px] font-bold text-white">Retirar ahorro extra</button>
                             )}
                         </div>

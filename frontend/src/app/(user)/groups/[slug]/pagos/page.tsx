@@ -6,13 +6,14 @@ import { DueList, PaidList, YearClock } from '@/components/user/panel/PaymentLis
 import HowToPay from '@/components/user/panel/HowToPay';
 import { PageTitle, PanelError, PanelLoading } from '@/components/user/panel/ui';
 import { fmtMoney2 } from '@/lib/memberFinance';
+import AccountSwitcher from '@/components/user/panel/AccountSwitcher';
 
 type Tab = 'porPagar' | 'pagados';
 
 // Pagos del socio: lo que debe (atrasado y por fecha), lo que ya pagó (con fecha) y su año
 // mes a mes. Reemplaza "Lo que debo", "Próximos vencimientos" y la matriz anual del Resumen.
 export default function MemberPaymentsPage() {
-    const { loading, error, today, due, paidHistory, months, year } = useMemberFinance();
+    const { slug, loading, error, today, due, paidHistory, months, year } = useMemberFinance();
     const [tab, setTab] = useState<Tab>('porPagar');
     const [howToPay, setHowToPay] = useState(false);
 
@@ -24,6 +25,8 @@ export default function MemberPaymentsPage() {
     return (
         <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
             <div className="hidden md:block"><PageTitle title="Pagos" subtitle="Lo que debes, lo que ya pagaste y tu año mes a mes." /></div>
+
+            <AccountSwitcher slug={slug} />
 
             <YearClock months={months} year={year} />
 

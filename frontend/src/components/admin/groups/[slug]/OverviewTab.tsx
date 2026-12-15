@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, PiggyBank, Calendar, Users, UserPlus, Trash2, ShieldCheck, UserCog, Edit2, Phone, Activity, Settings, UserMinus, Bell, Search } from 'lucide-react';
+import { ChevronDown, CopyPlus, PiggyBank, Calendar, Users, UserPlus, Trash2, ShieldCheck, UserCog, Edit2, Phone, Activity, Settings, UserMinus, Bell, Search } from 'lucide-react';
 import { GroupDetails, Member } from '@/app/admin/groups/[slug]/types';
 import { ICON_MAP } from '@/app/admin/groups/[slug]/constants';
 import AssignFamilyHeadModal from './AssignFamilyHeadModal';
@@ -8,6 +8,8 @@ import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { RecipientsModal } from './NotificationsPanel';
 import SomaMemberCard from './SomaMemberCard';
+import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/apiPayloads';
 
 interface OverviewTabProps {
     group: GroupDetails;
@@ -23,6 +25,8 @@ interface OverviewTabProps {
     onSetGroupAdmin: (memberId: string, isGroupAdmin: boolean) => Promise<any>;
     notificationsEnabled: boolean;
     onRefresh?: () => void;
+    /** Se creó una cuenta adicional: ofrecerle las cuotas del grupo, como a un socio nuevo. */
+    onExtraAccountCreated?: (userId: string) => void;
 }
 
 export default function OverviewTab({
@@ -39,6 +43,7 @@ export default function OverviewTab({
     onSetGroupAdmin,
     notificationsEnabled,
     onRefresh,
+    onExtraAccountCreated,
 }: OverviewTabProps) {
     const IconComponent = ICON_MAP[group.icon || 'PiggyBank'] || PiggyBank;
     const [assigningMember, setAssigningMember] = useState<Member | null>(null);
@@ -47,6 +52,27 @@ export default function OverviewTab({
     const [showSuspendedOnly, setShowSuspendedOnly] = useState(false);
     const [search, setSearch] = useState('');
     const [openMemberId, setOpenMemberId] = useState<string | null>(null);
+    const [creatingExtra, setCreatingExtra] = useState<string | null>(null);
+    // Cuenta adicional (docs/cuenta-adicional.md): una cuenta más para la misma persona, sin
+    // registro. Sus avisos le llegan al socio y él la ve desde su propio panel.
+    const createExtraAccount = async (member: Member) => {
+        const ok = window.confirm(`¿Abrir una cuenta adicional para ${formatMemberName(member)}?\n\nTendrá sus propias cuotas, préstamos y reparto, como un socio más. Sus avisos le llegarán a esta persona y la verá desde su panel.`);
+        if (!ok) return;
+        setCreatingExtra(member.id);
+        try {
+            const res = await fetch(`/api/admin/groups/${encodeURIComponent(group.slug)}/members/${encodeURIComponent(member.id)}/extra-account`, { method: 'POST' });
+            const body = await res.json().catch(() => null) as { userId?: string; fullName?: string } | null;
+            if (!res.ok || !body?.userId) throw new Error(apiErrorMessage(body, 'No se pudo abrir la cuenta adicional'));
+            toast.success(`Cuenta abierta: ${body.fullName ?? 'cuenta adicional'}`);
+            onRefresh?.();
+            onExtraAccountCreated?.(body.userId);
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : 'No se pudo abrir la cuenta adicional');
+        } finally {
+            setCreatingExtra(null);
+        }
+    };
+    const regular = (member: Member) => !member.is_soma && !member.is_extra_account;
     const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const suspendedCount = group.members.filter(member => member.status === 'suspended').length;
     const visibleMembers = group.members.filter(member => (!showSuspendedOnly || member.status === 'suspended') && normalize(`${formatMemberName(member)} ${member.cedula} ${member.telefono || ''}`).includes(normalize(search.trim())));
@@ -124,7 +150,7 @@ export default function OverviewTab({
                         <article key={member.id} className={`border-l-4 px-4 py-3 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
                             <div className="flex min-w-0 items-center gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
-                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && <p className="mt-1 truncate text-xs text-slate-500">{member.is_soma ? 'Responsable' : 'Familia'}: {member.family_head_name}</p>}</div>
+                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : member.is_extra_account ? 'Cuenta adicional' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && <p className="mt-1 text-xs text-slate-500">{member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Familia'}: {member.family_head_name}</p>}</div>
                                 <button type="button" onClick={() => setOpenMemberId(id => id === member.id ? null : member.id)} aria-expanded={openMemberId === member.id} aria-controls={`member-tools-${member.id}`} aria-label={`Gestionar a ${formatMemberName(member)}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${openMemberId === member.id ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500'}`}>
                                     <ChevronDown className={`h-5 w-5 transition-transform ${openMemberId === member.id ? 'rotate-180' : ''}`} aria-hidden="true" />
                                 </button>
@@ -132,12 +158,15 @@ export default function OverviewTab({
                             {openMemberId === member.id && <div id={`member-tools-${member.id}`} className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
                             {member.is_soma
                                 ? <p className="text-sm text-slate-600">Sus avisos le llegan a {member.family_head_name} ({member.family_head_phone || 'sin WhatsApp'}). El responsable se cambia en la tarjeta de SOMA.</p>
+                                : member.is_extra_account
+                                ? <p className="text-sm text-slate-600">Cuenta adicional de {member.family_head_name}: sus avisos le llegan a su WhatsApp ({member.family_head_phone || 'sin WhatsApp'}) y la ve desde su panel.</p>
                                 : <div className="grid gap-1 text-sm text-slate-600"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p></div>}
                             <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200 pt-3">
-                                {!member.is_soma && <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>}
-                                {!member.is_soma && <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>}
+                                {regular(member) && <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>}
+                                {regular(member) && <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>}
+                                {regular(member) && <button disabled={creatingExtra !== null} onClick={() => void createExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">{creatingExtra === member.id ? 'Abriendo cuenta…' : 'Cuenta adicional'}</button>}
                                 <button onClick={() => onManageMemberStatus(member.id)} className="col-span-2 min-h-11 rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-700">Estado y suspensión</button>
-                                {notificationsEnabled && !member.is_soma && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
+                                {notificationsEnabled && regular(member) && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
                                 <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200">Quitar</button>
                             </div>
                             </div>}
@@ -217,14 +246,14 @@ export default function OverviewTab({
                                                         {member.family_head_id && (
                                                             <div className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded w-fit flex items-center gap-1 border border-slate-200 mt-0.5">
                                                                 <Users className="w-2.5 h-2.5" />
-                                                                {member.is_soma ? 'Responsable' : 'Fam'}: {member.family_head_name}
+                                                                {member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Fam'}: {member.family_head_name}
                                                             </div>
                                                         )}
                                                     </div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="py-6 px-6 text-slate-400 font-mono text-sm font-bold">{member.is_soma ? <span className="rounded-full bg-[#FBF7EC] px-2.5 py-1 font-sans text-xs text-[#8a6a22] ring-1 ring-[#C9A24A]/40">Socio ahorrador</span> : member.cedula}</td>
+                                        <td className="py-6 px-6 text-slate-400 font-mono text-sm font-bold">{member.is_soma ? <span className="rounded-full bg-[#FBF7EC] px-2.5 py-1 font-sans text-xs text-[#8a6a22] ring-1 ring-[#C9A24A]/40">Socio ahorrador</span> : member.is_extra_account ? <span className="rounded-full bg-[#FBF7EC] px-2.5 py-1 font-sans text-xs text-[#8a6a22] ring-1 ring-[#C9A24A]/40">Cuenta adicional</span> : member.cedula}</td>
                                         <td className="py-6 px-8 text-center">
                                             {age !== null ? (
                                                 <div className="inline-flex flex-col items-center">
@@ -236,7 +265,7 @@ export default function OverviewTab({
                                             )}
                                         </td>
                                         <td className="py-6 px-6 text-center">
-                                            {member.is_soma ? <>
+                                            {member.is_soma || member.is_extra_account ? <>
                                                 <div className="text-sm font-bold text-slate-900">Avisos a {member.family_head_name}</div>
                                                 <div className="text-xs font-bold text-slate-400 mt-1">{member.family_head_phone || 'Sin WhatsApp'}</div>
                                             </> : <>
@@ -249,7 +278,16 @@ export default function OverviewTab({
                                         </td>
                                         <td className="py-6 px-8 text-right">
                                             <div className="flex items-center justify-end gap-3">
-                                                {!member.is_soma && <><button
+                                                {regular(member) && <button
+                                                    onClick={() => void createExtraAccount(member)}
+                                                    disabled={creatingExtra !== null}
+                                                    className="p-2.5 text-slate-400 hover:text-[#7A5B12] hover:bg-[#FBF7EC] rounded-xl transition-all hover:scale-110 active:scale-90 disabled:opacity-50"
+                                                    title="Abrir cuenta adicional"
+                                                    aria-label={`Abrir una cuenta adicional para ${formatMemberName(member)}`}
+                                                >
+                                                    <CopyPlus className="w-4.5 h-4.5" />
+                                                </button>}
+                                                {regular(member) && <><button
                                                     onClick={() => setEditingMember(member)}
                                                     className="p-2.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Editar Miembro"
@@ -271,7 +309,7 @@ export default function OverviewTab({
                                                 >
                                                     <UserMinus className="w-4.5 h-4.5" />
                                                 </button>
-                                                {notificationsEnabled && !member.is_soma && <button
+                                                {notificationsEnabled && regular(member) && <button
                                                     onClick={() => setNotificationMember(member)}
                                                     className="p-2.5 text-slate-400 hover:text-violet-700 hover:bg-violet-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Preferencias de avisos"
