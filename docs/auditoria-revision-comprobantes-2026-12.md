@@ -124,3 +124,13 @@ En el VPS, contra `SOMAdb`:
 - **Automático o a mano:** `vouchers.source`. `auto_applied` = solo; `whatsapp_auto` = admin desde Revisar Pagos; `admin_manual` = panel de pagos sin comprobante.
 - **Motivos:** `shadow_voucher_decisions.auto_apply_reason` y `diagnosis->>'code'`.
 - **Historial de cada comprobante:** `receipt_diagnostic_events` (decisión, reintentos, revisión humana).
+
+## 7. Lo que se hizo después (14 dic, decisión del usuario)
+
+- **H2 y H3: no se reprocesa nada.** Los pagos están al día. Las 2 capturas abiertas se descartaron a mano (`dismissed_by = 'admin'`, «Limpieza 14/12/2026»). El N.º del pago de $525 no se completó.
+- **H1 y la asignación por grupo:** PR #142, en producción desde el 15 dic. Detalle en `docs/comprobantes-varios-grupos.md`. Hace cuatro cosas:
+  - una regla elige el único grupo abierto donde el monto calza exacto;
+  - «Reintentar» de Caja vuelve a elegir el grupo;
+  - cada 15 min se revisan los comprobantes que quedaron en revisión porque el monto no calzaba;
+  - un reenvío que calza le gana a la copia pendiente.
+- **Siguen abiertos:** H4 (el tope por comprobante), H5, H6 y el recordatorio a las 24 h.
