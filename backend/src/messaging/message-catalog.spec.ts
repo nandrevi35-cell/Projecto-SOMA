@@ -4,7 +4,6 @@ import {
   buildReceiptConfirmationMessage,
   buildReceiptDismissedMessage,
   buildReceiptMessage,
-  buildReceiptPendingReviewMessage,
   buildVoucherReversalMessage,
   ecDate,
   money,
@@ -117,13 +116,6 @@ describe('catálogo de WhatsApp', () => {
 
   it('fecha en hora de Ecuador aunque el servidor esté en UTC', () => {
     expect(ecDate('2026-10-16T04:59:59.999Z')).toBe('15/10/2026');
-  });
-
-  it('el aviso de revisión no dice que el pago esté registrado y pide no volver a transferir', () => {
-    const text = buildReceiptPendingReviewMessage({ amount: 25, reference: '0045' });
-    expect(text).toContain('*Todavía no está registrado*');
-    expect(text).toContain('no vuelvas a transferir');
-    expect(text).toContain('Te escribiremos cuando quede revisado');
   });
 
   it('el aviso de descarte limpia el motivo escrito por el admin', () => {

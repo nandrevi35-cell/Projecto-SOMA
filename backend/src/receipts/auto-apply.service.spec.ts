@@ -151,23 +151,19 @@ describe('AutoApplyService.tryApply', () => {
         expect(await service.isVerifiedGroupDestination('group-1', { ...receiver, destinationAccount: undefined })).toBe(false);
     });
 
-    it('queues review notices for the sender and administrators without registering an outgoing transfer', async () => {
+    it('un comprobante en revisión solo avisa a la administración, nunca al socio que lo envió', async () => {
         const charges = makeCharges();
         const queue = makeNotificationQueue();
         const db = makeDb({ pendingPhone: '593999999999' });
         const service = new AutoApplyService(db, makeAllocation(), charges, makeGroups(['593988888888']), queue);
         expect(await service.requestReview(baseInput(), 'reversed_direction')).toEqual({ applied: false, reason: 'reversed_direction' });
         expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
-        expect(queue.enqueue).toHaveBeenCalledWith('593999999999', expect.stringContaining('transferencia enviada por el grupo'), expect.any(Function), expect.objectContaining({ logIds: ['log-1'] }));
+        expect(queue.enqueue).toHaveBeenCalledTimes(1);
         expect(queue.enqueue).toHaveBeenCalledWith('593988888888', expect.stringContaining('cuenta receptora del grupo'), expect.any(Function), expect.objectContaining({ logIds: ['log-dup'] }));
-        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (receipt_key)'), expect.arrayContaining(['review:tx:user-1:40000001']));
-        // Otra copia del mismo comprobante (otro intake, mismo N°) usa la misma clave: el
-        // ON CONFLICT evita un segundo "Comprobante en revisión" al socio.
-        await service.requestReview({ ...baseInput(), intakeId: 'intake-2' }, 'reversed_direction');
-        const reviewKeys = ((db as { query: jest.Mock }).query.mock.calls as Array<[string, unknown[]]>)
-            .filter(([sql]) => sql.includes("'pending_review'"))
-            .map(([, params]) => params[4]);
-        expect(reviewKeys).toEqual(['review:tx:user-1:40000001', 'review:tx:user-1:40000001']);
+        expect(queue.enqueue).not.toHaveBeenCalledWith('593999999999', expect.anything(), expect.anything(), expect.anything());
+        const memberLogs = ((db as { query: jest.Mock }).query.mock.calls as Array<[string, unknown[]]>)
+            .filter(([sql]) => sql.includes("'pending_review'"));
+        expect(memberLogs).toEqual([]);
     });
 
     it('aplica el pago cuando se cumplen todos los criterios', async () => {
@@ -655,7 +651,7 @@ describe('AutoApplyService.tryApply', () => {
             expect(notificationQueue.enqueue).not.toHaveBeenCalled();
         });
 
-        it('con la autonomía apagada, el socio SIEMPRE recibe «en revisión» (también si la asignación es dudosa) y no se alerta al admin', async () => {
+        it('con la autonomía apagada no se le escribe al socio (también si la asignación es dudosa) ni se alerta al admin', async () => {
             for (const allocationResult of [undefined, { strategy: 'sequential_fill', allocations: [], leftoverAmount: 5, fullyCoveredChargeIds: [], partiallyCoveredChargeId: 'c1' }]) {
                 const db: unknown = makeDb({ configRows: [{ enabled: false, daily_cap: 30 }], pendingPhone: '593999999999' });
                 const groups = makeGroups(['0991234567']) as { getGroupAdminPhones: jest.Mock };
@@ -667,8 +663,7 @@ describe('AutoApplyService.tryApply', () => {
 
                 expect(result).toEqual({ applied: false, reason: 'auto_apply_disabled' });
                 expect(groups.getGroupAdminPhones).not.toHaveBeenCalled();
-                expect(notificationQueue.enqueue).toHaveBeenCalledTimes(1);
-                expect(notificationQueue.enqueue).toHaveBeenCalledWith('593999999999', expect.stringContaining('la administración registra cada pago a mano'), expect.any(Function), expect.objectContaining({ priority: 'high' }));
+                expect(notificationQueue.enqueue).not.toHaveBeenCalled();
             }
         });
 
@@ -695,14 +690,15 @@ describe('cuenta receptora', () => {
     });
 });
 
-it('acknowledges an inconsistent bank date for review without registering or confirming a payment', async()=>{
+it('leaves an inconsistent bank date for review without registering, confirming or messaging the sender', async()=>{
     const charges=makeCharges(),queue=makeNotificationQueue();
     const service=new AutoApplyService(makeDb({pendingPhone:'593999999999'}),makeAllocation(),charges,makeGroups(),queue);
     const result=await service.tryApply(baseInput({receiptDate:'2026-10-12',receivedAt:'2026-10-03T13:06:04Z'}));
     await flushMicrotasks();
     expect(result).toEqual({applied:false,reason:'date_out_of_range'});
     expect(charges.applyVoucherWithClient).not.toHaveBeenCalled();
-    expect(queue.enqueue).toHaveBeenCalledWith('593999999999',expect.stringContaining('Todavía no está registrado'),expect.any(Function),expect.objectContaining({logIds:['log-1']}));
+    // Solo la administración se entera; al socio no se le escribe «en revisión».
+    expect(queue.enqueue).not.toHaveBeenCalledWith('593999999999',expect.anything(),expect.anything(),expect.anything());
 });
 
 it('classifies a concurrent bank-reference conflict as a duplicate instead of a system failure',async()=>{

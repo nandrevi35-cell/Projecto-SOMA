@@ -51,9 +51,7 @@ import {
   buildReceiptConfirmationMessage,
   buildReceiptDismissedMessage,
   buildReceiptMessage,
-  buildReceiptPendingReviewMessage,
   buildReceiptGroupQuestionMessage,
-  buildReceiptTechnicalIssueMessage,
   buildVoucherReversalMessage,
 } from './message-catalog';
 
@@ -285,20 +283,12 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       }),
     },
     {
-      id: 'receipt_review',
-      category: 'Comprobantes',
-      label: 'En revisión',
-      message: buildReceiptPendingReviewMessage({ amount: 25, reference: '0045821736' }),
-    },
-    {
       id: 'receipt_dismissed',
       category: 'Comprobantes',
       label: 'Revisado y no registrado',
       message: buildReceiptDismissedMessage({ firstName, groupName, amount: 25, reason: 'No corresponde a este grupo' }),
     },
     { id: 'receipt_unreadable', category: 'Comprobantes', label: 'Imagen ilegible', message: buildReceiptMessage('receipt_processing_failed', { firstName, groupName }) },
-    { id: 'receipt_escalated', category: 'Comprobantes', label: 'Ilegible otra vez', message: buildReceiptMessage('receipt_escalated', { firstName, groupName }) },
-    { id: 'receipt_technical', category: 'Comprobantes', label: 'Problema técnico', message: buildReceiptTechnicalIssueMessage() },
     {
       id: 'voucher_reversed',
       category: 'Comprobantes',

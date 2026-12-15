@@ -14,11 +14,9 @@ describe('HumanizationService -- plantillas de estado de comprobante', () => {
         expect(text).not.toMatch(/{[a-zA-Z]+}/);
     });
 
-    it('genera un mensaje de escalada a administrador sin placeholders sin resolver', () => {
-        const { text } = service.getResponse('receipt_escalated', { firstName: 'Ana' });
-
-        expect(text.length).toBeGreaterThan(0);
-        expect(text).not.toMatch(/{[a-zA-Z]+}/);
+    it('el comprobante ilegible nunca dice que quedó en revisión', () => {
+        const { text } = service.getResponse('receipt_processing_failed', { firstName: 'Ana' });
+        expect(text).not.toMatch(/revisi[oó]n|revisar[aá]|administraci[oó]n/i);
     });
 
     it('siempre muestra vigencia y advertencia en recuperación de acceso', () => {

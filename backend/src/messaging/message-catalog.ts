@@ -156,40 +156,28 @@ export function buildAccessMessage(
   }
 }
 
-export type ReceiptMessageType =
-  | 'receipt_processing_failed'
-  | 'receipt_escalated';
+export type ReceiptMessageType = 'receipt_processing_failed';
 
 export interface ReceiptMessageInput {
   firstName: string;
   groupName?: string;
 }
 
+/**
+ * Único aviso al socio cuando su comprobante no se registra: la foto no se pudo leer y
+ * puede mandar otra. Nunca se le dice que quedó «en revisión» (decisión del usuario,
+ * 2026-12-14: confundía); lo que no se registra solo lo ve la administración.
+ */
 export function buildReceiptMessage(
-  type: ReceiptMessageType,
+  _type: ReceiptMessageType,
   input: ReceiptMessageInput,
 ): string {
-  const greeting = hello(input.firstName);
-  const group = input.groupName
-    ? `Grupo: ${safeInline(input.groupName)}`
-    : null;
-  if (type === 'receipt_processing_failed') {
-    return [
-      title('Comprobante recibido'),
-      group,
-      greeting,
-      'Recibimos tu comprobante, pero no pudimos leer el monto con claridad (la foto puede estar borrosa o cortada). *Tu pago todavía no está registrado.*',
-      'Guarda el comprobante. Si puedes, envía una captura más nítida donde se vea completo; si no, la administración lo revisará.',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-  }
   return [
-    title('Comprobante en revisión'),
-    group,
-    greeting,
-    'Tampoco pudimos leer el monto de este comprobante. *Tu pago todavía no está registrado.*',
-    'Ya avisamos a la administración para que lo revise a mano. No hace falta que lo vuelvas a enviar; te escribiremos con el resultado.',
+    title('Comprobante recibido'),
+    input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
+    hello(input.firstName),
+    'Recibimos tu comprobante, pero no pudimos leer el monto con claridad (la foto puede estar borrosa o cortada). *Tu pago todavía no está registrado.*',
+    'Guarda el comprobante y, si puedes, envía una captura más nítida donde se vea completo.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -318,37 +306,6 @@ export function buildReceiptConfirmationMessage(
       'Puedes ver el detalle de cada valor en SOMA.',
     );
   return lines.filter(Boolean).join('\n\n');
-}
-
-/** El socio envió un comprobante que no se registró solo y queda para revisión manual. */
-export function buildReceiptPendingReviewMessage(input: {
-  amount: number;
-  reference?: string | null;
-  detail?: string;
-  /** Dueño del teléfono que lo envió (nunca «SOMA»). */
-  firstName?: string | null;
-  /** A quien está en dos grupos le dice a cuál se refiere, como los demás avisos. */
-  groupName?: string | null;
-}): string {
-  return [
-    title('Comprobante en revisión'),
-    input.groupName ? `Grupo: ${safeInline(input.groupName)}` : null,
-    input.firstName ? hello(input.firstName) : null,
-    `Recibimos tu comprobante por *${money(input.amount)}*` +
-      (input.reference ? ` (número ${safeInline(input.reference)})` : '') +
-      '.',
-    `${input.detail || 'No pudimos decidir solos a qué valores corresponde.'} Por eso la administración lo revisará a mano.`,
-    '*Todavía no está registrado*, pero no vuelvas a transferir: tu dinero no se pierde. Te escribiremos cuando quede revisado.',
-  ].filter(Boolean).join('\n\n');
-}
-
-/** Falla técnica de SOMA al procesar un comprobante (no es culpa del socio). */
-export function buildReceiptTechnicalIssueMessage(): string {
-  return [
-    title('Comprobante recibido'),
-    'Recibimos tu comprobante, pero tuvimos un problema técnico al revisarlo. *Tu pago todavía no está registrado*, pero no vuelvas a transferir: tu dinero no se pierde.',
-    'Te escribiremos cuando quede registrado.',
-  ].join('\n\n');
 }
 
 /**

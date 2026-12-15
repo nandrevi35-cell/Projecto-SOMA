@@ -2,7 +2,7 @@
 // «Concordancia, persona y futuro»). Revisión del 2026-12-07, a partir de un caso real: un
 // socio pagó su último $1 del grupo 2026 en diciembre y el mensaje le habló de «las cuotas de
 // los próximos meses», que no existían.
-import { buildReceiptConfirmationMessage, buildReceiptPendingReviewMessage, buildVoucherReversalMessage, payToFromConfig, payToLine } from './message-catalog';
+import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, payToFromConfig, payToLine } from './message-catalog';
 import { buildGroupMonthStartMessage } from '../notifications/group-chat';
 import { buildConsolidatedMessage, buildSuspendedDebtReminderMessage } from '../notifications/message-builder';
 import { buildLoanPlanMessage } from '../loans/loan-message-builder';
@@ -234,10 +234,4 @@ describe('cuenta para pagar y avisos de comprobante (decisiones del 2026-12-07)'
         expect(capital).toContain('Esta deuda no genera multas ni intereses.');
     });
 
-    it('«Comprobante en revisión» saluda y dice de qué grupo es', () => {
-        const text = buildReceiptPendingReviewMessage({ amount: 20, reference: '123', firstName: 'Nixon', groupName: 'Grupo 2026', detail: 'En este grupo la administración registra cada pago a mano.' });
-        expect(text).toContain('Grupo: Grupo 2026');
-        expect(text).toContain('Hola, Nixon.');
-        expect(text).toContain('En este grupo la administración registra cada pago a mano.');
-    });
 });
