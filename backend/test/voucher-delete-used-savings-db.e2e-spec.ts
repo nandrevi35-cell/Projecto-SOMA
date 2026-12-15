@@ -85,6 +85,42 @@ describeDb('Borrar un comprobante cuyo ahorro ya se usó (Postgres real)', () =>
         expect(await voucherExists(voucher)).toBe(true);
     });
 
+    it('con el cierre aprobado no borra un comprobante que el cierre ya contó, pero sí uno posterior', async () => {
+        const otherGroup = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, capital_books, modules_config) VALUES ($1, $1, 2026, false, $2) RETURNING id`,
+            [`cierre-borrar-${randomUUID().slice(0, 8)}`, JSON.stringify({ fees: { enabled: true, amount: 20, paymentDayOfMonth: 15, fineType: 'none' } })],
+        ))[0].id;
+        const mainGroup = groupId;
+        groupId = otherGroup;
+        try {
+            const dani = await member('Dani');
+            const counted = await paidFee(dani);
+            // El cierre se aprueba con ese pago dentro (las entregas salen de esta foto).
+            await db.query(
+                `INSERT INTO annual_closeouts (group_id, year, status, snapshot, frozen_at, frozen_by)
+                 VALUES ($1, 2026, 'frozen', '{"members": []}'::jsonb, NOW(), 'admin')`,
+                [otherGroup],
+            );
+            await expect(charges.deleteVoucherById(counted, 'prueba', 'admin')).rejects.toBeInstanceOf(ConflictException);
+            expect(await voucherExists(counted)).toBe(true);
+
+            // Un pago que llegó después de aprobar no está en la foto: se puede borrar.
+            const later = rowsOf<{ id: string }>(await db.query(
+                `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, paid_amount)
+                 VALUES ($1, $2, 'loan_capital', 10, '2030-12-16T04:59:59Z', '2026-12', 'pending', 0) RETURNING id`,
+                [otherGroup, dani],
+            ))[0].id;
+            await db.query(`UPDATE annual_closeouts SET frozen_at = NOW() - interval '1 minute' WHERE group_id = $1`, [otherGroup]);
+            await charges.processBatchPayment({ charges: [{ id: later, amount: 10 }], notes: '', paidAt: '2026-12-10T15:00:00Z', groupId: otherGroup });
+            const laterVoucher = rowsOf<{ voucher_id: string }>(await db.query('SELECT voucher_id FROM voucher_allocations WHERE charge_id = $1', [later]))[0].voucher_id;
+            await charges.deleteVoucherById(laterVoucher, 'prueba', 'admin');
+            expect(await voucherExists(laterVoucher)).toBe(false);
+            expect(await integrity()).toEqual([]);
+        } finally {
+            groupId = mainGroup;
+        }
+    });
+
     it('sí borra el comprobante de una cuota cuyo ahorro nadie usó', async () => {
         const caro = await member('Caro');
         const voucher = await paidFee(caro);
