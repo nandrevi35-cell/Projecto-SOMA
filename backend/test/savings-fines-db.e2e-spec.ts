@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../src/database.service';
 import { ChargesService } from '../src/charges/charges.service';
@@ -104,7 +103,7 @@ describeDb('Ahorro, multas y Suspensión sobre cargos con abonos (Postgres real)
         expect(await integrity()).toEqual([]);
     });
 
-    it('consolidar capital no borra una cuota con abono', async () => {
+    it('consolidar capital deja intacta la cuota con abono y junta solo las que no tienen dinero', async () => {
         const caro = await member('Caro');
         const loanId = rowsOf<{ id: string }>(await db.query(
             `INSERT INTO loans (group_id, user_id, amount, original_amount, interest_rate, term_months, status, created_at)
@@ -114,8 +113,9 @@ describeDb('Ahorro, multas y Suspensión sobre cargos con abonos (Postgres real)
         const junio = await addCharge(caro, 'loan_capital', 30, '2026-06', loanId);
         await addCharge(caro, 'loan_capital', 30, '2026-07', loanId);
         await pay(junio, 10, '2026-06-10T15:00:00Z');
-        await expect(loans.consolidateLoanCapital(loanId, AS_OF, 'admin')).rejects.toBeInstanceOf(BadRequestException);
-        expect(await charge(junio)).toMatchObject({ status: 'partial', paid_amount: '10.00' });
+        const result = await loans.consolidateLoanCapital(loanId, AS_OF, 'admin');
+        expect(result).toMatchObject({ consolidatedCharges: 1, remainingCapital: 30 });
+        expect(await charge(junio)).toMatchObject({ status: 'partial', paid_amount: '10.00', amount: '30.00' });
         expect(await integrity()).toEqual([]);
     });
 

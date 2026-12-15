@@ -256,15 +256,18 @@ export class ChargesSuspensionService {
                     // evita confundir "multa preservada" con "base ya pagada" y subestimar lo
                     // que falta.
                     const remainingBase = roundCents(parseFloat(c.amount) - (parseFloat(c.paid_amount || 0) - parseFloat(c.fine_amount || 0)));
+                    const fineBefore = roundCents(Number((c as { fine_amount?: string | null }).fine_amount || 0));
                     let fine = 0;
                     if (!c.interest_waived && checkOverdue({ type: c.type, status: c.status, due_date: c.due_date }, now)) {
                         const days = calculateDaysOverdue(new Date(c.due_date), now);
                         const fineConfig = getFineConfig(c.type, c.rules_config ?? groupConfig);
                         // Fórmula única: ver fine-utils.ts computeFineBase
                         const fineBase = computeFineBase(c, (c.loan_amount && Number(c.loan_amount) > 0) ? { amount: c.loan_amount, interest_rate: c.loan_interest_rate } : null);
-                        fine = roundCents(calculateFineFromDays(fineBase, days, fineConfig));
+                        // Solo la multa que falta: la ya cobrada (fine_amount, de un abono anterior)
+                        // no se vuelve a cobrar. Mismo criterio que computeLiveFineForCharge.outstanding.
+                        fine = roundCents(Math.max(0, calculateFineFromDays(fineBase, days, fineConfig) - fineBefore));
                     }
-                    return { charge: c, owed: roundCents(remainingBase + fine), fine, remainingBase };
+                    return { charge: c, owed: roundCents(remainingBase + fine), fine, remainingBase, fineBefore };
                 })
                 .filter((t: any) => t.owed > 0);
 
@@ -302,9 +305,12 @@ export class ChargesSuspensionService {
             const finalizeTarget = async () => {
                 const t = targets[tIdx];
                 const newPaid = roundCents(parseFloat(t.charge.paid_amount || 0) + t.owed);
+                // fine_amount acumula: la multa de abonos anteriores más la que se cobra ahora
+                // (el libro exige fine_amount = Σ multas de comprobantes + Σ multas de traspasos).
+                const newFine = roundCents(t.fineBefore + t.fine);
                 await client.query(
                     `UPDATE charges SET paid_amount = $1, fine_amount = $2, status = 'paid', paid_at = $3, updated_at = NOW() WHERE id = $4`,
-                    [newPaid.toFixed(2), t.fine.toFixed(2), now, t.charge.id]
+                    [newPaid.toFixed(2), newFine.toFixed(2), now, t.charge.id]
                 );
                 touchedTargets.push({ id: t.charge.id, userId: t.charge.user_id, type: t.charge.type, period: t.charge.period, covered: t.owed, fine: t.fine });
                 chargeChanges.push({
@@ -315,7 +321,7 @@ export class ChargesSuspensionService {
                     paidAtBefore: t.charge.paid_at,
                     paidAmountAfter: newPaid,
                     statusAfter: 'paid',
-                    fineAmountAfter: roundCents(parseFloat(t.fine.toFixed(2))),
+                    fineAmountAfter: newFine,
                     paidAtAfter: now.toISOString(),
                 });
             };
@@ -371,11 +377,16 @@ export class ChargesSuspensionService {
                 const appliedAmount = roundCents(t.owed - targetLeft);
                 if (appliedAmount > 0) {
                     const newPaid = roundCents(parseFloat(t.charge.paid_amount || 0) + appliedAmount);
+                    // La multa se cobra primero (fineChunk en los traspasos): lo cobrado de ella va a
+                    // fine_amount, como en un abono por comprobante. Antes quedaba solo en los
+                    // traspasos y el libro marcaba «multa_distinta_de_asignada».
+                    const finePaidNow = roundCents(t.fine - targetFineLeft);
+                    const newFine = roundCents(t.fineBefore + finePaidNow);
                     await client.query(
-                        `UPDATE charges SET paid_amount = $1, status = 'partial', updated_at = NOW() WHERE id = $2`,
-                        [newPaid.toFixed(2), t.charge.id]
+                        `UPDATE charges SET paid_amount = $1, fine_amount = $2, status = 'partial', updated_at = NOW() WHERE id = $3`,
+                        [newPaid.toFixed(2), newFine.toFixed(2), t.charge.id]
                     );
-                    touchedTargets.push({ id: t.charge.id, userId: t.charge.user_id, type: t.charge.type, period: t.charge.period, covered: appliedAmount, fine: 0 });
+                    touchedTargets.push({ id: t.charge.id, userId: t.charge.user_id, type: t.charge.type, period: t.charge.period, covered: appliedAmount, fine: finePaidNow });
                     chargeChanges.push({
                         id: t.charge.id,
                         paidAmountBefore: roundCents(parseFloat(t.charge.paid_amount || 0)),
@@ -384,7 +395,7 @@ export class ChargesSuspensionService {
                         paidAtBefore: t.charge.paid_at,
                         paidAmountAfter: newPaid,
                         statusAfter: 'partial',
-                        fineAmountAfter: roundCents(parseFloat(t.charge.fine_amount || 0)),
+                        fineAmountAfter: newFine,
                         paidAtAfter: t.charge.paid_at,
                     });
                 }
@@ -570,8 +581,11 @@ export class ChargesSuspensionService {
             for (const row of candidatesRes.rows) {
                 // Con pago, o gestión ya entregada a la administración (docs/pago-de-gestion.md):
                 // esa gestión la cubrió su ahorro y sigue pendiente, no se omite.
+                // También con ahorro recibido (internal_transfers): borrarla dejaba el traspaso
+                // sin destino y ese ahorro se perdía (auditoría 2026-12).
                 const allocRes = await client.query(
                     `SELECT 1 WHERE EXISTS (SELECT 1 FROM voucher_allocations WHERE charge_id = $1)
+                                 OR EXISTS (SELECT 1 FROM internal_transfers WHERE to_charge_id = $1 OR from_charge_id = $1)
                                  OR EXISTS (SELECT 1 FROM admin_fee_payout_items WHERE charge_id = $1)`, [row.id]);
                 if (allocRes.rows.length > 0) {
                     skipped.push({ id: row.id, period: row.period });

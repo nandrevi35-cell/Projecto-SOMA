@@ -1,10 +1,10 @@
 {
   "@typescript-eslint/no-unnecessary-type-assertion": 5,
-  "@typescript-eslint/no-unsafe-argument": 1052,
+  "@typescript-eslint/no-unsafe-argument": 1051,
   "@typescript-eslint/no-unsafe-assignment": 848,
   "@typescript-eslint/no-unsafe-call": 88,
   "@typescript-eslint/no-unsafe-function-type": 2,
-  "@typescript-eslint/no-unsafe-member-access": 1334,
+  "@typescript-eslint/no-unsafe-member-access": 1333,
   "@typescript-eslint/no-unsafe-return": 148,
   "@typescript-eslint/no-unused-vars": 4,
   "@typescript-eslint/require-await": 11,
