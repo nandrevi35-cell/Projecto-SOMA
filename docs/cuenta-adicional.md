@@ -7,13 +7,23 @@ le abre una **cuenta adicional** al socio.
 ## Qué es
 
 Es una fila de `users` con `account_owner_id` = el socio dueño (migración `1789290000000`).
-Se crea con `POST /groups/:id/members/:userId/extra-account` (admin), desde el botón
+Se crea con `POST /groups/:id/members/:userId/extra-account` (admin, `{ name? }`), desde el botón
 «Cuenta adicional» de cada socio en la pestaña Miembros. Al crearla se abre «Cuotas del socio
 nuevo» (`MemberChargesModal`), como con quien entra tarde al grupo.
 
 - **Nombre:** «Cuenta N de <nombres del dueño>», con los apellidos del dueño. En las listas se
-  lee completo, «Pérez López - Cuenta 2 de Ana María», y queda junto al dueño. N empieza en 2
-  y cuenta todas las cuentas adicionales del dueño (puras en `groups/extra-account.ts`).
+  lee completo, «Pérez López - Cuenta 2 de Ana María». N empieza en 2 y cuenta todas las cuentas
+  adicionales del dueño (puras en `groups/extra-account.ts`).
+- **Nombre elegido (15 dic 2026, pedido del usuario):** al abrirla, el diálogo pide un nombre
+  opcional («Mateo») y la cuenta queda «Cuenta Mateo»: «Pérez López - Cuenta Mateo de Ana María».
+  - Se cambia después con «Cambiar nombre» (`PATCH /groups/:id/extra-accounts/:accountId`).
+  - Vacío vuelve a su número.
+  - Solo se admiten letras, números y espacios, hasta 30 caracteres (`normalizeAccountLabel`).
+  - Dos cuentas del mismo dueño no pueden llamarse igual.
+  - Los avisos al dueño la nombran «tu cuenta «Mateo»» (`memberMention`).
+- **Debajo de su dueño:** en Miembros y en Caja cada cuenta adicional se dibuja justo debajo de
+  la persona a la que pertenece, sangrada y unida con una línea dorada (`lib/extraAccountOrder.ts`,
+  `nestUnderOwner`). Si una búsqueda deja fuera al dueño, se ve sola, en su lugar.
 - **Sin sesión ni registro:** la cédula es interna (`C` + 9 caracteres, nunca 10 dígitos) y la
   contraseña `'!'` no es un hash. El login, la activación y la recuperación la rechazan, y no
   aparece en Usuarios ni en Pendientes.

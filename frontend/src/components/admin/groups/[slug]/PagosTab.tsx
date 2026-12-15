@@ -18,6 +18,7 @@ import { CreditCard, Search, ArrowLeft, Calendar, FileText, TrendingUp, Wallet, 
 import { roundMoney } from '@/utils/money';
 import { toast } from 'sonner';
 import type { AdminLoanRequest } from '@/lib/loanRequests';
+import { extraAccountOwner, nestUnderOwner } from '@/lib/extraAccountOrder';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -394,8 +395,17 @@ export default function PagosTab({
         });
 
         groups.sort((a, b) => a.memberName.localeCompare(b.memberName));
-        return groups;
+        // Cada cuenta adicional justo debajo de su dueño (docs/cuenta-adicional.md).
+        const ownerById = new Map(members.map((m) => [m.user_id || m.id, extraAccountOwner(m)]));
+        return nestUnderOwner(groups, (g) => g.memberId, (g) => ownerById.get(g.memberId));
     }, [pendingRows, members, searchQuery, pendingReceipts]);
+    // Cuenta adicional cuyo dueño está en la lista: se dibuja sangrada y unida a él.
+    const nestedIds = useMemo(() => {
+        const listed = new Set(groupedByMember.map((g) => g.memberId));
+        return new Set(members
+            .filter((m) => { const owner = extraAccountOwner(m); return !!owner && listed.has(owner); })
+            .map((m) => m.user_id || m.id));
+    }, [groupedByMember, members]);
     const suspendedIds = new Set((rosterMembers || []).filter(member => member.status === 'suspended').map(member => member.user_id || member.id));
 
     // Fetch monthly collections from voucher data (real payment dates)
@@ -719,7 +729,7 @@ export default function PagosTab({
                 <div className="divide-y divide-slate-100 lg:hidden">
                     {groupedByMember.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Sin miembros en este grupo.</p>}
                     {groupedByMember.map(group => (
-                        <article key={group.memberId} className={`px-4 py-3 sm:p-5 ${suspendedIds.has(group.memberId) ? 'bg-rose-50/50' : ''}`}>
+                        <article key={group.memberId} className={`px-4 py-3 sm:p-5 ${suspendedIds.has(group.memberId) ? 'bg-rose-50/50' : ''} ${nestedIds.has(group.memberId) ? '!border-t-0 bg-[#FBF7EC]/50 pl-10 sm:pl-14 relative before:absolute before:left-6 before:top-0 before:h-7 before:w-3 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60 sm:before:left-9' : ''}`}>
                             {(() => {
                                 const memberPending = roundMoney(group.rows.reduce((sum, row) => sum + row.totalPending, 0));
                                 const memberOverdue = group.rows.some(row => row.daysOverdue > 0 || row.status === 'overdue');
@@ -767,10 +777,10 @@ export default function PagosTab({
                                 groupedByMember.map((group) => {
                                     const avatarColor = getAvatarColor(group.firstName, group.lastName);
                                     const memberCell = (rowSpan: number) => (
-                                        <td className="py-6 px-8" rowSpan={rowSpan}>
+                                        <td className={`py-6 px-8 ${nestedIds.has(group.memberId) ? 'pl-16 bg-[#FBF7EC]/50' : ''}`} rowSpan={rowSpan}>
                                             <button
                                                 onClick={() => setSelectedMemberId(group.memberId)}
-                                                className="flex items-center gap-4 text-left w-full group/name"
+                                                className={`flex items-center gap-4 text-left w-full group/name ${nestedIds.has(group.memberId) ? 'relative before:absolute before:-left-7 before:-top-10 before:h-16 before:w-5 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60' : ''}`}
                                             >
                                                 <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm shadow-sm border-2 border-white shrink-0 ${avatarColor}`}>
                                                     {group.firstName[0]}{group.lastName[0]}

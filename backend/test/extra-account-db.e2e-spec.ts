@@ -103,4 +103,22 @@ describeDb('Cuenta adicional de un socio (Postgres real)', () => {
         await groups.removeMember(groupId, extraId);
         expect(rowsOf(await db.query('SELECT 1 FROM users WHERE id = $1', [extraId]))).toHaveLength(0);
     });
+
+    it('se le puede poner nombre al abrirla y cambiarlo después; dos cuentas del mismo dueño no se llaman igual', async () => {
+        // Las anteriores se quitaron: esta vuelve a ser la primera cuenta adicional de Ana.
+        const first = await groups.createExtraAccount(slug, ana);
+        expect(first.fullName).toBe('Pérez López - Cuenta 2 de Ana María');
+        const named = await groups.createExtraAccount(slug, ana, 'Mateo');
+        expect(named.fullName).toBe('Pérez López - Cuenta Mateo de Ana María');
+        await expect(groups.createExtraAccount(slug, ana, 'mateo')).rejects.toThrow('Ya tiene una cuenta llamada');
+
+        const renamed = await groups.renameExtraAccount(slug, first.userId, 'Navidad');
+        expect(renamed.fullName).toBe('Pérez López - Cuenta Navidad de Ana María');
+        await expect(groups.renameExtraAccount(slug, first.userId, 'Mateo')).rejects.toThrow('Ya tiene una cuenta llamada');
+        // Vacío: vuelve a su número por orden de creación (la primera es la 2).
+        expect((await groups.renameExtraAccount(slug, first.userId, '')).label).toBe('Cuenta 2');
+        // Un socio normal no se renombra por aquí.
+        await expect(groups.renameExtraAccount(slug, luis, 'X')).rejects.toThrow('No es una cuenta adicional');
+    });
 });
+

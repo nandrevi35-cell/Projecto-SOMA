@@ -245,3 +245,8 @@ export function adminFeePayoutConfigBody(form: { enabled?: unknown; recipientUse
     const since = typeof form.since === 'string' && form.since ? form.since : null;
     return { enabled: form.enabled === true, recipientUserId: recipient, since };
 }
+
+/** Nombre de una cuenta adicional (ExtraAccountNameDto); vacío = su número. */
+export function extraAccountNamePayload(form: { name?: unknown }) {
+    return { name: typeof form.name === 'string' ? form.name.trim().slice(0, 40) : '' };
+}
