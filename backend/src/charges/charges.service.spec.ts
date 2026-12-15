@@ -440,6 +440,11 @@ describe('ChargesService.deleteVoucherById', () => {
             if (sql.includes("type = 'extra_savings'") && sql.includes('SELECT id, group_id, user_id')) {
                 return Promise.resolve({ rows: [] });
             }
+            // ¿El ahorro de esas cuotas ya se usó? Por defecto no (cubierto con Postgres real en
+            // test/voucher-delete-used-savings-db.e2e-spec.ts).
+            if (sql.includes('AS transferred') || sql.includes('FROM annual_closeouts ac JOIN vouchers v')) {
+                return Promise.resolve({ rows: [] });
+            }
             if (sql.includes('UPDATE charges SET')) {
                 return Promise.resolve({ rows: [] });
             }
