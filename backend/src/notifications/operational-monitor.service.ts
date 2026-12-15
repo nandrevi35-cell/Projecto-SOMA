@@ -5,6 +5,7 @@ import { DatabaseService } from '../database.service';
 import { NotificationQueueService } from './notification-queue.service';
 import { AdminChannelService, adminTarget } from './admin-channel.service';
 import { ecDate, money } from '../messaging/message-catalog';
+import { fullNameSql } from '../common/member-name';
 
 // Un comprobante procesado pero sin resolver (sin voucher y sin descartar) más viejo que
 // esto ya no es "en curso": el admin lo olvidó en Revisar Pagos.
@@ -74,6 +75,32 @@ export function buildOperationalAlertText(rows: Array<{ kind: string; detail?: s
     lines.join('\n'),
     'Revísalos en el panel (Revisar Pagos y Notificaciones) antes de volver a registrar pagos o reenviar mensajes.',
   ].join('\n\n');
+}
+
+// Una cuenta registrada que sigue sin verificar su WhatsApp después de esto merece un aviso:
+// el camino normal tarda segundos y el respaldo (WhatsappVerificationRecoveryService) revisa
+// cada 2 minutos. Más viejas que UNVERIFIED_MAX_HOURS ya no avisan (cuentas abandonadas).
+export const UNVERIFIED_ALERT_MINUTES = 10;
+export const UNVERIFIED_MAX_HOURS = 72;
+
+const ecTime = (value: Date | string) =>
+  new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
+
+export interface UnverifiedRegistration {
+  id: string;
+  full_name: string | null;
+  telefono: string | null;
+  created_at: string | Date;
+}
+
+export function buildUnverifiedRegistrationText(user: UnverifiedRegistration): string {
+  return [
+    '*SOMA · Registro sin verificar*',
+    `${user.full_name || 'Una persona'} se registró el ${ecDate(user.created_at)} a las ${ecTime(user.created_at)} y su WhatsApp sigue sin verificar, así que todavía no puede entrar.`,
+    `Número registrado: ${user.telefono || 'sin número'}.`,
+    'Lo más probable es que su mensaje «Mi cédula es…» haya llegado al celular de SOMA pero no al servidor (WhatsApp a veces no lo entrega a los dispositivos vinculados).',
+    'Abre ese chat en el celular de SOMA: si el mensaje vino de ese número, verifícalo en *Usuarios* con el botón «Verificar WhatsApp». Si no hay mensaje, la persona todavía no lo envió.',
+  ].join('\n');
 }
 
 @Injectable()
@@ -149,6 +176,28 @@ export class OperationalMonitorService {
       );
     } catch (cause) {
       this.logger.error('No se pudo revisar comprobantes sin resolver', cause);
+    }
+  }
+
+  // Un aviso por cuenta (clave por usuario): si sigue sin verificar no se repite.
+  @Cron('*/10 * * * *', { name: 'unverified-registrations-alert' })
+  async unverifiedRegistrations(): Promise<void> {
+    try {
+      const result = await this.db.query(
+        `SELECT u.id::text AS id, ${fullNameSql('u')} AS full_name, u.telefono, u.created_at
+           FROM users u
+          WHERE u.whatsapp_verified = false AND COALESCE(u.is_soma, false) = false
+            AND u.created_at < NOW() - make_interval(mins => $1)
+            AND u.created_at > NOW() - make_interval(hours => $2)
+          ORDER BY u.created_at
+          LIMIT 20`,
+        [UNVERIFIED_ALERT_MINUTES, UNVERIFIED_MAX_HOURS],
+      );
+      for (const user of result.rows as UnverifiedRegistration[]) {
+        await this.alertAdmin(buildUnverifiedRegistrationText(user), `unverified-registration:${user.id}`, user.id);
+      }
+    } catch (cause) {
+      this.logger.error('No se pudo revisar registros sin verificar', cause);
     }
   }
 

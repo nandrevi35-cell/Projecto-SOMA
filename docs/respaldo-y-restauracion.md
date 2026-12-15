@@ -180,6 +180,9 @@ administración (`system_config.admin_channel`, [canal-de-administracion.md](can
 o, si no hay, a `ADMIN_WHATSAPP_PHONE`, llamando a Evolution directamente, repite cada 6 h mientras siga el
 problema y avisa cuando se normaliza. Log en `/var/log/soma-monitor.log` (también registra
 los conteos de comprobantes y mensajes que antes guardaba `monitor-receipts-messages.sh`).
+También avisa, una vez por mensaje, de un **mensaje que WhatsApp mostró en el celular de SOMA
+pero no entregó al servidor** (Evolution registra «Original message not found for update» al
+llegarle el «leído» de un mensaje que no tiene): ver [verificacion-de-whatsapp.md](verificacion-de-whatsapp.md).
 
 - **Probar sin enviar nada:** `sudo DRY_RUN=1 /usr/local/sbin/soma-monitor`.
 - **Probar que los avisos llegan:** `sudo TEST_ALERT=1 /usr/local/sbin/soma-monitor` manda un WhatsApp de prueba y sale. Hasta el 2026-11-25 ningún aviso salió (el número no se convertía a 593…, Evolution respondía 400): conviene correrlo después de tocar el script.

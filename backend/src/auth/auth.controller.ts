@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, Get, Param, ParseUUIDPipe, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { SessionService } from './session.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -107,6 +107,13 @@ export class AuthController {
     @Post('recover-verify')
     async recoverVerify(@Body() body: RecoverVerifyDto) {
         return await this.authService.recoverVerify(body);
+    }
+
+    // Respaldo manual de la verificación del número (docs/verificacion-de-whatsapp.md).
+    @Roles('admin')
+    @Post('admin/verify-whatsapp/:id')
+    async verifyWhatsapp(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+        return await this.authService.adminVerifyWhatsapp(id, String(user?.sub ?? 'admin'));
     }
 
     @Roles('admin')

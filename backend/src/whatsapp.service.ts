@@ -92,6 +92,26 @@ export class WhatsAppService {
     return (await this.markChatRead(chatJid)) > 0;
   }
 
+  /**
+   * Mensajes que Evolution guardó entre dos instantes, del más reciente al más antiguo (todos
+   * los chats). Lo usa el respaldo de la verificación del número. Si Evolution no responde,
+   * lanza: «no sé» nunca se trata como «no hay mensajes».
+   */
+  async findMessagesBetween(from: Date, to: Date, maxPages = 5): Promise<unknown[]> {
+    const records: unknown[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const data = await this.request('chat/findMessages', {
+        where: { messageTimestamp: { gte: from.toISOString(), lte: to.toISOString() } },
+        page,
+        offset: 100,
+      });
+      const rows = (data?.messages?.records || []) as unknown[];
+      records.push(...rows);
+      if (rows.length < 100) break;
+    }
+    return records;
+  }
+
   async numberExists(number: string): Promise<boolean> {
     const clean = this.formatNumber(number);
     if (!clean) return false;

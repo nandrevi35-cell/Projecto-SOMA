@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ConflictException, HttpException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, HttpException, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { SessionService } from './session.service';
 import { DatabaseService } from '../database.service';
@@ -93,7 +93,7 @@ export class AuthService {
      * recuperación y los avisos. Ahora solo se verifica si el mensaje llega DESDE el número
      * registrado en la cuenta. Devuelve el texto que n8n envía de vuelta al remitente.
      */
-    async verifyWhatsappNumber(input: { cedula: string; phone?: string | null }) {
+    async verifyWhatsappNumber(input: { cedula: string; phone?: string | null; via?: 'whatsapp' | 'respaldo' }) {
         const result = await this.db.query(
             'SELECT id, first_name, second_name, telefono, whatsapp_verified FROM users WHERE cedula = $1',
             [input.cedula],
@@ -114,8 +114,33 @@ export class AuthService {
             return reply('phone_mismatch', sender && registered ? registered.slice(-2) : undefined);
         }
 
-        await this.db.query('UPDATE users SET whatsapp_verified = true, updated_at = NOW() WHERE id = $1', [user.id]);
-        return reply('success');
+        // Solo la llamada que de verdad cambia el estado responde «verificado»: n8n y el respaldo
+        // (WhatsappVerificationRecoveryService) pueden llegar a la vez con el mismo mensaje.
+        const updated = await this.db.query(
+            `UPDATE users SET whatsapp_verified = true, whatsapp_verified_at = NOW(), whatsapp_verified_by = $2, updated_at = NOW()
+             WHERE id = $1 AND whatsapp_verified = false RETURNING id`,
+            [user.id, input.via ?? 'whatsapp'],
+        );
+        return updated.rows.length ? reply('success') : reply('verified');
+    }
+
+    /**
+     * El administrador marca el WhatsApp como verificado después de revisar en el celular de
+     * SOMA que el mensaje «Mi cédula es…» vino del número registrado. Existe porque WhatsApp a
+     * veces no entrega un mensaje al dispositivo vinculado (Evolution) aunque llegue al celular:
+     * el 2026-12-14 dos socios quedaron sin poder entrar por eso. Queda registrado quién y cuándo.
+     */
+    async adminVerifyWhatsapp(id: string, actor: string) {
+        const result = await this.db.query(
+            `UPDATE users SET whatsapp_verified = true, whatsapp_verified_at = NOW(), whatsapp_verified_by = $2, updated_at = NOW()
+             WHERE id = $1 AND whatsapp_verified = false AND COALESCE(is_soma, false) = false
+             RETURNING id`,
+            [id, `admin:${actor}`],
+        );
+        if (result.rows.length) return { verified: true, changed: true };
+        const exists = await this.db.query('SELECT whatsapp_verified FROM users WHERE id = $1', [id]);
+        if (!exists.rows.length) throw new NotFoundException('Usuario no encontrado');
+        return { verified: !!(exists.rows[0] as { whatsapp_verified: boolean }).whatsapp_verified, changed: false };
     }
 
     // El código se guarda como HMAC (clave = JWT_SECRET), nunca en texto plano: con una copia
