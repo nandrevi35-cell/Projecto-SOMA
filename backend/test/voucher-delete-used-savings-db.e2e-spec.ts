@@ -5,6 +5,7 @@ import { ChargesService } from '../src/charges/charges.service';
 import { ChargesSuspensionService } from '../src/charges/charges-suspension.service';
 import { GroupsService } from '../src/groups/groups.service';
 import { LiquiditySavingsService } from '../src/groups/liquidity-savings.service';
+import { AdminFeePayoutService } from '../src/charges/admin-fee-payout.service';
 import { rowsOf } from '../src/capital/group-cash';
 import { LEDGER_INTEGRITY_SQL } from '../src/charges/ledger-integrity.service';
 import type { NotificationQueueService } from '../src/notifications/notification-queue.service';
@@ -154,6 +155,46 @@ describeDb('Borrar un comprobante cuyo ahorro ya se usó (Postgres real)', () =>
             ))[0].id;
             await expect(suspension.settleMemberSavings(otherGroup, eva, DEC15.toISOString(), 'admin', [debt])).rejects.toBeInstanceOf(ConflictException);
             expect((await db.query('SELECT 1 FROM internal_transfers WHERE to_charge_id = $1', [debt])).rows).toHaveLength(0);
+            expect(await integrity()).toEqual([]);
+        } finally {
+            groupId = mainGroup;
+        }
+    });
+
+    it('con el cierre aprobado, el pago de la gestión no toma el ahorro (ya es la entrega)', async () => {
+        const recipient = await member('Admin');
+        await db.query('INSERT INTO personal_profiles (user_id) VALUES ($1)', [recipient]);
+        const gestionGroup = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO savings_groups (name, slug, cycle_year, capital_books, modules_config) VALUES ($1, $1, 2026, false, $2) RETURNING id`,
+            [`cierre-gestion-${randomUUID().slice(0, 8)}`, JSON.stringify({
+                fees: { enabled: true, amount: 20, paymentDayOfMonth: 15, fineType: 'none' },
+                adminFee: { enabled: true, amount: 0.5, paymentDayOfMonth: 15, frequency: 'monthly' },
+                adminFeePayout: { enabled: true, recipientUserId: recipient, since: '2026-12' },
+            })],
+        ))[0].id;
+        const mainGroup = groupId;
+        groupId = gestionGroup;
+        try {
+            const fabi = await member('Fabi');
+            await paidFee(fabi);
+            const gestion = rowsOf<{ id: string }>(await db.query(
+                `INSERT INTO charges (group_id, user_id, type, amount, due_date, period, status, paid_amount)
+                 VALUES ($1, $2, 'adminFee', 0.5, '2026-12-16T04:59:59.999Z', '2026-12', 'pending', 0) RETURNING id`,
+                [gestionGroup, fabi],
+            ))[0].id;
+            await db.query(
+                `INSERT INTO annual_closeouts (group_id, year, status, snapshot, frozen_at, frozen_by)
+                 VALUES ($1, 2026, 'frozen', '{"members": []}'::jsonb, NOW(), 'admin')`,
+                [gestionGroup],
+            );
+            const payouts = new AdminFeePayoutService(db, undefined, queue);
+            const done = await payouts.runGroup(gestionGroup, new Date('2026-12-16T14:00:00Z'));
+            expect(done).toEqual([expect.objectContaining({ period: '2026-12', total: 0.5 })]);
+            const [item] = rowsOf<{ charge_id: string; from_fee: string; from_agasajo: string; from_fund: string }>(await db.query(
+                'SELECT charge_id, from_fee, from_agasajo, from_fund FROM admin_fee_payout_items WHERE group_id = $1', [gestionGroup]));
+            // El grupo la cubre y queda como deuda del socio (se cobra con «Descontar» del fondo).
+            expect(item.charge_id).toBe(gestion);
+            expect([item.from_fee, item.from_agasajo, item.from_fund].map(Number)).toEqual([0, 0, 0.5]);
             expect(await integrity()).toEqual([]);
         } finally {
             groupId = mainGroup;
