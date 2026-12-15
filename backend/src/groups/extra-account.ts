@@ -11,15 +11,30 @@ export interface OwnerNames {
     second_last_name: string | null;
 }
 
-export function extraAccountNames(owner: OwnerNames, number: number) {
+/**
+ * El nombre que el administrador le pone a la cuenta («Mateo», «Navidad»), sin la palabra
+ * «Cuenta» (se agrega sola). Letras, números y espacios; 1 a 30 caracteres. Vacío = null
+ * (se usa el número). Lanza Error con un mensaje para el administrador si no sirve.
+ */
+export function normalizeAccountLabel(raw: string | null | undefined): string | null {
+    const label = String(raw ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().replace(/^cuenta\s+/i, '').trim();
+    if (!label) return null;
+    if (label.length > 30) throw new Error('El nombre de la cuenta puede tener hasta 30 caracteres');
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} .'-]*$/u.test(label)) {
+        throw new Error('El nombre de la cuenta solo puede tener letras, números y espacios');
+    }
+    return label;
+}
+
+export function extraAccountNames(owner: OwnerNames, number: number, label?: string | null) {
     const given = [owner.first_name, owner.middle_name].map((p) => (p || '').trim()).filter(Boolean).join(' ');
     return {
-        firstName: `Cuenta ${number}`,
+        firstName: `Cuenta ${label || number}`,
         middleName: given ? `de ${given}` : null,
         lastName: owner.second_name,
         secondLastName: owner.second_last_name,
     };
 }
 
-/** «Cuenta 2», «Cuenta 3»: el primer nombre que se le pone a una cuenta adicional. */
-export const isExtraAccountLabel = (name: string | null | undefined): boolean => /^Cuenta \d+$/.test(String(name || '').trim());
+/** «Cuenta 2», «Cuenta Mateo»: el primer nombre de una cuenta adicional. */
+export const isExtraAccountLabel = (name: string | null | undefined): boolean => /^Cuenta \S/.test(String(name || '').trim());

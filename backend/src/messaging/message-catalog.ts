@@ -51,11 +51,15 @@ export interface NoticeReader {
 /** «Hola, Eva.» · «Hola, Ana. Te escribimos por Eva.» · «… como responsable de SOMA…». */
 /**
  * Cómo se nombra al socio en un aviso que lee otra persona. Una cuenta adicional
- * («Cuenta 2», docs/cuenta-adicional.md) la lee su dueño: «tu cuenta 2».
+ * («Cuenta 2», docs/cuenta-adicional.md) la lee su dueño: «tu cuenta 2», o «tu cuenta «Mateo»»
+ * si el administrador le puso nombre.
  */
 export function memberMention(firstName: string | null | undefined, fallback = 'tu familiar'): string {
   const name = String(firstName || '').trim();
-  return isExtraAccountLabel(name) ? `tu ${name.toLowerCase()}` : safeInline(name, fallback);
+  if (!isExtraAccountLabel(name)) return safeInline(name, fallback);
+  // «Cuenta 2» → «tu cuenta 2»; un nombre elegido («Cuenta Mateo») → «tu cuenta «Mateo»».
+  const label = name.replace(/^Cuenta\s+/, '');
+  return /^\d+$/.test(label) ? `tu cuenta ${label}` : `tu cuenta «${safeInline(label, label)}»`;
 }
 
 export function noticeGreeting(input: { firstName: string } & NoticeReader): string {

@@ -11,7 +11,7 @@ import { distributeLiquidityPayment, type PendingMovement } from './liquidity-pa
 import { buildChargeTemplate, COPYABLE_TYPES, type TemplateSourceRow } from './member-charges';
 import { fullNameSql } from '../common/member-name';
 import { randomBytes } from 'crypto';
-import { extraAccountNames } from './extra-account';
+import { extraAccountNames, normalizeAccountLabel } from './extra-account';
 
 @Injectable()
 export class GroupsService {
@@ -266,7 +266,7 @@ export class GroupsService {
      * sesión, con el socio como dueño, responsable fijo y único destinatario de sus avisos.
      * Lleva sus propias cuotas, préstamos y reparto como cualquier socio.
      */
-    async createExtraAccount(slugOrId: string, ownerId: string) {
+    async createExtraAccount(slugOrId: string, ownerId: string, name?: string | null) {
         const groupRes = await this.db.query('SELECT id FROM savings_groups WHERE id::text = $1 OR slug = $1', [slugOrId]);
         const group = groupRes.rows[0] as { id: string } | undefined;
         if (!group) throw new BadRequestException('Grupo no encontrado');
@@ -292,7 +292,9 @@ export class GroupsService {
             }
             const countRes = await client.query('SELECT count(*)::int AS n FROM users WHERE account_owner_id = $1', [ownerId]);
             const number = Number((countRes.rows[0] as { n: number }).n) + 2;
-            const names = extraAccountNames(owner, number);
+            const label = this.accountLabel(name);
+            const names = extraAccountNames(owner, number, label);
+            await this.assertAccountNameFree(client, ownerId, names.firstName);
             const token = randomBytes(6).toString('hex').toUpperCase();
             // Cédula interna: empieza con «C», nunca son 10 dígitos, así que nadie puede
             // registrarse, activarla ni entrar con ella. La contraseña '!' no es un hash.
@@ -312,6 +314,69 @@ export class GroupsService {
             );
             await client.query('COMMIT');
             return { success: true, userId: account.id, fullName: account.full_name, number };
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    private accountLabel(name: string | null | undefined): string | null {
+        try {
+            return normalizeAccountLabel(name);
+        } catch (error) {
+            throw new BadRequestException((error as Error).message);
+        }
+    }
+
+    /** Dos cuentas del mismo dueño no pueden llamarse igual: el dueño elige entre ellas en su panel. */
+    private async assertAccountNameFree(client: { query: DatabaseService['query'] }, ownerId: string, firstName: string, exceptId?: string) {
+        const taken = await client.query(
+            `SELECT 1 FROM users WHERE account_owner_id = $1 AND lower(first_name) = lower($2) AND ($3::uuid IS NULL OR id <> $3::uuid) LIMIT 1`,
+            [ownerId, firstName, exceptId ?? null],
+        );
+        if (taken.rows.length) throw new BadRequestException(`Ya tiene una cuenta llamada «${firstName}»`);
+    }
+
+    /**
+     * Cambia el nombre de una cuenta adicional («Cuenta 2» → «Cuenta Mateo»). Vacío = vuelve
+     * a su número. Solo cambia el primer nombre: sigue «de <nombres del dueño>» y sus apellidos.
+     */
+    async renameExtraAccount(slugOrId: string, accountId: string, name: string | null | undefined) {
+        const label = this.accountLabel(name);
+        const client = await this.db.getClient();
+        try {
+            await client.query('BEGIN');
+            const res = await client.query(
+                `SELECT u.id, u.account_owner_id, u.first_name
+                 FROM users u
+                 JOIN group_members gm ON gm.user_id = u.id
+                 JOIN savings_groups g ON g.id = gm.group_id
+                 WHERE (g.slug = $1 OR g.id::text = $1) AND u.id = $2 AND u.account_owner_id IS NOT NULL
+                 FOR UPDATE OF u`,
+                [slugOrId, accountId],
+            );
+            const account = res.rows[0] as { id: string; account_owner_id: string; first_name: string } | undefined;
+            if (!account) throw new BadRequestException('No es una cuenta adicional de este grupo');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`extra-account:${account.account_owner_id}`]);
+            let firstName: string;
+            if (label) {
+                firstName = `Cuenta ${label}`;
+            } else {
+                // Sin nombre: el número que le toca por orden de creación entre las cuentas del dueño.
+                const order = await client.query(
+                    `SELECT id FROM users WHERE account_owner_id = $1 ORDER BY created_at, id`, [account.account_owner_id]);
+                const index = (order.rows as Array<{ id: string }>).findIndex((row) => row.id === account.id);
+                firstName = `Cuenta ${index + 2}`;
+            }
+            await this.assertAccountNameFree(client, account.account_owner_id, firstName, account.id);
+            const updated = await client.query(
+                `UPDATE users SET first_name = $2, updated_at = NOW() WHERE id = $1 RETURNING ${fullNameSql('users')} AS full_name`,
+                [account.id, firstName],
+            );
+            await client.query('COMMIT');
+            return { success: true, userId: account.id, label: firstName, fullName: (updated.rows[0] as { full_name: string }).full_name };
         } catch (error) {
             await client.query('ROLLBACK');
             throw error;

@@ -240,3 +240,11 @@ export class PayLiquidityWithSavingsDto {
     @Min(0.01)
     amount?: number;
 }
+
+/** Nombre de una cuenta adicional («Mateo» → «Cuenta Mateo»); vacío = su número (docs/cuenta-adicional.md). */
+export class ExtraAccountNameDto {
+    @IsOptional()
+    @IsString()
+    @MaxLength(40)
+    name?: string;
+}

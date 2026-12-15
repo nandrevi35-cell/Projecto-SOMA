@@ -8,6 +8,8 @@ import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { RecipientsModal } from './NotificationsPanel';
 import SomaMemberCard from './SomaMemberCard';
+import ExtraAccountNameDialog from './ExtraAccountNameDialog';
+import { extraAccountOwner, nestUnderOwner } from '@/lib/extraAccountOrder';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 
@@ -53,29 +55,40 @@ export default function OverviewTab({
     const [search, setSearch] = useState('');
     const [openMemberId, setOpenMemberId] = useState<string | null>(null);
     const [creatingExtra, setCreatingExtra] = useState<string | null>(null);
+    // Diálogo de nombre: abrir una cuenta adicional para `member`, o renombrar `member` si ya es una.
+    const [nameDialog, setNameDialog] = useState<{ member: Member; rename: boolean } | null>(null);
     // Cuenta adicional (docs/cuenta-adicional.md): una cuenta más para la misma persona, sin
     // registro. Sus avisos le llegan al socio y él la ve desde su propio panel.
-    const createExtraAccount = async (member: Member) => {
-        const ok = window.confirm(`¿Abrir una cuenta adicional para ${formatMemberName(member)}?\n\nTendrá sus propias cuotas, préstamos y reparto, como un socio más. Sus avisos le llegarán a esta persona y la verá desde su panel.`);
-        if (!ok) return;
+    const saveExtraAccountName = async (name: string) => {
+        if (!nameDialog) return;
+        const { member, rename } = nameDialog;
         setCreatingExtra(member.id);
         try {
-            const res = await fetch(`/api/admin/groups/${encodeURIComponent(group.slug)}/members/${encodeURIComponent(member.id)}/extra-account`, { method: 'POST' });
+            const url = rename
+                ? `/api/admin/groups/${encodeURIComponent(group.slug)}/extra-accounts/${encodeURIComponent(member.id)}`
+                : `/api/admin/groups/${encodeURIComponent(group.slug)}/members/${encodeURIComponent(member.id)}/extra-account`;
+            const res = await fetch(url, { method: rename ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
             const body = await res.json().catch(() => null) as { userId?: string; fullName?: string } | null;
-            if (!res.ok || !body?.userId) throw new Error(apiErrorMessage(body, 'No se pudo abrir la cuenta adicional'));
-            toast.success(`Cuenta abierta: ${body.fullName ?? 'cuenta adicional'}`);
+            if (!res.ok || !body?.userId) throw new Error(apiErrorMessage(body, rename ? 'No se pudo cambiar el nombre' : 'No se pudo abrir la cuenta adicional'));
+            toast.success(rename ? `Nombre guardado: ${body.fullName ?? ''}` : `Cuenta abierta: ${body.fullName ?? 'cuenta adicional'}`);
+            setNameDialog(null);
             onRefresh?.();
-            onExtraAccountCreated?.(body.userId);
+            if (!rename) onExtraAccountCreated?.(body.userId);
         } catch (e) {
-            toast.error(e instanceof Error ? e.message : 'No se pudo abrir la cuenta adicional');
+            toast.error(e instanceof Error ? e.message : 'No se pudo guardar la cuenta adicional');
         } finally {
             setCreatingExtra(null);
         }
     };
+    const createExtraAccount = (member: Member) => setNameDialog({ member, rename: false });
+    const renameExtraAccount = (member: Member) => setNameDialog({ member, rename: true });
     const regular = (member: Member) => !member.is_soma && !member.is_extra_account;
     const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const suspendedCount = group.members.filter(member => member.status === 'suspended').length;
-    const visibleMembers = group.members.filter(member => (!showSuspendedOnly || member.status === 'suspended') && normalize(`${formatMemberName(member)} ${member.cedula} ${member.telefono || ''}`).includes(normalize(search.trim())));
+    const filteredMembers = group.members.filter(member => (!showSuspendedOnly || member.status === 'suspended') && normalize(`${formatMemberName(member)} ${member.cedula} ${member.telefono || ''}`).includes(normalize(search.trim())));
+    // Cada cuenta adicional va justo debajo de la persona a la que pertenece.
+    const visibleMembers = nestUnderOwner(filteredMembers, (member) => member.id, extraAccountOwner);
+    const ownerVisible = (member: Member) => !!member.is_extra_account && visibleMembers.some((m) => m.id === member.family_head_id);
 
     return (
         <>
@@ -147,7 +160,7 @@ export default function OverviewTab({
                 <div className="divide-y divide-slate-100 lg:hidden">
                     {visibleMembers.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No hay miembros para mostrar.</p>}
                     {visibleMembers.map(member => (
-                        <article key={member.id} className={`border-l-4 px-4 py-3 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'}`}>
+                        <article key={member.id} className={`border-l-4 px-4 py-3 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'} ${ownerVisible(member) ? '!border-t-0 bg-[#FBF7EC]/50 pl-10 sm:pl-14 relative before:absolute before:left-6 before:top-0 before:h-7 before:w-3 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60 sm:before:left-9' : ''}`}>
                             <div className="flex min-w-0 items-center gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{member.first_name[0]}{member.last_name[0]}</div>
                                 <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{formatMemberName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : member.is_extra_account ? 'Cuenta adicional' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && <p className="mt-1 text-xs text-slate-500">{member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Familia'}: {member.family_head_name}</p>}</div>
@@ -164,7 +177,8 @@ export default function OverviewTab({
                             <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200 pt-3">
                                 {regular(member) && <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>}
                                 {regular(member) && <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>}
-                                {regular(member) && <button disabled={creatingExtra !== null} onClick={() => void createExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">{creatingExtra === member.id ? 'Abriendo cuenta…' : 'Cuenta adicional'}</button>}
+                                {member.is_extra_account && <button disabled={creatingExtra !== null} onClick={() => renameExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">Cambiar nombre</button>}
+                                {regular(member) && <button disabled={creatingExtra !== null} onClick={() => createExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">{creatingExtra === member.id ? 'Abriendo cuenta…' : 'Cuenta adicional'}</button>}
                                 <button onClick={() => onManageMemberStatus(member.id)} className="col-span-2 min-h-11 rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-700">Estado y suspensión</button>
                                 {notificationsEnabled && regular(member) && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
                                 <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200">Quitar</button>
@@ -229,9 +243,9 @@ export default function OverviewTab({
                                     : 'N/A';
 
                                 return (
-                                    <tr key={member.id} className={`transition-colors group ${member.status === 'suspended' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50'}`}>
-                                        <td className="py-6 px-6">
-                                            <div className="flex items-center gap-4">
+                                    <tr key={member.id} className={`transition-colors group ${member.status === 'suspended' ? 'bg-rose-50/40 hover:bg-rose-50/70' : ownerVisible(member) ? 'bg-[#FBF7EC]/50 hover:bg-[#FBF7EC]' : 'hover:bg-slate-50'}`}>
+                                        <td className={`py-6 px-6 ${ownerVisible(member) ? 'pl-16' : ''}`}>
+                                            <div className={`flex items-center gap-4 ${ownerVisible(member) ? 'relative before:absolute before:-left-7 before:-top-10 before:h-16 before:w-5 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60' : ''}`}>
                                                 <div className={`w-12 h-12 rounded-2xl border-2 border-white flex items-center justify-center font-black text-sm shrink-0 shadow-sm ${getAvatarColor(member.first_name, member.last_name)} text-white`}>
                                                     {member.first_name[0]}{member.last_name[0]}
                                                 </div>
@@ -278,8 +292,17 @@ export default function OverviewTab({
                                         </td>
                                         <td className="py-6 px-8 text-right">
                                             <div className="flex items-center justify-end gap-3">
+                                                {member.is_extra_account && <button
+                                                    onClick={() => renameExtraAccount(member)}
+                                                    disabled={creatingExtra !== null}
+                                                    className="p-2.5 text-slate-400 hover:text-[#7A5B12] hover:bg-[#FBF7EC] rounded-xl transition-all hover:scale-110 active:scale-90 disabled:opacity-50"
+                                                    title="Cambiar el nombre de la cuenta"
+                                                    aria-label={`Cambiar el nombre de ${formatMemberName(member)}`}
+                                                >
+                                                    <Edit2 className="w-4.5 h-4.5" />
+                                                </button>}
                                                 {regular(member) && <button
-                                                    onClick={() => void createExtraAccount(member)}
+                                                    onClick={() => createExtraAccount(member)}
                                                     disabled={creatingExtra !== null}
                                                     className="p-2.5 text-slate-400 hover:text-[#7A5B12] hover:bg-[#FBF7EC] rounded-xl transition-all hover:scale-110 active:scale-90 disabled:opacity-50"
                                                     title="Abrir cuenta adicional"
@@ -333,6 +356,14 @@ export default function OverviewTab({
                     </tbody>
                 </table>
             </div>
+
+            {nameDialog && <ExtraAccountNameDialog
+                ownerName={nameDialog.rename ? (nameDialog.member.family_head_name || '') : formatMemberName(nameDialog.member)}
+                currentLabel={nameDialog.rename ? nameDialog.member.first_name : undefined}
+                busy={creatingExtra !== null}
+                onSubmit={(name) => void saveExtraAccountName(name)}
+                onClose={() => setNameDialog(null)}
+            />}
 
             <AssignFamilyHeadModal
                 isOpen={!!assigningMember}

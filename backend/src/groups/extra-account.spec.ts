@@ -1,4 +1,4 @@
-import { extraAccountNames, isExtraAccountLabel } from './extra-account';
+import { extraAccountNames, isExtraAccountLabel, normalizeAccountLabel } from './extra-account';
 import { memberMention, noticeGreeting } from '../messaging/message-catalog';
 import { formatFullName } from '../common/member-name';
 
@@ -19,5 +19,25 @@ describe('cuenta adicional (docs/cuenta-adicional.md)', () => {
         expect(memberMention('Cuenta 2')).toBe('tu cuenta 2');
         expect(memberMention('Eva')).toBe('Eva');
         expect(noticeGreeting({ firstName: 'Cuenta 2', recipientName: 'Ana' })).toBe('Hola, Ana. Te escribimos por tu cuenta 2.');
+    });
+
+    it('el administrador puede ponerle nombre: «Cuenta Mateo», que el aviso nombra «tu cuenta «Mateo»»', () => {
+        const names = extraAccountNames(owner, 2, normalizeAccountLabel('  mateo '));
+        expect(names.firstName).toBe('Cuenta mateo');
+        expect(extraAccountNames(owner, 2, normalizeAccountLabel('Cuenta Navidad')).firstName).toBe('Cuenta Navidad');
+        expect(formatFullName({ first_name: 'Cuenta Mateo', middle_name: names.middleName, second_name: names.lastName, second_last_name: names.secondLastName }))
+            .toBe('Pérez López - Cuenta Mateo de Ana María');
+        expect(isExtraAccountLabel('Cuenta Mateo')).toBe(true);
+        expect(memberMention('Cuenta Mateo')).toBe('tu cuenta «Mateo»');
+        expect(noticeGreeting({ firstName: 'Cuenta Mateo', recipientName: 'Ana' })).toBe('Hola, Ana. Te escribimos por tu cuenta «Mateo».');
+    });
+
+    it('sin nombre usa el número; rechaza nombres raros o largos', () => {
+        expect(normalizeAccountLabel('')).toBeNull();
+        expect(normalizeAccountLabel('   ')).toBeNull();
+        expect(normalizeAccountLabel('Cuenta')).toBe('Cuenta');
+        expect(extraAccountNames(owner, 3, null).firstName).toBe('Cuenta 3');
+        expect(() => normalizeAccountLabel('*negrita*')).toThrow('letras, números y espacios');
+        expect(() => normalizeAccountLabel('x'.repeat(31))).toThrow('30 caracteres');
     });
 });

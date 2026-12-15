@@ -1,11 +1,11 @@
 import { AnnualPolicyDto } from './dto/annual-policy.dto';
 import { SetCapitalBooksDto } from './dto/capital-books.dto';
-import { Controller, Get, Post, Body, Param, Query, Delete, Put, ForbiddenException, Header, StreamableFile, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Query, Delete, Put, ForbiddenException, Header, StreamableFile, ParseUUIDPipe, Patch } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, CreateCycleChargesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, PayLiquidityWithSavingsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto } from './dto/groups.dto';
+import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, CreateCycleChargesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, PayLiquidityWithSavingsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto, ExtraAccountNameDto } from './dto/groups.dto';
 import { GroupWelcomeService } from '../charges/group-welcome.service';
 import { LiquiditySavingsService } from './liquidity-savings.service';
 
@@ -143,8 +143,15 @@ export class GroupsController {
     // Cuenta adicional de un socio: una cuenta más sin un segundo registro (docs/cuenta-adicional.md).
     @Roles('admin')
     @Post(':id/members/:userId/extra-account')
-    createExtraAccount(@Param('id') groupId: string, @Param('userId', ParseUUIDPipe) userId: string) {
-        return this.groupsService.createExtraAccount(groupId, userId);
+    createExtraAccount(@Param('id') groupId: string, @Param('userId', ParseUUIDPipe) userId: string, @Body() body: ExtraAccountNameDto) {
+        return this.groupsService.createExtraAccount(groupId, userId, body?.name);
+    }
+
+    // Nombre de la cuenta adicional («Cuenta Mateo»); vacío = vuelve a su número.
+    @Roles('admin')
+    @Patch(':id/extra-accounts/:accountId')
+    renameExtraAccount(@Param('id') groupId: string, @Param('accountId', ParseUUIDPipe) accountId: string, @Body() body: ExtraAccountNameDto) {
+        return this.groupsService.renameExtraAccount(groupId, accountId, body?.name);
     }
 
     // Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md).
