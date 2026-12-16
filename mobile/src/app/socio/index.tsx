@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -52,16 +52,15 @@ export default function MemberHome() {
   const first = session?.user.firstName?.trim().split(/\s+/)[0] || "";
   const name = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "";
   function logout() {
-    Alert.alert("¿Salir de SOMA?", "Tendrás que volver a escribir tu cédula y tu contraseña.", [
+    const leave = () => {
+      if (session) void api("auth/logout", session, {}).catch(() => undefined);
+      void signOut("");
+    };
+    // La vista previa web no tiene Alert.
+    if (Platform.OS === "web") return leave();
+    Alert.alert("¿Salir de SOMA?", "Tu cuenta sigue vinculada a este celular: vuelves a entrar como la vinculaste.", [
       { text: "Cancelar", style: "cancel" },
-      {
-        text: "Salir",
-        style: "destructive",
-        onPress: () => {
-          if (session) void api("auth/logout", session, {}).catch(() => undefined);
-          void signOut("");
-        },
-      },
+      { text: "Salir", style: "destructive", onPress: leave },
     ]);
   }
   return (

@@ -103,7 +103,7 @@ export function payToLine(payTo: PayTo | null | undefined): string | null {
 export const readByOther = (reader: NoticeReader): boolean => !!reader.isSoma || !!reader.recipientName;
 
 export type AccessMessageType =
-  'success' | 'verified' | 'notfound' | 'approval' | 'recovery' | 'activation' | 'phone_mismatch';
+  'success' | 'verified' | 'notfound' | 'approval' | 'recovery' | 'activation' | 'phone_mismatch' | 'device_link';
 
 export function buildAccessMessage(
   type: AccessMessageType,
@@ -156,6 +156,18 @@ export function buildAccessMessage(
         `Tu código para activar tu cuenta es *${input.otp}*.`,
         'Escríbelo en la página de SOMA y crea tu nueva contraseña. Vence en *15 minutos*.',
         'No lo compartas con nadie: nadie de SOMA te lo pedirá. Si no lo solicitaste, ignora este mensaje y avisa a la administración.',
+      ].join('\n\n');
+    case 'device_link':
+      // Vincular la app (docs/vincular-cuenta.md). Nunca lleva el nombre del celular: lo escribe
+      // quien pide el código, y no debe poder mandar texto propio al WhatsApp del socio.
+      if (!input.otp || !/^\d{6}$/.test(input.otp))
+        throw new Error('El código para vincular debe tener 6 dígitos');
+      return [
+        title('Vincular tu celular'),
+        input.firstName ? greeting : 'Hola.',
+        `Tu código para vincular la app de SOMA es *${input.otp}*.`,
+        'Escríbelo en la app. Vence en *10 minutos*.',
+        'No lo compartas con nadie: nadie de SOMA te lo pedirá. Si no estás vinculando tu celular, ignora este mensaje y avisa a la administración.',
       ].join('\n\n');
     case 'phone_mismatch':
       // La cédula existe, pero el mensaje no llegó desde el número registrado: no se verifica.

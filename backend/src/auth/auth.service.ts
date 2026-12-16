@@ -245,9 +245,24 @@ export class AuthService {
         }
     }
 
-    async login(body: any) {
-        // ... (existing login logic) ...
-        const { identifier, password } = body;
+    async login(body: { identifier?: unknown; password?: unknown } | undefined) {
+        const checked = await this.verifyCredentials(body?.identifier, body?.password);
+        if (checked.role === 'admin') {
+            const token = await this.sessions.issue('admin', 'admin');
+            return { success: true, role: 'admin', token };
+        }
+        const token = await this.sessions.issue(checked.user.id, 'user');
+        return { success: true, role: 'user', token, user: withoutSecrets(checked.user) };
+    }
+
+    /**
+     * Comprueba cédula (o el usuario del admin) y contraseña con TODAS las reglas del ingreso,
+     * sin abrir sesión: la usan el ingreso y la vinculación de la app (device-link.service.ts),
+     * así un celular nunca se vincula con menos controles que un ingreso normal.
+     */
+    async verifyCredentials(identifier: unknown, password: unknown): Promise<
+        { role: 'admin'; subject: 'admin' } | { role: 'user'; subject: string; user: LoginUser }
+    > {
 
         // Cualquier fallo de credenciales responde lo mismo (INVALID_CREDENTIALS_MESSAGE): antes
         // «Credenciales de administrador incorrectas» confirmaba el usuario del admin y
@@ -255,6 +270,7 @@ export class AuthService {
         // cuenta se pausa 15 min tras 5 fallos seguidos (auth-limits.ts), aunque el atacante
         // rote IPs; durante la pausa ni la contraseña correcta entra.
         const invalid = () => new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+        if (typeof identifier !== 'string' || typeof password !== 'string' || !password) throw invalid();
 
         // 1. Admin Login
         if (process.env.ADMIN_USERNAME && identifier === process.env.ADMIN_USERNAME) {
@@ -265,8 +281,7 @@ export class AuthService {
                 throw invalid();
             }
             await clearLoginFailures(this.db, 'admin');
-            const token = await this.sessions.issue('admin', 'admin');
-            return { success: true, role: 'admin', token };
+            return { role: 'admin', subject: 'admin' };
         }
 
         // 2. User Login
@@ -307,8 +322,27 @@ export class AuthService {
             throw new BadRequestException('Tu cuenta está en espera de aprobación administrativa.');
         }
 
-        const token = await this.sessions.issue(user.id, 'user');
-        return { success: true, role: 'user', token, user: withoutSecrets(user) };
+        return { role: 'user', subject: user.id, user };
+    }
+
+    /**
+     * Las reglas de una cuenta que ya pasó la contraseña, sin volver a pedirla: el ingreso con
+     * huella o PIN de un celular vinculado las comprueba en cada entrada (una cuenta
+     * suspendida o restablecida no entra por el celular).
+     */
+    async assertCanSignIn(subject: string, options: { ignoreLock?: boolean } = {}): Promise<{ role: 'admin' } | { role: 'user'; user: LoginUser }> {
+        if (subject === 'admin') {
+            if (!process.env.ADMIN_USERNAME) throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+            if (!options.ignoreLock && await isLoginLocked(this.db, 'admin')) throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+            return { role: 'admin' };
+        }
+        const result = await this.db.query('SELECT * FROM users WHERE id = $1', [subject]);
+        const user = result.rows[0] as LoginUser | undefined;
+        if (!user || user.is_soma || user.account_owner_id || user.password_set_at === null || !user.whatsapp_verified || !user.is_active) {
+            throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+        }
+        if (!options.ignoreLock && await isLoginLocked(this.db, user.id)) throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+        return { role: 'user', user };
     }
 
     async getPendingUsers() {
@@ -376,9 +410,16 @@ export class AuthService {
         return { success: true, user: withoutSecrets(result.rows[0]) };
     }
 
-    private async revokeSessions(ids: string[]) {
+    // Suspender, borrar o restablecer la contraseña también desvincula sus celulares: con la
+    // huella o el PIN se volvería a entrar sin conocer la contraseña nueva.
+    private async revokeSessions(ids: string[], reason = 'cuenta') {
         if (!ids.length) return;
         await this.db.query('DELETE FROM auth_active_sessions WHERE subject = ANY($1::text[])', [ids]);
+        await this.db.query(
+            `UPDATE auth_device_links SET revoked_at = NOW(), revoked_reason = $2
+             WHERE subject = ANY($1::text[]) AND revoked_at IS NULL`,
+            [ids, reason],
+        ).catch((error: unknown) => { if (!isMissingSchema(error)) throw error; });
     }
 
     async updateUser(id: string, data: any) {
@@ -632,10 +673,11 @@ export class AuthService {
         const hashed = await bcrypt.hash(body.newPassword, 10);
         await this.db.query('UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2', [hashed, user.id]);
         // La cuenta ya tiene su propia contraseña (tolera la migración aún sin aplicar) y se
-        // cierran las sesiones abiertas con la anterior.
+        // cierran las sesiones abiertas con la anterior. Los celulares vinculados siguen: quien
+        // cambia su contraseña sabiendo la actual es el dueño (docs/vincular-cuenta.md).
         await this.db.query('UPDATE users SET password_set_at = NOW() WHERE id = $1', [user.id])
             .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
-        await this.revokeSessions([user.id]);
+        await this.db.query('DELETE FROM auth_active_sessions WHERE subject = $1', [user.id]);
         await clearLoginFailures(this.db, user.id);
         return { success: true, message: 'Contraseña actualizada correctamente.' };
     }
@@ -652,7 +694,7 @@ export class AuthService {
         if (!user.cedula || !/^\d{10}$/.test(user.cedula)) throw new BadRequestException('El usuario no tiene una cédula válida.');
         const hashed = await bcrypt.hash(user.cedula, 10);
         await this.db.query('UPDATE users SET password = $1, password_set_at = NULL, updated_at = NOW() WHERE id = $2', [hashed, id]);
-        await this.revokeSessions([id]);
+        await this.revokeSessions([id], 'contraseña restablecida');
         await clearLoginFailures(this.db, id);
         return { success: true };
     }
