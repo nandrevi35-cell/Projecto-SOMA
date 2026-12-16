@@ -8,6 +8,9 @@
 // entregada a la administración cada mes (y su reversión de vuelta, docs/pago-de-gestion.md) y menos las
 // multas que pasan al Fondo SOMA el día en que se cobraron (docs/multas-al-fondo-soma.md). El año arranca en
 // 0 como el arrastre de esa tarjeta, así el saldo al cerrar cada mes es el mismo número.
+//
+// La multa que vino dentro de un pago va PEGADA a ese pago (`parentId`): queda justo después de él,
+// con su mismo mes y día, para que se lea «entró $25 … de eso $3 de multa pasan al Fondo SOMA».
 
 import { fromCents, toCents } from '../common/money';
 
@@ -27,6 +30,8 @@ export interface CashEntryInput {
     detail?: string | null;
     /** Id del movimiento no oficial, para poder abrirlo o devolverlo. */
     refId?: string | null;
+    /** Id de la entrada a la que pertenece (la multa de un pago va pegada a ese pago). */
+    parentId?: string | null;
 }
 
 export interface CashEntry extends Omit<CashEntryInput, 'amount'> {
@@ -46,9 +51,36 @@ const KIND_ORDER: Record<CashEntryKind, number> = {
     payment: 0, movement_in: 1, movement_recovery: 2, closeout_reversal: 3, admin_fee_reversal: 3, loan: 4, movement_out: 5, closeout_payout: 6, admin_fee_payout: 7, soma_fines: 8,
 };
 
-export function buildCashStatement(inputs: CashEntryInput[], year: number) {
-    const sorted = [...inputs].sort((a, b) =>
+/**
+ * Orden del estado de cuenta: por mes y momento; cada entrada pegada a otra (`parentId`) va justo
+ * después de ella y toma su mes, día y momento. Si su entrada no está, va sola en su lugar.
+ */
+export function orderCashEntries<T extends CashEntryInput>(inputs: T[]): T[] {
+    const ids = new Set(inputs.map((e) => e.id));
+    const children = new Map<string, T[]>();
+    const top: T[] = [];
+    for (const entry of inputs) {
+        if (entry.parentId && entry.parentId !== entry.id && ids.has(entry.parentId)) {
+            const list = children.get(entry.parentId) ?? [];
+            list.push(entry);
+            children.set(entry.parentId, list);
+        } else {
+            top.push(entry);
+        }
+    }
+    top.sort((a, b) =>
         a.month.localeCompare(b.month) || a.at.localeCompare(b.at) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.id.localeCompare(b.id));
+    const out: T[] = [];
+    for (const entry of top) {
+        out.push(entry);
+        const attached = (children.get(entry.id) ?? []).sort((a, b) => a.id.localeCompare(b.id));
+        for (const child of attached) out.push({ ...child, month: entry.month, day: entry.day, at: entry.at });
+    }
+    return out;
+}
+
+export function buildCashStatement(inputs: CashEntryInput[], year: number) {
+    const sorted = orderCashEntries(inputs);
     let balance = 0;
     const entries: CashEntry[] = sorted.map((entry) => {
         const cents = toCents(entry.amount);

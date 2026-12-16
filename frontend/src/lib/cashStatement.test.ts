@@ -62,3 +62,25 @@ describe('estado de cuenta de la caja', () => {
         expect(cashDays(fines, '2026-12', 'adminFee').flatMap((d) => d.rows.map((r) => r.id))).toEqual(['sf:2026-12-02']);
     });
 });
+
+describe('multa pegada a su pago', () => {
+    const base = { month: '2026-12', balanceAfter: 0, title: 'x' };
+    const entries: CashEntry[] = [
+        { ...base, id: 'v:1', kind: 'payment', day: '2026-12-02', at: '2026-12-02T10:00:00', amount: 25, title: 'Pago de Pérez - Ana' },
+        { ...base, id: 'sf:v:1', kind: 'soma_fines', day: '2026-12-02', at: '2026-12-02T10:00:00', amount: -3, title: 'Multa al Fondo SOMA', detail: 'Multa de Pérez - Ana', parentId: 'v:1' },
+        { ...base, id: 'v:2', kind: 'payment', day: '2026-12-03', at: '2026-12-03T10:00:00', amount: 20, title: 'Pago de Ruiz - Luis' },
+    ];
+
+    it('la multa no es una fila aparte: va debajo de su pago', () => {
+        const days = cashDays(entries, '2026-12');
+        expect(days.flatMap((d) => d.rows.map((r) => [r.id, r.attached.map((a) => a.id)]))).toEqual([
+            ['v:2', []],
+            ['v:1', ['sf:v:1']],
+        ]);
+    });
+
+    it('el filtro de Gestión y SOMA trae el pago con su multa', () => {
+        expect(cashDays(entries, '2026-12', 'adminFee').flatMap((d) => d.rows.map((r) => r.id))).toEqual(['v:1']);
+        expect(cashMonthBreakdown(entries, '2026-12').somaFines).toBe(3);
+    });
+});

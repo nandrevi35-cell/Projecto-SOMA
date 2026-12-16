@@ -7,6 +7,7 @@ import { ChargesReportsService } from '../src/charges/charges-reports.service';
 import { CashStatementService } from '../src/charges/cash-statement.service';
 import { SomaFinesService } from '../src/charges/soma-fines.service';
 import { GroupsService } from '../src/groups/groups.service';
+import { buildAccountStatement } from '../src/personal-management/account-statement';
 import type { TimeService } from '../src/time/time.service';
 import type { NotificationQueueService } from '../src/notifications/notification-queue.service';
 import type { HumanizationService } from '../src/humanization/humanization.service';
@@ -74,10 +75,16 @@ describeDb('Multas al Fondo SOMA (Postgres real)', () => {
         expect(mar.global.somaFinesAllTime).toBe(6.5);
 
         const result = await statement.getYear(groupId, 2026);
-        expect(result.entries.filter((e) => e.kind === 'soma_fines').map((e) => [e.day, e.amount])).toEqual([
-            ['2026-02-10', -2.5],
-            ['2026-03-02', -4],
+        expect(result.entries.filter((e) => e.kind === 'soma_fines').map((e) => [e.day, e.amount, e.title, e.detail])).toEqual([
+            ['2026-02-10', -2.5, 'Multa al Fondo SOMA', 'Multa de Pérez - Ana'],
+            ['2026-03-02', -4, 'Multa al Fondo SOMA', 'Multa de Pérez - Ana'],
         ]);
+        // Cada multa va pegada justo debajo del pago en que vino.
+        result.entries.forEach((e, i) => {
+            if (e.kind !== 'soma_fines') return;
+            expect(e.parentId).toBe(result.entries[i - 1].id);
+            expect(result.entries[i - 1].kind).toBe('payment');
+        });
         // El saldo al cerrar cada mes es el "Capital disponible" del Resumen (GeneralSummaryTab).
         let carry = 0;
         for (const month of result.months) {
@@ -95,6 +102,22 @@ describeDb('Multas al Fondo SOMA (Postgres real)', () => {
             ['2026-02-10', 2.5, 'Pérez - Ana', 'fee', 'payment'],
             ['2026-03-02', 4, 'Pérez - Ana', 'fine', 'payment'],
         ]);
+    });
+
+    it('el estado de cuenta personal suma la caja del grupo y la multa no mueve el saldo de la cuenta', async () => {
+        const entries = await statement.allEntries(groupId);
+        const account = buildAccountStatement({ openingBalance: 100, personal: [{ id: 'gasto', day: '2026-02-11', amount: -10 }], groups: [{ id: groupId, name: 'Grupo', entries }], month: '2026-02' });
+        expect(account.month_start).toBe(120);
+        expect(account.rows.map((r) => [r.source, r.amount, r.balanceAfter])).toEqual([
+            ['personal', -10, 132.5],
+            ['group', 22.5, 142.5],
+            ['group', -2.5, 142.5],
+        ]);
+        expect(account.month_end).toBe(132.5);
+        // Saldo de la cuenta = propio + caja del grupo + Fondo SOMA.
+        const march = buildAccountStatement({ openingBalance: 100, personal: [{ id: 'gasto', day: '2026-02-11', amount: -10 }], groups: [{ id: groupId, name: 'Grupo', entries }], month: '2026-12' });
+        const cash = await loadGroupCash(db, groupId);
+        expect(march.month_end).toBeCloseTo(90 + cash.cash + cash.somaFines, 2);
     });
 
     it('el guardado general de módulos conserva la opción', async () => {

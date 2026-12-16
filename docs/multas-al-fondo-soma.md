@@ -29,8 +29,11 @@ Encendida, las multas dejan de ser dinero del grupo: no se prestan ni entran al 
   sugerencias de préstamo;
 - `getMonthlyMetrics`: `physicalCash` y `somaFinesAllTime`/`somaFinesMonthly`, que la tarjeta
   «Capital disponible» resta mes a mes;
-- el estado de cuenta de la caja: una salida «Multas al Fondo SOMA» por día (filtro «Gestión y
-  SOMA»). `test/soma-fines-db.e2e-spec.ts` comprueba que cada mes cierra igual que la tarjeta.
+- el estado de cuenta de la caja: la multa que vino en un pago va **pegada debajo de ese pago**
+  («Multa al Fondo SOMA · Multa de <socio>», una por comprobante, `parentId` = el pago); la que se
+  pagó con el ahorro del socio va sola («Multa de <socio> pagada con su ahorro», una por acción).
+  El filtro «Gestión y SOMA» trae el pago con su multa. `test/soma-fines-db.e2e-spec.ts` comprueba
+  que cada mes cierra igual que la tarjeta.
 
 En un grupo con bolsas de capital las multas ya eran del Fondo SOMA del grupo (efectivo − bolsas
 libres); con la opción salen también de ahí y se ven en la gestión personal.
@@ -48,5 +51,19 @@ monto en el resumen) es su estado de cuenta: el saldo del fondo en el tiempo, de
 (multa de cuota, de agasajo, de préstamo, fijada al suspender; cuánto se pagó con ahorro) y cada
 multa como un ingreso, por mes, con el socio (nombre completo), el grupo y el saldo que dejó.
 Viene en `soma_fund_movements` del panel personal (`listSomaFineMovements`), ordenado y acumulado
-en centavos en el backend. No son movimientos personales: no aparecen en «Movimientos» ni
-cambian el dinero propio.
+en centavos en el backend. No son movimientos personales: no cambian el dinero propio.
+
+## «Movimientos»: toda la cuenta del banco
+
+Con grupos vinculados, «Movimientos» es el estado de cuenta de **toda la cuenta del banco**, como
+lo ve el banco (decisión del usuario, 2026-12-16): los movimientos propios y cada entrada y salida
+de la caja de cada grupo vinculado (pagos de los socios con su nombre completo, préstamos, salidas,
+gestión, cierre), con la etiqueta del grupo y el saldo de la cuenta que dejó (dinero propio + caja
+de los grupos + Fondos de SOMA = el «Total bajo gestión»). Debajo de cada pago va su multa: «De este
+pago, $X de multa → Fondos de SOMA». Esa multa es un traspaso dentro de la misma cuenta: se ve, pero
+no mueve el saldo ni cuenta como entrada o salida. El filtro «Grupos» deja solo lo de los grupos.
+
+Lo arma el backend (`personal-management/account-statement.ts`, puro, en centavos) con los
+movimientos personales y `CashStatementService.allEntries` de cada grupo (toda su historia, la
+multa pegada a su pago), y llega en `account_statement` del panel (`null` sin grupos vinculados:
+entonces el estado de cuenta personal ya es el de la cuenta).

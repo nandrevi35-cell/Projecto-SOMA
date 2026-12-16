@@ -191,6 +191,28 @@ export interface InterestOverview {
   upcomingHolidays: { date: string; name: string }[];
 }
 
+/** Tipo de entrada de la caja de un grupo (`lib/cashStatement.ts`). */
+export type GroupCashKind = "payment" | "loan" | "movement_in" | "movement_out" | "movement_recovery" | "closeout_payout" | "closeout_reversal"
+  | "admin_fee_payout" | "admin_fee_reversal" | "soma_fines";
+
+/** Fila del estado de cuenta de la cuenta (backend `account-statement.ts`). */
+export type AccountRow =
+  | { id: string; source: "personal"; transactionId: string; day: string; amount: number; balanceAfter: number }
+  | {
+      id: string; source: "group"; groupId: string; groupName: string; kind: GroupCashKind; day: string;
+      title: string; detail: string | null; amount: number; balanceAfter: number;
+      /** Multa de la caja al Fondo SOMA: traspaso dentro de la cuenta, no mueve el saldo. */
+      transfer: boolean;
+      parentId: string | null;
+    };
+
+export interface AccountStatement {
+  month_start: number;
+  month_end: number;
+  /** Del más reciente al más antiguo; la multa va justo debajo de su pago. */
+  rows: AccountRow[];
+}
+
 export interface Dashboard {
   profile: {
     first_name: string;
@@ -224,6 +246,11 @@ export interface Dashboard {
   linked_groups: LinkedGroup[];
   /** Multas de los grupos vinculados que pasaron al Fondo SOMA, con el saldo que dejó cada una. */
   soma_fund_movements?: SomaFundMovement[];
+  /**
+   * Estado de cuenta de TODA la cuenta del banco (propio + caja de los grupos vinculados + Fondos de
+   * SOMA) del mes: `null` sin grupos vinculados (entonces `statement` ya es el de la cuenta).
+   */
+  account_statement?: AccountStatement | null;
   obligations: Obligation[];
   loans: PersonalLoan[];
   descriptions: string[];

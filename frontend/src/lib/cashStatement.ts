@@ -17,7 +17,12 @@ export interface CashEntry {
     title: string;
     detail?: string | null;
     refId?: string | null;
+    /** Entrada a la que va pegada (la multa al Fondo SOMA, a su pago). */
+    parentId?: string | null;
 }
+
+/** Fila del estado de cuenta con lo que va pegado debajo (la multa de ese pago). */
+export type CashRow = CashEntry & { attached: CashEntry[] };
 
 export interface CashMonth { month: string; opening: number; closing: number; income: number; outflow: number }
 
@@ -45,14 +50,27 @@ export function matchesCashFilter(entry: CashEntry, filter: CashFilter): boolean
     }
 }
 
-/** Entradas del mes, del más reciente al más antiguo, agrupadas por día (como la app del banco). */
+/**
+ * Entradas del mes, del más reciente al más antiguo, agrupadas por día (como la app del banco). La
+ * multa que vino en un pago va pegada debajo de él (`attached`); un filtro o búsqueda que coincide
+ * con la multa trae también su pago.
+ */
 export function cashDays(entries: CashEntry[], month: string, filter: CashFilter = 'all', search = '') {
     const q = search.trim().toLocaleLowerCase('es');
-    const rows = entries
-        .filter((e) => e.month === month && matchesCashFilter(e, filter))
-        .filter((e) => !q || `${e.title} ${e.detail ?? ''}`.toLocaleLowerCase('es').includes(q))
+    const inMonth = entries.filter((e) => e.month === month);
+    const ids = new Set(inMonth.map((e) => e.id));
+    const attached = new Map<string, CashEntry[]>();
+    for (const e of inMonth) {
+        if (e.parentId && ids.has(e.parentId)) attached.set(e.parentId, [...(attached.get(e.parentId) ?? []), e]);
+    }
+    const text = (e: CashEntry) => `${e.title} ${e.detail ?? ''}`.toLocaleLowerCase('es');
+    const rows: CashRow[] = inMonth
+        .filter((e) => !(e.parentId && ids.has(e.parentId)))
+        .map((e) => ({ ...e, attached: attached.get(e.id) ?? [] }))
+        .filter((row) => [row, ...row.attached].some((e) => matchesCashFilter(e, filter)))
+        .filter((row) => !q || [row, ...row.attached].some((e) => text(e).includes(q)))
         .reverse();
-    const days: { day: string; rows: CashEntry[] }[] = [];
+    const days: { day: string; rows: CashRow[] }[] = [];
     for (const row of rows) {
         const last = days.at(-1);
         if (last && last.day === row.day) last.rows.push(row);

@@ -11,6 +11,8 @@ import { nextPersonalObligationDueDate } from './personal-planning';
 import { rowsOf } from '../capital/group-cash';
 import { listSomaFineMovements } from '../capital/soma-fines';
 import { fromCents, toCents } from '../common/money';
+import { CashStatementService } from '../charges/cash-statement.service';
+import { buildAccountStatement } from './account-statement';
 
 const DEFAULT_CATEGORIES = [
     ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
@@ -32,7 +34,7 @@ function rejectFutureDate(value: string, label: string): void {
 
 @Injectable()
 export class PersonalManagementService {
-    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService, private readonly plans?: PersonalPlansService, private readonly goals?: PersonalGoalsService) {}
+    constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService, private readonly plans?: PersonalPlansService, private readonly goals?: PersonalGoalsService, private readonly cashStatement?: CashStatementService) {}
 
     /**
      * Estado de cuenta de los Fondos de SOMA (docs/multas-al-fondo-soma.md): cada multa de los grupos
@@ -49,6 +51,27 @@ export class PersonalManagementService {
                 balance += toCents(m.amount);
                 return { ...m, balanceAfter: fromCents(balance) };
             });
+    }
+
+    /**
+     * Estado de cuenta de la cuenta del banco (`account-statement.ts`): lo personal y la caja de los
+     * grupos vinculados, con el saldo de toda la cuenta. null sin grupos vinculados (entonces el
+     * estado de cuenta personal ya es el de la cuenta).
+     */
+    private async accountStatement(userId: string, openingBalance: number | string, groups: { id: string; name: string }[], month: string) {
+        if (!groups.length || !this.cashStatement) return null;
+        const cash = this.cashStatement;
+        const [personal, entries] = await Promise.all([
+            this.db.query(`SELECT id, to_char(occurred_on, 'YYYY-MM-DD') AS day, CASE WHEN kind = 'income' THEN amount ELSE -amount END AS amount
+                FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL ORDER BY occurred_on, created_at, id`, [userId]),
+            Promise.all(groups.map((group) => cash.allEntries(group.id))),
+        ]);
+        return buildAccountStatement({
+            openingBalance,
+            personal: rowsOf<{ id: string; day: string; amount: string }>(personal),
+            groups: groups.map((group, i) => ({ id: group.id, name: group.name, entries: entries[i] })),
+            month,
+        });
     }
 
     async listProfiles() {
@@ -157,7 +180,10 @@ export class PersonalManagementService {
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
         const somaFund = linkedGroups.reduce((sum, group) => sum + Number(group.soma_fund || 0), 0);
-        const somaFundMovements = await this.somaFundMovements(linkedGroups);
+        const [somaFundMovements, accountStatement] = await Promise.all([
+            this.somaFundMovements(linkedGroups),
+            this.accountStatement(userId, openingBalance, linkedGroups, period),
+        ]);
         // Interés de la cuenta flexible: se pasa el capital ya calculado para no consultarlo dos veces.
         // No es fatal: si el interés falla (p. ej. la migración aún no se aplicó tras un despliegue), la
         // gestión personal debe seguir funcionando sin ese bloque.
@@ -180,7 +206,7 @@ export class PersonalManagementService {
             try { goals = await this.goals.listForDashboard(userId, personalBalance); }
             catch (error) { console.error('[personal] No se pudieron cargar las metas:', (error as Error).message); }
         }
-        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, soma_fund: somaFund, balance: personalBalance + linkedCapital + somaFund }, soma_fund_movements: somaFundMovements, statement: { month_start: statementRow?.month_start ?? null, month_end: statementRow?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, soma_fund: somaFund, balance: personalBalance + linkedCapital + somaFund }, soma_fund_movements: somaFundMovements, account_statement: accountStatement, statement: { month_start: statementRow?.month_start ?? null, month_end: statementRow?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {

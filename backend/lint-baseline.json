@@ -1,7 +1,7 @@
 {
   "@typescript-eslint/no-unnecessary-type-assertion": 5,
-  "@typescript-eslint/no-unsafe-argument": 1051,
-  "@typescript-eslint/no-unsafe-assignment": 844,
+  "@typescript-eslint/no-unsafe-argument": 1049,
+  "@typescript-eslint/no-unsafe-assignment": 843,
   "@typescript-eslint/no-unsafe-call": 88,
   "@typescript-eslint/no-unsafe-function-type": 2,
   "@typescript-eslint/no-unsafe-member-access": 1332,

@@ -234,16 +234,32 @@ export default function CashStatement({ groupId, monthIndex, year, refreshKey, o
                                     const Icon = style.icon;
                                     const inflow = entry.amount >= 0;
                                     return (
-                                        <li key={entry.id} className="flex min-w-0 items-center gap-3 px-5 py-3.5 sm:px-6">
-                                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.box}`}><Icon className="h-4 w-4" /></span>
-                                            <div className="min-w-0 flex-1">
-                                                <p className="truncate text-sm font-semibold text-slate-900">{entry.title}</p>
-                                                {entry.detail && <p className="mt-0.5 truncate text-xs text-slate-500">{entry.detail}</p>}
+                                        <li key={entry.id} className="px-5 py-3.5 sm:px-6">
+                                            <div className="flex min-w-0 items-center gap-3">
+                                                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.box}`}><Icon className="h-4 w-4" /></span>
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="break-words text-sm font-semibold text-slate-900">{entry.title}</p>
+                                                    {entry.detail && <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{entry.detail}</p>}
+                                                </div>
+                                                <div className="shrink-0 text-right">
+                                                    <p className={`text-sm font-semibold tabular-nums ${inflow ? 'text-emerald-700' : 'text-rose-700'}`}>{inflow ? '+' : '−'}{money.format(Math.abs(entry.amount))}</p>
+                                                    <p className="mt-0.5 text-xs tabular-nums text-slate-500">Saldo {fmt(entry.balanceAfter)}</p>
+                                                </div>
                                             </div>
-                                            <div className="shrink-0 text-right">
-                                                <p className={`text-sm font-semibold tabular-nums ${inflow ? 'text-emerald-700' : 'text-rose-700'}`}>{inflow ? '+' : '−'}{money.format(Math.abs(entry.amount))}</p>
-                                                <p className="mt-0.5 text-xs tabular-nums text-slate-500">Saldo {fmt(entry.balanceAfter)}</p>
-                                            </div>
+                                            {/* La multa de este pago, pegada debajo: sale de la caja al Fondo SOMA. */}
+                                            {entry.attached.map((fine) => (
+                                                <div key={fine.id} className="ml-[18px] mt-2 flex min-w-0 items-center gap-3 border-l-2 border-[#C9A24A]/60 py-1 pl-[26px]">
+                                                    <Landmark aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#1E4D2B]" />
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="text-xs font-semibold text-[#1E4D2B]">{fine.title}</p>
+                                                        {fine.detail && <p className="text-xs text-slate-500">{fine.detail}</p>}
+                                                    </div>
+                                                    <div className="shrink-0 text-right">
+                                                        <p className="text-xs font-semibold tabular-nums text-rose-700">−{money.format(Math.abs(fine.amount))}</p>
+                                                        <p className="text-xs tabular-nums text-slate-500">Saldo {fmt(fine.balanceAfter)}</p>
+                                                    </div>
+                                                </div>
+                                            ))}
                                         </li>
                                     );
                                 })}
