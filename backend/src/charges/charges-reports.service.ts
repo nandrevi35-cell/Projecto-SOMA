@@ -1,6 +1,7 @@
 import { roundMoney } from '../common/money';
 import { capitalCashFlows } from '../capital/group-cash';
 import { adminFeePayoutsOut, adminFeePayoutsReady } from '../capital/admin-fee-advances';
+import { somaFinesOut } from '../capital/soma-fines';
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { calculateInterestDistribution, InterestAttribution, InterestParticipant } from './interest-distribution-calculator';
@@ -793,11 +794,13 @@ export class ChargesReportsService {
         // Gestión entregada a la administración cada mes (docs/pago-de-gestion.md): sale de la caja
         // el día del corte (los pagos de gestión entraron con sus comprobantes).
         const adminFeePayouts = await adminFeePayoutsOut(this.db, groupId, endDate, startDate);
+        // Multas al Fondo SOMA (docs/multas-al-fondo-soma.md): salen de la caja el día en que se cobraron.
+        const somaFines = await somaFinesOut(this.db, groupId, endDate, startDate);
         // Efectivo físico en caja = recaudado − prestado − invertido en actividades + neto de
         // movimientos no oficiales (in/out del modal de Reportes). Es el "capital disponible"
         // real para prestar o invertir hoy (no incluye lo que aún deben los socios).
         const physicalCash = Math.max(0, totalCollectedAllTime - totalDisbursedAllTime - totalInvested + movementsNet - closeoutPayoutsAllTime
-            - capitalFlows.withdrawalsDelivered + capitalFlows.externalSales - adminFeePayouts.allTime);
+            - capitalFlows.withdrawalsDelivered + capitalFlows.externalSales - adminFeePayouts.allTime - somaFines.allTime);
         // Patrimonio total = efectivo + saldo pendiente de préstamos (dinero que retornará).
         const availableLiquidity = physicalCash + remainingBalance;
 
@@ -829,6 +832,8 @@ export class ChargesReportsService {
                 closeoutPayoutsMonthly,
                 adminFeePayoutsAllTime: adminFeePayouts.allTime,
                 adminFeePayoutsMonthly: adminFeePayouts.inRange,
+                somaFinesAllTime: somaFines.allTime,
+                somaFinesMonthly: somaFines.inRange,
                 extraSavingsWithdrawalsAllTime: capitalFlows.withdrawalsDelivered,
                 activityExternalSalesAllTime: capitalFlows.externalSales,
             },

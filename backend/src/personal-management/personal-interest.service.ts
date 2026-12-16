@@ -125,7 +125,7 @@ export class PersonalInterestService implements OnApplicationBootstrap {
         return new Set(result.rows.map((row) => row.holiday_on));
     }
 
-    /** Capital físico de los grupos vinculados: el mismo que ya suma el "Total bajo gestión". */
+    /** Capital físico de los grupos vinculados + sus Fondos de SOMA: lo mismo que suma el "Total bajo gestión". */
     async linkedCapital(userId: string): Promise<number> {
         const ec = ecuadorYMD(new Date());
         const period = `${ec.y}-${String(ec.m + 1).padStart(2, '0')}`;
@@ -133,7 +133,9 @@ export class PersonalInterestService implements OnApplicationBootstrap {
         let total = 0;
         for (const group of linked.rows) {
             const metrics = await this.reports.getMonthlyMetrics(group.id, period);
-            total += Number(metrics.global.physicalCash || 0);
+            // Las multas al Fondo SOMA salen de la caja del grupo pero siguen en la misma cuenta del
+            // banco: la base del interés no cambia (docs/multas-al-fondo-soma.md).
+            total += Number(metrics.global.physicalCash || 0) + Number(metrics.global.somaFinesAllTime || 0);
         }
         return total;
     }

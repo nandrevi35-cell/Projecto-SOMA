@@ -24,8 +24,14 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
   const history = balanceHistory(data.balance_history);
   const first = history[0];
   const change = first ? personal - first.balance : 0;
-  const positive = Math.max(personal, 0) + Math.max(capital, 0);
-  const personalShare = positive > 0 ? (Math.max(personal, 0) / positive) * 100 : 100;
+  const somaFund = data.summary.soma_fund ?? 0;
+  // Tres partes del total: dinero propio, caja de los grupos y Fondos de SOMA (multas).
+  const parts = [
+    { key: "own", label: "Dinero propio", value: personal, dot: "bg-[#F6F5F0]" },
+    { key: "groups", label: "Grupos gestionados", value: capital, dot: "bg-[#C9A24A]" },
+    { key: "soma", label: "Fondos de SOMA", value: somaFund, dot: "bg-[#9FD3AE]" },
+  ];
+  const positive = parts.reduce((sum, part) => sum + Math.max(part.value, 0), 0);
   return (
     <div className="relative overflow-hidden rounded-3xl bg-[#1E4D2B] p-5 text-[#F6F5F0] shadow-lg shadow-[#13251A]/20 sm:p-7">
       <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-[#C9A24A]/15 blur-3xl" />
@@ -33,7 +39,7 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C9A24A]">{withGroups ? "Total bajo gestión" : "Tu saldo"}</p>
         <p className="mt-2 font-display text-4xl font-semibold tabular-nums tracking-tight sm:text-5xl">{fmtBalance(total)}</p>
         <p className="mt-1 text-sm text-white/65">
-          {withGroups ? "Tu dinero personal más el capital de los grupos que administras." : "Lo que tienes hoy, según tus movimientos."}
+          {withGroups ? "Tu dinero, la caja de los grupos que administras y los fondos de SOMA." : "Lo que tienes hoy, según tus movimientos."}
         </p>
 
         {history.length > 1 && (
@@ -54,19 +60,18 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
 
         {withGroups && (
           <div className="mt-4">
-            <div role="img" aria-label={`Dinero personal ${fmt(personal)} y capital de grupos ${fmt(capital)}`} className="flex h-2 overflow-hidden rounded-full bg-white/10">
-              <div className="bg-[#F6F5F0]" style={{ width: `${personalShare}%` }} />
-              <div className="bg-[#C9A24A]" style={{ width: `${100 - personalShare}%` }} />
+            <div role="img" aria-label={parts.map((part) => `${part.label} ${fmt(part.value)}`).join(", ")} className="flex h-2 overflow-hidden rounded-full bg-white/10">
+              {parts.map((part) => (
+                <div key={part.key} className={part.dot} style={{ width: `${positive > 0 ? (Math.max(part.value, 0) / positive) * 100 : part.key === "own" ? 100 : 0}%` }} />
+              ))}
             </div>
-            <dl className="mt-3 grid grid-cols-2 gap-4">
-              <div>
-                <dt className="flex items-center gap-2 text-xs text-white/65"><span className="h-2 w-2 rounded-full bg-[#F6F5F0]" />Dinero personal</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums">{fmtBalance(personal)}</dd>
-              </div>
-              <div>
-                <dt className="flex items-center gap-2 text-xs text-white/65"><span className="h-2 w-2 rounded-full bg-[#C9A24A]" />Capital de grupos</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums">{fmtBalance(capital)}</dd>
-              </div>
+            <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-3 [&>*]:min-w-[8.5rem] [&>*]:flex-1">
+              {parts.map((part) => (
+                <div key={part.key}>
+                  <dt className="flex items-center gap-2 text-xs text-white/65"><span className={`h-2 w-2 rounded-full ${part.dot}`} />{part.label}</dt>
+                  <dd className="mt-1 text-lg font-semibold tabular-nums">{fmtBalance(part.value)}</dd>
+                </div>
+              ))}
             </dl>
           </div>
         )}

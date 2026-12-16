@@ -54,7 +54,7 @@ export function GroupsDialog({ userId, data, onClose, onSaved, onUnlink }: {
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Layers className="h-4 w-4" /></span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-slate-900">{g.name}</p>
-                <p className="text-xs text-slate-500">Capital disponible</p>
+                <p className="text-xs text-slate-500">Capital disponible{(g.soma_fund ?? 0) > 0 ? ` · Fondo SOMA ${fmt(g.soma_fund ?? 0)}` : ""}</p>
               </div>
               <p className="text-sm font-semibold tabular-nums text-slate-900">{fmt(g.capital_available)}</p>
               <button type="button" aria-label={`Desvincular ${g.name}`} onClick={() => onUnlink(g)} className={`${btnTiny} text-slate-400 hover:bg-rose-50 hover:text-rose-600`}><Unlink className="h-3.5 w-3.5" /></button>

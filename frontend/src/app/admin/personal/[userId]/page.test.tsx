@@ -101,8 +101,9 @@ describe("gestión personal: resumen", () => {
   it("muestra el nombre completo y el total bajo gestión con su desglose", async () => {
     await open();
     expect(screen.getByText("Total bajo gestión")).toBeInTheDocument();
-    expect(screen.getByText(/Dinero personal/)).toBeInTheDocument();
-    expect(screen.getByText(/Capital de grupos/)).toBeInTheDocument();
+    expect(screen.getByText(/Dinero propio/)).toBeInTheDocument();
+    expect(screen.getByText(/Grupos gestionados/)).toBeInTheDocument();
+    expect(screen.getByText(/Fondos de SOMA/)).toBeInTheDocument();
     expect(screen.getAllByText(/300,00/).length).toBeGreaterThan(0);
   });
 

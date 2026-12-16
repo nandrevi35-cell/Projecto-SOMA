@@ -4,7 +4,7 @@
 import { fromCents, toCents } from '@/utils/money';
 
 export type CashEntryKind = 'payment' | 'loan' | 'movement_in' | 'movement_out' | 'movement_recovery' | 'closeout_payout' | 'closeout_reversal'
-    | 'admin_fee_payout' | 'admin_fee_reversal';
+    | 'admin_fee_payout' | 'admin_fee_reversal' | 'soma_fines';
 
 export interface CashEntry {
     id: string;
@@ -30,7 +30,7 @@ export const CASH_FILTERS: { value: CashFilter; label: string }[] = [
     { value: 'members', label: 'Pagos de socios' },
     { value: 'loans', label: 'Préstamos' },
     { value: 'unofficial', label: 'No oficiales' },
-    { value: 'adminFee', label: 'Gestión' },
+    { value: 'adminFee', label: 'Gestión y SOMA' },
     { value: 'closeout', label: 'Cierre' },
 ];
 
@@ -39,7 +39,7 @@ export function matchesCashFilter(entry: CashEntry, filter: CashFilter): boolean
         case 'members': return entry.kind === 'payment';
         case 'loans': return entry.kind === 'loan';
         case 'unofficial': return entry.kind === 'movement_in' || entry.kind === 'movement_out' || entry.kind === 'movement_recovery';
-        case 'adminFee': return entry.kind === 'admin_fee_payout' || entry.kind === 'admin_fee_reversal';
+        case 'adminFee': return entry.kind === 'admin_fee_payout' || entry.kind === 'admin_fee_reversal' || entry.kind === 'soma_fines';
         case 'closeout': return entry.kind === 'closeout_payout' || entry.kind === 'closeout_reversal';
         default: return true;
     }
@@ -86,5 +86,7 @@ export function cashMonthBreakdown(entries: CashEntry[], month: string) {
         closeout: fromCents(toCents(sum(['closeout_payout'])) - toCents(sum(['closeout_reversal']))),
         // Gestión entregada a la administración (docs/pago-de-gestion.md), neta de reversiones.
         adminFee: fromCents(toCents(sum(['admin_fee_payout'])) - toCents(sum(['admin_fee_reversal']))),
+        // Multas que pasan al Fondo SOMA (docs/multas-al-fondo-soma.md).
+        somaFines: sum(['soma_fines']),
     };
 }

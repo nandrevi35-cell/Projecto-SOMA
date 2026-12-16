@@ -4,6 +4,8 @@ import { rowsOf } from '../capital/group-cash';
 import { buildCashStatement, CashEntryInput } from './cash-statement';
 import { fullNameSql } from '../common/member-name';
 import { adminFeePayoutsReady } from '../capital/admin-fee-advances';
+import { listSomaFines } from '../capital/soma-fines';
+import { fromCents, toCents } from '../common/money';
 import { money } from '../messaging/message-catalog';
 import { periodLabel } from './admin-fee-payout';
 
@@ -127,6 +129,22 @@ export class CashStatementService {
                 title: label, detail });
             if (p.r_month && inYear(p.r_month)) entries.push({ id: `gr:${p.id}`, kind: 'admin_fee_reversal', month: p.r_month, day: p.r_day!, at: p.r_at!, amount: p.total,
                 title: `Reversión: ${label}`, detail: 'Vuelve a la caja' });
+        }
+        // Multas al Fondo SOMA: una salida por día con lo que se cobró de multa ese día.
+        const finesByDay = new Map<string, { month: string; day: string; at: string; cents: number; count: number }>();
+        for (const f of await listSomaFines(this.db, groupId, from, to)) {
+            const prev = finesByDay.get(f.day);
+            if (prev) {
+                prev.cents += toCents(f.amount);
+                prev.count += 1;
+                if (f.at > prev.at) prev.at = f.at;
+            } else {
+                finesByDay.set(f.day, { month: f.month, day: f.day, at: f.at, cents: toCents(f.amount), count: 1 });
+            }
+        }
+        for (const d of finesByDay.values()) {
+            entries.push({ id: `sf:${d.day}`, kind: 'soma_fines', month: d.month, day: d.day, at: d.at, amount: -fromCents(d.cents),
+                title: 'Multas al Fondo SOMA', detail: d.count === 1 ? '1 multa cobrada ese día' : `${d.count} multas cobradas ese día` });
         }
         return buildCashStatement(entries, year);
     }

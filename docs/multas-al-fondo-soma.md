@@ -1,0 +1,44 @@
+# Multas al Fondo SOMA
+
+Decisión del usuario (16 dic 2026): cada grupo elige a dónde va el dinero de sus multas.
+
+## La opción
+
+Configuración del grupo → **Multas** → «Multas al Fondo SOMA» (`modules_config.finesToSomaFund
+{enabled}`, `GET/PUT /charges/group/:groupId/soma-fines`, guardado con `soma.actor_id` para la
+auditoría; el guardado general de módulos la conserva). Nace apagada: las multas se quedan en la
+caja del grupo, como siempre. A los socios no se les avisa nada.
+
+## Qué cuenta como multa
+
+Todo lo cobrado de multa en el grupo, en el día en que se cobró:
+
+- la multa dentro de un pago: `voucher_allocations.fine_amount` (fecha del comprobante);
+- la multa pagada con ahorro: `internal_transfers.fine_amount` (fecha del traspaso);
+- un cargo de multa congelada (`type = 'fine'`, Panel de Suspensión): su monto pagado entero.
+
+No se guarda nada aparte: `capital/soma-fines.ts` (`SOMA_FINES_ROWS_SQL`) lo recalcula del libro.
+Por eso encenderla cuenta **todas las multas del ciclo**, también las de antes (decisión del
+usuario), apagarla las devuelve a la caja y borrar un comprobante saca su multa.
+
+## Sale de la caja del grupo
+
+Encendida, las multas dejan de ser dinero del grupo: no se prestan ni entran al cierre. Las restan:
+
+- `loadGroupCash` (`somaFines`): liquidez para prestar, Fondo SOMA de las bolsas de capital,
+  sugerencias de préstamo;
+- `getMonthlyMetrics`: `physicalCash` y `somaFinesAllTime`/`somaFinesMonthly`, que la tarjeta
+  «Capital disponible» resta mes a mes;
+- el estado de cuenta de la caja: una salida «Multas al Fondo SOMA» por día (filtro «Gestión y
+  SOMA»). `test/soma-fines-db.e2e-spec.ts` comprueba que cada mes cierra igual que la tarjeta.
+
+En un grupo con bolsas de capital las multas ya eran del Fondo SOMA del grupo (efectivo − bolsas
+libres); con la opción salen también de ahí y se ven en la gestión personal.
+
+## Gestión personal
+
+El total bajo gestión del administrador se separa en **Dinero propio**, **Grupos gestionados**
+(caja de los grupos vinculados, ya sin multas) y **Fondos de SOMA** (Σ multas de los grupos
+vinculados con la opción). El total no cambia: el dinero sigue en la misma cuenta, así que la base
+del interés de la cuenta flexible incluye los Fondos de SOMA (`PersonalInterestService.linkedCapital`).
+«Grupos vinculados» muestra el Fondo SOMA de cada grupo.

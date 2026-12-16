@@ -12,6 +12,7 @@ import BirthdaySetting from './BirthdaySetting';
 import GroupChatMessagesSetting from './GroupChatMessagesSetting';
 import LoanSuggestionsSetting from './LoanSuggestionsSetting';
 import AdminFeePayoutSetting from './admin-fee/AdminFeePayoutSetting';
+import SomaFinesSetting from './SomaFinesSetting';
 import NotificationsPanel from './NotificationsPanel';
 import type { GroupConfig } from '@/app/admin/groups/[slug]/types';
 
@@ -62,6 +63,12 @@ export default function GroupConfigTab({ group, groupConfig, onRefresh, setSelec
                     </div>
                 </section>
             )}
+            <section className="flex flex-col gap-3">
+                <SectionLabel title="Multas" text="A dónde va el dinero de las multas que se cobran." />
+                <div className={cardGridClass}>
+                    <SomaFinesSetting groupId={group.id} />
+                </div>
+            </section>
             <section className="flex flex-col gap-3">
                 <SectionLabel title="Avisos y atrasos" text="Qué le escribe SOMA a cada socio y cuándo queda para suspender." />
                 <div className={cardGridClass}>

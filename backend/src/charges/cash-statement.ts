@@ -5,12 +5,13 @@
 // computeMonthlyNet sobre getMonthlyMetrics): comprobantes del mes, menos préstamos entregados,
 // más ingresos y menos salidas no oficiales (por su período), más lo devuelto de una salida (en el
 // mes en que se devolvió), menos entregas del cierre (y su reversión de vuelta) y menos la gestión
-// entregada a la administración cada mes (y su reversión de vuelta, docs/pago-de-gestion.md). El año arranca en
+// entregada a la administración cada mes (y su reversión de vuelta, docs/pago-de-gestion.md) y menos las
+// multas que pasan al Fondo SOMA el día en que se cobraron (docs/multas-al-fondo-soma.md). El año arranca en
 // 0 como el arrastre de esa tarjeta, así el saldo al cerrar cada mes es el mismo número.
 
 import { fromCents, toCents } from '../common/money';
 
-export type CashEntryKind = 'payment' | 'loan' | 'movement_in' | 'movement_out' | 'movement_recovery' | 'closeout_payout' | 'closeout_reversal' | 'admin_fee_payout' | 'admin_fee_reversal';
+export type CashEntryKind = 'payment' | 'loan' | 'movement_in' | 'movement_out' | 'movement_recovery' | 'closeout_payout' | 'closeout_reversal' | 'admin_fee_payout' | 'admin_fee_reversal' | 'soma_fines';
 
 export interface CashEntryInput {
     id: string;
@@ -42,7 +43,7 @@ export interface CashMonth {
 }
 
 const KIND_ORDER: Record<CashEntryKind, number> = {
-    payment: 0, movement_in: 1, movement_recovery: 2, closeout_reversal: 3, admin_fee_reversal: 3, loan: 4, movement_out: 5, closeout_payout: 6, admin_fee_payout: 7,
+    payment: 0, movement_in: 1, movement_recovery: 2, closeout_reversal: 3, admin_fee_reversal: 3, loan: 4, movement_out: 5, closeout_payout: 6, admin_fee_payout: 7, soma_fines: 8,
 };
 
 export function buildCashStatement(inputs: CashEntryInput[], year: number) {

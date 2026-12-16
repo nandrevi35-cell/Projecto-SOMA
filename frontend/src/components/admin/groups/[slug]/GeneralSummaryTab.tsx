@@ -42,6 +42,8 @@ interface MonthlyMetrics {
         closeoutPayoutsMonthly?: number;
         // Gestión entregada a la administración en el mes (docs/pago-de-gestion.md).
         adminFeePayoutsMonthly?: number;
+        // Multas cobradas en el mes que pasan al Fondo SOMA (docs/multas-al-fondo-soma.md).
+        somaFinesMonthly?: number;
     };
     yearlyBreakdown: { type: string; total: string; total_fines: string }[];
     yearlySettled: { type: string; total_settled: string; total_fines: string }[];
@@ -123,7 +125,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
 
         const disbursed = data.global?.monthlyDisbursed || 0;
         const liquidityNet = data.global?.monthlyLiquidityNet || 0;
-        return totalCollectedLocal - disbursed + liquidityNet - (data.global?.closeoutPayoutsMonthly || 0) - (data.global?.adminFeePayoutsMonthly || 0);
+        return totalCollectedLocal - disbursed + liquidityNet - (data.global?.closeoutPayoutsMonthly || 0) - (data.global?.adminFeePayoutsMonthly || 0) - (data.global?.somaFinesMonthly || 0);
     };
 
     // Arrastre: suma neta desde Enero hasta el mes anterior (mismo año)
@@ -220,6 +222,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
     const monthlyLiquidityNet = metrics?.global.monthlyLiquidityNet || 0;
     const monthlyCloseoutPayouts = metrics?.global.closeoutPayoutsMonthly || 0;
     const monthlyAdminFeePayouts = metrics?.global.adminFeePayoutsMonthly || 0;
+    const monthlySomaFines = metrics?.global.somaFinesMonthly || 0;
 
     const totalProjectedMonth = cuotas.proj + agasajos.proj + capital.proj + interes.proj + gestion.proj + multasCongeladas.proj + otros.proj;
     const totalCashAssigned = cuotas.cash + agasajos.cash + capital.cash + interes.cash + gestion.cash + cashFines + otros.cash;
@@ -228,7 +231,7 @@ export default function GeneralSummaryTab({ groupId, cycleYear, groupConfig }: G
     const cashReconciliation = metrics?.cashReconciliation;
     const monthlyCash = cashReconciliation?.voucherTotal ?? totalCashAssigned;
     const pctOverall = totalProjectedMonth > 0 ? Math.min((totalCoveredMonth / totalProjectedMonth) * 100, 100) : 0;
-    const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet - monthlyCloseoutPayouts - monthlyAdminFeePayouts;
+    const netChangeThisMonth = monthlyCash - monthlyDisbursed + monthlyLiquidityNet - monthlyCloseoutPayouts - monthlyAdminFeePayouts - monthlySomaFines;
     const availableCapital = (carryoverPrevMonth ?? 0) + netChangeThisMonth;
 
     const conceptVisible = (key: string, ...values: number[]) => groupConfig === undefined || !!groupConfig[key]?.enabled || values.some(value => Math.abs(value) > 0.009);

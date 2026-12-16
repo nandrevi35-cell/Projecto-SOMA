@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Briefcase, Gift, HandCoins, Minus, Plus, Search, Undo2, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Briefcase, Gift, HandCoins, Landmark, Minus, Plus, Search, Undo2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { BalanceChart } from '@/components/admin/personal/BalanceChart';
 import { CASH_FILTERS, cashDays, cashMonthBreakdown, cashMonthSeries, type CashEntry, type CashFilter, type CashStatementData } from '@/lib/cashStatement';
@@ -27,6 +27,7 @@ const KIND_STYLE: Record<CashEntry['kind'], { icon: typeof Wallet; box: string }
     closeout_reversal: { icon: Undo2, box: 'bg-amber-50 text-amber-800' },
     admin_fee_payout: { icon: Briefcase, box: 'bg-cyan-50 text-cyan-800' },
     admin_fee_reversal: { icon: Undo2, box: 'bg-cyan-50 text-cyan-800' },
+    soma_fines: { icon: Landmark, box: 'bg-[#1E4D2B]/10 text-[#1E4D2B]' },
 };
 
 function MovementDialog({ type, groupId, month, onClose, onSaved }: { type: 'in' | 'out'; groupId: string; month: string; onClose: () => void; onSaved: () => void }) {
@@ -190,6 +191,9 @@ export default function CashStatement({ groupId, monthIndex, year, refreshKey, o
                                 )}
                                 {breakdown.adminFee !== 0 && (
                                     <li className="col-span-2 flex items-center justify-between gap-2 sm:justify-start"><span className="text-white/70">Gestión a la administración</span><strong className="tabular-nums text-[#F4B4BE]">−{fmt(breakdown.adminFee)}</strong></li>
+                                )}
+                                {breakdown.somaFines !== 0 && (
+                                    <li className="col-span-2 flex items-center justify-between gap-2 sm:justify-start"><span className="text-white/70">Multas al Fondo SOMA</span><strong className="tabular-nums text-[#F4B4BE]">−{fmt(breakdown.somaFines)}</strong></li>
                                 )}
                                 {breakdown.closeout !== 0 && (
                                     <li className="col-span-2 flex items-center justify-between gap-2 sm:justify-start"><span className="text-white/70">Entregas del cierre</span><strong className="tabular-nums text-[#F4B4BE]">−{fmt(breakdown.closeout)}</strong></li>

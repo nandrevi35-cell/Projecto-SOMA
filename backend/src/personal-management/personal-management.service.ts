@@ -125,22 +125,25 @@ export class PersonalManagementService {
                 ORDER BY lower(c.name), c.name`, [userId, period]),
         ]);
         const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions WHERE user_id = $1 AND voided_at IS NULL AND occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date`, [userId]);
-        const linkedGroups = await Promise.all(linked.rows.map(async (group) => {
+        const linkedGroups = await Promise.all(rowsOf<{ id: string; name: string; slug?: string }>(linked).map(async (group) => {
             const metrics = await this.reports.getMonthlyMetrics(group.id, currentPeriod);
             // El panel de Reportes etiqueta como "Capital disponible" al efectivo físico
             // (recaudado - prestado - actividades + movimientos). `availableLiquidity`
             // también suma el saldo pendiente de préstamos y representa patrimonio,
             // por lo que no debe incorporarse como dinero disponible del administrador.
-            return { ...group, capital_available: metrics.global.physicalCash };
+            // Multas al Fondo SOMA (docs/multas-al-fondo-soma.md): ya no son caja del grupo; se
+            // muestran aparte como «Fondos de SOMA».
+            return { ...group, capital_available: metrics.global.physicalCash, soma_fund: metrics.global.somaFinesAllTime || 0 };
         }));
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
+        const somaFund = linkedGroups.reduce((sum, group) => sum + Number(group.soma_fund || 0), 0);
         // Interés de la cuenta flexible: se pasa el capital ya calculado para no consultarlo dos veces.
         // No es fatal: si el interés falla (p. ej. la migración aún no se aplicó tras un despliegue), la
         // gestión personal debe seguir funcionando sin ese bloque.
         let interest = null;
         if (this.interest) {
-            try { interest = await this.interest.getOverview(userId, { linkedCapital }); }
+            try { interest = await this.interest.getOverview(userId, { linkedCapital: linkedCapital + somaFund }); }
             catch (error) { console.error('[personal] No se pudo cargar el interés:', (error as Error).message); }
         }
         // Igual que el interés: si la tabla de planificación aún no existe (la migración se aplica a mano
@@ -157,7 +160,7 @@ export class PersonalManagementService {
             try { goals = await this.goals.listForDashboard(userId, personalBalance); }
             catch (error) { console.error('[personal] No se pudieron cargar las metas:', (error as Error).message); }
         }
-        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, balance: personalBalance + linkedCapital }, statement: { month_start: statementRow?.month_start ?? null, month_end: statementRow?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, soma_fund: somaFund, balance: personalBalance + linkedCapital + somaFund }, statement: { month_start: statementRow?.month_start ?? null, month_end: statementRow?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
