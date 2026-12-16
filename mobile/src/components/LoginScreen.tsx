@@ -24,7 +24,6 @@ type Props = {
   notice: string;
   version: string;
   onLogin: () => void;
-  onActivate: () => void;
   onCheckUpdates: () => void;
 };
 
@@ -104,10 +103,13 @@ export default function LoginScreen(props: Props) {
             {props.busy ? <ActivityIndicator color={brand.paper} /> : <Text style={s.buttonText}>Entrar</Text>}
             {!props.busy && <Ionicons name="arrow-forward" size={20} color={brand.gold} />}
           </Pressable>
-          <Pressable accessibilityRole="link" onPress={props.onActivate} style={s.activate}>
-            <Text style={s.activateText}>¿Es tu primera vez u olvidaste tu contraseña?</Text>
-            <Text style={s.activateLink}>Activa o recupera tu cuenta</Text>
-          </Pressable>
+          {/* Nuevo acceso (dic 2026): sin códigos por WhatsApp; la primera vez se entra con la cédula. */}
+          <View style={s.activate}>
+            <Text style={s.activateText}>
+              ¿Primera vez en SOMA? Entra con tu <Text style={s.activateStrong}>cédula</Text> como usuario y como contraseña.
+            </Text>
+            <Text style={s.activateText}>¿Olvidaste tu contraseña? Pídele a la administración que la restablezca.</Text>
+          </View>
         </View>
         <Pressable accessibilityRole="button" onPress={props.onCheckUpdates} style={s.footer}>
           <Text style={s.footerText}>Versión {props.version} · Buscar actualizaciones</Text>
@@ -180,9 +182,9 @@ const s = StyleSheet.create({
     gap: 10,
   },
   buttonText: { fontFamily: display, color: brand.paper, fontSize: 18 },
-  activate: { alignItems: "center", paddingTop: 16, paddingBottom: 4, minHeight: 44 },
-  activateText: { color: brand.muted, fontSize: 14, textAlign: "center" },
-  activateLink: { color: brand.forest, fontSize: 15, fontWeight: "800", marginTop: 2, textDecorationLine: "underline", textDecorationColor: brand.gold },
+  activate: { alignItems: "center", paddingTop: 16, paddingBottom: 4, gap: 8 },
+  activateText: { color: brand.muted, fontSize: 14, lineHeight: 20, textAlign: "center" },
+  activateStrong: { color: brand.forest, fontWeight: "800" },
   footer: { alignItems: "center", paddingVertical: 16, minHeight: 44 },
   footerText: { color: brand.muted, fontSize: 13 },
 });

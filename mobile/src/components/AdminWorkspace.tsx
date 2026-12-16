@@ -18,6 +18,7 @@ import {
 } from "../management";
 import { useUpdates } from "./UpdateProvider";
 import ManagementView from "./ManagementView";
+import { appUserAgent } from "../webPanel";
 import AdminGroupsHome from "./AdminGroupsHome";
 
 type Props = {
@@ -99,6 +100,7 @@ export default function AdminWorkspace({
         onNavigate={setObserved}
         onSessionEnd={onSessionEnd}
         onRootBack={() => navigate(backPath || "/admin/groups")}
+        userAgentSuffix={appUserAgent(updates.version)}
       />}
       <View style={s.bottom}>
         {tabs.map((item) => (
