@@ -37,6 +37,8 @@ export interface LinkedGroup {
   name: string;
   slug?: string;
   capital_available: number;
+  /** Multas del grupo que pasaron al Fondo SOMA (docs/multas-al-fondo-soma.md); 0 sin la opción. */
+  soma_fund?: number;
 }
 
 export interface Obligation {
@@ -195,6 +197,8 @@ export interface Dashboard {
     balance: number;
     personal_balance: number;
     linked_capital: number;
+    /** Σ multas de los grupos vinculados que pasaron al Fondo SOMA. */
+    soma_fund?: number;
   };
   /** Saldo personal al empezar y al cerrar el mes consultado. */
   statement?: { month_start: string | null; month_end: string | null };

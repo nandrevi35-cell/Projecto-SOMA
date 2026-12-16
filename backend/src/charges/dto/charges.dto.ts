@@ -337,6 +337,12 @@ export class SetFailedMonthsLimitDto {
     limit: number;
 }
 
+/** Tarjeta «Multas al Fondo SOMA» (docs/multas-al-fondo-soma.md). */
+export class SetSomaFinesDto {
+    @IsBoolean()
+    enabled: boolean;
+}
+
 /** Tarjeta «Pago de gestión al administrador» (docs/pago-de-gestion.md). */
 export class SetAdminFeePayoutDto {
     @IsBoolean()

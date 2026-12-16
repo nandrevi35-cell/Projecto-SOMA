@@ -5,7 +5,7 @@ import type { NotificationQueueService } from '../notifications/notification-que
 const makeQueue = () => ({ enqueue: jest.fn() } as unknown as NotificationQueueService);
 
 describe('LoansService.getLiquidity', () => {
-    function makeDb(vals: { collected: number; lent: number; invested: number; movements: number; payouts?: number; withdrawals?: number; sales?: number; missingCapitalTables?: boolean }) {
+    function makeDb(vals: { collected: number; lent: number; invested: number; movements: number; payouts?: number; withdrawals?: number; sales?: number; missingCapitalTables?: boolean; somaFines?: number }) {
         const query = jest.fn((sql: string) => {
             if (vals.missingCapitalTables && (sql.includes('withdrawals_delivered') || sql.includes('external_sales'))) {
                 return Promise.reject(Object.assign(new Error('relation does not exist'), { code: '42P01' }));
@@ -17,6 +17,13 @@ describe('LoansService.getLiquidity', () => {
             if (sql.includes('total_invested')) return Promise.resolve({ rows: [{ total_invested: vals.invested }] });
             if (sql.includes('movements_net')) return Promise.resolve({ rows: [{ movements_net: vals.movements }] });
             if (sql.includes('annual_closeout_payouts')) return Promise.resolve({ rows: [{ total: vals.payouts || 0 }] });
+            // Multas al Fondo SOMA (docs/multas-al-fondo-soma.md): solo si el grupo tiene la opción.
+            if (sql.includes('SELECT modules_config FROM savings_groups')) {
+                return Promise.resolve({ rows: [{ modules_config: { finesToSomaFund: { enabled: vals.somaFines !== undefined } } }] });
+            }
+            if (sql.includes('all_time') && sql.includes('voucher_allocations')) {
+                return Promise.resolve({ rows: [{ all_time: vals.somaFines || 0, in_range: 0 }] });
+            }
             // Pago de gestión (docs/pago-de-gestion.md): sin su migración, nada que descontar.
             if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
             throw new Error(`Unexpected query: ${sql}`);
@@ -30,6 +37,11 @@ describe('LoansService.getLiquidity', () => {
         expect(r.totalPaid).toBe(1000);
         expect(r.totalApproved).toBe(600);
         expect(r.availableLiquidity).toBe(350); // 1000 - 600 - 100 + 50
+    });
+
+    it('con «Multas al Fondo SOMA» las multas cobradas salen de la caja', async () => {
+        const svc = new LoansService(makeDb({ collected: 1000, lent: 600, invested: 100, movements: 50, somaFines: 20.5 }), makeQueue());
+        expect((await svc.getLiquidity('g1')).availableLiquidity).toBe(329.5);
     });
 
     it('nunca es negativa (se acota a 0)', async () => {

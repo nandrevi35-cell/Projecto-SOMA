@@ -12,8 +12,9 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, CloseoutFundDebitDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto, PayWithSavingsDto } from './dto/charges.dto';
+import { CreateBulkChargesDto, BatchPayDto, DeleteVoucherReasonDto, UpdateDueDateByPeriodDto, SettleMemberSavingsDto, DeletePendingFeesDto, RecordCloseoutPayoutDto, CloseoutFundDebitDto, ReverseCloseoutPayoutDto, UploadCloseoutProofDto, CreateInterestSimulationAdjustmentDto, SetCloseoutAgasajoDto, SetCloseoutRewardsDto, SetCloseoutCoverageDto, SetFailedMonthsLimitDto, SetAdminFeePayoutDto, SetSomaFinesDto, ReverseAdminFeePayoutDto, RegisterVoluntarySavingsDto, PayWithSavingsDto } from './dto/charges.dto';
 import { VoluntarySavingsService } from './voluntary-savings.service';
+import { SomaFinesService } from './soma-fines.service';
 import { DatabaseService } from '../database.service';
 import { assertCanReadMemberAccount, memberAccountId } from '../common/member-account';
 
@@ -30,6 +31,7 @@ export class ChargesController {
         private readonly cashStatement: CashStatementService,
         private readonly adminFeePayouts: AdminFeePayoutService,
         private readonly voluntarySavings: VoluntarySavingsService,
+        private readonly somaFines: SomaFinesService,
         private readonly db: DatabaseService,
     ) { }
 
@@ -98,6 +100,19 @@ export class ChargesController {
     @Get('group/:groupId/cash-statement/:year')
     getCashStatement(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.cashStatement.getYear(groupId, Number(year));
+    }
+
+    /** Multas al Fondo SOMA: estado de la opción y multas cobradas (docs/multas-al-fondo-soma.md). */
+    @Roles('admin')
+    @Get('group/:groupId/soma-fines')
+    getSomaFines(@Param('groupId', ParseUUIDPipe) groupId: string) {
+        return this.somaFines.overview(groupId);
+    }
+
+    @Roles('admin')
+    @Put('group/:groupId/soma-fines')
+    setSomaFines(@Param('groupId', ParseUUIDPipe) groupId: string, @Body() dto: SetSomaFinesDto, @CurrentUser() user: AuthUser) {
+        return this.somaFines.setConfig(groupId, dto.enabled, user?.sub);
     }
 
     /** Pago de la gestión al administrador: configuración y liquidaciones (docs/pago-de-gestion.md). */

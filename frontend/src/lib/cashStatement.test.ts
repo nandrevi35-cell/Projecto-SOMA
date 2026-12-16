@@ -38,7 +38,7 @@ describe('estado de cuenta de la caja', () => {
     });
 
     it('resume el mes por tipo en centavos', () => {
-        expect(cashMonthBreakdown(entries, '2026-12')).toEqual({ members: 20.1, loans: 0, unofficialIn: 100, unofficialOut: 0, closeout: 0, adminFee: 0 });
+        expect(cashMonthBreakdown(entries, '2026-12')).toEqual({ members: 20.1, loans: 0, unofficialIn: 100, unofficialOut: 0, closeout: 0, adminFee: 0, somaFines: 0 });
         expect(cashMonthBreakdown(entries, '2026-11')).toMatchObject({ members: 20, loans: 500, unofficialOut: 150 });
     });
 
@@ -51,5 +51,14 @@ describe('estado de cuenta de la caja', () => {
         expect(cashMonthBreakdown(withAdmin, '2027-01').adminFee).toBe(13.5);
         expect(cashDays(withAdmin, '2027-01', 'adminFee').flatMap((d) => d.rows)).toHaveLength(3);
         expect(cashDays(withAdmin, '2027-01', 'members')).toHaveLength(0);
+    });
+
+    it('las multas al Fondo SOMA salen de la caja y van con el filtro de Gestión', () => {
+        const fines: CashEntry[] = [
+            { id: 'v1', kind: 'payment', month: '2026-12', day: '2026-12-02', at: '2026-12-02T10:00:00.000', amount: 30, balanceAfter: 30, title: 'Pago' },
+            { id: 'sf:2026-12-02', kind: 'soma_fines', month: '2026-12', day: '2026-12-02', at: '2026-12-02T10:00:00.000', amount: -4.5, balanceAfter: 25.5, title: 'Multas al Fondo SOMA' },
+        ];
+        expect(cashMonthBreakdown(fines, '2026-12').somaFines).toBe(4.5);
+        expect(cashDays(fines, '2026-12', 'adminFee').flatMap((d) => d.rows.map((r) => r.id))).toEqual(['sf:2026-12-02']);
     });
 });
