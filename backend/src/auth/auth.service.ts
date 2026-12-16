@@ -3,12 +3,15 @@ import type { PoolClient } from 'pg';
 import { SessionService } from './session.service';
 import { DatabaseService } from '../database.service';
 import * as bcrypt from 'bcrypt';
+import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import { WhatsAppService } from '../whatsapp.service';
 import { TimeService } from '../time/time.service';
 import { HumanizationService } from '../humanization/humanization.service';
 import { MessageQueueService } from '../humanization/message-queue.service';
 import {
-    INVALID_CREDENTIALS_MESSAGE, assertPasswordNotCedula, clearLoginFailures, isLoginLocked, recordLoginFailure,
+    INVALID_CREDENTIALS_MESSAGE, MAX_RECOVERY_ATTEMPTS, RECOVERY_COOLDOWN_SECONDS, RECOVERY_MAX_PER_DAY,
+    RECOVERY_MAX_PER_USER_PER_DAY, assertPasswordNotCedula, clearLoginFailures, ecuadorDay, isLoginLocked,
+    isMissingSchema, recordLoginFailure,
 } from './auth-limits';
 
 // Flag to disable WhatsApp message sending (verification logic still works)
@@ -51,6 +54,21 @@ export interface LoginUser extends Record<string, unknown> {
     is_active: boolean;
 }
 
+interface RecoveryUser {
+    id: string;
+    telefono: string | null;
+    first_name: string | null;
+    second_name: string | null;
+    recovery_token: string | null;
+    recovery_expires_at: string | Date | null;
+    password_set_at?: string | Date | null;
+    // Columnas de 1789190000000_auth-hardening (undefined si la migración aún no se aplicó).
+    recovery_requested_at?: string | Date | null;
+    recovery_sends_day?: string | Date | null;
+    recovery_sends_count?: number;
+    recovery_failures?: number;
+}
+
 @Injectable()
 export class AuthService {
     constructor(
@@ -61,6 +79,10 @@ export class AuthService {
         private messageQueue: MessageQueueService,
         private sessions: SessionService,
     ) { }
+
+    // Respaldo en memoria del contador de intentos por código, solo mientras la migración
+    // 1789190000000 no esté aplicada (con ella el contador vive en users.recovery_failures).
+    private readonly recoveryFailures = new Map<string, number>();
 
     /**
      * Verificación del número en el registro: el socio escribe "Mi cédula es: XXXXXXXXXX" al
@@ -120,6 +142,22 @@ export class AuthService {
         const exists = await this.db.query('SELECT whatsapp_verified FROM users WHERE id = $1', [id]);
         if (!exists.rows.length) throw new NotFoundException('Usuario no encontrado');
         return { verified: !!(exists.rows[0] as { whatsapp_verified: boolean }).whatsapp_verified, changed: false };
+    }
+
+    // El código se guarda como HMAC (clave = JWT_SECRET), nunca en texto plano: con una copia
+    // de la base no se puede recuperar ni probar offline (6 dígitos serían triviales con un
+    // hash sin clave). Ligado al usuario para que el mismo código no sirva en otra cuenta.
+    private hashRecoveryCode(userId: string, code: string): string {
+        const secret = process.env.JWT_SECRET;
+        if (!secret) throw new Error('JWT_SECRET no configurado');
+        return createHmac('sha256', secret).update(`recovery:${userId}:${code}`).digest('hex');
+    }
+
+    private recoveryCodeMatches(userId: string, stored: string | null, code: unknown): boolean {
+        if (!stored || typeof code !== 'string' || !/^\d{6}$/.test(code)) return false;
+        const expected = Buffer.from(this.hashRecoveryCode(userId, code), 'hex');
+        const actual = Buffer.from(stored, 'hex');
+        return actual.length === expected.length && timingSafeEqual(actual, expected);
     }
 
     async register(data: any) {
@@ -386,6 +424,187 @@ export class AuthService {
         );
         await this.revokeSessions(ids);
         return { success: true, updated: result.rowCount };
+    }
+
+    // --- RECOVERY LOGIC ---
+
+    async recoverRequest(cedula: string) {
+        const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
+        const user = result.rows[0] as RecoveryUser | undefined;
+
+        if (!user || (user as { is_soma?: boolean }).is_soma || (user as { account_owner_id?: string | null }).account_owner_id) {
+            // Security: Don't reveal if user exists or not, but for UX we might want to say "Check your info"
+            throw new BadRequestException('No encontramos un usuario con esa cédula.');
+        }
+
+        // La cuenta todavía no tiene contraseña propia: entra con su cédula (sin código; la
+        // activación por código se quitó el 15 dic 2026, docs/activacion-de-cuentas.md).
+        if (user.password_set_at === null) {
+            throw new BadRequestException('Tu cuenta todavía no tiene contraseña propia: entra con tu número de cédula como usuario y como contraseña.');
+        }
+
+        if (!user.telefono) {
+            throw new BadRequestException('El usuario no tiene un teléfono registrado.');
+        }
+
+        // 6 dígitos con un generador criptográfico (Math.random es predecible).
+        const otp = randomInt(100000, 1000000).toString();
+
+        // Caduca en 15 minutos de reloj REAL: es una regla de seguridad, no de negocio. Con el
+        // reloj simulado, mover el Reloj Global dejaba códigos que no caducaban nunca o que
+        // nacían caducados.
+        const expiresAt = new Date(Date.now() + 15 * 60000);
+        await this.storeRecoveryCode(user, this.hashRecoveryCode(user.id, otp), expiresAt);
+        this.recoveryFailures.delete(user.id);
+
+        // Send Humanized WhatsApp message
+        if (!DISABLE_WHATSAPP_MESSAGES) {
+            // Solo recuperación: una cuenta sin contraseña propia entra con su cédula (arriba).
+            const humanResponse = this.humanization.getResponse('recovery', {
+                firstName: user.first_name || '',
+                lastName: user.second_name || undefined,
+                otp: otp
+            });
+
+            // Use the queue for consistent delivery (even for single messages)
+            void this.messageQueue.enqueue(user.telefono, humanResponse.text);
+        } else {
+            console.log(`[DISABLED] Would send OTP ${otp} to ${user.telefono}`);
+        }
+
+        // Solo los 2 últimos dígitos: suficiente para que el socio reconozca su número sin
+        // exponerlo a quien escriba una cédula ajena.
+        return {
+            success: true,
+            message: 'Código enviado',
+            phoneHint: String(user.telefono).replace(/\D/g, '').slice(-2),
+        };
+    }
+
+    async recoverVerify(body: any) {
+        const { cedula, otp, newPassword } = body;
+
+        const result = await this.db.query('SELECT * FROM users WHERE cedula = $1', [cedula]);
+        const user = result.rows[0] as RecoveryUser | undefined;
+
+        if (!user || (user as { is_soma?: boolean }).is_soma || (user as { account_owner_id?: string | null }).account_owner_id) {
+            throw new BadRequestException('Usuario no encontrado.');
+        }
+
+        // Validate Token
+        if (!this.recoveryCodeMatches(user.id, user.recovery_token, otp)) {
+            const failures = await this.countRecoveryFailure(user);
+            if (user.recovery_token && failures >= MAX_RECOVERY_ATTEMPTS) {
+                this.recoveryFailures.delete(user.id);
+                await this.db.query(
+                    'UPDATE users SET recovery_token = NULL, recovery_expires_at = NULL WHERE id = $1',
+                    [user.id]
+                );
+                throw new BadRequestException('Demasiados intentos. Solicita un código nuevo.');
+            }
+            throw new BadRequestException('Código inválido.');
+        }
+
+        // Validate Expiration (reloj real, igual que al emitirlo)
+        if (!user.recovery_expires_at || Date.now() > new Date(user.recovery_expires_at).getTime()) {
+            throw new BadRequestException('El código ha expirado.');
+        }
+        this.recoveryFailures.delete(user.id);
+
+        assertPasswordNotCedula(newPassword, cedula);
+
+        // Update Password
+        const salt = await bcrypt.genSalt(10);
+        const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+        await this.db.query(
+            'UPDATE users SET password = $1, recovery_token = NULL, recovery_expires_at = NULL WHERE id = $2',
+            [hashedPassword, user.id]
+        );
+        // El socio fijó su propia contraseña: la cuenta queda activada (tolera la migración
+        // aún sin aplicar) y se cierran las sesiones abiertas con la contraseña anterior.
+        await this.db.query('UPDATE users SET password_set_at = NOW() WHERE id = $1', [user.id])
+            .catch((error: { code?: string }) => { if (error?.code !== '42703') throw error; });
+        await this.db.query('DELETE FROM auth_active_sessions WHERE subject = $1', [user.id]);
+        // Quien demostró tener su WhatsApp ya no debe esperar la pausa por intentos fallidos.
+        await clearLoginFailures(this.db, user.id);
+
+        return { success: true, message: 'Contraseña actualizada correctamente.' };
+    }
+
+    /**
+     * Guarda el código nuevo respetando los límites (auth-limits.ts): uno por minuto y 5 al día
+     * por cédula, y 40 al día en todo SOMA. Antes no había límite por cédula: pedir códigos sin
+     * parar agotaba el tope diario de WhatsApp (los códigos van con prioridad alta y cuentan en
+     * el mismo tope de 100) y cada pedido reemplazaba el código del socio, que nunca podía
+     * activar su cuenta. Sin la migración 1789190000000 se guarda como antes, sin límites.
+     */
+    private async storeRecoveryCode(user: RecoveryUser, token: string, expiresAt: Date) {
+        if (user.recovery_sends_count === undefined) {
+            await this.db.query(
+                'UPDATE users SET recovery_token = $1, recovery_expires_at = $2 WHERE id = $3',
+                [token, expiresAt, user.id],
+            );
+            return;
+        }
+
+        const today = ecuadorDay();
+        const sentToday = await this.db.query(
+            'SELECT COALESCE(SUM(recovery_sends_count), 0)::int AS total FROM users WHERE recovery_sends_day = $1::date',
+            [today],
+        );
+        if (Number(sentToday.rows[0]?.total || 0) >= RECOVERY_MAX_PER_DAY) {
+            throw new BadRequestException('Hoy ya se enviaron muchos códigos. Inténtalo de nuevo mañana o escribe a la administración.');
+        }
+
+        // Una sola sentencia comprueba la espera y el máximo diario y guarda el código: dos
+        // pedidos simultáneos no pueden pasar los dos. El día va en su propio parámetro para
+        // la asignación ($4) y para las comparaciones ($5).
+        const stored = await this.db.query(
+            `UPDATE users SET
+                recovery_token = $1,
+                recovery_expires_at = $2,
+                recovery_requested_at = NOW(),
+                recovery_failures = 0,
+                recovery_sends_count = CASE WHEN recovery_sends_day = $5::date THEN recovery_sends_count + 1 ELSE 1 END,
+                recovery_sends_day = $4::date
+             WHERE id = $3
+               AND (recovery_requested_at IS NULL OR recovery_requested_at <= NOW() - make_interval(secs => $6::int))
+               AND (recovery_sends_day IS DISTINCT FROM $5::date OR recovery_sends_count < $7::int)
+             RETURNING id`,
+            [token, expiresAt, user.id, today, today, RECOVERY_COOLDOWN_SECONDS, RECOVERY_MAX_PER_USER_PER_DAY],
+        );
+        if (stored.rowCount === 0) {
+            // La comparación de fechas la hace Postgres (una columna DATE llega a JS como Date
+            // en la zona del proceso, y en producción esa zona es UTC, no Ecuador).
+            const limit = await this.db.query(
+                'SELECT (recovery_sends_day = $2::date AND recovery_sends_count >= $3::int) AS daily FROM users WHERE id = $1',
+                [user.id, today, RECOVERY_MAX_PER_USER_PER_DAY],
+            );
+            const reachedDailyLimit = limit.rows[0]?.daily === true;
+            throw new BadRequestException(reachedDailyLimit
+                ? 'Ya pediste 5 códigos hoy. Usa el último que te llegó o inténtalo mañana.'
+                : 'Ya te enviamos un código hace menos de un minuto. Revisa tu WhatsApp antes de pedir otro.');
+        }
+    }
+
+    /** Suma un intento fallido al código vigente; en la base si la migración está aplicada. */
+    private async countRecoveryFailure(user: RecoveryUser): Promise<number> {
+        if (user.recovery_failures !== undefined) {
+            try {
+                const result = await this.db.query(
+                    'UPDATE users SET recovery_failures = recovery_failures + 1 WHERE id = $1 RETURNING recovery_failures',
+                    [user.id],
+                );
+                const failures = Number(result.rows[0]?.recovery_failures);
+                if (Number.isFinite(failures)) return failures;
+            } catch (error) {
+                if (!isMissingSchema(error)) throw error;
+            }
+        }
+        const failures = (this.recoveryFailures.get(user.id) || 0) + 1;
+        this.recoveryFailures.set(user.id, failures);
+        return failures;
     }
 
     // --- CONTRASEÑA ---

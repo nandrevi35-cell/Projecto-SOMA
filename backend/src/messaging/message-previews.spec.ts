@@ -8,7 +8,7 @@ describe('galería de mensajes', () => {
     // confirmación de pago real se armaba aparte y la galería mostraba otra distinta.
     const ids = previews.map((item) => item.id);
     for (const required of [
-      'verification', 'not_found', 'approval', 'phone_mismatch',
+      'verification', 'not_found', 'approval', 'recovery', 'phone_mismatch',
       'receipt_full', 'receipt_done', 'receipt_partial', 'receipt_family', 'receipt_suspended_partial', 'receipt_suspended_full', 'receipt_group_question', 'receipt_dismissed',
       'receipt_unreadable', 'voucher_reversed',
       'debt', 'debt_family', 'suspended', 'loan', 'loan_request_rejected', 'loan_request_adjusted',

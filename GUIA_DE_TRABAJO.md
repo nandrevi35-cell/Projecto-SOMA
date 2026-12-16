@@ -338,7 +338,7 @@ SHA-256 `e7d5027a…03e88b`, 57 602 550 bytes. Se publicó con aprobación del u
   - La sesión se entrega por POST a `/api/mobile-session`, que ahora acepta las rutas del socio solo para tokens de socio.
   - La app deja `localStorage.soma_user` (id y primer nombre) antes de cada página.
   - El aviso «Instala SOMA» no aparece dentro de la app: se reconoce por `SomaApp/<versión>` en el user agent.
-- **Activación y contraseña:** si la cuenta tiene la contraseña provisional (su cédula), o el socio toca «Activa o recupera tu cuenta», se abre `/activar` dentro de la app: cédula, contraseña actual y nueva, sin códigos (desde el 15 dic 2026). Al terminar, la app vuelve a su ingreso con la cédula escrita. Si olvidó la contraseña, la administración la restablece en Usuarios (vuelve a ser la cédula).
+- **Activación y contraseña:** si la cuenta tiene la contraseña provisional (su cédula), o el socio toca «Activa o recupera tu cuenta», se abre `/activar` dentro de la app: cédula, contraseña actual y nueva, sin códigos (desde el 15 dic 2026). Al terminar, la app vuelve a su ingreso con la cédula escrita. Si olvidó la contraseña, en la web la recupera con un código por WhatsApp (`/recuperar`, enlazado desde `/activar`); de respaldo, la administración la restablece en Usuarios (vuelve a ser la cédula).
 - **Pantalla de ingreso:** nueva, con la marca (bosque, oro y Bricolage Grotesque).
 - **Admin:** sin cambios.
 - **Verificado:** pruebas, lint, tipos y exportación web de la app. La entrega de sesión al panel del socio se probó en el navegador contra el backend simulado del tutorial.

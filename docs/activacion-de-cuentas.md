@@ -24,22 +24,31 @@ es una fila de `users` y no se ve afectada.
 
 ## Olvidé mi contraseña
 
-La administración toca **Restablecer contraseña** en Usuarios (`POST /auth/admin/reset-password/:id`):
-la contraseña vuelve a ser la cédula, `password_set_at` queda NULL y se cierra la sesión abierta.
-El socio entra con su cédula y crea otra. No hay códigos de recuperación.
+`/recuperar` (enlace «¿Olvidaste tu contraseña? Recupérala por WhatsApp» en el login y en
+`/activar`): cédula → código de 6 dígitos al WhatsApp registrado (vence en 15 min de reloj real,
+5 intentos, 1 por minuto y 5 al día por cédula, 40 al día en todo SOMA) → nueva contraseña
+(8+ caracteres, distinta de la cédula). `POST /auth/recover-request` y `/auth/recover-verify`; el
+código se guarda solo como HMAC ligado al usuario. Una cuenta que todavía no tiene contraseña
+propia (`password_set_at` NULL) **no recibe código**: la respuesta le dice que entre con su
+cédula. Decisión del usuario (16 dic 2026): solo se quitó el código de la *activación*; la
+recuperación por código se mantiene.
+
+De respaldo, la administración puede tocar **Restablecer contraseña** en Usuarios
+(`POST /auth/admin/reset-password/:id`): la contraseña vuelve a ser la cédula, `password_set_at`
+queda NULL y se cierra la sesión abierta.
 
 ## `/activar`
 
 Ya no envía códigos: pide cédula, contraseña actual (la primera vez, la cédula) y la nueva, y
-lleva a `/login`. La abre la app Android cuando el login responde `ACTIVATION_REQUIRED` (por eso
+lleva a `/login`. Los enlaces viejos `/activar?modo=recuperar` van a `/recuperar`. La abre la app Android cuando el login responde `ACTIVATION_REQUIRED` (por eso
 el código conserva ese nombre) y vuelve a su ingreso al llegar a `/login`; así funciona con el
 APK ya instalado sin publicar otro.
 
 ## Historia
 
-- Hasta el 15 dic 2026 la primera vez y el olvido pasaban por un código de 6 dígitos al
-  WhatsApp registrado (`recover-request`/`recover-verify`, columnas `users.recovery_*`, que
-  siguen en la base sin uso). Se quitó porque los socios no lograban activar su cuenta.
+- Hasta el 15 dic 2026 la primera vez también pasaba por un código de 6 dígitos al WhatsApp
+  registrado. Se quitó de la activación porque los socios no lograban activar su cuenta; el 15
+  dic se quitó por error también de la recuperación y se restauró el 16 dic.
 - El 15 dic 2026 se pusieron, una sola vez, las contraseñas de las cuentas pendientes
   (`password_set_at` NULL, sin SOMA ni cuentas adicionales) en su cédula. Quien ya tenía su
   propia contraseña no se tocó. No se repite en masa: para una persona, «Restablecer contraseña».

@@ -141,6 +141,78 @@ describe('auth-limits', () => {
     });
 });
 
+describe('códigos de activación/recuperación: límites', () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it('guarda el código y lo envía cuando no hay límites alcanzados', async () => {
+        const db = fakeDb((sql) => {
+            if (sql.startsWith('SELECT * FROM users')) return { rows: [member] };
+            if (sql.includes('SUM(recovery_sends_count)')) return { rows: [{ total: 3 }] };
+            if (sql.startsWith('UPDATE users SET') && sql.includes('recovery_requested_at = NOW()')) return { rows: [{ id: 'member' }] };
+            return undefined;
+        });
+        const { service, enqueue } = makeService(db);
+        await expect(service.recoverRequest(member.cedula)).resolves.toMatchObject({ success: true });
+        expect(enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it('pedido repetido dentro del minuto: no reemplaza el código ni envía otro WhatsApp', async () => {
+        const db = fakeDb((sql) => {
+            if (sql.startsWith('SELECT * FROM users')) return { rows: [{ ...member, recovery_requested_at: new Date().toISOString() }] };
+            if (sql.includes('SUM(recovery_sends_count)')) return { rows: [{ total: 0 }] };
+            if (sql.startsWith('UPDATE users SET')) return { rows: [], rowCount: 0 };
+            return undefined;
+        });
+        const { service, enqueue } = makeService(db);
+        await expect(service.recoverRequest(member.cedula)).rejects.toThrow('menos de un minuto');
+        expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('quinto código del día: lo dice claramente', async () => {
+        const db = fakeDb((sql) => {
+            if (sql.startsWith('SELECT * FROM users')) return { rows: [{ ...member, recovery_sends_count: 5 }] };
+            if (sql.includes('SUM(recovery_sends_count)')) return { rows: [{ total: 5 }] };
+            if (sql.startsWith('UPDATE users SET')) return { rows: [], rowCount: 0 };
+            if (sql.includes('AS daily')) return { rows: [{ daily: true }] };
+            return undefined;
+        });
+        await expect(makeService(db).service.recoverRequest(member.cedula)).rejects.toThrow('5 códigos hoy');
+    });
+
+    it('tope de todo SOMA en el día: no se envían más códigos', async () => {
+        const db = fakeDb((sql) => {
+            if (sql.startsWith('SELECT * FROM users')) return { rows: [member] };
+            if (sql.includes('SUM(recovery_sends_count)')) return { rows: [{ total: 40 }] };
+            return undefined;
+        });
+        const { service, enqueue } = makeService(db);
+        await expect(service.recoverRequest(member.cedula)).rejects.toThrow('muchos códigos');
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(db.query.mock.calls.some(([sql]) => String(sql).includes('recovery_token = $1'))).toBe(false);
+    });
+
+    it('los intentos fallidos se cuentan en la base y sobreviven a un reinicio', async () => {
+        const db = fakeDb((sql) => {
+            if (sql.startsWith('SELECT * FROM users')) return { rows: [{ ...member, recovery_failures: 4 }] };
+            if (sql.includes('recovery_failures = recovery_failures + 1')) return { rows: [{ recovery_failures: 5 }] };
+            return undefined;
+        });
+        await expect(makeService(db).service.recoverVerify({ cedula: member.cedula, otp: '000000', newPassword: 'nueva-clave-segura' }))
+            .rejects.toThrow('Demasiados intentos');
+    });
+
+    it('rechaza una contraseña nueva que contiene la cédula', async () => {
+        process.env.JWT_SECRET = process.env.JWT_SECRET || 'secreto-de-prueba';
+        const { createHmac } = await import('crypto');
+        const token = createHmac('sha256', process.env.JWT_SECRET).update('recovery:member:123456').digest('hex');
+        const db = fakeDb((sql) => (sql.startsWith('SELECT * FROM users')
+            ? { rows: [{ ...member, recovery_token: token, recovery_expires_at: new Date(Date.now() + 60_000).toISOString() }] }
+            : undefined));
+        await expect(makeService(db).service.recoverVerify({ cedula: member.cedula, otp: '123456', newPassword: `x${member.cedula}` }))
+            .rejects.toThrow('cédula');
+    });
+});
+
 describe('desactivar o borrar cierra la sesión', () => {
     it('suspendUser y bulkSuspendUsers borran la sesión activa', async () => {
         const db = fakeDb(() => ({ rows: [{ ...member, is_active: false }] }));

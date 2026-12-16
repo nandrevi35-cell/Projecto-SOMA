@@ -289,7 +289,7 @@ Los valores entre corchetes salen de las decisiones del paso 2.
 > 📱 *La app:* instálala desde bancasoma.online/descargar. Ahí ves cuánto debes, cuánto llevas ahorrado y
 > tu préstamo.
 >
-> ¿Primera vez? Entra con tu cédula como usuario y como contraseña. ¿Olvidaste tu contraseña? Pídele a la administración que la restablezca.
+> ¿Primera vez? Entra con tu cédula como usuario y como contraseña. ¿Olvidaste tu contraseña? Recupérala en bancasoma.online/recuperar con un código por WhatsApp.
 
 Si este año hay premios, se agrega una línea sin porcentajes, por ejemplo: «🏆 *Premios:* al final del ciclo
 habrá premios para quienes mejor cumplan».

@@ -194,7 +194,7 @@ export default function LoginPage() {
                             ¿Primera vez en SOMA? Entra con tu <b>cédula</b> como usuario y como contraseña.
                         </p>
                         <p className="text-slate-500 text-sm mb-2">
-                            ¿Olvidaste tu contraseña? Pídele a la administración que la restablezca: volverás a entrar con tu cédula.
+                            ¿Olvidaste tu contraseña? <a href={`/recuperar${/^\d{10}$/.test(formData.identifier) ? `?cedula=${formData.identifier}` : ''}`} className="text-emerald-600 font-bold hover:underline">Recupérala por WhatsApp</a>
                         </p>
                         <p className="text-slate-500 text-sm">
                             ¿No tienes cuenta? <a href="/registro" className="text-emerald-600 font-bold hover:underline">Regístrate aquí</a>
