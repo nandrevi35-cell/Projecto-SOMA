@@ -10,6 +10,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { RecoverRequestDto, RecoverVerifyDto } from './dto/recover.dto';
 import { BulkIdsDto } from '../common/dto/bulk-ids.dto';
 
 @Controller('auth')
@@ -101,6 +102,23 @@ export class AuthController {
     @Post('change-password')
     async changePassword(@Body() body: ChangePasswordDto) {
         return await this.authService.changePassword(body);
+    }
+
+    // Olvidé mi contraseña: código de 6 dígitos al WhatsApp registrado (docs/activacion-de-cuentas.md).
+    @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 5, ttl: 60000 } }) // envía WhatsApp: anti-spam + anti-abuso
+    @Post('recover-request')
+    async recoverRequest(@Body() body: RecoverRequestDto) {
+        return await this.authService.recoverRequest(body.cedula);
+    }
+
+    @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60000 } }) // anti-adivinanza del código de recuperación
+    @Post('recover-verify')
+    async recoverVerify(@Body() body: RecoverVerifyDto) {
+        return await this.authService.recoverVerify(body);
     }
 
     // «Restablecer contraseña» en Usuarios: vuelve a ser la cédula.

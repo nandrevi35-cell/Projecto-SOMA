@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, ChevronLeft } from 'lucide-react';
 import { CreatePasswordForm } from '@/components/auth/CreatePasswordForm';
@@ -16,6 +16,11 @@ export default function ActivarPage() {
     const search = useSyncExternalStore(() => () => {}, () => window.location.search, () => '');
     const cedula = onlyDigits(new URLSearchParams(search).get('cedula') || '', 10);
     const [done, setDone] = useState('');
+    // Enlaces viejos «/activar?modo=recuperar»: la recuperación por código vive en /recuperar.
+    const recovering = new URLSearchParams(search).get('modo') === 'recuperar';
+    useEffect(() => {
+        if (recovering) router.replace(`/recuperar${cedula ? `?cedula=${cedula}` : ''}`);
+    }, [recovering, cedula, router]);
 
     return (
         <div className="min-h-screen flex font-sans bg-white">
@@ -48,7 +53,13 @@ export default function ActivarPage() {
                             </button>
                         </div>
                     ) : (
-                        <CreatePasswordForm key={cedula} cedula={cedula} onDone={(value) => setDone(value)} />
+                        <>
+                            <CreatePasswordForm key={cedula} cedula={cedula} onDone={(value) => setDone(value)} />
+                            <p className="mt-6 text-center text-sm text-slate-600">
+                                ¿Olvidaste tu contraseña?{' '}
+                                <a href={`/recuperar${cedula ? `?cedula=${cedula}` : ''}`} className="font-bold text-emerald-700 hover:underline">Recupérala con un código por WhatsApp</a>
+                            </p>
+                        </>
                     )}
                 </div>
             </div>
