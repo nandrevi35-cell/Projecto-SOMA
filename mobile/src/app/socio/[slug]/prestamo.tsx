@@ -37,7 +37,7 @@ function LoanCard({ loan }: { loan: MemberLoan }) {
   const done = loan.remaining <= 0;
   return (
     <>
-      <Hero>
+      <Hero dots={false}>
         <Row style={{ alignItems: "center", gap: 16 }}>
           <View style={st.ring}>
             <Text style={st.ringText}>{loan.progress}%</Text>
@@ -46,7 +46,7 @@ function LoanCard({ loan }: { loan: MemberLoan }) {
           <View style={{ flex: 1, gap: 2 }}>
             <Eyebrow light>{month ? `Préstamo de ${monthLongName(month)}` : "Préstamo"}</Eyebrow>
             <BigMoney value={loan.original} light size={36} />
-            <Text style={ui.heroText}>{done ? "Ya lo devolviste completo." : `Te falta ${money(loan.capitalLeft)} de capital.`}</Text>
+            <Text style={ui.heroText}>{done ? "Ya lo devolviste completo." : "Lo que pediste prestado."}</Text>
           </View>
         </Row>
         <View style={{ marginTop: 10 }}>

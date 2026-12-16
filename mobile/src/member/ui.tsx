@@ -1,12 +1,11 @@
 import React from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { brand, display } from "../brand";
+import DotTexture from "../components/DotTexture";
 import { moneyParts } from "./format";
 
 // Piezas visuales del panel nativo del socio: el mismo lenguaje que la web (papel, paneles
 // blancos redondeados, héroes verde bosque con puntos dorados, cifras en Bricolage).
-
-const dots = Array.from({ length: 60 }, (_, i) => ({ left: (i % 10) * 40 + (Math.floor(i / 10) % 2) * 20, top: Math.floor(i / 10) * 30 }));
 
 export function Screen({ children, refreshing, onRefresh }: { children: React.ReactNode; refreshing?: boolean; onRefresh?: () => void }) {
   return (
@@ -20,14 +19,11 @@ export function Screen({ children, refreshing, onRefresh }: { children: React.Re
   );
 }
 
-export function Hero({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+/** Héroe verde de marca. `dots={false}` cuando hay un dibujo a la derecha (frasco, anillo). */
+export function Hero({ children, style, dots = true }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; dots?: boolean }) {
   return (
     <View style={[s.hero, style]}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {dots.map((dot, i) => (
-          <View key={i} style={[s.dot, { left: dot.left + 8, top: dot.top + 10 }]} />
-        ))}
-      </View>
+      {dots ? <DotTexture /> : null}
       {children}
     </View>
   );
@@ -86,7 +82,6 @@ export const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: brand.paper },
   content: { padding: 16, gap: 14, paddingBottom: 28 },
   hero: { backgroundColor: brand.forest, borderRadius: 26, padding: 20, overflow: "hidden", gap: 6 },
-  dot: { position: "absolute", width: 3, height: 3, borderRadius: 2, backgroundColor: "rgba(201,162,74,0.35)" },
   card: {
     backgroundColor: "#FFFFFF",
     borderRadius: 26,
@@ -107,7 +102,7 @@ export const s = StyleSheet.create({
   label: { fontSize: 16, color: brand.ink, fontWeight: "600" },
   text: { fontSize: 15, color: brand.muted, lineHeight: 21 },
   small: { fontSize: 13, color: brand.muted },
-  amount: { fontFamily: display, fontSize: 18, color: brand.ink },
+  amount: { fontFamily: display, fontSize: 18, color: brand.ink, flexShrink: 0, marginLeft: 8 },
   fine: { fontSize: 13, color: "#C2412D", fontWeight: "700" },
   emptyTitle: { fontFamily: display, fontSize: 19, color: brand.forest, textAlign: "center" },
   emptyText: { fontSize: 14, color: brand.muted, textAlign: "center", marginTop: 4 },

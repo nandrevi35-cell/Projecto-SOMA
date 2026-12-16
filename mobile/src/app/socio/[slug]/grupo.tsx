@@ -55,8 +55,14 @@ export default function MemberGroupInfo() {
             <View style={[st.avatar, { backgroundColor: AVATAR[index % AVATAR.length] }]}>
               <Text style={st.avatarText}>{initials(member.name)}</Text>
             </View>
-            <Text style={[ui.label, { flex: 1 }]}>{member.name}</Text>
-            {member.status !== "active" ? <Text style={st.status}>{member.status === "suspended" ? "Suspendido" : "Retirado"}</Text> : null}
+            <View style={{ flex: 1, gap: 4, alignItems: "flex-start" }}>
+              <Text style={ui.label}>{member.name}</Text>
+              {member.status !== "active" ? (
+                <View style={st.statusPill}>
+                  <Text style={st.status}>{member.status === "suspended" ? "Suspendido" : "Retirado"}</Text>
+                </View>
+              ) : null}
+            </View>
           </Row>
         ))}
       </Card>
@@ -70,5 +76,6 @@ const st = StyleSheet.create({
   badgeText: { fontFamily: display, color: "#FFFFFF", fontSize: 16 },
   avatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   avatarText: { color: "#FFFFFF", fontWeight: "800", fontSize: 14 },
-  status: { fontSize: 13, color: "#C2412D", fontWeight: "700" },
+  statusPill: { backgroundColor: "#FDECEA", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
+  status: { fontSize: 12, color: "#B42318", fontWeight: "700" },
 });

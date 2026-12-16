@@ -100,7 +100,7 @@ function CloseoutCard({ data }: { data: MemberGroupView }) {
 function SavingsHero({ data, name }: { data: MemberGroupView; name: string }) {
   const { savings } = data;
   return (
-    <Hero style={{ paddingBottom: 18 }}>
+    <Hero style={{ paddingBottom: 18 }} dots={false}>
       <Eyebrow light>{name ? `Hola, ${name}` : "Tu ahorro"}</Eyebrow>
       <Text style={ui.heroText}>{data.group.name}</Text>
       <Row style={{ alignItems: "flex-start", marginTop: 4 }}>
@@ -253,19 +253,17 @@ function NextPayment({ data }: { data: MemberGroupView }) {
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <BigMoney value={due.next.total} size={32} />
-            <Text style={ui.text}>
-              Vence el {longDay(due.next.dueDay, today)}
-              {days === 0
-                ? " · hoy"
-                : days === 1
-                  ? " · mañana"
-                  : days > 1
-                    ? ` · en ${days} días`
-                    : ""}
-            </Text>
-            <Text style={ui.small}>
-              {plural(due.next.count, "valor", "valores")}
-            </Text>
+            <Text style={ui.text}>Vence el {longDay(due.next.dueDay, today)}</Text>
+            <Row style={{ gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+              {days >= 0 ? (
+                <View style={[st.when, days <= 3 && st.whenSoon]}>
+                  <Text style={[st.whenText, days <= 3 && st.whenSoonText]}>
+                    {days === 0 ? "Hoy" : days === 1 ? "Mañana" : `En ${days} días`}
+                  </Text>
+                </View>
+              ) : null}
+              <Text style={ui.small}>{plural(due.next.count, "valor por pagar", "valores por pagar")}</Text>
+            </Row>
           </View>
         </Row>
       </Card>
@@ -288,18 +286,17 @@ function LoanBrief({ data }: { data: MemberGroupView }) {
             {loan.progress}% devuelto
           </Text>
         </Row>
-        <Text style={ui.text}>
-          Te falta devolver{" "}
-          <Text style={{ fontFamily: display, color: brand.ink, fontSize: 18 }}>
-            {money(loan.capitalLeft)}
-          </Text>{" "}
-          de capital
-          {loan.interestLeft > 0
-            ? ` y ${money(loan.interestLeft)} de interés`
-            : ""}
-          .
-        </Text>
         <Bar pct={loan.progress} color="#2F5FA8" track="#E6ECF5" />
+        <Row style={{ justifyContent: "space-between" }}>
+          <Text style={ui.text}>Capital por devolver</Text>
+          <Text style={ui.amount}>{money(loan.capitalLeft)}</Text>
+        </Row>
+        {loan.interestLeft > 0 ? (
+          <Row style={{ justifyContent: "space-between" }}>
+            <Text style={ui.text}>Interés por pagar</Text>
+            <Text style={ui.amount}>{money(loan.interestLeft)}</Text>
+          </Row>
+        ) : null}
       </Card>
     </Pressable>
   );
@@ -363,6 +360,10 @@ const st = StyleSheet.create({
   },
   warnText: { color: "#C2412D", fontWeight: "700", fontSize: 14 },
   why: { backgroundColor: brand.paper, borderRadius: 16, padding: 12, gap: 6 },
+  when: { backgroundColor: brand.goldWash, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  whenText: { color: "#7A5B14", fontWeight: "700", fontSize: 13 },
+  whenSoon: { backgroundColor: "#FDECEA" },
+  whenSoonText: { color: "#B42318" },
   tile: {
     width: 72,
     borderRadius: 18,

@@ -9,7 +9,7 @@ import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
 import { type PersonalData } from "../../components/PersonalView";
 import { sessionEndMessage } from "../../member/useMemberGroup";
-import { weekdayLong } from "../../member/format";
+import { money, weekdayLong } from "../../member/format";
 import { Card, Hero, Screen, s as ui } from "../../member/ui";
 import { setPersonalCache } from "../../member/personalCache";
 
@@ -87,7 +87,7 @@ export default function MemberHome() {
             <View style={st.financeIcon}><Ionicons name="wallet" size={26} color="#FFFFFF" /></View>
             <View style={{ flex: 1 }}>
               <Text style={st.financeEyebrow}>Mis finanzas</Text>
-              <Text style={st.financeMoney}>${Number(personal.summary.personal_balance || 0).toFixed(2)}</Text>
+              <Text style={st.financeMoney}>{money(Number(personal.summary.personal_balance) || 0)}</Text>
               <Text style={ui.small}>Tu saldo y tus movimientos</Text>
             </View>
             <Ionicons name="chevron-forward" size={22} color={brand.forest} />

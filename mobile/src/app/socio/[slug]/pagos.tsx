@@ -74,9 +74,14 @@ function YearCard({ data, selected, onSelect }: { data: MemberGroupView; selecte
                 <Dot color={line.color} />
                 <Text style={ui.text}>{line.label}</Text>
               </Row>
-              <Text style={ui.label}>
-                {line.status === "paid" ? `${money(line.paid)} ✓` : `Falta ${money(line.pending)}`}
-              </Text>
+              {line.status === "paid" ? (
+                <Row style={{ gap: 4, flexShrink: 0 }}>
+                  <Text style={ui.label}>{money(line.paid)}</Text>
+                  <Ionicons name="checkmark-circle" size={18} color="#2E7D4F" accessibilityLabel="pagado" />
+                </Row>
+              ) : (
+                <Text style={[ui.label, { flexShrink: 0, color: "#B42318" }]}>Falta {money(line.pending)}</Text>
+              )}
             </Row>
           ))}
         </View>
@@ -115,10 +120,10 @@ function DueList({ data }: { data: MemberGroupView }) {
     <>
       {data.due.groups.map((group) => (
         <Card key={group.key} style={group.overdue ? { borderWidth: 1.5, borderColor: "#F2C4BC" } : undefined}>
-          <Row style={{ justifyContent: "space-between" }}>
-            <Row>
+          <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+            <Row style={{ flex: 1 }}>
               {group.overdue ? <Ionicons name="alert-circle" size={20} color="#C2412D" /> : <Ionicons name="calendar-outline" size={20} color={brand.forest} />}
-              <Text style={[ui.label, { fontWeight: "800" }]}>{group.overdue ? "Atrasado" : `Vence el ${longDay(group.dueDay!, data.today)}`}</Text>
+              <Text style={[ui.label, { fontWeight: "800", flexShrink: 1 }]}>{group.overdue ? "Atrasado" : `Vence el ${longDay(group.dueDay!, data.today)}`}</Text>
             </Row>
             <Text style={st.total}>{money(group.total)}</Text>
           </Row>
@@ -137,10 +142,10 @@ function PaidList({ data }: { data: MemberGroupView }) {
     <>
       {data.paid.map((group) => (
         <Card key={group.key}>
-          <Row style={{ justifyContent: "space-between" }}>
-            <Row>
+          <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+            <Row style={{ flex: 1 }}>
               <Ionicons name="checkmark-circle" size={20} color="#2E7D4F" />
-              <Text style={[ui.label, { fontWeight: "800" }]}>{group.day ? `Pagado el ${longDay(group.day, data.today)}` : periodName(group.period)}</Text>
+              <Text style={[ui.label, { fontWeight: "800", flexShrink: 1 }]}>{group.day ? `Pagado el ${longDay(group.day, data.today)}` : periodName(group.period)}</Text>
             </Row>
             <Text style={st.total}>{money(group.total)}</Text>
           </Row>
@@ -177,5 +182,5 @@ const st = StyleSheet.create({
   segmentText: { fontSize: 16, fontWeight: "700", color: brand.muted },
   line: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
   tag: { width: 6, alignSelf: "stretch", borderRadius: 3 },
-  total: { fontFamily: display, fontSize: 20, color: brand.ink },
+  total: { fontFamily: display, fontSize: 20, color: brand.ink, flexShrink: 0, marginLeft: 10 },
 });

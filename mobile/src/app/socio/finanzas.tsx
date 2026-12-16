@@ -7,10 +7,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
 import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
-import PersonalView, { type PersonalData } from "../../components/PersonalView";
+import { type PersonalData } from "../../components/PersonalView";
+import MemberFinanceView from "../../member/MemberFinance";
 import { getPersonalCache, setPersonalCache } from "../../member/personalCache";
 import { sessionEndMessage } from "../../member/useMemberGroup";
 import { Screen } from "../../member/ui";
+
+function todayEcuador() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
 
 // «Mis finanzas» (gestión personal), solo lectura por ahora.
 export default function MemberFinance() {
@@ -43,7 +48,7 @@ export default function MemberFinance() {
         </Pressable>
       </View>
       <Screen refreshing={refreshing} onRefresh={() => void load(true)}>
-        {data ? <PersonalView data={data} /> : <Text style={st.loading}>Cargando…</Text>}
+        {data ? <MemberFinanceView data={data} today={todayEcuador()} /> : <Text style={st.loading}>Cargando…</Text>}
       </Screen>
     </View>
   );
