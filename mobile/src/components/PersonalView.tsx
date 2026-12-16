@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 export type PersonalData = {
   month: string;
-  summary: { personal_balance: number; income: string; expense: string; pending_expenses: string };
+  summary: { personal_balance: number; balance?: number; income: string; expense: string; pending_expenses: string };
   transactions: { id: string; kind: "income" | "expense"; amount: string; description: string; occurred_on: string }[];
   obligations: { id: string; kind: "income" | "expense"; amount: string; description: string; due_on: string }[];
   loans: { id: string; borrower_name: string; outstanding_amount: string }[];

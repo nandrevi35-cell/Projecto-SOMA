@@ -5,6 +5,7 @@ import { SuccessCheck } from "@/components/ui/SuccessCheck";
 import { VersionWatcher } from "@/components/VersionWatcher";
 import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { InteractionMarker } from "@/components/ui/InteractionMarker";
+import { SomaDialogHost } from "@/components/ui/SomaDialog";
 import "./globals.css";
 
 // Fuentes dentro del repo (src/app/fonts, licencia OFL junto a cada una), no
@@ -65,6 +66,7 @@ export default function RootLayout({
         <VersionWatcher />
         <PwaRegister />
         <InteractionMarker />
+        <SomaDialogHost />
         {children}
       </body>
     </html>

@@ -1,11 +1,12 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
 import { longDay, money, monthLong, plural } from "./format";
 import type { Dialog } from "./finance/forms";
 import type { Goal, MyFinance, Obligation, PersonalLoan, Plan } from "./finance/types";
-import { BigMoney, Bar, Card, Empty, Eyebrow, Hero, Row, s as ui } from "./ui";
+import { Bar, Card, Empty, Row, s as ui } from "./ui";
+import { BalanceHero, InterestTab, SomaFundTab, Summary } from "./finance/Overview";
 
 // «Mis finanzas» del socio en la app: ver Y gestionar (como /dashboard/personal en la web).
 // Cuatro pestañas, una pregunta cada una: ¿qué pasó este mes?, ¿qué viene?, ¿para qué ahorro?,
@@ -14,13 +15,21 @@ import { BigMoney, Bar, Card, Empty, Eyebrow, Hero, Row, s as ui } from "./ui";
 // por cobrar violeta, metas dorado.
 export const COLOR = { income: "#2E7D4F", expense: "#C2412D", payable: "#B7791F", receivable: "#7C5CBF" };
 
-export type FinanceTab = "movements" | "plans" | "goals" | "loans";
-const TABS: { id: FinanceTab; label: string }[] = [
-  { id: "movements", label: "Historial" },
-  { id: "plans", label: "Planes" },
-  { id: "goals", label: "Metas" },
-  { id: "loans", label: "Me deben" },
-];
+export type FinanceTab = "summary" | "movements" | "plans" | "goals" | "loans" | "interest" | "somaFund";
+
+/** Las mismas secciones de la web (PersonalWorkspace.tsx); Interés y Fondos de SOMA solo si aplican. */
+function tabsFor(data: MyFinance): { id: FinanceTab; label: string }[] {
+  const tabs: { id: FinanceTab; label: string }[] = [
+    { id: "summary", label: "Resumen" },
+    { id: "movements", label: "Movimientos" },
+    { id: "plans", label: "Planes" },
+    { id: "goals", label: "Metas" },
+    { id: "loans", label: "Me deben" },
+  ];
+  if (data.overview_view?.interest) tabs.push({ id: "interest", label: "Interés" });
+  if ((data.soma_fund_view?.count ?? 0) > 0 || data.linked_groups.length > 0) tabs.push({ id: "somaFund", label: "Fondos de SOMA" });
+  return tabs;
+}
 
 const dateOnly = (value: string) => value.slice(0, 10);
 const monthTitle = (month: string) => `${monthLong(Number(month.slice(5, 7)) - 1)} ${month.slice(0, 4)}`;
@@ -35,22 +44,24 @@ type Props = {
 };
 
 export default function MemberFinance({ data, today, tab, onTab, onMonth, open }: Props) {
-  const linked = data.linked_groups.length > 0;
+  const tabs = tabsFor(data);
+  const current = tabs.some((item) => item.id === tab) ? tab : "summary";
   return (
     <>
-      <Hero>
-        <Eyebrow light>Mis finanzas</Eyebrow>
-        <Text style={ui.heroText}>Tu saldo hoy</Text>
-        <BigMoney value={Number(data.summary.personal_balance) || 0} light size={44} />
-        {linked ? <Text style={[ui.heroText, { fontSize: 14 }]}>Sin contar el dinero de tus grupos.</Text> : null}
-        <Row style={{ gap: 10, marginTop: 10 }}>
-          <HeroButton icon="remove" label="Gasto" onPress={() => open({ type: "movement", kind: "expense" })} />
-          <HeroButton icon="add" label="Ingreso" onPress={() => open({ type: "movement", kind: "income" })} gold />
-        </Row>
-      </Hero>
-      <View style={st.tabs} accessibilityRole="tablist">
-        {TABS.map((item) => {
-          const on = item.id === tab;
+      <BalanceHero
+        data={data}
+        view={data.overview_view}
+        onSomaFund={() => onTab("somaFund")}
+        actions={
+          <Row style={{ gap: 10, marginTop: 10 }}>
+            <HeroButton icon="remove" label="Gasto" onPress={() => open({ type: "movement", kind: "expense" })} />
+            <HeroButton icon="add" label="Ingreso" onPress={() => open({ type: "movement", kind: "income" })} gold />
+          </Row>
+        }
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs} style={st.tabsWrap} accessibilityRole="tablist">
+        {tabs.map((item) => {
+          const on = item.id === current;
           return (
             <Pressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onTab(item.id)} style={[st.tab, on && st.tabOn]}>
               <Text style={[st.tabText, on && st.tabTextOn]} numberOfLines={1}>
@@ -59,12 +70,15 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open }
             </Pressable>
           );
         })}
-      </View>
-      {tab === "movements" ? <Movements data={data} today={today} onMonth={onMonth} /> : null}
-      {tab === "plans" ? <Plans data={data} today={today} open={open} /> : null}
-      {tab === "goals" ? <Goals data={data} today={today} open={open} /> : null}
-      {tab === "loans" ? <Loans data={data} today={today} open={open} /> : null}
-      <Text style={[ui.small, { textAlign: "center", paddingHorizontal: 16 }]}>El interés del banco y los grupos que administras se configuran en la web.</Text>
+      </ScrollView>
+      {current === "summary" ? <Summary data={data} today={today} open={open} onTab={onTab} /> : null}
+      {current === "movements" ? <Movements data={data} today={today} onMonth={onMonth} /> : null}
+      {current === "plans" ? <Plans data={data} today={today} open={open} /> : null}
+      {current === "goals" ? <Goals data={data} today={today} open={open} /> : null}
+      {current === "loans" ? <Loans data={data} today={today} open={open} /> : null}
+      {current === "interest" ? <InterestTab data={data} today={today} /> : null}
+      {current === "somaFund" ? <SomaFundTab view={data.soma_fund_view} today={today} /> : null}
+      {current === "interest" ? <Text style={[ui.small, { textAlign: "center", paddingHorizontal: 16 }]}>La tasa y la cuenta del interés se configuran en la web.</Text> : null}
     </>
   );
 }
@@ -349,11 +363,13 @@ function SmallButton({ label, onPress, primary, danger }: { label: string; onPre
 const st = StyleSheet.create({
   heroButton: { flex: 1, minHeight: 50, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.14)" },
   heroButtonText: { fontFamily: display, fontSize: 17, color: "#FFFFFF" },
-  tabs: { flexDirection: "row", backgroundColor: "#EBE8DE", borderRadius: 18, padding: 4, gap: 4 },
-  tab: { flex: 1, minHeight: 46, borderRadius: 14, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
-  tabOn: { backgroundColor: "#FFFFFF", shadowColor: brand.forestDeep, shadowOpacity: 0.08, shadowRadius: 6, elevation: 1 },
+  // Siete secciones no caben a lo ancho: una fila que se desliza, como las pestañas de la web en el celular.
+  tabsWrap: { marginHorizontal: -16, flexGrow: 0 },
+  tabs: { paddingHorizontal: 16, gap: 8 },
+  tab: { minHeight: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", paddingHorizontal: 16, backgroundColor: "#EBE8DE" },
+  tabOn: { backgroundColor: brand.forest },
   tabText: { fontSize: 14, fontWeight: "700", color: brand.muted },
-  tabTextOn: { color: brand.forest },
+  tabTextOn: { color: "#FFFFFF" },
   monthNav: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   monthArrow: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF" },
   monthTitle: { fontFamily: display, fontSize: 20, color: brand.ink, textTransform: "capitalize" },

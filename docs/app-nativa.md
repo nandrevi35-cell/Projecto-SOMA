@@ -33,7 +33,8 @@ solo requiere desplegar la web, no publicar otra APK. El teléfono solo da forma
   `cedula`, `currentPassword` y `newPassword`) y vuelve a entrar sola con la contraseña nueva.
 - Ya no hay WebView de `/activar` ni el enlace «Activa o recupera tu cuenta». El ingreso dice:
   - «¿Primera vez en SOMA? Entra con tu cédula como usuario y como contraseña.»
-  - «¿Olvidaste tu contraseña? Pídele a la administración que la restablezca.»
+  - «¿Olvidaste tu contraseña?», que la recupera con un código por WhatsApp dentro de la
+    app (desde el 2026-12-16, `docs/vincular-cuenta.md`).
 
 ## Socio (desde 0.5.0)
 
@@ -73,7 +74,7 @@ Falta en el socio nativo:
 - Las sugerencias «camino al 65 %».
 - La cuenta adicional (`?cuenta=`).
 - El detalle completo del cierre (recibo por bolsa).
-- En «Mis finanzas»: el interés del banco (configurarlo y conciliarlo) y vincular grupos.
+- En «Mis finanzas»: configurar y conciliar el interés del banco (se ve, pero se cambia en la web).
 
 Hasta entonces, eso se hace en la web.
 
@@ -81,6 +82,18 @@ Hasta entonces, eso se hace en la web.
 
 El socio gestiona su dinero personal desde la app, lo mismo que en `/dashboard/personal`:
 
+- **Encabezado:** «Total bajo gestión» en tres partes (dinero propio, caja de los grupos que
+  administra y Fondos de SOMA) con su barra, o «Tu saldo» si no suma grupos. Debajo, el
+  saldo personal de los últimos meses en columnas.
+- **Resumen** (pestaña inicial, desde el 2026-12-16): «¿Cómo va tu mes?» (entró, salió, lo
+  que queda y en qué se fue), Por pagar / Por cobrar, «Requiere atención» con «Ya pagué» y
+  «Me devolvió», sus metas, el interés del banco y **«Grupos que administras»**, donde suma
+  o quita grupos (`POST groups`, `POST groups/:id/unlink`).
+- **Interés:** el próximo interés, este mes, este año y desde el inicio, los últimos 14 días
+  en barras y cada día acreditado. Solo si el backend devuelve el bloque de interés.
+- **Fondos de SOMA:** las multas de sus grupos que pasaron al Fondo SOMA
+  (`docs/multas-al-fondo-soma.md`), por tipo y por mes, con el saldo que dejó cada una.
+  Aparece si tiene grupos o multas.
 - **Historial:** el mes con lo que entró y salió, el interés del banco en una sola línea y
   cada día con el saldo con que cerró. Se puede ir a meses anteriores.
 - **Planes:** pagos por realizar (también los que se repiten cada semana, mes o año) y gastos
@@ -93,15 +106,17 @@ El socio gestiona su dinero personal desde la app, lo mismo que en `/dashboard/p
 Cómo funciona:
 
 - **Lectura:** `GET /api/mobile/personal?month=AAAA-MM` devuelve el tablero de
-  `/personal-management/me` más `statement_view`
-  (`frontend/src/lib/mobilePersonalView.ts`). `statement_view` se arma con las mismas
+  `/personal-management/me` más `statement_view`, `overview_view` y `soma_fund_view`
+  (`frontend/src/lib/mobilePersonalView.ts`). `overview_view` usa las mismas cuentas que
+  `Overview.tsx` (también los anchos y altos de las barras) y `soma_fund_view` las de
+  `somaFund.ts`. `GET /api/mobile/personal/groups` lista los grupos que puede sumar. `statement_view` se arma con las mismas
   funciones de la web (`statementDays`, `recentWithoutInterest`): los días con su saldo de
   cierre (calculado en el backend) y el interés diario resumido. El teléfono no suma dinero.
 - **Escrituras:** `POST`/`PUT /api/mobile/personal/...` pasan a
   `/personal-management/me/...` solo si están en la lista cerrada `personalWriteRoute`:
   movimientos, pagos por realizar (crear, confirmar, posponer, quitar), planes (crear,
   editar, cumplir, cancelar), metas (crear, editar, mover, archivar), préstamos (crear,
-  abonar, posponer). Solo para socios (un admin recibe 403), ids como UUID. El cuerpo
+  abonar, posponer) y grupos que administra (sumar, quitar). Solo para socios (un admin recibe 403), ids como UUID. El cuerpo
   llega tal cual al backend, que lo valida con sus DTO y resuelve `me` con la sesión.
 - **Formularios** (`mobile/src/member/finance/`):
   - Envían los mismos cuerpos que `frontend/.../personal/Forms.tsx`.

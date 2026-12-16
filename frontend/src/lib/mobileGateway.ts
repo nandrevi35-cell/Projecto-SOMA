@@ -1,7 +1,8 @@
 import { backendFetch } from './backendFetch';
 import { buildLoanViews, computeKpis, enrichAll, type RawCharge } from './memberFinance';
 import { buildMemberGroupView } from './mobileMemberView';
-import { buildMobilePersonalStatement } from './mobilePersonalView';
+import { buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
+import { ecuadorToday } from '@/components/admin/personal/format';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
 import { bodyErrorResponse, readJsonLimited } from './requestBody';
@@ -31,6 +32,9 @@ const PERSONAL_WRITES: { method: string; shape: (string | null)[] }[] = [
   { method: 'POST', shape: ['loans'] },
   { method: 'POST', shape: ['loans', null, 'payments'] },
   { method: 'POST', shape: ['loans', null, 'postpone'] },
+  // Grupos que administra y suma al total bajo gestión.
+  { method: 'POST', shape: ['groups'] },
+  { method: 'POST', shape: ['groups', null, 'unlink'] },
 ];
 
 /**
@@ -70,6 +74,9 @@ const DEVICE_LINK_PUBLIC: Record<string, { route: string; fields: string[]; sess
   'auth/device-link/verify': { route: '/auth/device-link/verify', fields: ['challengeId', 'code', 'deviceId', 'deviceName'], session: true },
   'auth/device-login': { route: '/auth/device-login', fields: ['linkId', 'secret', 'pin'], session: true },
   'auth/device-link/revoke': { route: '/auth/device-link/revoke', fields: ['linkId', 'secret'], session: false },
+  // Contraseña olvidada: código por WhatsApp (docs/activacion-de-cuentas.md), como /recuperar.
+  'auth/recover-request': { route: '/auth/recover-request', fields: ['cedula'], session: false },
+  'auth/recover-verify': { route: '/auth/recover-verify', fields: ['cedula', 'otp', 'newPassword'], session: false },
 };
 
 export function pickFields(body: Record<string, unknown>, fields: string[]): Record<string, string> {
@@ -186,8 +193,14 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
     if (path === 'personal') {
       const month = new URL(request.url).searchParams.get('month');
       const dashboard = await upstream(`/personal-management/me${month && /^\d{4}-\d{2}$/.test(month) ? `?month=${month}` : ''}`);
-      return json({ ...dashboard, statement_view: buildMobilePersonalStatement(Array.isArray(dashboard.transactions) ? dashboard.transactions : []) });
+      return json({
+        ...dashboard,
+        statement_view: buildMobilePersonalStatement(Array.isArray(dashboard.transactions) ? dashboard.transactions : []),
+        overview_view: buildMobilePersonalOverview(dashboard, ecuadorToday()),
+        soma_fund_view: buildMobileSomaFund(dashboard),
+      });
     }
+    if (path === 'personal/groups') return json(await upstream('/personal-management/me/groups'));
     if (path === 'groups') {
       const groups: Group[] = await upstream(claims.role === 'admin' ? '/groups' : `/groups/user/${encodeURIComponent(claims.sub)}`);
       return json(groups.map(groupLabel));

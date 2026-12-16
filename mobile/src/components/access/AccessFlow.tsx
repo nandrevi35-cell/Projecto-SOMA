@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { api, ApiError, type Session } from "../../api";
 import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
 import CreatePasswordScreen from "../CreatePasswordScreen";
+import SomaDialog, { type SomaDialogSpec } from "../SomaDialog";
 import { biometricSupport, confirmBiometric, type BiometricSupport } from "../../access/biometrics";
 import { addAccount, deviceId, deviceName, forgetAccount, loadAccounts, readSecret, setMethod } from "../../access/links";
 import { countdown, greetingName, initials, methodLabel, onlyDigits, pinProblem, type LinkedAccount, type UnlockMethod } from "../../access/model";
 import PinPad from "./PinPad";
+import RecoverPassword from "./RecoverPassword";
+import { NO_AUTOFILL } from "./noAutofill";
 import { AccessShell, ErrorText, footerStyle, k, LinkButton, Notice, OptionRow, PrimaryButton } from "./kit";
 
 type LinkedSession = Session & { link: { id: string; secret: string } };
@@ -23,7 +26,8 @@ type Stage =
   | { kind: "choose"; session: Session; account: LinkedAccount; secret: string; fresh: boolean }
   | { kind: "pin"; session: Session; account: LinkedAccount; secret: string; first: string }
   | { kind: "accounts" }
-  | { kind: "unlock"; account: LinkedAccount; mode: UnlockMethod; change: boolean };
+  | { kind: "unlock"; account: LinkedAccount; mode: UnlockMethod; change: boolean }
+  | { kind: "recover"; cedula: string; back: Extract<Stage, { kind: "credentials" | "unlock" }> };
 
 const GONE = "Esta cuenta ya no está vinculada a este celular. Vuelve a vincularla.";
 
@@ -42,6 +46,7 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [dialog, setDialog] = useState<SomaDialogSpec | null>(null);
 
   const home = useCallback((list: LinkedAccount[], message = "") => {
     setError("");
@@ -249,33 +254,49 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
   }
 
   function moreOptions(stage: Extract<Stage, { kind: "unlock" }>) {
-    Alert.alert(stage.account.name, methodLabel(stage.account.method, bio.label), [
-      {
-        text: "Cambiar forma de entrar",
-        onPress: () => {
-          setStage({ ...stage, change: true });
-          setNotice("Entra una vez y luego eliges cómo entrar la próxima vez.");
+    setDialog({
+      icon: "person-circle-outline",
+      title: stage.account.name,
+      message: methodLabel(stage.account.method, bio.label),
+      actions: [
+        {
+          label: "Cambiar forma de entrar",
+          icon: "swap-horizontal",
+          onPress: () => {
+            setStage({ ...stage, change: true });
+            setNotice("Entra una vez y luego eliges cómo entrar la próxima vez.");
+          },
         },
-      },
-      {
-        text: "Desvincular",
-        style: "destructive",
-        onPress: () =>
-          Alert.alert("¿Desvincular esta cuenta?", "Para volver a usarla en este celular tendrás que vincularla otra vez con un código por WhatsApp.", [
-            { text: "Cancelar", style: "cancel" },
+        { label: "Desvincular de este celular", tone: "danger", icon: "unlink-outline", onPress: () => confirmUnlink(stage) },
+        { label: "Cancelar", tone: "cancel" },
+      ],
+    });
+  }
+
+  function confirmUnlink(stage: Extract<Stage, { kind: "unlock" }>) {
+    // La hoja anterior se está cerrando: la siguiente se abre en el próximo cuadro.
+    setTimeout(
+      () =>
+        setDialog({
+          icon: "unlink-outline",
+          tone: "danger",
+          title: "¿Desvincular esta cuenta?",
+          message: "Para volver a usarla en este celular tendrás que vincularla otra vez con un código por WhatsApp.",
+          actions: [
             {
-              text: "Desvincular",
-              style: "destructive",
+              label: "Sí, desvincular",
+              tone: "danger",
               onPress: async () => {
                 const secret = await readSecret(stage.account.linkId);
                 if (secret) await api("auth/device-link/revoke", null, { linkId: stage.account.linkId, secret }).catch(() => undefined);
                 await lost(stage.account, "Desvinculamos la cuenta de este celular.");
               },
             },
-          ]),
-      },
-      { text: "Cancelar", style: "cancel" },
-    ]);
+            { label: "No, volver", tone: "cancel" },
+          ],
+        }),
+      250,
+    );
   }
 
   // La huella se pide sola al llegar a la cuenta (como en la app de un banco).
@@ -295,193 +316,221 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
     </Pressable>
   );
 
-  switch (stage.kind) {
-    case "loading":
-      return <View style={[k.fill, { backgroundColor: brand.forest }]} />;
+  return (
+    <>
+      {screen()}
+      <SomaDialog spec={dialog} onClose={() => setDialog(null)} />
+    </>
+  );
 
-    case "welcome":
-      return (
-        <AccessShell footer={footer} onBack={accounts.length ? () => home(accounts) : undefined}>
-          <Text style={k.title} accessibilityRole="header">Vincula tu cuenta</Text>
-          <Text style={k.muted}>Hazlo una sola vez en este celular. Después entras con tu huella o con un PIN.</Text>
-          <Notice text={notice || endMessage} />
-          <View style={w.steps}>
-            <Step n={1} icon="person-outline" title="Tu cédula y tu contraseña" text="Las mismas con las que entras a SOMA." />
-            <Step n={2} icon="logo-whatsapp" title="Un código por WhatsApp" text="Llega al número registrado en tu cuenta." />
-            <Step n={3} icon={bio.icon} title={`Tu ${bio.available ? bio.label : "huella"} o un PIN`} text="Para entrar rápido la próxima vez. Es opcional." last />
-          </View>
-          <PrimaryButton label="Vincular cuenta" onPress={() => go({ kind: "credentials" })} />
-        </AccessShell>
-      );
-
-    case "credentials":
-      return (
-        <Credentials
-          identifier={identifier}
-          onIdentifier={setIdentifier}
-          password={password}
-          onPassword={setPassword}
-          busy={busy}
-          error={error}
-          footer={footer}
-          onBack={() => (accounts.length ? home(accounts) : go({ kind: "welcome" }))}
-          onSubmit={() => void requestCode(identifier, password)}
-        />
-      );
-
-    case "activation":
-      return (
-        <CreatePasswordScreen
-          cedula={stage.cedula}
-          busy={busy}
-          error={error}
-          onSubmit={(next) => void createPassword(stage.cedula, stage.current, next)}
-          submitLabel="Guardar y seguir"
-          cancelLabel="Volver"
-          onCancel={() => (accounts.length ? home(accounts) : go({ kind: "credentials" }))}
-        />
-      );
-
-    case "code":
-      return (
-        <CodeStep
-          key={stage.challengeId}
-          stage={stage}
-          busy={busy}
-          error={error}
-          notice={notice}
-          onVerify={(code) => void verify(stage.challengeId, code)}
-          onResend={() => void requestCode(identifier, password)}
-          onBack={() => go({ kind: "credentials" })}
-        />
-      );
-
-    case "choose":
-      return (
-        <AccessShell
-          icon="shield-checkmark"
-          title={stage.fresh ? "¡Cuenta vinculada!" : "¿Cómo quieres entrar?"}
-          subtitle={stage.fresh ? `Hola, ${greetingName(stage.account)}. ¿Cómo quieres entrar la próxima vez?` : "Elige cómo entrar la próxima vez en este celular."}
-        >
-          <ErrorText text={error} />
-          {bio.available ? (
-            <OptionRow
-              icon={bio.icon}
-              title={`Con tu ${bio.label}`}
-              text={`Lo más rápido. Tu ${bio.label} no sale del celular.`}
-              badge={stage.account.method === "biometric" ? "La que usas ahora" : undefined}
-              onPress={() => void chooseMethod(stage, "biometric")}
-            />
-          ) : null}
-          <OptionRow
-            icon="keypad"
-            title="Con un PIN de 6 números"
-            text={bio.available ? `Para cuando no puedas usar tu ${bio.label}.` : "Solo tú lo sabes. No es tu contraseña."}
-            badge={stage.account.method === "pin" ? "La que usas ahora" : undefined}
-            onPress={() => void chooseMethod(stage, "pin")}
+  function screen() {
+    switch (stage.kind) {
+      case "recover":
+        return (
+          <RecoverPassword
+            initialCedula={stage.cedula}
+            onBack={() => go(stage.back)}
+            onDone={(cedula) => {
+              const back = stage.back;
+              setPassword("");
+              setError("");
+              clearMessage();
+              if (back.kind === "credentials") setIdentifier(cedula);
+              setStage(back.kind === "unlock" ? { ...back, mode: "password" } : back);
+              setNotice(back.kind === "unlock" ? "Listo: tu contraseña cambió. Ya puedes entrar con la nueva." : "Listo: tu contraseña cambió. Escríbela para vincular la cuenta.");
+            }}
           />
-          <LinkButton
-            label={stage.account.method === "password" || stage.fresh ? "Ahora no, entraré con mi contraseña" : "Entrar solo con mi contraseña"}
-            tone="muted"
-            onPress={() => void chooseMethod(stage, "password")}
-          />
-        </AccessShell>
-      );
+        );
 
-    case "pin":
-      return (
-        <AccessShell
-          icon="keypad"
-          title={stage.first ? "Repite tu PIN" : "Crea tu PIN"}
-          subtitle={stage.first ? "Escríbelo otra vez para confirmarlo." : "6 números que solo tú sepas. No uses tu fecha de nacimiento."}
-          onBack={() => go({ kind: "choose", session: stage.session, account: stage.account, secret: stage.secret, fresh: true })}
-        >
-          <ErrorText text={error} />
-          <PinEntry key={stage.first ? "confirm" : "create"} busy={busy} error={!!error} onComplete={(pin) => void savePin(stage, pin)} />
-        </AccessShell>
-      );
+      case "loading":
+        return <View style={[k.fill, { backgroundColor: brand.forest }]} />;
 
-    case "accounts":
-      return (
-        <AccessShell footer={footer}>
-          <Text style={k.title} accessibilityRole="header">Hola de nuevo</Text>
-          <Text style={k.muted}>¿Con qué cuenta entras?</Text>
-          <Notice text={notice || endMessage} />
-          {accounts.map((account) => (
-            <OptionRow
-              key={account.linkId}
-              avatar={initials(account.name)}
-              title={account.name}
-              text={methodLabel(account.method, bio.label)}
-              onPress={() => go({ kind: "unlock", account, mode: account.method, change: false })}
-            />
-          ))}
-          <LinkButton label="Vincular otra cuenta" icon="add-circle-outline" onPress={() => { setIdentifier(""); setPassword(""); go({ kind: "credentials" }); }} />
-        </AccessShell>
-      );
-
-    case "unlock": {
-      const { account, mode } = stage;
-      const many = accounts.length > 1;
-      return (
-        <AccessShell
-          avatar={initials(account.name)}
-          title={`Hola, ${greetingName(account)}`}
-          subtitle={account.name}
-          onBack={many ? () => go({ kind: "accounts" }) : undefined}
-          backLabel="Cuentas"
-          footer={footer}
-        >
-          <Notice text={notice || endMessage} />
-          {mode === "biometric" && bio.available ? (
-            <View style={w.center}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Entrar con tu ${bio.label}`}
-                disabled={busy}
-                onPress={() => void biometricEnter(stage)}
-                style={({ pressed }) => [w.bio, pressed && { backgroundColor: brand.goldWash }]}
-              >
-                <Ionicons name={bio.icon} size={54} color={brand.forest} />
-              </Pressable>
-              <Text style={w.bioText}>{busy ? "Entrando…" : `Toca para entrar con tu ${bio.label}`}</Text>
-              <ErrorText text={error} />
+      case "welcome":
+        return (
+          <AccessShell footer={footer} onBack={accounts.length ? () => home(accounts) : undefined}>
+            <Text style={k.title} accessibilityRole="header">Vincula tu cuenta</Text>
+            <Text style={k.muted}>Hazlo una sola vez en este celular. Después entras con tu huella o con un PIN.</Text>
+            <Notice text={notice || endMessage} />
+            <View style={w.steps}>
+              <Step n={1} icon="person-outline" title="Tu cédula y tu contraseña" text="Las mismas con las que entras a SOMA." />
+              <Step n={2} icon="logo-whatsapp" title="Un código por WhatsApp" text="Llega al número registrado en tu cuenta." />
+              <Step n={3} icon={bio.icon} title={`Tu ${bio.available ? bio.label : "huella"} o un PIN`} text="Para entrar rápido la próxima vez. Es opcional." last />
             </View>
-          ) : mode === "pin" ? (
-            <>
-              <Text style={[k.muted, { textAlign: "center" }]}>Escribe tu PIN</Text>
-              <ErrorText text={error} />
-              <PinEntry
-                busy={busy}
-                error={!!error}
-                onComplete={(pin) => void unlockWithDevice(stage, pin)}
-                extraKey={account.method === "biometric" && bio.available ? { icon: bio.icon, label: `Usar mi ${bio.label}`, onPress: () => setStage({ ...stage, mode: "biometric" }) } : undefined}
-              />
-            </>
-          ) : (
-            <>
-              <Text style={w.label}>Contraseña</Text>
-              <PasswordInput value={password} onChange={setPassword} onSubmit={() => password && void passwordEnter(stage)} />
-              <ErrorText text={error} />
-              <PrimaryButton label="Entrar" busy={busy} disabled={!password} onPress={() => void passwordEnter(stage)} />
-              <Text style={w.hint}>¿Olvidaste tu contraseña? Pídele a la administración que la restablezca.</Text>
-            </>
-          )}
-          <View style={w.links}>
-            {mode !== "password" ? (
-              <LinkButton label="Usar mi contraseña" icon="lock-closed-outline" onPress={() => { setError(""); setStage({ ...stage, mode: "password" }); }} />
-            ) : account.method !== "password" ? (
-              <LinkButton
-                label={account.method === "pin" ? "Usar mi PIN" : `Usar mi ${bio.label}`}
-                icon={account.method === "pin" ? "keypad-outline" : bio.icon}
-                onPress={() => { setError(""); setStage({ ...stage, mode: account.method }); }}
+            <PrimaryButton label="Vincular cuenta" onPress={() => go({ kind: "credentials" })} />
+          </AccessShell>
+        );
+
+      case "credentials":
+        return (
+          <Credentials
+            identifier={identifier}
+            onIdentifier={setIdentifier}
+            password={password}
+            onPassword={setPassword}
+            busy={busy}
+            error={error}
+            notice={notice}
+            footer={footer}
+            onBack={() => (accounts.length ? home(accounts) : go({ kind: "welcome" }))}
+            onSubmit={() => void requestCode(identifier, password)}
+            onForgot={() => go({ kind: "recover", cedula: identifier, back: { kind: "credentials" } })}
+          />
+        );
+
+      case "activation":
+        return (
+          <CreatePasswordScreen
+            cedula={stage.cedula}
+            busy={busy}
+            error={error}
+            onSubmit={(next) => void createPassword(stage.cedula, stage.current, next)}
+            submitLabel="Guardar y seguir"
+            cancelLabel="Volver"
+            onCancel={() => (accounts.length ? home(accounts) : go({ kind: "credentials" }))}
+          />
+        );
+
+      case "code":
+        return (
+          <CodeStep
+            key={stage.challengeId}
+            stage={stage}
+            busy={busy}
+            error={error}
+            notice={notice}
+            onVerify={(code) => void verify(stage.challengeId, code)}
+            onResend={() => void requestCode(identifier, password)}
+            onBack={() => go({ kind: "credentials" })}
+          />
+        );
+
+      case "choose":
+        return (
+          <AccessShell
+            icon="shield-checkmark"
+            title={stage.fresh ? "¡Cuenta vinculada!" : "¿Cómo quieres entrar?"}
+            subtitle={stage.fresh ? `Hola, ${greetingName(stage.account)}. ¿Cómo quieres entrar la próxima vez?` : "Elige cómo entrar la próxima vez en este celular."}
+          >
+            <ErrorText text={error} />
+            {bio.available ? (
+              <OptionRow
+                icon={bio.icon}
+                title={`Con tu ${bio.label}`}
+                text={`Lo más rápido. Tu ${bio.label} no sale del celular.`}
+                badge={stage.account.method === "biometric" ? "La que usas ahora" : undefined}
+                onPress={() => void chooseMethod(stage, "biometric")}
               />
             ) : null}
-            {!many ? <LinkButton label="Vincular otra cuenta" icon="add-circle-outline" onPress={() => { setIdentifier(""); setPassword(""); go({ kind: "credentials" }); }} /> : null}
-            <LinkButton label="Más opciones" icon="ellipsis-horizontal" tone="muted" onPress={() => moreOptions(stage)} />
-          </View>
-        </AccessShell>
-      );
+            <OptionRow
+              icon="keypad"
+              title="Con un PIN de 6 números"
+              text={bio.available ? `Para cuando no puedas usar tu ${bio.label}.` : "Solo tú lo sabes. No es tu contraseña."}
+              badge={stage.account.method === "pin" ? "La que usas ahora" : undefined}
+              onPress={() => void chooseMethod(stage, "pin")}
+            />
+            <LinkButton
+              label={stage.account.method === "password" || stage.fresh ? "Ahora no, entraré con mi contraseña" : "Entrar solo con mi contraseña"}
+              tone="muted"
+              onPress={() => void chooseMethod(stage, "password")}
+            />
+          </AccessShell>
+        );
+
+      case "pin":
+        return (
+          <AccessShell
+            icon="keypad"
+            title={stage.first ? "Repite tu PIN" : "Crea tu PIN"}
+            subtitle={stage.first ? "Escríbelo otra vez para confirmarlo." : "6 números que solo tú sepas. No uses tu fecha de nacimiento."}
+            onBack={() => go({ kind: "choose", session: stage.session, account: stage.account, secret: stage.secret, fresh: true })}
+          >
+            <ErrorText text={error} />
+            <PinEntry key={stage.first ? "confirm" : "create"} busy={busy} error={!!error} onComplete={(pin) => void savePin(stage, pin)} />
+          </AccessShell>
+        );
+
+      case "accounts":
+        return (
+          <AccessShell footer={footer}>
+            <Text style={k.title} accessibilityRole="header">Hola de nuevo</Text>
+            <Text style={k.muted}>¿Con qué cuenta entras?</Text>
+            <Notice text={notice || endMessage} />
+            {accounts.map((account) => (
+              <OptionRow
+                key={account.linkId}
+                avatar={initials(account.name)}
+                title={account.name}
+                text={methodLabel(account.method, bio.label)}
+                onPress={() => go({ kind: "unlock", account, mode: account.method, change: false })}
+              />
+            ))}
+            <LinkButton label="Vincular otra cuenta" icon="add-circle-outline" onPress={() => { setIdentifier(""); setPassword(""); go({ kind: "credentials" }); }} />
+          </AccessShell>
+        );
+
+      case "unlock": {
+        const { account, mode } = stage;
+        const many = accounts.length > 1;
+        return (
+          <AccessShell
+            avatar={initials(account.name)}
+            title={`Hola, ${greetingName(account)}`}
+            subtitle={account.name}
+            onBack={many ? () => go({ kind: "accounts" }) : undefined}
+            backLabel="Cuentas"
+            footer={footer}
+          >
+            <Notice text={notice || endMessage} />
+            {mode === "biometric" && bio.available ? (
+              <View style={w.center}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Entrar con tu ${bio.label}`}
+                  disabled={busy}
+                  onPress={() => void biometricEnter(stage)}
+                  style={({ pressed }) => [w.bio, pressed && { backgroundColor: brand.goldWash }]}
+                >
+                  <Ionicons name={bio.icon} size={54} color={brand.forest} />
+                </Pressable>
+                <Text style={w.bioText}>{busy ? "Entrando…" : `Toca para entrar con tu ${bio.label}`}</Text>
+                <ErrorText text={error} />
+              </View>
+            ) : mode === "pin" ? (
+              <>
+                <Text style={[k.muted, { textAlign: "center" }]}>Escribe tu PIN</Text>
+                <ErrorText text={error} />
+                <PinEntry
+                  busy={busy}
+                  error={!!error}
+                  onComplete={(pin) => void unlockWithDevice(stage, pin)}
+                  extraKey={account.method === "biometric" && bio.available ? { icon: bio.icon, label: `Usar mi ${bio.label}`, onPress: () => setStage({ ...stage, mode: "biometric" }) } : undefined}
+                />
+              </>
+            ) : (
+              <>
+                <Text style={w.label}>Contraseña</Text>
+                <PasswordInput value={password} onChange={setPassword} onSubmit={() => password && void passwordEnter(stage)} />
+                <ErrorText text={error} />
+                <PrimaryButton label="Entrar" busy={busy} disabled={!password} onPress={() => void passwordEnter(stage)} />
+                <LinkButton label="¿Olvidaste tu contraseña?" icon="key-outline" onPress={() => go({ kind: "recover", cedula: account.identifier, back: { ...stage, mode: "password" } })} />
+              </>
+            )}
+            <View style={w.links}>
+              {mode !== "password" ? (
+                <LinkButton label="Usar mi contraseña" icon="lock-closed-outline" onPress={() => { setError(""); setStage({ ...stage, mode: "password" }); }} />
+              ) : account.method !== "password" ? (
+                <LinkButton
+                  label={account.method === "pin" ? "Usar mi PIN" : `Usar mi ${bio.label}`}
+                  icon={account.method === "pin" ? "keypad-outline" : bio.icon}
+                  onPress={() => { setError(""); setStage({ ...stage, mode: account.method }); }}
+                />
+              ) : null}
+              {!many ? <LinkButton label="Vincular otra cuenta" icon="add-circle-outline" onPress={() => { setIdentifier(""); setPassword(""); go({ kind: "credentials" }); }} /> : null}
+              <LinkButton label="Más opciones" icon="ellipsis-horizontal" tone="muted" onPress={() => moreOptions(stage)} />
+            </View>
+          </AccessShell>
+        );
+      }
     }
   }
 }
@@ -507,11 +556,11 @@ function PasswordInput({ value, onChange, onSubmit }: { value: string; onChange:
   return (
     <View style={w.passwordRow}>
       <TextInput
+        {...NO_AUTOFILL}
         accessibilityLabel="Contraseña"
         value={value}
         onChangeText={onChange}
         secureTextEntry={!show}
-        autoComplete="current-password"
         autoCapitalize="none"
         style={[w.input, k.fill, { borderWidth: 0 }]}
         placeholder="Tu contraseña"
@@ -532,21 +581,24 @@ function Credentials(props: {
   onPassword: (v: string) => void;
   busy: boolean;
   error: string;
+  notice: string;
   footer: React.ReactNode;
   onBack: () => void;
   onSubmit: () => void;
+  onForgot: () => void;
 }) {
   const ready = !props.busy && !!props.identifier.trim() && !!props.password;
   return (
     <AccessShell icon="person-circle-outline" title="Vincular cuenta" subtitle="Paso 1 de 2 · Tus datos de SOMA" onBack={props.onBack} footer={props.footer}>
+      <Notice text={props.notice} />
       <Text style={w.label}>Cédula</Text>
       <TextInput
+        {...NO_AUTOFILL}
         accessibilityLabel="Cédula o usuario"
         value={props.identifier}
         onChangeText={props.onIdentifier}
         autoCapitalize="none"
         autoCorrect={false}
-        autoComplete="username"
         style={w.input}
         placeholder="Tu número de cédula"
         placeholderTextColor="#8A968E"
@@ -559,7 +611,7 @@ function Credentials(props: {
         <Text style={w.hint}>
           ¿Primera vez en SOMA? Usa tu <Text style={{ color: brand.forest, fontWeight: "800" }}>cédula</Text> como usuario y como contraseña.
         </Text>
-        <Text style={w.hint}>¿Olvidaste tu contraseña? Pídele a la administración que la restablezca.</Text>
+        <LinkButton label="¿Olvidaste tu contraseña?" icon="key-outline" onPress={props.onForgot} />
       </View>
     </AccessShell>
   );
@@ -614,8 +666,7 @@ function CodeStep({ stage, busy, error, notice, onVerify, onResend, onBack }: {
         value={code}
         onChangeText={change}
         keyboardType="number-pad"
-        textContentType="oneTimeCode"
-        autoComplete="sms-otp"
+        {...NO_AUTOFILL}
         maxLength={6}
         autoFocus
         style={w.hidden}

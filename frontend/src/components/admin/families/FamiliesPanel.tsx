@@ -12,6 +12,7 @@ import type { WizardAction } from '@/lib/familyWizard';
 import FamilyTree from './FamilyTree';
 import AddRelativeDialog, { type WizardStart } from './AddRelativeDialog';
 import { formatMemberName } from '@/lib/memberName';
+import { somaConfirm } from '@/components/ui/SomaDialog';
 
 export interface FamilyPerson {
     id: string;
@@ -79,7 +80,7 @@ export default function FamiliesPanel({ people }: { people: FamilyPerson[] }) {
     };
 
     const remove = async (rel: Relationship) => {
-        if (!window.confirm(`¿Quitar el parentesco entre ${name(rel.userA)} y ${name(rel.userB)}?`)) return;
+        if (!(await somaConfirm({ title: '¿Quitar el parentesco?', message: `Entre ${name(rel.userA)} y ${name(rel.userB)}.`, confirmText: 'Sí, quitarlo', danger: true }))) return;
         const res = await fetch(`/api/admin/families/relationships/${rel.id}`, { method: 'DELETE' });
         if (!res.ok) { toast.error(apiErrorMessage(await res.json().catch(() => null), 'No se pudo quitar')); return; }
         toast.success('Parentesco quitado');

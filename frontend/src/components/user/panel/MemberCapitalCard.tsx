@@ -5,6 +5,7 @@ import { Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { BUCKET_STYLE, memberStory, money, sumBuckets, withdrawalSplit, type CapitalBucket, type MemberCapital, type StoryEntry } from '@/lib/capitalBooks';
 import { BucketRing, CapitalDialog, DotTexture, Jar, fieldClass, heroClass, labelClass, panelClass, primaryButton, secondaryButton } from '@/components/capital/visuals';
+import { somaConfirm } from '@/components/ui/SomaDialog';
 
 const TONE: Record<StoryEntry['tone'], { dot: string; ring: string; glyph: string; amount: string }> = {
     in: { dot: '#2E7D4F', ring: '#2E7D4F', glyph: '+', amount: '#13251A' },
@@ -138,7 +139,7 @@ export default function MemberCapitalCard({ data, readOnly = false, onRequestWit
                         <>
                             <div className="flex items-baseline justify-between gap-3">
                                 <h2 className="font-display text-lg font-extrabold text-[#1B3B6E]">Tu retiro de {money(open.approvedAmount ?? open.requestedAmount)}</h2>
-                                {!readOnly && <button type="button" disabled={busy} onClick={async () => { if (!window.confirm('¿Cancelar tu retiro?')) return; try { await onCancelWithdrawal(open.id); toast.success('Retiro cancelado'); } catch (e) { toast.error(e instanceof Error ? e.message : 'No se pudo cancelar'); } }} className="min-h-11 text-sm font-semibold text-[#1B3B6E]">Cancelar</button>}
+                                {!readOnly && <button type="button" disabled={busy} onClick={async () => { if (!(await somaConfirm({ title: '¿Cancelar tu retiro?', confirmText: 'Sí, cancelarlo', cancelText: 'No, seguir', danger: true }))) return; try { await onCancelWithdrawal(open.id); toast.success('Retiro cancelado'); } catch (e) { toast.error(e instanceof Error ? e.message : 'No se pudo cancelar'); } }} className="min-h-11 text-sm font-semibold text-[#1B3B6E]">Cancelar</button>}
                             </div>
                             <ol className="relative mt-4 grid grid-cols-4">
                                 <span aria-hidden="true" className="absolute left-[12%] right-[12%] top-[13px] h-1 rounded-full bg-[#C5D3EA]" />

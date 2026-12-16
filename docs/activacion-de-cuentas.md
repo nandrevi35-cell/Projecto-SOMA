@@ -25,7 +25,8 @@ es una fila de `users` y no se ve afectada.
 ## Olvidé mi contraseña
 
 `/recuperar` (enlace «¿Olvidaste tu contraseña? Recupérala por WhatsApp» en el login y en
-`/activar`): cédula → código de 6 dígitos al WhatsApp registrado (vence en 15 min de reloj real,
+`/activar`; en la app Android, «¿Olvidaste tu contraseña?» hace lo mismo con pantallas nativas
+desde el 2026-12-16, ver `docs/vincular-cuenta.md`): cédula → código de 6 dígitos al WhatsApp registrado (vence en 15 min de reloj real,
 5 intentos, 1 por minuto y 5 al día por cédula, 40 al día en todo SOMA) → nueva contraseña
 (8+ caracteres, distinta de la cédula). `POST /auth/recover-request` y `/auth/recover-verify`; el
 código se guarda solo como HMAC ligado al usuario. Una cuenta que todavía no tiene contraseña

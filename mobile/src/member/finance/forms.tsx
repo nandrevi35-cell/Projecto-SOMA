@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { longDay, money } from "../format";
 import { dayParts, parseAmount, requestId } from "./input";
@@ -23,9 +23,11 @@ export type Dialog =
   | { type: "archiveGoal"; goal: Goal }
   | { type: "loan" }
   | { type: "loanPayment"; loan: PersonalLoan }
-  | { type: "postponeLoan"; loan: PersonalLoan };
+  | { type: "postponeLoan"; loan: PersonalLoan }
+  | { type: "groups" }
+  | { type: "unlinkGroup"; group: { id: string; name: string } };
 
-type Props = { dialog: Dialog; data: MyFinance; today: string; send: Send; onClose: () => void; onDone: (message: string) => void };
+type Props = { dialog: Dialog; data: MyFinance; today: string; send: Send; get: (path: string) => Promise<unknown>; onClose: () => void; onDone: (message: string) => void; onSwitch?: (dialog: Dialog) => void };
 
 function useSubmit(onDone: (message: string) => void) {
   const [saving, setSaving] = useState(false);
@@ -87,6 +89,8 @@ export function FinanceDialog(props: Props) {
       return <PostponeForm {...props} title="Recordar más tarde" subtitle={`${dialog.obligation.description} · ${money(Number(dialog.obligation.amount))}`} path={`obligations/${dialog.obligation.id}/postpone`} />;
     case "postponeLoan":
       return <PostponeForm {...props} title="Cobrar más tarde" subtitle={`${dialog.loan.borrower_name} · te debe ${money(Number(dialog.loan.outstanding_amount))}`} path={`loans/${dialog.loan.id}/postpone`} />;
+    case "groups":
+      return <GroupsForm {...props} />;
     default:
       return <ConfirmForm {...props} />;
   }
@@ -385,6 +389,62 @@ function PostponeForm({ send, onClose, onDone, title, subtitle, path }: Props & 
   );
 }
 
+// ------------------------------------------------------------------ grupos que administra
+type AvailableGroup = { id: string; name: string; linked: boolean };
+
+/** Como GroupsDialog de la web: la caja de un grupo que administra se suma a su total. */
+function GroupsForm({ data, send, get, onClose, onDone, onSwitch }: Props) {
+  const [available, setAvailable] = useState<AvailableGroup[] | null>(null);
+  const [picked, setPicked] = useState("");
+  const { saving, error, setError, run } = useSubmit(onDone);
+  useEffect(() => {
+    let alive = true;
+    get("groups")
+      .then((rows) => alive && setAvailable(Array.isArray(rows) ? (rows as AvailableGroup[]) : []))
+      .catch(() => alive && setAvailable([]));
+    return () => {
+      alive = false;
+    };
+  }, [get]);
+  const linkable = (available ?? []).filter((g) => !g.linked);
+  const submit = () => {
+    if (!picked) return setError("Elige un grupo.");
+    void run(() => send("groups", { groupId: picked }), "Grupo sumado a tu total.");
+  };
+  return (
+    <Sheet visible title="Grupos que administras" subtitle="Su caja se suma a tu total bajo gestión, separada de tu dinero personal." busy={saving} onClose={onClose}>
+      {data.linked_groups.length ? (
+        <View style={{ gap: 8 }}>
+          {data.linked_groups.map((g) => (
+            <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F6F5F0", borderRadius: 16, padding: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: "#13251A" }}>{g.name}</Text>
+                <Text style={{ fontSize: 13, color: "#5B6B60" }}>Caja {money(Number(g.capital_available) || 0)}</Text>
+              </View>
+              <GhostButton label="Quitar" onPress={() => onSwitch?.({ type: "unlinkGroup", group: { id: g.id, name: g.name } })} disabled={saving} />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <Note>Todavía no sumas ningún grupo.</Note>
+      )}
+      {available === null ? (
+        <Note>Buscando tus grupos…</Note>
+      ) : linkable.length ? (
+        <>
+          <Field label="Sumar un grupo">
+            <Chips items={linkable.map((g) => ({ key: g.id, label: g.name }))} selected={picked} onPick={(id) => setPicked(id === picked ? "" : id)} />
+          </Field>
+          <FormError text={error} />
+          <PrimaryButton label="Sumar a mi total" busy={saving} disabled={!picked} onPress={submit} />
+        </>
+      ) : (
+        <Note>{data.linked_groups.length ? "No administras otro grupo para sumar." : "Solo se puede sumar un grupo del que eres administrador, y cada grupo se suma a una sola persona."}</Note>
+      )}
+    </Sheet>
+  );
+}
+
 function ConfirmForm({ dialog, send, onClose, onDone }: Props) {
   const { saving, error, run } = useSubmit(onDone);
   let copy: { title: string; text: string; button: string; danger?: boolean; go: () => Promise<unknown>; done: string };
@@ -397,6 +457,9 @@ function ConfirmForm({ dialog, send, onClose, onDone }: Props) {
   } else if (dialog.type === "cancelPlan") {
     const p = dialog.plan;
     copy = { title: "¿Cancelar este plan?", text: `${p.description} · ${money(Number(p.amount))}. Tu saldo no cambia.`, button: "Sí, cancelarlo", danger: true, go: () => send(`plans/${p.id}/cancel`, {}), done: "Plan cancelado." };
+  } else if (dialog.type === "unlinkGroup") {
+    const g = dialog.group;
+    copy = { title: `¿Quitar ${g.name}?`, text: `La caja de ${g.name} deja de sumarse a tu total bajo gestión. El grupo no cambia en nada.`, button: "Sí, quitarlo", danger: true, go: () => send(`groups/${g.id}/unlink`, {}), done: "Grupo quitado de tu total." };
   } else if (dialog.type === "archiveGoal") {
     const g = dialog.goal;
     copy = { title: `¿Archivar «${g.name}»?`, text: g.plan.saved > 0 ? `Los ${money(g.plan.saved)} apartados vuelven a quedar libres.` : "Deja de aparecer en tus metas.", button: "Sí, archivarla", danger: true, go: () => send(`goals/${g.id}/archive`, {}), done: "Meta archivada." };

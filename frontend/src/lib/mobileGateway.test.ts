@@ -115,7 +115,9 @@ describe('mobile gateway — Mis finanzas', () => {
     expect(personalWriteRoute('POST', ['remove'])).toBeNull();
     expect(personalWriteRoute('POST', ['profile'])).toBeNull();
     expect(personalWriteRoute('PUT', ['interest'])).toBeNull();
-    expect(personalWriteRoute('POST', ['groups'])).toBeNull();
+    expect(personalWriteRoute('POST', ['groups'])).toBe('/personal-management/me/groups');
+    expect(personalWriteRoute('POST', ['groups', id, 'unlink'])).toBe(`/personal-management/me/groups/${id}/unlink`);
+    expect(personalWriteRoute('DELETE', ['groups', id])).toBeNull();
     expect(personalWriteRoute('POST', ['goals', '..', 'movements'])).toBeNull();
     expect(personalWriteRoute('POST', ['goals', 'other-user', 'movements'])).toBeNull();
     expect(personalWriteRoute('DELETE', ['transactions'])).toBeNull();
@@ -178,5 +180,17 @@ describe('mobile gateway — vincular la app', () => {
     expect(await ok.json()).toEqual({ success: true, method: 'pin' });
     expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ linkId: LINK, secret: 's'.repeat(43), method: 'pin', pin: '482915' });
     expect(fetchMock.mock.calls[1][2]).toBe(token());
+  });
+  it('recuperar contraseña: sin sesión y solo cédula, código y contraseña nueva', async () => {
+    fetchMock.mockResolvedValue(Response.json({ success: true, message: 'Código enviado', phoneHint: '21' }));
+    const sent = await mobileGateway(post('auth/recover-request', { cedula: '1712345678', telefono: '0999' }), ['auth', 'recover-request']);
+    expect(await sent.json()).toEqual({ success: true, message: 'Código enviado', phoneHint: '21' });
+    expect(fetchMock.mock.calls[0][0]).toBe('/auth/recover-request');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ cedula: '1712345678' });
+    expect(fetchMock.mock.calls[0][2]).toBe('');
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(Response.json({ success: true }));
+    await mobileGateway(post('auth/recover-verify', { cedula: '1712345678', otp: '123456', newPassword: 'clave-nueva-9', extra: 1 }), ['auth', 'recover-verify']);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ cedula: '1712345678', otp: '123456', newPassword: 'clave-nueva-9' });
   });
 });

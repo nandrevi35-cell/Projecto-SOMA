@@ -5,6 +5,7 @@ import { MessageCircle, PiggyBank, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { money } from '@/lib/capitalBooks';
 import { roundMoney } from '@/utils/money';
+import { somaConfirm } from '@/components/ui/SomaDialog';
 
 interface ActionRow {
     id: string;
@@ -60,7 +61,7 @@ export default function SavingsPaymentsList({ groupId, memberId, nameOf, refresh
     };
 
     const undo = async (id: string) => {
-        if (!window.confirm('¿Deshacer este pago con ahorro? Los valores vuelven a quedar pendientes y el ahorro vuelve a quien lo puso.')) return;
+        if (!(await somaConfirm({ title: '¿Deshacer este pago con ahorro?', message: 'Los valores vuelven a quedar pendientes y el ahorro vuelve a quien lo puso.', confirmText: 'Sí, deshacer', danger: true }))) return;
         setBusy(id);
         try {
             const res = await fetch(`/api/admin/charges/group/${encodeURIComponent(groupId)}/member/${encodeURIComponent(memberId)}/actions/${encodeURIComponent(id)}/undo`, { method: 'POST' });

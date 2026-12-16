@@ -42,6 +42,32 @@ Desde la pantalla de una cuenta hay tres opciones:
 
 «Salir» en el panel solo cierra la sesión: la cuenta sigue vinculada.
 
+«Más opciones», «¿Desvincular esta cuenta?» y «¿Salir de SOMA?» son hojas con el formato
+de SOMA (`mobile/src/components/SomaDialog.tsx`), no el aviso gris del sistema
+(`Alert.alert`), por decisión del usuario del 2026-12-16.
+
+### ¿Olvidaste tu contraseña?
+
+Está en «Vincular cuenta» y en la pantalla de una cuenta cuando se entra con la contraseña
+(`RecoverPassword.tsx`). Es lo mismo que `/recuperar` en la web
+(`docs/activacion-de-cuentas.md`):
+
+1. La cédula → `POST /auth/recover-request`. Llega un código de 6 números por WhatsApp.
+2. El código, la contraseña nueva y su repetición (las tres reglas de `passwordRules.ts`)
+   → `POST /auth/recover-verify`.
+3. Vuelve a donde estaba con «Listo: tu contraseña cambió». La huella o el PIN ya
+   configurados siguen sirviendo: el cambio no revoca el vínculo.
+
+Los límites son los del backend: 1 código por minuto, 5 al día por cédula, 5 intentos. Una
+cuenta sin contraseña propia recibe «entra con tu número de cédula».
+
+### Sin «¿Guardar contraseña?» de Google
+
+Los campos de acceso (cédula, contraseña, códigos, contraseña nueva) llevan
+`importantForAutofill="no"` y `autoComplete="off"` (`access/noAutofill.ts`). Así el
+Administrador de contraseñas de Google no ofrece guardar la contraseña de SOMA: en la app
+se entra con huella o PIN, y guardar la contraseña en otro lado no hace falta.
+
 ## Qué guarda cada lado
 
 | | Celular (`expo-secure-store`) | Servidor |
@@ -111,6 +137,8 @@ solo deja pasar los campos de cada ruta.
 | `POST /auth/device-link/unlock` | con sesión, solo el dueño | — |
 | `POST /auth/device-login` | pública | 10 / min |
 | `POST /auth/device-link/revoke` | pública, con la llave | 10 / min |
+| `POST /auth/recover-request` | pública (solo `cedula`) | la de la web |
+| `POST /auth/recover-verify` | pública (`cedula`, `otp`, `newPassword`) | la de la web |
 
 Tablas (migración `1789310000000_device-links`):
 
