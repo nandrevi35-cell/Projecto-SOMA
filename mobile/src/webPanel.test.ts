@@ -40,8 +40,10 @@ describe("activar cuenta", () => {
     expect(activationUrl(origin)).toBe(`${origin}/activar`);
   });
   it("vuelve al ingreso de la app cuando la web va a /login", () => {
-    expect(activationReturn(`${origin}/login?cedula=0912345678`, origin)).toEqual({ cedula: "0912345678" });
-    expect(activationReturn(`${origin}/login`, origin)).toEqual({ cedula: "" });
+    expect(activationReturn(`${origin}/login?cedula=0912345678`, origin)).toEqual({ cedula: "0912345678", completed: true });
+    // «Volver a iniciar sesión» sin terminar: no es un éxito.
+    expect(activationReturn(`${origin}/login`, origin)).toEqual({ cedula: "", completed: false });
+    expect(activationReturn(`${origin}/login?cedula=abc`, origin)).toEqual({ cedula: "", completed: false });
     expect(activationReturn(`${origin}/activar`, origin)).toBeNull();
     expect(activationReturn("https://otro.example/login", origin)).toBeNull();
   });

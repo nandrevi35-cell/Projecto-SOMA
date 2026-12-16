@@ -49,7 +49,8 @@ export default function ActivationView({ cedula, onDone, onClose }: ActivationVi
     const back = activationReturn(url, apiOrigin);
     if (!back || finished.current) return false;
     finished.current = true;
-    onDone(back.cedula || cedula);
+    if (back.completed) onDone(back.cedula);
+    else onClose();
     return true;
   };
   return (

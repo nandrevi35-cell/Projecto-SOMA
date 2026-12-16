@@ -30,7 +30,9 @@ export function activationUrl(origin: string, cedula = "") {
 
 /**
  * Cuando /activar termina (o el socio toca «Volver a iniciar sesión») la web va a /login:
- * la app cierra esa vista y vuelve a su propio ingreso, con la cédula si la web la trae.
+ * la app cierra esa vista y vuelve a su propio ingreso. Solo el final con éxito («Iniciar
+ * sesión» tras crear la contraseña) lleva `?cedula=`: eso es `completed`. El enlace de volver
+ * va a /login a secas y no debe decir que se creó una contraseña (pasó en la 0.4.0).
  */
 export function activationReturn(url: string, origin: string) {
   try {
@@ -38,7 +40,8 @@ export function activationReturn(url: string, origin: string) {
     if (value.origin !== new URL(origin).origin || value.pathname !== "/login")
       return null;
     const cedula = value.searchParams.get("cedula") || "";
-    return { cedula: /^\d{6,13}$/.test(cedula) ? cedula : "" };
+    const valid = /^\d{6,13}$/.test(cedula);
+    return { cedula: valid ? cedula : "", completed: valid };
   } catch {
     return null;
   }

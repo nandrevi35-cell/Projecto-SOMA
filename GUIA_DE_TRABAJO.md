@@ -309,6 +309,15 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
+### Versión 0.4.1 (compilada, sin publicar)
+
+Se probó la 0.4.0 en un Android físico (Redmi Note 13, Android 15) y la 0.4.1 corrige lo que apareció:
+
+- Al salir con Atrás y volver a abrir la app, la pantalla quedaba en blanco. Ahora Atrás manda la app al fondo (`mobile/plugins/with-back-to-background.cjs`).
+- Volver de «Activa o recupera tu cuenta» sin terminar mostraba un aviso de contraseña creada. Ya no aparece.
+
+SHA-256 `e7d5027a…03e88b`, 57 602 550 bytes. Para publicarla se sigue el mismo procedimiento que la 0.4.0, con confirmación previa del usuario.
+
 ### Versión 0.4.0
 
 - **Socio:** después del ingreso nativo, la app abre el panel web del socio (Inicio, Pagos, Préstamo, Grupo, solicitudes de préstamo, cierre del año, gestión personal) en una WebView autenticada.
