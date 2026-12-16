@@ -4,14 +4,14 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/ap
 
 > **Retomada el 2026-12-13: la app convive con la web instalable (PWA) y envuelve la web.** Desde la 0.4.0, el socio ve dentro de la app el mismo panel que en el navegador: Inicio, Pagos, Préstamo, Grupo, solicitudes, cierre y gestión personal. La app solo agrega el ingreso, la activación de cuenta y, más adelante, huella, comprobantes y avisos push. Ver `CLAUDE.md` → "Mobile app". `/descargar` ofrece la app debajo de la PWA mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
 
-## 0.4.1 — correcciones de la prueba en un teléfono real (compilada, sin publicar)
+## 0.4.1 — correcciones de la prueba en un teléfono real (publicada el 2026-12-15)
 
 Se probó la 0.4.0 en un Redmi Note 13 con Android 15, por USB. Funcionaron el ingreso, la activación, la búsqueda de actualizaciones, el panel de administración, el teclado y la actualización encima de la versión anterior sin perder la sesión. La prueba encontró dos errores, corregidos en la 0.4.1:
 
 - **Pantalla en blanco al volver a abrir la app.** Atrás en la pantalla raíz cerraba la actividad, pero el proceso seguía vivo; al reabrirla, expo-router quedaba con un estado viejo. Ahora `plugins/with-back-to-background.cjs` hace que Atrás mande la app al fondo, como el botón de inicio.
 - **Aviso falso de contraseña creada.** «Volver a iniciar sesión» desde `/activar` mostraba ese aviso aunque no se había creado ninguna contraseña. Ahora solo aparece si la web vuelve con `/login?cedula=…`, que es el final con éxito.
 
-Datos de la APK: 57 602 550 bytes, SHA-256 `e7d5027a3dbbf44a337e610cf0c29af507ffbc6b1b3cd88803e358daa803e88b`, el mismo certificado.
+Datos de la APK: 57 602 550 bytes, SHA-256 `e7d5027a3dbbf44a337e610cf0c29af507ffbc6b1b3cd88803e358daa803e88b`, el mismo certificado. La descarga pública se verificó con el mismo hash. Falta probar en el teléfono el panel del socio: la prueba se hizo con la cuenta de administrador.
 
 ## 0.4.0 — panel web del socio (publicada el 2026-12-14)
 
