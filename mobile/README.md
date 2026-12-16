@@ -4,6 +4,12 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/ap
 
 > **Retomada el 2026-12-13: la app convive con la web instalable (PWA) y envuelve la web.** Desde la 0.4.0, el socio ve dentro de la app el mismo panel que en el navegador: Inicio, Pagos, Préstamo, Grupo, solicitudes, cierre y gestión personal. La app solo agrega el ingreso, la activación de cuenta y, más adelante, huella, comprobantes y avisos push. Ver `CLAUDE.md` → "Mobile app". `/descargar` ofrece la app debajo de la PWA mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
 
+## 0.4.2 — Atrás en el panel del socio (compilada, sin publicar)
+
+Se probó la 0.4.1 en el mismo teléfono, con una cuenta de socio. Funcionaron el saludo con el nombre, Inicio (el cierre del año y el frasco), Pagos, Préstamo y Grupo, y Atrás entre secciones. El error: al llegar a «Mis grupos», Atrás no hacía nada y no se podía salir de la app. La causa era que el script de navegación informaba `history.length > 1`, que también cuenta las páginas «adelante», y pisaba el `canGoBack` nativo. Ahora solo se usa el nativo. Comprobado en el teléfono: Préstamo → Pagos → Inicio → «Mis grupos» → sale, y al reabrir conserva la sesión.
+
+Datos de la APK: 57 602 490 bytes, SHA-256 `f9b02678134cc23c04f3ad2270fe84bb67385661ef438f0e8d3a733b80998934`, el mismo certificado.
+
 ## 0.4.1 — correcciones de la prueba en un teléfono real (publicada el 2026-12-15)
 
 Se probó la 0.4.0 en un Redmi Note 13 con Android 15, por USB. Funcionaron el ingreso, la activación, la búsqueda de actualizaciones, el panel de administración, el teclado y la actualización encima de la versión anterior sin perder la sesión. La prueba encontró dos errores, corregidos en la 0.4.1:
