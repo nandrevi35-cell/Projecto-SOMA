@@ -210,7 +210,7 @@ export default function SomaLanding() {
 
             <p className="mt-5 text-sm text-slate-500">
               ¿Primera vez que entras?{' '}
-              <Link href="/activar" className="font-bold text-emerald-700 hover:underline">Activa tu cuenta</Link>
+              <Link href="/login" className="font-bold text-emerald-700 hover:underline">Entra con tu cédula</Link> como usuario y contraseña
               {' · '}
               <Link href="/descargar" className="font-bold text-emerald-700 hover:underline">Instala SOMA en tu celular</Link>
             </p>

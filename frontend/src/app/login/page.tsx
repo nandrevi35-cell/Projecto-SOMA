@@ -5,6 +5,7 @@ import { motion } from '@/components/ui/motion';
 import { User, Lock, ArrowRight, AlertCircle, Loader2, Shield, ChevronLeft, Eye, EyeOff } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { storedUserFrom } from '@/lib/loginResponse';
+import { CreatePasswordForm } from '@/components/auth/CreatePasswordForm';
 
 const SESSION_END_MESSAGES: Record<string, string> = {
     timeout: 'Tu sesión se cerró por inactividad. Vuelve a ingresar.',
@@ -35,9 +36,15 @@ export default function LoginPage() {
     }, []);
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
+    // Entró con la contraseña provisional (su cédula): crea la suya aquí mismo, sin códigos.
+    const [mustCreate, setMustCreate] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        await signIn(formData);
+    };
+
+    const signIn = async (credentials: { identifier: string; password: string }) => {
         setError('');
         setLoading(true);
 
@@ -45,7 +52,7 @@ export default function LoginPage() {
             const res = await fetch('/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(formData)
+                body: JSON.stringify(credentials)
             });
 
             const data = await res.json();
@@ -62,8 +69,8 @@ export default function LoginPage() {
                     router.push('/dashboard');
                 }
             } else if (data.code === 'ACTIVATION_REQUIRED') {
-                // Cuenta pendiente de activar: se crea la contraseña con un código por WhatsApp.
-                router.push(`/activar?cedula=${encodeURIComponent(formData.identifier)}`);
+                // Entró con la contraseña provisional (su cédula): crea la suya antes de seguir.
+                setMustCreate(true);
             } else {
                 setError(data.message || 'Error al iniciar sesión');
             }
@@ -89,10 +96,24 @@ export default function LoginPage() {
                         <div className="flex items-center gap-3 mb-6">
                             <span className="text-xl font-bold tracking-widest uppercase text-slate-900">SOMA</span>
                         </div>
-                        <h2 className="text-4xl font-extrabold text-slate-900 tracking-tight mb-3">Bienvenido</h2>
-                        <p className="text-slate-500">Ingresa tus credenciales para acceder a tu cuenta.</p>
+                        <h2 className="text-4xl font-extrabold text-slate-900 tracking-tight mb-3">{mustCreate ? 'Crea tu contraseña' : 'Bienvenido'}</h2>
+                        <p className="text-slate-500">{mustCreate
+                            ? 'Entraste con tu cédula. Por seguridad, elige ahora una contraseña que solo tú sepas.'
+                            : 'Ingresa tus credenciales para acceder a tu cuenta.'}</p>
                     </div>
 
+                    {mustCreate ? (
+                        <CreatePasswordForm
+                            cedula={formData.identifier}
+                            currentPassword={formData.password}
+                            onDone={async (_cedula, newPassword) => {
+                                const next = { identifier: formData.identifier, password: newPassword };
+                                setFormData(next);
+                                setMustCreate(false);
+                                await signIn(next);
+                            }}
+                        />
+                    ) : (
                     <form onSubmit={handleSubmit} className="space-y-6">
                         <div className="space-y-2">
                             <label className="text-xs font-bold text-slate-700 tracking-wider uppercase ml-1">
@@ -121,12 +142,6 @@ export default function LoginPage() {
                                 <label className="text-xs font-bold text-slate-700 tracking-wider uppercase">
                                     Contraseña
                                 </label>
-                                <a
-                                    href={`/activar?modo=recuperar${/^\d{10}$/.test(formData.identifier) ? `&cedula=${formData.identifier}` : ''}`}
-                                    className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 hover:underline"
-                                >
-                                    ¿Olvidaste tu contraseña?
-                                </a>
                             </div>
                             <div className="relative group">
                                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-emerald-600 transition-colors h-5 w-5" />
@@ -172,10 +187,14 @@ export default function LoginPage() {
                             )}
                         </button>
                     </form>
+                    )}
 
                     <div className="mt-8 text-center">
                         <p className="text-slate-600 text-sm mb-2">
-                            ¿Primera vez en SOMA? <a href="/activar" className="text-emerald-600 font-bold hover:underline">Activa tu cuenta</a>
+                            ¿Primera vez en SOMA? Entra con tu <b>cédula</b> como usuario y como contraseña.
+                        </p>
+                        <p className="text-slate-500 text-sm mb-2">
+                            ¿Olvidaste tu contraseña? Pídele a la administración que la restablezca: volverás a entrar con tu cédula.
                         </p>
                         <p className="text-slate-500 text-sm">
                             ¿No tienes cuenta? <a href="/registro" className="text-emerald-600 font-bold hover:underline">Regístrate aquí</a>

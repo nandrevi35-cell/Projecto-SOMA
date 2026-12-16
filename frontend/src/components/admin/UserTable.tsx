@@ -4,7 +4,7 @@ import MobileDisclosure from '@/components/ui/MobileDisclosure';
 import React, { useState } from 'react';
 import {
     MoreVertical, CheckSquare, Square, ChevronDown, ChevronUp,
-    Search, Filter, Download, Trash2, Edit2, ShieldCheck, Ban, Check
+    Search, Filter, Download, Trash2, Edit2, ShieldCheck, Ban, Check, KeyRound
 } from 'lucide-react';
 import { motion, AnimatePresence } from '@/components/ui/motion';
 import { useTime } from '@/context/TimeContext';
@@ -35,11 +35,13 @@ interface UserTableProps {
     onSuspend: (ids: string[]) => void;
     /** Respaldo cuando el mensaje «Mi cédula es…» llegó al celular de SOMA pero no al servidor. */
     onVerifyWhatsapp?: (user: UserData) => void;
+    /** «Restablecer contraseña»: vuelve a ser la cédula (docs/activacion-de-cuentas.md). */
+    onResetPassword?: (user: UserData) => void;
     loading: boolean;
     mode: 'pending' | 'active'; // New prop
 }
 
-export default function UserTable({ users, onApprove, onSuspend, onVerifyWhatsapp, onEdit, onDelete, onBulkDelete, mode }: UserTableProps) {
+export default function UserTable({ users, onApprove, onSuspend, onVerifyWhatsapp, onResetPassword, onEdit, onDelete, onBulkDelete, mode }: UserTableProps) {
     const { currentTime } = useTime(); // Hook into simulated time
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [filter, setFilter] = useState('');
@@ -206,6 +208,7 @@ export default function UserTable({ users, onApprove, onSuspend, onVerifyWhatsap
                                 <button onClick={() => onEdit(user)} className="min-h-11 rounded-xl bg-emerald-50 px-4 text-sm font-bold text-emerald-800">Editar</button>
                                 <button onClick={() => user.is_active ? onSuspend([user.id]) : onApprove([user.id])} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700">{user.is_active ? 'Suspender' : 'Aprobar'}</button>
                                 {!user.whatsapp_verified && onVerifyWhatsapp && <button onClick={() => onVerifyWhatsapp(user)} className="min-h-11 rounded-xl bg-amber-50 px-4 text-sm font-bold text-amber-800">Verificar WhatsApp</button>}
+                                {onResetPassword && <button onClick={() => onResetPassword(user)} className="min-h-11 rounded-xl bg-sky-50 px-4 text-sm font-bold text-sky-800">Restablecer contraseña</button>}
                                 <button onClick={() => onDelete(user)} className="min-h-11 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700">Eliminar</button>
                             </div></MobileDisclosure></div>
                         </article>
@@ -340,6 +343,11 @@ export default function UserTable({ users, onApprove, onSuspend, onVerifyWhatsap
                                                 {user.is_active && (
                                                     <button onClick={() => onSuspend([user.id])} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Suspender">
                                                         <Ban className="w-4 h-4" />
+                                                    </button>
+                                                )}
+                                                {onResetPassword && (
+                                                    <button onClick={() => onResetPassword(user)} className="p-2 text-slate-400 hover:text-sky-700 hover:bg-sky-50 rounded-lg transition-colors" title="Restablecer contraseña (vuelve a ser su cédula)" aria-label="Restablecer contraseña">
+                                                        <KeyRound className="w-4 h-4" />
                                                     </button>
                                                 )}
                                                 <button onClick={() => onDelete(user)} className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" title="Eliminar Permanentemente">

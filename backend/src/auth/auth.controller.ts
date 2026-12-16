@@ -9,7 +9,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { RecoverRequestDto, RecoverVerifyDto } from './dto/recover.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { BulkIdsDto } from '../common/dto/bulk-ids.dto';
 
 @Controller('auth')
@@ -93,20 +93,21 @@ export class AuthController {
         return await this.authService.bulkSuspendUsers(body.ids);
     }
 
+    // Crear la contraseña propia al entrar con la provisional (la cédula), o cambiarla sabiendo
+    // la actual (docs/activacion-de-cuentas.md). Sin códigos por WhatsApp.
     @Public()
     @UseGuards(ThrottlerGuard)
-    @Throttle({ default: { limit: 5, ttl: 60000 } }) // envía WhatsApp: anti-spam + anti-abuso
-    @Post('recover-request')
-    async recoverRequest(@Body() body: RecoverRequestDto) {
-        return await this.authService.recoverRequest(body.cedula);
+    @Throttle({ default: { limit: 10, ttl: 60000 } }) // igual que el login: fuerza bruta
+    @Post('change-password')
+    async changePassword(@Body() body: ChangePasswordDto) {
+        return await this.authService.changePassword(body);
     }
 
-    @Public()
-    @UseGuards(ThrottlerGuard)
-    @Throttle({ default: { limit: 10, ttl: 60000 } }) // anti-adivinanza del código de recuperación
-    @Post('recover-verify')
-    async recoverVerify(@Body() body: RecoverVerifyDto) {
-        return await this.authService.recoverVerify(body);
+    // «Restablecer contraseña» en Usuarios: vuelve a ser la cédula.
+    @Roles('admin')
+    @Post('admin/reset-password/:id')
+    async resetPassword(@Param('id', ParseUUIDPipe) id: string) {
+        return await this.authService.resetPasswordToCedula(id);
     }
 
     // Respaldo manual de la verificación del número (docs/verificacion-de-whatsapp.md).
