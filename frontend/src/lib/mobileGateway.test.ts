@@ -144,3 +144,39 @@ describe('mobile gateway — Mis finanzas', () => {
     expect((await result.json()).message).toBe('No tienes saldo libre suficiente.');
   });
 });
+
+describe('mobile gateway — vincular la app', () => {
+  const post = (path: string, body: unknown, bearer = '') => new Request(`https://bancasoma.online/api/mobile/${path}`, {
+    method: 'POST', body: JSON.stringify(body), headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+  });
+  const LINK = '9b1c3f6e-2d4a-4c8b-9f0e-1a2b3c4d5e6f';
+  it('pide el código sin sesión y solo pasa los campos conocidos', async () => {
+    fetchMock.mockResolvedValue(Response.json({ challengeId: 'c', phoneHint: '21', expiresAt: 'x', resendAfter: 60 }));
+    const result = await mobileGateway(post('auth/device-link/start', { identifier: '1712345678', password: 'p', deviceId: LINK, deviceName: 'Redmi', role: 'admin' }), ['auth', 'device-link', 'start']);
+    expect(await result.json()).toEqual({ challengeId: 'c', phoneHint: '21', expiresAt: 'x', resendAfter: 60 });
+    expect(fetchMock.mock.calls[0][0]).toBe('/auth/device-link/start');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ identifier: '1712345678', password: 'p', deviceId: LINK, deviceName: 'Redmi' });
+    expect(fetchMock.mock.calls[0][2]).toBe('');
+  });
+  it('al verificar el código devuelve la sesión de la app y el vínculo, sin datos privados', async () => {
+    fetchMock.mockResolvedValue(Response.json({ token: token(), role: 'user', user: { first_name: 'Ana', second_name: 'Vera', cedula: 'private' }, link: { id: LINK, secret: 's'.repeat(43), method: 'password' } }));
+    const body = await (await mobileGateway(post('auth/device-link/verify', { challengeId: LINK, code: '123456', deviceId: LINK }), ['auth', 'device-link', 'verify'])).json();
+    expect(body).toMatchObject({ role: 'user', sessionId: 'session-1', user: { id: 'member-1', name: 'Vera - Ana', firstName: 'Ana' }, link: { id: LINK, secret: 's'.repeat(43) } });
+    expect(JSON.stringify(body)).not.toContain('private');
+  });
+  it('pasa los errores del backend (PIN incorrecto, vínculo revocado) con su código', async () => {
+    fetchMock.mockResolvedValue(Response.json({ code: 'PIN_INVALID', message: 'PIN incorrecto. Te quedan 4 intentos.', attemptsLeft: 4 }, { status: 400 }));
+    const result = await mobileGateway(post('auth/device-login', { linkId: LINK, secret: 's'.repeat(43), pin: '000001' }), ['auth', 'device-login']);
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({ code: 'PIN_INVALID', attemptsLeft: 4 });
+  });
+  it('elegir huella o PIN exige la sesión', async () => {
+    expect((await mobileGateway(post('auth/device-link/unlock', { linkId: LINK, secret: 's'.repeat(43), method: 'pin', pin: '482915' }), ['auth', 'device-link', 'unlock'])).status).toBe(401);
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(Response.json({ active: true })).mockResolvedValueOnce(Response.json({ success: true, method: 'pin' }));
+    const ok = await mobileGateway(post('auth/device-link/unlock', { linkId: LINK, secret: 's'.repeat(43), method: 'pin', pin: '482915', subject: 'otro' }, token()), ['auth', 'device-link', 'unlock']);
+    expect(await ok.json()).toEqual({ success: true, method: 'pin' });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ linkId: LINK, secret: 's'.repeat(43), method: 'pin', pin: '482915' });
+    expect(fetchMock.mock.calls[1][2]).toBe(token());
+  });
+});

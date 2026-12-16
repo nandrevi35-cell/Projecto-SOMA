@@ -43,7 +43,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:15
+        # La misma imagen oficial desde el espejo público de AWS: Docker Hub limita las descargas
+        # anónimas de los runners de GitHub (429) y el job fallaba sin llegar a las pruebas.
+        image: public.ecr.aws/docker/library/postgres:15
         env:
           POSTGRES_USER: soma
           POSTGRES_PASSWORD: soma

@@ -43,6 +43,44 @@ export function personalWriteRoute(method: string, parts: string[]): string | nu
   return match ? `/personal-management/me/${parts.join('/')}` : null;
 }
 
+/** La sesión que la app guarda, a partir de la respuesta del ingreso de Nest (contraseña,
+ * código de vinculación o huella/PIN: las tres responden igual). */
+function appSession(data: { token: string; role: string; user?: Record<string, unknown> }) {
+  const claims = JSON.parse(Buffer.from(data.token.split('.')[1], 'base64url').toString());
+  const user = data.user as (MemberNameParts & { first_name?: unknown; second_name?: string | null }) | undefined;
+  return {
+    token: data.token,
+    role: data.role,
+    sessionId: claims.sid,
+    expiresAt: claims.exp * 1000,
+    user: {
+      id: claims.sub,
+      name: user ? formatMemberName({ ...user, last_name: user.second_name }) : 'Administración SOMA',
+      firstName: typeof user?.first_name === 'string' ? user.first_name : '',
+    },
+  };
+}
+
+/**
+ * Vincular la app (docs/vincular-cuenta.md): rutas públicas y los únicos campos que pasan al
+ * backend (que además valida cada cuerpo con su DTO).
+ */
+const DEVICE_LINK_PUBLIC: Record<string, { route: string; fields: string[]; session: boolean }> = {
+  'auth/device-link/start': { route: '/auth/device-link/start', fields: ['identifier', 'password', 'deviceId', 'deviceName'], session: false },
+  'auth/device-link/verify': { route: '/auth/device-link/verify', fields: ['challengeId', 'code', 'deviceId', 'deviceName'], session: true },
+  'auth/device-login': { route: '/auth/device-login', fields: ['linkId', 'secret', 'pin'], session: true },
+  'auth/device-link/revoke': { route: '/auth/device-link/revoke', fields: ['linkId', 'secret'], session: false },
+};
+
+export function pickFields(body: Record<string, unknown>, fields: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const field of fields) {
+    const value = body[field];
+    if (typeof value === 'string' && value.length <= 256) out[field] = value;
+  }
+  return out;
+}
+
 function groupLabel(group: Group) {
   return { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year, memberCount: group.member_count };
 }
@@ -73,8 +111,22 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
         return json({ message: 'Ingresa tu identificación y contraseña.' }, 400);
       }
       const data = await upstream('/auth/login', { method: 'POST', body: JSON.stringify({ identifier: body.identifier.trim(), password: body.password }) }, true);
-      const claims = JSON.parse(Buffer.from(data.token.split('.')[1], 'base64url').toString());
-      return json({ token: data.token, role: data.role, sessionId: claims.sid, expiresAt: claims.exp * 1000, user: { id: claims.sub, name: data.user ? formatMemberName({ ...data.user, last_name: data.user.second_name }) : 'Administración SOMA', firstName: typeof data.user?.first_name === 'string' ? data.user.first_name : '' } });
+      return json(appSession(data));
+    }
+    if (request.method === 'POST' && DEVICE_LINK_PUBLIC[path]) {
+      const target = DEVICE_LINK_PUBLIC[path];
+      let body: unknown;
+      try {
+        body = (await readJsonLimited(request)) ?? {};
+      } catch (error) {
+        const response = bodyErrorResponse(error);
+        if (response) return json(await response.json(), response.status);
+        throw error;
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ message: 'Solicitud inválida.' }, 400);
+      const data = await upstream(target.route, { method: 'POST', body: JSON.stringify(pickFields(body as Record<string, unknown>, target.fields)) }, true);
+      if (!target.session) return json(data);
+      return json({ ...appSession(data), ...(data.link ? { link: { id: data.link.id, secret: data.link.secret } } : {}) });
     }
     // Nuevo acceso (docs/activacion-de-cuentas.md): la primera vez la contraseña es la cédula y
     // el login responde ACTIVATION_REQUIRED; la app pide aquí la contraseña nueva y vuelve a entrar.
@@ -98,6 +150,20 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
     if (request.method === 'GET' && path === 'auth/session') return json({ active: true });
     if (request.method === 'POST' && path === 'auth/logout') return json(await upstream('/auth/logout', { method: 'POST' }));
+    // Elegir huella, PIN o nada para el celular recién vinculado (con la sesión abierta).
+    if (request.method === 'POST' && path === 'auth/device-link/unlock') {
+      let body: unknown;
+      try {
+        body = (await readJsonLimited(request)) ?? {};
+      } catch (error) {
+        const response = bodyErrorResponse(error);
+        if (response) return json(await response.json(), response.status);
+        throw error;
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ message: 'Solicitud inválida.' }, 400);
+      const fields = pickFields(body as Record<string, unknown>, ['linkId', 'secret', 'method', 'pin']);
+      return json(await upstream('/auth/device-link/unlock', { method: 'POST', body: JSON.stringify(fields) }));
+    }
     // «Mis finanzas» desde la app (docs/app-nativa.md): las mismas escrituras que la web del
     // socio (/api/user/personal), solo las de la lista y siempre sobre la gestión del propio
     // socio (`me`, que el backend resuelve con la sesión). El backend valida cada cuerpo.

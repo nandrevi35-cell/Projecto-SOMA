@@ -12,10 +12,57 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { RecoverRequestDto, RecoverVerifyDto } from './dto/recover.dto';
 import { BulkIdsDto } from '../common/dto/bulk-ids.dto';
+import { DeviceLinkService } from './device-link.service';
+import { DeviceLinkRevokeDto, DeviceLinkStartDto, DeviceLinkUnlockDto, DeviceLinkVerifyDto, DeviceLoginDto } from './dto/device-link.dto';
 
 @Controller('auth')
 export class AuthController {
-    constructor(private readonly authService: AuthService, private readonly sessions: SessionService) { }
+    constructor(
+        private readonly authService: AuthService,
+        private readonly sessions: SessionService,
+        private readonly deviceLinks: DeviceLinkService,
+    ) { }
+
+    // --- Vincular la app con la cuenta (docs/vincular-cuenta.md) ---
+
+    @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 5, ttl: 60000 } }) // envía WhatsApp y prueba contraseñas
+    @Post('device-link/start')
+    async deviceLinkStart(@Body() body: DeviceLinkStartDto) {
+        return await this.deviceLinks.start(body);
+    }
+
+    @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60000 } }) // anti-adivinanza del código
+    @Post('device-link/verify')
+    async deviceLinkVerify(@Body() body: DeviceLinkVerifyDto) {
+        return await this.deviceLinks.verify(body);
+    }
+
+    // Elegir huella, PIN o nada: con la sesión que abrió la vinculación (o cualquier otra
+    // posterior de la misma cuenta) y el secreto del celular.
+    @Post('device-link/unlock')
+    async deviceLinkUnlock(@Body() body: DeviceLinkUnlockDto, @CurrentUser() user: AuthUser) {
+        return await this.deviceLinks.setUnlock(String(user.sub), body);
+    }
+
+    @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60000 } }) // el PIN además se cuenta por vínculo
+    @Post('device-login')
+    async deviceLogin(@Body() body: DeviceLoginDto) {
+        return await this.deviceLinks.deviceLogin(body);
+    }
+
+    @Public()
+    @UseGuards(ThrottlerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60000 } })
+    @Post('device-link/revoke')
+    async deviceLinkRevoke(@Body() body: DeviceLinkRevokeDto) {
+        return await this.deviceLinks.revoke(body);
+    }
 
     @Public()
     @UseGuards(ThrottlerGuard)
