@@ -115,6 +115,18 @@ Tablas (migración `1789310000000_device-links`):
 - `auth_link_challenges`: los códigos.
 - `auth_device_links`: un vínculo activo por cuenta y celular.
 
+## Orden para publicar
+
+Una app con esta pantalla **no tiene ingreso sin vincular**. Por eso, antes de publicar
+el APK:
+
+1. Desplegar el backend.
+2. Aplicar la migración con `migrate:up:prod`.
+3. Probar la vinculación de punta a punta en un celular con un código real.
+
+Si el APK sale antes, nadie puede entrar. Quien ya tenía sesión abierta sigue dentro al
+actualizar. La vinculación se le pide recién cuando sale o cuando vence su sesión de 12 h.
+
 ## Probar
 
 - Backend:
