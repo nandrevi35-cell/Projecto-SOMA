@@ -309,14 +309,14 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
-### Versión 0.4.1 (compilada, sin publicar)
+### Versión 0.4.1 (publicada el 2026-12-15)
 
 Se probó la 0.4.0 en un Android físico (Redmi Note 13, Android 15) y la 0.4.1 corrige lo que apareció:
 
 - Al salir con Atrás y volver a abrir la app, la pantalla quedaba en blanco. Ahora Atrás manda la app al fondo (`mobile/plugins/with-back-to-background.cjs`).
 - Volver de «Activa o recupera tu cuenta» sin terminar mostraba un aviso de contraseña creada. Ya no aparece.
 
-SHA-256 `e7d5027a…03e88b`, 57 602 550 bytes. Para publicarla se sigue el mismo procedimiento que la 0.4.0, con confirmación previa del usuario.
+SHA-256 `e7d5027a…03e88b`, 57 602 550 bytes. Se publicó con aprobación del usuario y la descarga pública se verificó con el mismo hash. El manifiesto anterior quedó en `/tmp/android.json.0.4.0.bak` del VPS.
 
 ### Versión 0.4.0
 
@@ -332,15 +332,15 @@ SHA-256 `e7d5027a…03e88b`, 57 602 550 bytes. Para publicarla se sigue el mismo
 
 ### Versión publicada
 
-La última versión Android publicada es la 0.4.0. Se ofrece en `/descargar`, debajo de la PWA. Quien tiene la 0.3.3 la recibe con el aviso de actualización de la app, porque comparten firma. Quien tenga la 0.3.2 o una anterior debe desinstalarla e instalar la nueva a mano (ver el aviso de arriba).
+La última versión Android publicada es la 0.4.1. Se ofrece en `/descargar`, debajo de la PWA. Quien tiene la 0.3.3 la recibe con el aviso de actualización de la app, porque comparten firma. Quien tenga la 0.3.2 o una anterior debe desinstalarla e instalar la nueva a mano (ver el aviso de arriba).
 
 | Dato | Valor |
 | --- | --- |
-| Versión / código Android | `0.4.0` / `10` (antes `0.3.3` / `9`) |
+| Versión / código Android | `0.4.1` / `11` (antes `0.4.0` / `10`) |
 | Identificador | `site.bancasoma.app` |
 | Compatibilidad | Android 7.0 o posterior; ARM de 32 y 64 bits |
-| Tamaño | 57 602 482 bytes, aproximadamente 54,9 MiB |
-| SHA-256 del APK | `f44c5c72bf53b5ef9b569b2f98769b59e7e2fc49c8679edb807210a45c1c1258` (0.3.3: `bbd66b8f…07b5e0`) |
+| Tamaño | 57 602 550 bytes, aproximadamente 54,9 MiB |
+| SHA-256 del APK | `e7d5027a3dbbf44a337e610cf0c29af507ffbc6b1b3cd88803e358daa803e88b` (0.4.0: `f44c5c72…c1258`) |
 | SHA-256 del certificado | `6bfc639fed647242fb9f0098819dd16e3c3a390832d96cdc8e5df8664394acb4` (nuevo desde 0.3.3) |
 
 ### Actualizador Android y verificación del desarrollador
