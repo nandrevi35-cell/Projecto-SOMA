@@ -59,4 +59,47 @@ describe('mobile gateway authorization and finance', () => {
     expect(body).not.toHaveProperty('recovery_token');
     expect(fetchMock.mock.calls[0][2]).toBe('');
   });
+  it('builds the native member view on the server, scoped to the caller', async () => {
+    const routes: Record<string, unknown> = {
+      '/auth/session': { active: true },
+      '/groups/group/member-view': { ...group, failed_months_limit: 3, modules_config: { fees: { enabled: true, amount: 20, paymentDayOfMonth: 15, fineType: 'fixed', fineAmount: 1 } } },
+      '/charges/user/member-1/group/group-1': [
+        { id: 'c1', type: 'fee', amount: '20', paid_amount: '20', fine_amount: '0', status: 'paid', period: '2026-01', due_date: '2026-01-15', paid_at: '2026-01-10' },
+        { id: 'c2', type: 'fee', amount: '20', paid_amount: '0', fine_amount: '0', status: 'pending', period: '2026-09', due_date: '2026-09-15' },
+      ],
+      '/loans/user/member-1/group/group-1': [],
+      '/time': { systemTime: '2026-09-30T12:00:00Z' },
+    };
+    fetchMock.mockImplementation(async (route) => routes[route as string] === undefined ? Response.json({ message: 'no' }, { status: 404 }) : Response.json(routes[route as string]));
+    const response = await mobileGateway(request('member/groups/group'), ['member', 'groups', 'group']);
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(body.savings.saved).toBe(20);
+    expect(body.due.overdueCount).toBe(1);
+    expect(body.due.overdueTotal).toBe(21);
+    expect(body.due.groups[0].lines[0]).not.toHaveProperty('charge');
+    expect(body.months).toHaveLength(12);
+    expect(body.rules.map((r: { key: string }) => r.key)).toEqual(['fees', 'failedMonths']);
+    expect(body.roster).toEqual([{ id: 'member-1', name: 'Vera - Ana', status: 'suspended' }]);
+    expect(body.closeout).toBeNull();
+    const calls = fetchMock.mock.calls.map(call => call[0]);
+    expect(calls).toContain('/charges/user/member-1/group/group-1');
+    expect(calls.every(route => !String(route).includes('member-2'))).toBe(true);
+  });
+  it('keeps the native member view for members only', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ active: true }));
+    expect((await mobileGateway(request('member/groups/group', token('admin', 'admin')), ['member', 'groups', 'group'])).status).toBe(403);
+  });
+  it('changes the provisional password without a session and validates it first', async () => {
+    const post = (body: unknown) => new Request('https://bancasoma.online/api/mobile/auth/change-password', { method: 'POST', body: JSON.stringify(body) });
+    expect((await mobileGateway(post({ cedula: '123', currentPassword: 'x', newPassword: 'abcdefgh' }), ['auth', 'change-password'])).status).toBe(400);
+    expect((await mobileGateway(post({ cedula: '1712345678', currentPassword: '1712345678', newPassword: 'corta' }), ['auth', 'change-password'])).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValue(Response.json({ success: true }));
+    const ok = await mobileGateway(post({ cedula: '1712345678', currentPassword: '1712345678', newPassword: 'nueva-clave', extra: 'x' }), ['auth', 'change-password']);
+    expect(ok.status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe('/auth/change-password');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ cedula: '1712345678', currentPassword: '1712345678', newPassword: 'nueva-clave' });
+    expect(fetchMock.mock.calls[0][2]).toBe('');
+  });
 });

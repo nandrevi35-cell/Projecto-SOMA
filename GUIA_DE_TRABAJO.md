@@ -309,6 +309,20 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
+### Versión 0.5.0 (compilada, sin publicar)
+
+Decisión del usuario del 2026-12-15: pantallas nativas para socio y administración, porque con la WebView la app «no parece una apk». El diseño está en `docs/app-nativa.md`.
+
+- El teléfono solo dibuja. El dinero llega calculado del gateway, con las mismas funciones de la web.
+- El socio ya es nativo: «Mis grupos», Inicio, Pagos, Préstamo y Grupo.
+- La administración sigue en la WebView mientras se migra pantalla por pantalla.
+- El ingreso sigue el acceso nuevo: la primera vez con la cédula, y «Crea tu contraseña» nativa. No hay códigos.
+- Antes de publicarla hay que desplegar la web, porque usa las rutas nuevas del gateway.
+
+### Versión 0.4.2 (compilada, nunca publicada: la reemplaza la 0.5.0)
+
+Se probó la 0.4.1 con una cuenta de socio. En «Mis grupos», Atrás no hacía nada y no dejaba salir de la app. Ahora sale. SHA-256 `f9b02678…998934`, 57 602 490 bytes.
+
 ### Versión 0.4.1 (publicada el 2026-12-15)
 
 Se probó la 0.4.0 en un Android físico (Redmi Note 13, Android 15) y la 0.4.1 corrige lo que apareció:

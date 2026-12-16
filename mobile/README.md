@@ -2,7 +2,28 @@
 
 Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/api/mobile`, el mismo backend y los mismos cálculos de la web. El acceso de socios mantiene resumen, aportes, préstamos y detalle de obligaciones. Desde 0.2.0, administración incorpora una barra nativa y los paneles de gestión web dentro de una WebView autenticada: usuarios, grupos, gestión personal, miembros, caja, reportes, configuración, revisión de comprobantes y reloj global. Las operaciones usan las mismas API, permisos y confirmaciones de la web.
 
-> **Retomada el 2026-12-13: la app convive con la web instalable (PWA) y envuelve la web.** Desde la 0.4.0, el socio ve dentro de la app el mismo panel que en el navegador: Inicio, Pagos, Préstamo, Grupo, solicitudes, cierre y gestión personal. La app solo agrega el ingreso, la activación de cuenta y, más adelante, huella, comprobantes y avisos push. Ver `CLAUDE.md` → "Mobile app". `/descargar` ofrece la app debajo de la PWA mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
+> **Retomada el 2026-12-13: la app convive con la web instalable (PWA).** De la 0.4.0 a la 0.4.2 el socio veía el panel web dentro de una WebView. **Desde la 0.5.0 las pantallas del socio son nativas**, y las de administración pasarán a serlo una por una ([docs/app-nativa.md](../docs/app-nativa.md)). Ver `CLAUDE.md` → "Mobile app". `/descargar` ofrece la app debajo de la PWA mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
+
+## 0.5.0 — pantallas nativas del socio e ingreso nuevo (compilada, sin publicar)
+
+Decisión del 2026-12-15, «Nativas para ambos». El diseño completo está en [docs/app-nativa.md](../docs/app-nativa.md).
+
+- **Ingreso:** sigue el acceso nuevo de la web (PR #158).
+  - La primera vez se entra con la cédula como usuario y contraseña.
+  - El login responde `ACTIVATION_REQUIRED` y la app muestra «Crea tu contraseña», nativa, con comprobaciones en vivo.
+  - Guarda con `auth/change-password` y vuelve a entrar sola.
+  - Se quitaron la WebView de `/activar` y el enlace «Activa o recupera tu cuenta».
+- **Socio:** «Mis grupos» y, por grupo, Inicio, Pagos, Préstamo y Grupo como pantallas nativas, con la marca (papel, bosque, oro y Bricolage).
+  - Todo el dinero llega calculado de `GET /api/mobile/member/groups/:slug`. El teléfono solo lo dibuja.
+- **Admin:** sin cambios. Sigue en la WebView mientras se migra cada pantalla.
+- **APK:** 57 652 950 bytes, SHA-256 `9795d490ff6c9e87b37c4868645a700614fc6407096a5b916a548931d969af74`, el mismo certificado (`6bfc639f…94acb4`).
+- **Requiere la web desplegada:** el gateway nuevo (`member/groups/:slug` y `auth/change-password`) tiene que estar en producción antes de publicar esta APK.
+
+## 0.4.2 — Atrás en el panel del socio (compilada, nunca publicada: la reemplaza la 0.5.0)
+
+Se probó la 0.4.1 en el mismo teléfono, con una cuenta de socio. Funcionaron el saludo con el nombre, Inicio (el cierre del año y el frasco), Pagos, Préstamo y Grupo, y Atrás entre secciones. El error: al llegar a «Mis grupos», Atrás no hacía nada y no se podía salir de la app. La causa era que el script de navegación informaba `history.length > 1`, que también cuenta las páginas «adelante», y pisaba el `canGoBack` nativo. Ahora solo se usa el nativo. Comprobado en el teléfono: Préstamo → Pagos → Inicio → «Mis grupos» → sale, y al reabrir conserva la sesión.
+
+Datos de la APK: 57 602 490 bytes, SHA-256 `f9b02678134cc23c04f3ad2270fe84bb67385661ef438f0e8d3a733b80998934`, el mismo certificado.
 
 ## 0.4.1 — correcciones de la prueba en un teléfono real (publicada el 2026-12-15)
 

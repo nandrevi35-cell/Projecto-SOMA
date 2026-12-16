@@ -1,5 +1,7 @@
 import { backendFetch } from './backendFetch';
 import { buildLoanViews, computeKpis, enrichAll, type RawCharge } from './memberFinance';
+import { buildMemberGroupView } from './mobileMemberView';
+import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
 import { bodyErrorResponse, readJsonLimited } from './requestBody';
 
@@ -8,7 +10,7 @@ class UpstreamError extends Error {
 }
 
 type Member = MemberNameParts & { id: string; status: string };
-type Group = { id: string; name: string; slug: string; cycle_year: number; member_count: number; members?: Member[]; modules_config?: Record<string, unknown> };
+type Group = { id: string; name: string; slug: string; cycle_year: number; member_count: number; failed_months_limit?: number; members?: Member[]; modules_config?: Record<string, unknown> };
 
 function groupLabel(group: Group) {
   return { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year, memberCount: group.member_count };
@@ -43,6 +45,23 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
       const claims = JSON.parse(Buffer.from(data.token.split('.')[1], 'base64url').toString());
       return json({ token: data.token, role: data.role, sessionId: claims.sid, expiresAt: claims.exp * 1000, user: { id: claims.sub, name: data.user ? formatMemberName({ ...data.user, last_name: data.user.second_name }) : 'Administración SOMA', firstName: typeof data.user?.first_name === 'string' ? data.user.first_name : '' } });
     }
+    // Nuevo acceso (docs/activacion-de-cuentas.md): la primera vez la contraseña es la cédula y
+    // el login responde ACTIVATION_REQUIRED; la app pide aquí la contraseña nueva y vuelve a entrar.
+    if (request.method === 'POST' && path === 'auth/change-password') {
+      let body: { cedula?: unknown; currentPassword?: unknown; newPassword?: unknown };
+      try {
+        body = ((await readJsonLimited(request)) ?? {}) as typeof body;
+      } catch (error) {
+        const response = bodyErrorResponse(error);
+        if (response) return json(await response.json(), response.status);
+        throw error;
+      }
+      const { cedula, currentPassword, newPassword } = body;
+      if (typeof cedula !== 'string' || typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !/^\d{10}$/.test(cedula) || !currentPassword || currentPassword.length > 200 || newPassword.length < 8 || newPassword.length > 200) {
+        return json({ message: 'Revisa tu cédula y tu contraseña nueva (mínimo 8 caracteres).' }, 400);
+      }
+      return json(await upstream('/auth/change-password', { method: 'POST', body: JSON.stringify({ cedula, currentPassword, newPassword }) }, true));
+    }
     if (!token) return json({ message: 'Inicia sesión para continuar.' }, 401);
     await upstream('/auth/session');
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
@@ -56,6 +75,28 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
     if (path === 'groups') {
       const groups: Group[] = await upstream(claims.role === 'admin' ? '/groups' : `/groups/user/${encodeURIComponent(claims.sub)}`);
       return json(groups.map(groupLabel));
+    }
+    // Pantallas nativas del socio: todo calculado aquí, el teléfono solo dibuja (mobileMemberView.ts).
+    if (parts.length === 3 && parts[0] === 'member' && parts[1] === 'groups' && /^[a-zA-Z0-9-]{1,120}$/.test(parts[2])) {
+      if (claims.role !== 'user') return json({ message: 'Solo para socios.' }, 403);
+      const slug = parts[2];
+      const group: Group = await upstream(`/groups/${encodeURIComponent(slug)}/member-view`);
+      const [raw, loans, time, closeout] = await Promise.all([
+        upstream(`/charges/user/${encodeURIComponent(claims.sub)}/group/${encodeURIComponent(group.id)}`),
+        upstream(`/loans/user/${encodeURIComponent(claims.sub)}/group/${encodeURIComponent(group.id)}`),
+        upstream('/time'),
+        upstream(`/charges/closeout/mine/group/${encodeURIComponent(slug)}`).catch(() => null),
+      ]);
+      return json(buildMemberGroupView({
+        group: groupLabel(group),
+        config: group.modules_config || {},
+        failedMonthsLimit: Number(group.failed_months_limit) || 0,
+        raw: raw as RawCharge[],
+        loans,
+        now: new Date(time.systemTime),
+        roster: (group.members || []).map(member => ({ id: member.id, name: formatMemberName(member), status: member.status })),
+        closeout: closeout as MemberCloseout | null,
+      }));
     }
     if (parts.length === 2 && parts[0] === 'groups' && /^[a-zA-Z0-9-]{1,120}$/.test(parts[1])) {
       const group: Group = await upstream(`/groups/${encodeURIComponent(parts[1])}/member-view`);

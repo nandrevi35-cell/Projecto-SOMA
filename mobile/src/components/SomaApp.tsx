@@ -1,11 +1,9 @@
 import AdminWorkspace from "./AdminWorkspace";
-import ActivationView from "./ActivationView";
+import CreatePasswordScreen from "./CreatePasswordScreen";
 import LoginScreen from "./LoginScreen";
-import MemberWorkspace from "./MemberWorkspace";
-import { brand, display } from "../brand";
-import { useFonts } from "expo-font";
-import { UpdateProvider, useUpdates } from "./UpdateProvider";
-import { router, useLocalSearchParams } from "expo-router";
+import { brand } from "../brand";
+import { useUpdates } from "./UpdateProvider";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -19,7 +17,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
@@ -30,7 +28,7 @@ import {
   type Session,
   type Summary,
 } from "../api";
-import { readSession, saveSession } from "../session";
+import { useSession } from "../sessionContext";
 import PersonalView, { type PersonalData } from "./PersonalView";
 
 const green = "#008663";
@@ -151,11 +149,10 @@ function Line({ label, value }: { label: string; value: string }) {
 
 function Soma() {
   const updates = useUpdates();
-  const [session, setSession] = useState<Session | null>(null);
-  const [boot, setBoot] = useState(true);
+  const { session, boot, message: endMessage, signIn, signOut, clearMessage } = useSession();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [activation, setActivation] = useState<{ cedula: string } | null>(null);
+  const [activation, setActivation] = useState<{ cedula: string; current: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -208,7 +205,6 @@ function Soma() {
   const invalidate = useCallback(
     async (message: string) => {
       generation.current++;
-      setSession(null);
       setBusy(false);
       setGroups([]);
       setSelected(null);
@@ -217,10 +213,10 @@ function Soma() {
       setPersonalOpen(false);
       setCharge(null);
       setMemberId(undefined);
-      setError(message);
-      await saveSession(null);
+      setError("");
+      await signOut(message);
     },
-    [setSelected, setMemberId],
+    [setSelected, setMemberId, signOut],
   );
   const handleError = useCallback(
     (error: unknown) => {
@@ -240,23 +236,6 @@ function Soma() {
     [invalidate],
   );
 
-  useEffect(() => {
-    let mounted = true;
-    readSession()
-      .then((value) => {
-        if (mounted) setSession(value);
-      })
-      .catch(() => {
-        if (mounted)
-          setError("No se pudo recuperar tu sesión. Vuelve a ingresar.");
-      })
-      .finally(() => {
-        if (mounted) setBoot(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
@@ -372,20 +351,35 @@ function Soma() {
         identifier: identifier.trim(),
         password,
       });
-      await saveSession(result);
       setPassword("");
       setNotice("");
-      setSession(result);
+      await signIn(result);
     } catch (error) {
       if (error instanceof ApiError && error.code === "ACTIVATION_REQUIRED") {
-        // Cuenta pendiente de activar: crea su contraseña con un código por WhatsApp.
+        // Entró con la contraseña provisional (su cédula): crea la suya antes de seguir.
+        setActivation({ cedula: identifier.trim(), current: password });
         setPassword("");
-        setActivation({ cedula: identifier.trim() });
         return;
       }
       setError(
         error instanceof Error ? error.message : "No se pudo iniciar sesión.",
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function createPassword(newPassword: string) {
+    if (!activation) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("auth/change-password", null, { cedula: activation.cedula, currentPassword: activation.current, newPassword });
+      const result = await api<Session>("auth/login", null, { identifier: activation.cedula, password: newPassword });
+      setActivation(null);
+      setNotice("");
+      await signIn(result);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "No pudimos guardar tu contraseña. Inténtalo de nuevo.");
     } finally {
       setBusy(false);
     }
@@ -411,15 +405,14 @@ function Soma() {
     );
   if (!session && activation)
     return (
-      <ActivationView
+      <CreatePasswordScreen
         cedula={activation.cedula}
-        onClose={() => setActivation(null)}
-        onDone={(cedula) => {
+        busy={busy}
+        error={error}
+        onSubmit={(value) => void createPassword(value)}
+        onCancel={() => {
           setActivation(null);
-          if (cedula) setIdentifier(cedula);
-          setPassword("");
           setError("");
-          setNotice("Listo. Entra con tu cédula y la contraseña que acabas de crear.");
         }}
       />
     );
@@ -431,22 +424,19 @@ function Soma() {
         password={password}
         onPassword={setPassword}
         busy={busy}
-        error={error}
+        error={error || endMessage}
         notice={notice}
         version={updates.version}
-        onLogin={() => void login()}
-        onActivate={() => setActivation({ cedula: identifier.trim() })}
+        onLogin={() => {
+          clearMessage();
+          void login();
+        }}
         onCheckUpdates={updates.check}
       />
     );
 
-  if (session.role === "user")
-    return (
-      <MemberWorkspace
-        session={session}
-        onSessionEnd={() => void invalidate("Tu sesión terminó. Vuelve a ingresar.")}
-      />
-    );
+  // El socio tiene su propio panel nativo (src/app/socio).
+  if (session.role === "user") return <Redirect href="/socio" />;
 
   if (session.role === "admin" && params.mode !== "consultas")
     return <AdminWorkspace session={session} error={error} busy={busy} onLogout={logout} onSessionEnd={() => void invalidate("Tu sesión terminó. Vuelve a ingresar.")} />;
@@ -964,15 +954,12 @@ function useTone(tone: Tone) {
   const set = useContext(ToneContext);
   useEffect(() => set(tone), [set, tone]);
 }
+// Ingreso y gestión. Los proveedores (sesión, letra, actualizaciones) están en app/_layout.tsx.
 export default function App() {
-  // Non-blocking: titles fall back to the system font until it loads.
-  useFonts({ [display]: require("../../assets/fonts/BricolageGrotesque-ExtraBold.ttf") });
   return (
-    <SafeAreaProvider>
-      <Frame>
-        <UpdateProvider><Soma /></UpdateProvider>
-      </Frame>
-    </SafeAreaProvider>
+    <Frame>
+      <Soma />
+    </Frame>
   );
 }
 const s = StyleSheet.create({

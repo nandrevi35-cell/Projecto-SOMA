@@ -1,0 +1,92 @@
+# App nativa (Android)
+
+Decisión del usuario, 2026-12-15: «Nativas para ambos». La app dejó de envolver la web
+para el socio y tendrá pantallas nativas también para la administración, una por una.
+La razón es que, con una WebView, la app se sentía como una página web dentro de un marco.
+
+## Regla principal: el teléfono solo dibuja
+
+Todo cálculo de dinero (multas, saldos, lo atrasado, el ahorro, el préstamo, el cierre)
+lo hace el servidor, con las mismas funciones puras que usa la web
+(`lib/memberFinance.ts`, `lib/memberPanel.ts`, `lib/memberCloseout.ts`). El gateway
+`/api/mobile/*` (`frontend/src/lib/mobileGateway.ts`) arma un «modelo de vista» ya
+calculado y el teléfono lo muestra tal cual.
+
+Así una APK instalada nunca queda con una fórmula de dinero vieja: cambiar una regla
+solo requiere desplegar la web, no publicar otra APK. El teléfono solo da formato
+(`mobile/src/member/format.ts`: `$20.00`, «15 de diciembre»).
+
+## Ingreso (desde 0.5.0)
+
+- Nuevo acceso de diciembre de 2026 (PR #158, `docs/activacion-de-cuentas.md`): la
+  primera vez, o después de que la administración la restablece, la contraseña es la cédula.
+- El login responde `ACTIVATION_REQUIRED`. La app muestra entonces la pantalla nativa
+  **«Crea tu contraseña»** (`CreatePasswordScreen`), con las mismas tres comprobaciones
+  que la web (`mobile/src/passwordRules.ts`): al menos 8 caracteres, sin la cédula,
+  y las dos iguales.
+- Al guardar, llama a `POST /api/mobile/auth/change-password` (el gateway solo deja pasar
+  `cedula`, `currentPassword` y `newPassword`) y vuelve a entrar sola con la contraseña nueva.
+- Ya no hay WebView de `/activar` ni el enlace «Activa o recupera tu cuenta». El ingreso dice:
+  - «¿Primera vez en SOMA? Entra con tu cédula como usuario y como contraseña.»
+  - «¿Olvidaste tu contraseña? Pídele a la administración que la restablezca.»
+
+## Socio (desde 0.5.0)
+
+Rutas de expo-router, en `mobile/src/app/socio/`:
+
+| Ruta | Pantalla |
+| --- | --- |
+| `socio/index` | «Mis grupos»: saludo, «Mis finanzas» (si tiene gestión personal) y sus grupos |
+| `socio/finanzas` | Gestión personal, solo lectura (`PersonalView`) |
+| `socio/[slug]/index` | Inicio: su cierre del año (si ya está aprobado), el frasco del ahorro con los 12 meses, lo atrasado por concepto con la multa que sube cada día, el próximo pago y el préstamo |
+| `socio/[slug]/pagos` | Su año mes a mes (toca un mes para ver qué tiene), «Por pagar» con cada multa explicada y «Pagados» |
+| `socio/[slug]/prestamo` | Cada préstamo: cuánto capital devolvió, cuánto le falta y sus cuotas como un camino |
+| `socio/[slug]/grupo` | Las reglas del grupo en palabras simples y los socios, con nombre completo |
+
+- **Datos:** todo viene de una sola llamada, `GET /api/mobile/member/groups/:slug`
+  (`buildMemberGroupView` en `frontend/src/lib/mobileMemberView.ts`), limitada al socio
+  del token (un admin recibe 403). Lee de Nest: `member-view`, sus cargos, sus préstamos,
+  `/time` (respeta el reloj simulado) y su cierre aprobado. Las líneas no llevan el cargo
+  completo, solo lo que se dibuja.
+- **Caché:** `useMemberGroup` guarda la última respuesta en memoria. Al cambiar de pestaña
+  los datos aparecen al instante y se refrescan por detrás. Al deslizar hacia abajo se recarga.
+  Nada de dinero se guarda en el disco del teléfono.
+- **El `slug` en las pestañas:** con `expo-router/js-tabs`, `useLocalSearchParams` dentro
+  de una pestaña no trae el `[slug]` del padre. El layout del grupo lo pasa con el contexto
+  `MemberGroupSlug`.
+- **Sesión:** `SessionProvider` (`mobile/src/sessionContext.tsx`), en `app/_layout.tsx`, la
+  comparten el ingreso, el socio y la gestión. Un 401 del gateway cierra la sesión con el
+  motivo («Se inició sesión en otro dispositivo…»).
+- **Atrás:**
+  - En «Mis grupos» (la raíz, porque el ingreso hace `Redirect` a `/socio`) manda la app
+    al fondo (`plugins/with-back-to-background.cjs`).
+  - Dentro de un grupo vuelve por las pestañas visitadas y luego a «Mis grupos».
+
+Falta en el socio nativo:
+
+- Pedir un préstamo y ver sus solicitudes.
+- Las sugerencias «camino al 65 %».
+- La cuenta adicional (`?cuenta=`).
+- El detalle completo del cierre (recibo por bolsa).
+- Editar la gestión personal.
+
+Hasta entonces, eso se hace en la web.
+
+## Administración (por fases)
+
+Sigue en la WebView autenticada (`AdminWorkspace` + `ManagementView`) mientras cada pantalla
+pasa a ser nativa. La lista de grupos ya es nativa (`AdminGroupsHome`). Cada pantalla nativa
+nueva sigue la misma regla: el gateway calcula y el teléfono dibuja. La WebView queda como
+respaldo para lo que aún no se migró.
+
+Orden propuesto: Caja (lista de socios con lo que deben y registrar un pago), Revisar Pagos,
+Préstamos y solicitudes, Resumen y, al final, Configuración.
+
+## Probar sin teléfono
+
+Expo web (`npm run web` en `mobile/`, con `EXPO_PUBLIC_API_URL` apuntando a un `next dev`
+local) muestra las mismas pantallas. El gateway no manda CORS, así que entre Expo web y
+`next dev` hace falta un proxy que lo agregue. Para la 0.5.0 se usó un backend falso con un
+socio de prueba, que no está en el repo. En web la sesión no se guarda entre recargas,
+porque SecureStore solo existe en el teléfono. Lo nativo (Atrás, teclado, actualización)
+solo se prueba en un teléfono.

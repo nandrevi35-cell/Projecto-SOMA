@@ -27,10 +27,14 @@ export type ManagementViewProps = {
   /** Appended to the WebView user agent so the web knows it runs inside the app. */
   userAgentSuffix?: string;
 };
+// Reports the URL of client-side navigations (pushState). Whether Atrás can go back comes only
+// from the native WebView (onNavigationStateChange, also fired on every pushState/popstate on
+// Android): history.length counts forward entries too, so after going back to the first page it
+// stayed > 1 and Atrás did nothing there — the member could not leave the app (0.4.1, real phone).
 const navigationScript = `(function(){
   if (window.__somaNavigation) return true;
   window.__somaNavigation = true;
-  function notify(){ window.ReactNativeWebView.postMessage(JSON.stringify({type:'soma.navigation',url:location.href,canGoBack:history.length>1})); }
+  function notify(){ window.ReactNativeWebView.postMessage(JSON.stringify({type:'soma.navigation',url:location.href})); }
   ['pushState','replaceState'].forEach(function(method){var original=history[method];history[method]=function(){var result=original.apply(this,arguments);notify();return result;};});
   window.addEventListener('popstate',notify);notify();
 })();true;`;
@@ -139,8 +143,6 @@ export default function ManagementView({
               typeof message.url === "string" &&
               new URL(message.url).origin === new URL(apiOrigin).origin
             ) {
-              if (typeof message.canGoBack === "boolean")
-                canGoBack.current = message.canGoBack;
               navigation(message.url);
             }
           } catch {
