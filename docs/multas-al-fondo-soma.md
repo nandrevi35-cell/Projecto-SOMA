@@ -42,3 +42,11 @@ El total bajo gestión del administrador se separa en **Dinero propio**, **Grupo
 vinculados con la opción). El total no cambia: el dinero sigue en la misma cuenta, así que la base
 del interés de la cuenta flexible incluye los Fondos de SOMA (`PersonalInterestService.linkedCapital`).
 «Grupos vinculados» muestra el Fondo SOMA de cada grupo.
+
+La pestaña **Fondos de SOMA** (solo cuando hay multas en el fondo; también se abre tocando el
+monto en el resumen) es su estado de cuenta: el saldo del fondo en el tiempo, de dónde vino
+(multa de cuota, de agasajo, de préstamo, fijada al suspender; cuánto se pagó con ahorro) y cada
+multa como un ingreso, por mes, con el socio (nombre completo), el grupo y el saldo que dejó.
+Viene en `soma_fund_movements` del panel personal (`listSomaFineMovements`), ordenado y acumulado
+en centavos en el backend. No son movimientos personales: no aparecen en «Movimientos» ni
+cambian el dinero propio.

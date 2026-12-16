@@ -10,6 +10,7 @@
 // el estado de cuenta de la caja y el capital de grupos de la gestión personal.
 
 import { Queryable, rowsOf } from './group-cash';
+import { fullNameSql } from '../common/member-name';
 
 export const SOMA_FINES_KEY = 'finesToSomaFund';
 
@@ -28,16 +29,18 @@ export function somaFinesConfig(modulesConfig: unknown): SomaFinesConfig {
  * entera; en cualquier otro cargo solo su `fine_amount`.
  */
 export const SOMA_FINES_ROWS_SQL = `
-    SELECT f.id, f.at, f.user_id, f.amount FROM (
+    SELECT f.id, f.at, f.user_id, f.amount, f.charge_type, f.via FROM (
         SELECT 'v:' || va.id AS id, v.date AS at, c.user_id,
-               CASE WHEN c.type = 'fine' THEN va.amount ELSE COALESCE(va.fine_amount, 0) END AS amount
+               CASE WHEN c.type = 'fine' THEN va.amount ELSE COALESCE(va.fine_amount, 0) END AS amount,
+               c.type AS charge_type, 'payment' AS via
         FROM voucher_allocations va
         JOIN vouchers v ON v.id = va.voucher_id
         JOIN charges c ON c.id = va.charge_id
         WHERE c.group_id = $1
         UNION ALL
         SELECT 't:' || it.id, it.date, it.to_user_id,
-               CASE WHEN it.to_type = 'fine' THEN it.amount ELSE COALESCE(it.fine_amount, 0) END
+               CASE WHEN it.to_type = 'fine' THEN it.amount ELSE COALESCE(it.fine_amount, 0) END,
+               it.to_type, 'savings'
         FROM internal_transfers it
         WHERE it.group_id = $1
     ) f
@@ -90,4 +93,31 @@ export async function listSomaFines(q: Queryable, groupId: string, from: string,
     );
     return rowsOf<{ id: string; user_id: string | null; amount: string; month: string; day: string; at: string }>(res)
         .map((r) => ({ id: r.id, userId: r.user_id, amount: Number(r.amount), month: r.month, day: r.day, at: r.at }));
+}
+
+export interface SomaFineMovement {
+    id: string;
+    day: string;
+    at: string;
+    amount: number;
+    memberName: string | null;
+    /** Tipo del cargo que cargaba la multa (`fine` = multa congelada). */
+    chargeType: string;
+    /** `payment` = vino en un comprobante; `savings` = se pagó con el ahorro del socio. */
+    via: 'payment' | 'savings';
+}
+
+/** Cada multa del grupo con el nombre completo del socio (Fondos de SOMA en gestión personal). */
+export async function listSomaFineMovements(q: Queryable, groupId: string): Promise<SomaFineMovement[]> {
+    if (!(await isEnabled(q, groupId))) return [];
+    const res = await q.query(
+        `SELECT s.id, s.amount, s.charge_type, s.via, INITCAP(LOWER(${fullNameSql('u')})) AS member_name,
+                to_char(s.at, 'YYYY-MM-DD') AS day, to_char(s.at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at
+           FROM (${SOMA_FINES_ROWS_SQL}) s
+           LEFT JOIN users u ON u.id = s.user_id
+          ORDER BY s.at, s.id`,
+        [groupId],
+    );
+    return rowsOf<{ id: string; amount: string; charge_type: string; via: 'payment' | 'savings'; member_name: string | null; day: string; at: string }>(res)
+        .map((r) => ({ id: r.id, day: r.day, at: r.at, amount: Number(r.amount), memberName: r.member_name, chargeType: r.charge_type, via: r.via }));
 }

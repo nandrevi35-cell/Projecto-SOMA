@@ -9,6 +9,8 @@ import { PersonalPlansService } from './personal-plans.service';
 import { PersonalGoalsService } from './personal-goals.service';
 import { nextPersonalObligationDueDate } from './personal-planning';
 import { rowsOf } from '../capital/group-cash';
+import { listSomaFineMovements } from '../capital/soma-fines';
+import { fromCents, toCents } from '../common/money';
 
 const DEFAULT_CATEGORIES = [
     ['income', 'Sueldo', '#059669'], ['income', 'Ingreso adicional', '#0284c7'],
@@ -31,6 +33,23 @@ function rejectFutureDate(value: string, label: string): void {
 @Injectable()
 export class PersonalManagementService {
     constructor(private readonly db: DatabaseService, private readonly reports: ChargesReportsService, private readonly interest?: PersonalInterestService, private readonly plans?: PersonalPlansService, private readonly goals?: PersonalGoalsService) {}
+
+    /**
+     * Estado de cuenta de los Fondos de SOMA (docs/multas-al-fondo-soma.md): cada multa de los grupos
+     * vinculados con la opción encendida, como un ingreso, con el saldo que dejó (en centavos, del
+     * más antiguo al más reciente). No toca el dinero propio: es dinero de SOMA.
+     */
+    private async somaFundMovements(groups: { id: string; name: string }[]) {
+        const lists = await Promise.all(groups.map(async (group) =>
+            (await listSomaFineMovements(this.db, group.id)).map((m) => ({ ...m, groupId: group.id, groupName: group.name }))));
+        let balance = 0;
+        return lists.flat()
+            .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
+            .map((m) => {
+                balance += toCents(m.amount);
+                return { ...m, balanceAfter: fromCents(balance) };
+            });
+    }
 
     async listProfiles() {
         const result = await this.db.query(`
@@ -138,6 +157,7 @@ export class PersonalManagementService {
         const personalBalance = Number(profile.rows[0].opening_balance) + Number(total.rows[0].net);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
         const somaFund = linkedGroups.reduce((sum, group) => sum + Number(group.soma_fund || 0), 0);
+        const somaFundMovements = await this.somaFundMovements(linkedGroups);
         // Interés de la cuenta flexible: se pasa el capital ya calculado para no consultarlo dos veces.
         // No es fatal: si el interés falla (p. ej. la migración aún no se aplicó tras un despliegue), la
         // gestión personal debe seguir funcionando sin ese bloque.
@@ -160,7 +180,7 @@ export class PersonalManagementService {
             try { goals = await this.goals.listForDashboard(userId, personalBalance); }
             catch (error) { console.error('[personal] No se pudieron cargar las metas:', (error as Error).message); }
         }
-        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, soma_fund: somaFund, balance: personalBalance + linkedCapital + somaFund }, statement: { month_start: statementRow?.month_start ?? null, month_end: statementRow?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
+        return { profile: profile.rows[0], month: period, interest, plans, goals, summary: { ...summary.rows[0], personal_balance: personalBalance, linked_capital: linkedCapital, soma_fund: somaFund, balance: personalBalance + linkedCapital + somaFund }, soma_fund_movements: somaFundMovements, statement: { month_start: statementRow?.month_start ?? null, month_end: statementRow?.month_end ?? null }, balance_history: balanceHistory.rows, transactions: transactions.rows, categories: categories.rows, linked_groups: linkedGroups, recurrences: recurrences.rows, recurrence_history: recurrenceHistory.rows, obligations: obligations.rows, loans: loans.rows, descriptions: descriptions.rows.map(row => row.description), budgets: budgets.rows };
     }
 
     async createTransaction(userId: string, dto: CreateTransactionDto, actor: string) {
