@@ -16,6 +16,7 @@ Decisión del 2026-12-15, «Nativas para ambos». El diseño completo está en [
 - **Socio:** «Mis grupos» y, por grupo, Inicio, Pagos, Préstamo y Grupo como pantallas nativas, con la marca (papel, bosque, oro y Bricolage).
   - Todo el dinero llega calculado de `GET /api/mobile/member/groups/:slug`. El teléfono solo lo dibuja.
 - **Admin:** sin cambios. Sigue en la WebView mientras se migra cada pantalla.
+- **APK:** 57 652 950 bytes, SHA-256 `9795d490ff6c9e87b37c4868645a700614fc6407096a5b916a548931d969af74`, el mismo certificado (`6bfc639f…94acb4`).
 - **Requiere la web desplegada:** el gateway nuevo (`member/groups/:slug` y `auth/change-password`) tiene que estar en producción antes de publicar esta APK.
 
 ## 0.4.2 — Atrás en el panel del socio (compilada, nunca publicada: la reemplaza la 0.5.0)
