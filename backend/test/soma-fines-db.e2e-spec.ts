@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../src/database.service';
 import { loadGroupCash, rowsOf } from '../src/capital/group-cash';
+import { listSomaFineMovements } from '../src/capital/soma-fines';
 import { ChargesService } from '../src/charges/charges.service';
 import { ChargesReportsService } from '../src/charges/charges-reports.service';
 import { CashStatementService } from '../src/charges/cash-statement.service';
@@ -86,6 +87,14 @@ describeDb('Multas al Fondo SOMA (Postgres real)', () => {
             expect(month.closing).toBeCloseTo(carry, 2);
         }
         expect(result.balance).toBe(40);
+    });
+
+    it('los movimientos del fondo traen el socio, el concepto y el origen', async () => {
+        const list = await listSomaFineMovements(db, groupId);
+        expect(list.map((m) => [m.day, m.amount, m.memberName, m.chargeType, m.via])).toEqual([
+            ['2026-02-10', 2.5, 'Pérez - Ana', 'fee', 'payment'],
+            ['2026-03-02', 4, 'Pérez - Ana', 'fine', 'payment'],
+        ]);
     });
 
     it('el guardado general de módulos conserva la opción', async () => {

@@ -41,6 +41,21 @@ export interface LinkedGroup {
   soma_fund?: number;
 }
 
+/** Una multa que entró a los Fondos de SOMA (docs/multas-al-fondo-soma.md). */
+export interface SomaFundMovement {
+  id: string;
+  day: string;
+  at: string;
+  amount: number;
+  memberName: string | null;
+  /** Cargo que llevaba la multa (`fine` = multa congelada al suspender). */
+  chargeType: string;
+  via: "payment" | "savings";
+  groupId: string;
+  groupName: string;
+  balanceAfter: number;
+}
+
 export interface Obligation {
   id: string;
   kind: MovementKind;
@@ -207,6 +222,8 @@ export interface Dashboard {
   transactions: Transaction[];
   categories: Category[];
   linked_groups: LinkedGroup[];
+  /** Multas de los grupos vinculados que pasaron al Fondo SOMA, con el saldo que dejó cada una. */
+  soma_fund_movements?: SomaFundMovement[];
   obligations: Obligation[];
   loans: PersonalLoan[];
   descriptions: string[];
@@ -244,7 +261,7 @@ export interface GoalsBlock {
   shortfall: number;
 }
 
-export type Tab = "summary" | "goals" | "planning" | "interest" | "receivables" | "movements";
+export type Tab = "summary" | "goals" | "planning" | "interest" | "receivables" | "movements" | "somaFund";
 
 /** Acciones que la página orquesta (modales, confirmaciones, navegación). Los paneles solo las invocan. */
 export interface PageActions {

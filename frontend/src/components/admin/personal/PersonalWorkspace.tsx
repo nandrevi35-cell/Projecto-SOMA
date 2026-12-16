@@ -12,6 +12,7 @@ import { InterestPanel } from "./InterestPanel";
 import { CompletePlanForm, GoalForm, GoalMoveForm, LoanForm, LoanPaymentForm, MovementForm, PlanForm, PostponeForm } from "./Forms";
 import { GoalsPanel } from "./GoalsPanel";
 import { MonthNav } from "./MonthNav";
+import { SomaFundPanel } from "./SomaFundPanel";
 import { MovementsPanel } from "./MovementsPanel";
 import { Overview } from "./Overview";
 import { PlanningPanel } from "./PlanningPanel";
@@ -55,6 +56,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "interest", label: "Interés" },
   { id: "receivables", label: "Por cobrar" },
   { id: "movements", label: "Movimientos" },
+  { id: "somaFund", label: "Fondos de SOMA" },
 ];
 
 /**
@@ -203,7 +205,8 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
             </header>
 
             <nav aria-label="Secciones de gestión personal" className="sticky top-14 z-30 -mx-1 flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1.5 shadow-sm lg:static lg:shadow-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {TABS.map(({ id, label }) => (
+              {/* «Fondos de SOMA» solo aparece cuando algún grupo vinculado manda sus multas al fondo. */}
+              {TABS.filter(({ id }) => id !== "somaFund" || (data.soma_fund_movements?.length ?? 0) > 0).map(({ id, label }) => (
                 <button
                   key={id}
                   type="button"
@@ -223,6 +226,7 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
             {tab === "interest" && <InterestPanel userId={userId} data={data} onChanged={load} canEditHolidays={!member} />}
             {tab === "receivables" && <ReceivablesPanel data={data} actions={actions} />}
             {tab === "movements" && <MovementsPanel data={data} actions={actions} />}
+            {tab === "somaFund" && <SomaFundPanel data={data} />}
           </>
         )}
       </div>

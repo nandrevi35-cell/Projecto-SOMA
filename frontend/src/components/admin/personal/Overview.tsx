@@ -69,7 +69,11 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
               {parts.map((part) => (
                 <div key={part.key}>
                   <dt className="flex items-center gap-2 text-xs text-white/65"><span className={`h-2 w-2 rounded-full ${part.dot}`} />{part.label}</dt>
-                  <dd className="mt-1 text-lg font-semibold tabular-nums">{fmtBalance(part.value)}</dd>
+                  <dd className="mt-1 text-lg font-semibold tabular-nums">
+                    {part.key === "soma" && (data.soma_fund_movements?.length ?? 0) > 0 ? (
+                      <button type="button" onClick={() => actions.goTo("somaFund")} className="underline decoration-white/30 underline-offset-4 hover:decoration-white">{fmtBalance(part.value)}</button>
+                    ) : fmtBalance(part.value)}
+                  </dd>
                 </div>
               ))}
             </dl>
