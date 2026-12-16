@@ -143,8 +143,6 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
     { id: 'already_verified', category: 'Acceso', label: 'Ya verificado', message: buildAccessMessage('verified', { firstName }) },
     { id: 'not_found', category: 'Acceso', label: 'Cuenta no encontrada', message: buildAccessMessage('notfound', { firstName }) },
     { id: 'approval', category: 'Acceso', label: 'Cuenta aprobada', message: buildAccessMessage('approval', { firstName }) },
-    { id: 'recovery', category: 'Acceso', label: 'Recuperar acceso', message: buildAccessMessage('recovery', { firstName, otp: '123456' }) },
-    { id: 'activation', category: 'Acceso', label: 'Activar cuenta', message: buildAccessMessage('activation', { firstName, otp: '123456' }) },
     { id: 'phone_mismatch', category: 'Acceso', label: 'Número distinto al registrado', message: buildAccessMessage('phone_mismatch', { firstName, phoneHint: '35' }) },
     {
       id: 'receipt_full',

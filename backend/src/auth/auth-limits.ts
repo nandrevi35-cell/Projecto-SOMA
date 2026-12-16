@@ -14,16 +14,6 @@ export const INVALID_CREDENTIALS_MESSAGE =
 export const LOGIN_MAX_FAILURES = 5;
 export const LOGIN_LOCK_MINUTES = 15;
 
-/** Códigos por WhatsApp: espera entre pedidos (igual que el botón «Reenviar código»), máximo
- * por cédula y día, y máximo de todo SOMA por día (el tope de WhatsApp es 100 y lo comparten
- * los recordatorios y confirmaciones: los códigos no pueden quedarse con todo). */
-export const RECOVERY_COOLDOWN_SECONDS = 60;
-export const RECOVERY_MAX_PER_USER_PER_DAY = 5;
-export const RECOVERY_MAX_PER_DAY = 40;
-
-/** Intentos fallidos permitidos por código antes de invalidarlo. */
-export const MAX_RECOVERY_ATTEMPTS = 5;
-
 export function isMissingSchema(error: unknown): boolean {
     const code = (error as { code?: string } | null)?.code;
     return code === '42703' || code === '42P01';

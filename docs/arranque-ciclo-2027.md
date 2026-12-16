@@ -160,7 +160,7 @@ premios y las reglas se cuentan a los socios al empezar.
 
 - **Socio nuevo:** se registra en `bancasoma.online/registro` y verifica su WhatsApp. La cuenta nace
   activa.
-- **Socio con la cuenta pendiente:** entra a `/activar` (cédula, código por WhatsApp y contraseña nueva).
+- **Socio con la cuenta pendiente:** entra con su cédula como usuario y como contraseña, y crea la suya al entrar (sin códigos, desde el 15 dic 2026).
 - **Socio que cambió de número:** actualizar su teléfono **antes** de sumarlo. Los avisos y los
   comprobantes se reconocen por ese número.
 
@@ -289,7 +289,7 @@ Los valores entre corchetes salen de las decisiones del paso 2.
 > 📱 *La app:* instálala desde bancasoma.online/descargar. Ahí ves cuánto debes, cuánto llevas ahorrado y
 > tu préstamo.
 >
-> ¿Olvidaste tu contraseña o no puedes entrar? Usa bancasoma.online/activar.
+> ¿Primera vez? Entra con tu cédula como usuario y como contraseña. ¿Olvidaste tu contraseña? Pídele a la administración que la restablezca.
 
 Si este año hay premios, se agrega una línea sin porcentajes, por ejemplo: «🏆 *Premios:* al final del ciclo
 habrá premios para quienes mejor cumplan».

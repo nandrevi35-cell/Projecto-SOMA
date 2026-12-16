@@ -334,6 +334,31 @@ function AdminPageContent() {
         });
     };
 
+    // «Restablecer contraseña» (docs/activacion-de-cuentas.md): vuelve a ser su cédula y, al
+    // entrar, el socio crea la suya. Reemplaza al código por WhatsApp.
+    const handleResetPassword = async (user: UserData) => {
+        setConfirmData({
+            isOpen: true,
+            title: '¿Restablecer su contraseña?',
+            message: `${formatMemberName(user)} entrará con su cédula (${user.cedula}) como usuario y como contraseña, y al entrar tendrá que crear una nueva. Se cerrará su sesión abierta.`,
+            type: 'info',
+            action: async () => {
+                try {
+                    const res = await fetch(`/api/admin/users/reset-password/${user.id}`, { method: 'POST' });
+                    if (res.ok) {
+                        showToast('Listo: ahora entra con su cédula', 'success');
+                    } else {
+                        const data = await res.json().catch(() => ({}));
+                        showToast(data.message || 'No se pudo restablecer', 'error');
+                    }
+                } catch {
+                    showToast('Error de conexión', 'error');
+                }
+                setConfirmData(prev => ({ ...prev, isOpen: false }));
+            }
+        });
+    };
+
     const handleBulkDelete = async (ids: string[]) => {
         setConfirmData({
             isOpen: true,
@@ -465,6 +490,7 @@ function AdminPageContent() {
                             onApprove={handleBulkApprove}
                             onSuspend={handleBulkSuspend}
                             onVerifyWhatsapp={handleVerifyWhatsapp}
+                            onResetPassword={handleResetPassword}
                             onEdit={(u) => { setEditingUser(u); setEditForm(u); }}
                             onDelete={handleDeleteUser}
                             onBulkDelete={handleBulkDelete}
