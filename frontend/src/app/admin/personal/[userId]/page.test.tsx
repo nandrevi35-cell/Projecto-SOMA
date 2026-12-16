@@ -136,7 +136,7 @@ describe("gestión personal: Fondos de SOMA", () => {
         { id: "v:1", day: "2026-02-19", at: "2026-02-19T10:00:00.000", amount: 9.75, memberName: "Pérez Gómez - Ana María", chargeType: "fee", via: "payment", groupId: "g1", groupName: "Grupo 2026", balanceAfter: 9.75 },
         { id: "t:2", day: "2026-05-22", at: "2026-05-22T10:00:00.000", amount: 12, memberName: "Ruiz Mora - Luis Alberto", chargeType: "loan_interest", via: "savings", groupId: "g1", groupName: "Grupo 2026", balanceAfter: 21.75 },
       ],
-    };
+    } as typeof current;
     await open();
     goTo("Fondos de SOMA");
     expect(screen.getByText("Pérez Gómez - Ana María")).toBeInTheDocument();
