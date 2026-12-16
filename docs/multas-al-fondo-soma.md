@@ -66,4 +66,7 @@ no mueve el saldo ni cuenta como entrada o salida. El filtro «Grupos» deja sol
 Lo arma el backend (`personal-management/account-statement.ts`, puro, en centavos) con los
 movimientos personales y `CashStatementService.allEntries` de cada grupo (toda su historia, la
 multa pegada a su pago), y llega en `account_statement` del panel (`null` sin grupos vinculados:
-entonces el estado de cuenta personal ya es el de la cuenta).
+entonces el estado de cuenta personal ya es el de la cuenta). El **Resumen** usa lo mismo: «Últimos
+movimientos» lista los de toda la cuenta (pagos de los grupos incluidos) con el saldo real de la
+cuenta, y la gráfica del saldo es la de toda la cuenta de los últimos seis meses
+(`account_statement.history`), no solo la del dinero propio.

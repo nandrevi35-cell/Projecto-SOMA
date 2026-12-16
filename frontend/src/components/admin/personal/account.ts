@@ -93,3 +93,17 @@ export function accountNetByDay(rows: AccountRow[]) {
   }
   return net;
 }
+
+/**
+ * Últimos movimientos de la cuenta para el Resumen: el interés diario no tapa lo demás (se junta
+ * en una línea con su total y cuántos días suma, como `recentWithoutInterest`).
+ */
+export function recentAccountItems(items: AccountItem[], limit = 6) {
+  const isInterest = (item: AccountItem) => item.type === "personal" && Boolean(item.transaction.interest_accrual_id);
+  const interest = items.filter(isInterest);
+  const interestCents = interest.reduce((sum, item) => sum + (item.type === "personal" ? toCents(item.transaction.amount) : 0), 0);
+  return {
+    items: items.filter((item) => !isInterest(item)).slice(0, limit),
+    interest: interest.length ? { total: fromCents(interestCents), count: interest.length } : null,
+  };
+}

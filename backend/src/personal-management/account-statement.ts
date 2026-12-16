@@ -44,6 +44,11 @@ export interface AccountStatement {
     month_end: number;
     /** Filas del mes, de la más reciente a la más antigua (una multa queda justo DEBAJO de su pago). */
     rows: AccountRow[];
+    /**
+     * Saldo de la cuenta al cierre de cada día con movimientos desde `historySince` (con un primer
+     * punto en esa fecha): la gráfica del saldo en el Resumen.
+     */
+    history: { date: string; balance: number }[];
 }
 
 export function buildAccountStatement(params: {
@@ -51,8 +56,11 @@ export function buildAccountStatement(params: {
     personal: AccountPersonalInput[];
     groups: AccountGroupInput[];
     month: string;
+    /** AAAA-MM-DD desde donde se arma la historia del saldo (por defecto, el inicio del mes). */
+    historySince?: string;
 }): AccountStatement {
     const { month } = params;
+    const historySince = params.historySince ?? `${month}-01`;
     type RowWithoutBalance = AccountRow extends infer R ? R extends AccountRow ? Omit<R, 'balanceAfter'> : never : never;
     type Item = { day: string; cents: number; row: RowWithoutBalance };
     const items: Item[] = [];
@@ -81,15 +89,26 @@ export function buildAccountStatement(params: {
 
     let balance = toCents(params.openingBalance);
     let monthStart: number | null = null;
+    let monthEnd: number | null = null;
+    let historyStart: number | null = null;
+    const history: { date: string; balance: number }[] = [];
     const rows: AccountRow[] = [];
     for (const item of items) {
         const itemMonth = item.day.slice(0, 7);
         if (itemMonth >= month && monthStart === null) monthStart = balance;
-        if (itemMonth > month) break;
+        if (itemMonth > month && monthEnd === null) monthEnd = balance;
+        if (item.day >= historySince && historyStart === null) historyStart = balance;
         balance += item.cents;
         if (itemMonth === month) rows.push({ ...item.row, balanceAfter: fromCents(balance) });
+        if (item.day >= historySince) {
+            const last = history.at(-1);
+            if (last && last.date === item.day) last.balance = fromCents(balance);
+            else history.push({ date: item.day, balance: fromCents(balance) });
+        }
     }
     const start = monthStart ?? balance;
+    const end = monthEnd ?? balance;
+    history.unshift({ date: historySince, balance: fromCents(historyStart ?? balance) });
     // Más reciente primero, pero la multa sigue DEBAJO de su pago: se invierte por bloques.
     const blocks: AccountRow[][] = [];
     for (const row of rows) {
@@ -98,5 +117,5 @@ export function buildAccountStatement(params: {
         if (parent && last && last[0].id === parent) last.push(row);
         else blocks.push([row]);
     }
-    return { month_start: fromCents(start), month_end: fromCents(balance), rows: blocks.reverse().flat() };
+    return { month_start: fromCents(start), month_end: fromCents(end), rows: blocks.reverse().flat(), history };
 }
