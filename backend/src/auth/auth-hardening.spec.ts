@@ -221,7 +221,9 @@ describe('desactivar o borrar cierra la sesión', () => {
         expect(db.query).toHaveBeenCalledWith('DELETE FROM auth_active_sessions WHERE subject = ANY($1::text[])', [['member']]);
         expect(JSON.stringify(result)).not.toMatch(/"password"/);
         await service.bulkSuspendUsers(['a', 'b']);
-        expect(db.query).toHaveBeenLastCalledWith('DELETE FROM auth_active_sessions WHERE subject = ANY($1::text[])', [['a', 'b']]);
+        expect(db.query).toHaveBeenCalledWith('DELETE FROM auth_active_sessions WHERE subject = ANY($1::text[])', [['a', 'b']]);
+        // Y desvincula sus celulares (docs/vincular-cuenta.md).
+        expect(db.query).toHaveBeenLastCalledWith(expect.stringContaining('UPDATE auth_device_links SET revoked_at = NOW()'), [['a', 'b'], 'cuenta']);
     });
 
     it('withoutSecrets quita hash y estado de los códigos', () => {

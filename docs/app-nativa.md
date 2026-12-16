@@ -18,6 +18,11 @@ solo requiere desplegar la web, no publicar otra APK. El teléfono solo da forma
 
 ## Ingreso (desde 0.5.0)
 
+- **Vincular la cuenta** (2026-12-16, `docs/vincular-cuenta.md`): la primera vez se entra
+  con cédula, contraseña y un código de WhatsApp. Después, con huella, PIN o contraseña.
+  Se pueden vincular varias cuentas en el mismo celular. Lo dibuja
+  `mobile/src/components/access/AccessFlow.tsx`; las cuentas viven en `mobile/src/access/`.
+
 - Nuevo acceso de diciembre de 2026 (PR #158, `docs/activacion-de-cuentas.md`): la
   primera vez, o después de que la administración la restablece, la contraseña es la cédula.
 - El login responde `ACTIVATION_REQUIRED`. La app muestra entonces la pantalla nativa

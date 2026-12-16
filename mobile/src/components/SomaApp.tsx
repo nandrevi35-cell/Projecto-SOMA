@@ -1,6 +1,5 @@
 import AdminWorkspace from "./AdminWorkspace";
-import CreatePasswordScreen from "./CreatePasswordScreen";
-import LoginScreen from "./LoginScreen";
+import AccessFlow from "./access/AccessFlow";
 import { brand } from "../brand";
 import { useUpdates } from "./UpdateProvider";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
@@ -25,7 +24,6 @@ import {
   ApiError,
   type Charge,
   type Group,
-  type Session,
   type Summary,
 } from "../api";
 import { useSession } from "../sessionContext";
@@ -149,11 +147,7 @@ function Line({ label, value }: { label: string; value: string }) {
 
 function Soma() {
   const updates = useUpdates();
-  const { session, boot, message: endMessage, signIn, signOut, clearMessage } = useSession();
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [activation, setActivation] = useState<{ cedula: string; current: string } | null>(null);
-  const [notice, setNotice] = useState("");
+  const { session, boot, signOut } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [groups, setGroups] = useState<Group[]>([]);
@@ -343,47 +337,6 @@ function Soma() {
     return () => listener.remove();
   }, [back, session?.role, params.mode]);
 
-  async function login() {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api<Session>("auth/login", null, {
-        identifier: identifier.trim(),
-        password,
-      });
-      setPassword("");
-      setNotice("");
-      await signIn(result);
-    } catch (error) {
-      if (error instanceof ApiError && error.code === "ACTIVATION_REQUIRED") {
-        // Entró con la contraseña provisional (su cédula): crea la suya antes de seguir.
-        setActivation({ cedula: identifier.trim(), current: password });
-        setPassword("");
-        return;
-      }
-      setError(
-        error instanceof Error ? error.message : "No se pudo iniciar sesión.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function createPassword(newPassword: string) {
-    if (!activation) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api("auth/change-password", null, { cedula: activation.cedula, currentPassword: activation.current, newPassword });
-      const result = await api<Session>("auth/login", null, { identifier: activation.cedula, password: newPassword });
-      setActivation(null);
-      setNotice("");
-      await signIn(result);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "No pudimos guardar tu contraseña. Inténtalo de nuevo.");
-    } finally {
-      setBusy(false);
-    }
-  }
   async function logout() {
     setLogoutDialog(false);
     setBusy(true);
@@ -396,44 +349,15 @@ function Soma() {
       setBusy(false);
     }
   }
-  useTone(!session ? (activation ? "member" : "brand") : session.role === "user" ? "member" : "plain");
+  useTone(!session ? "brand" : session.role === "user" ? "member" : "plain");
   if (boot)
     return (
       <View style={s.center}>
         <ActivityIndicator color={green} size="large" accessibilityLabel="Cargando" />
       </View>
     );
-  if (!session && activation)
-    return (
-      <CreatePasswordScreen
-        cedula={activation.cedula}
-        busy={busy}
-        error={error}
-        onSubmit={(value) => void createPassword(value)}
-        onCancel={() => {
-          setActivation(null);
-          setError("");
-        }}
-      />
-    );
-  if (!session)
-    return (
-      <LoginScreen
-        identifier={identifier}
-        onIdentifier={setIdentifier}
-        password={password}
-        onPassword={setPassword}
-        busy={busy}
-        error={error || endMessage}
-        notice={notice}
-        version={updates.version}
-        onLogin={() => {
-          clearMessage();
-          void login();
-        }}
-        onCheckUpdates={updates.check}
-      />
-    );
+  // Sin sesión: vincular la cuenta o entrar con una ya vinculada (docs/vincular-cuenta.md).
+  if (!session) return <AccessFlow version={updates.version} onCheckUpdates={updates.check} />;
 
   // El socio tiene su propio panel nativo (src/app/socio).
   if (session.role === "user") return <Redirect href="/socio" />;

@@ -7,12 +7,14 @@ import { passwordChecks, passwordReady } from "../passwordRules";
 // Nuevo acceso (docs/activacion-de-cuentas.md, dic 2026): la primera vez —o después de que la
 // administración la restablece— la contraseña es la cédula. El login responde
 // ACTIVATION_REQUIRED y aquí el socio crea la suya; luego la app entra sola.
-export default function CreatePasswordScreen({ cedula, busy, error, onSubmit, onCancel }: {
+export default function CreatePasswordScreen({ cedula, busy, error, onSubmit, onCancel, submitLabel = "Guardar y entrar", cancelLabel = "Volver al ingreso" }: {
   cedula: string;
   busy: boolean;
   error: string;
   onSubmit: (newPassword: string) => void;
   onCancel: () => void;
+  submitLabel?: string;
+  cancelLabel?: string;
 }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -68,10 +70,10 @@ export default function CreatePasswordScreen({ cedula, busy, error, onSubmit, on
             onPress={() => onSubmit(password)}
             style={({ pressed }) => [s.button, (!ready || busy) && { opacity: 0.55 }, pressed && { opacity: 0.85 }]}
           >
-            {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={s.buttonText}>Guardar y entrar</Text>}
+            {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={s.buttonText}>{submitLabel}</Text>}
           </Pressable>
           <Pressable accessibilityRole="button" onPress={onCancel} style={s.cancel}>
-            <Text style={s.cancelText}>Volver al ingreso</Text>
+            <Text style={s.cancelText}>{cancelLabel}</Text>
           </Pressable>
         </View>
       </ScrollView>
