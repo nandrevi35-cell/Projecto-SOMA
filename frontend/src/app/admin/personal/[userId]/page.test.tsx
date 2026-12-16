@@ -132,7 +132,6 @@ describe("gestión personal: Fondos de SOMA", () => {
   it("lista las multas del fondo con el socio completo, el concepto y el saldo", async () => {
     current = {
       ...baseData,
-      summary: { ...baseData.summary, soma_fund: 21.75 },
       soma_fund_movements: [
         { id: "v:1", day: "2026-02-19", at: "2026-02-19T10:00:00.000", amount: 9.75, memberName: "Pérez Gómez - Ana María", chargeType: "fee", via: "payment", groupId: "g1", groupName: "Grupo 2026", balanceAfter: 9.75 },
         { id: "t:2", day: "2026-05-22", at: "2026-05-22T10:00:00.000", amount: 12, memberName: "Ruiz Mora - Luis Alberto", chargeType: "loan_interest", via: "savings", groupId: "g1", groupName: "Grupo 2026", balanceAfter: 21.75 },
