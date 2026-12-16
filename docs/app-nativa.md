@@ -37,7 +37,7 @@ Rutas de expo-router, en `mobile/src/app/socio/`:
 | Ruta | Pantalla |
 | --- | --- |
 | `socio/index` | «Mis grupos»: saludo, «Mis finanzas» (si tiene gestión personal) y sus grupos |
-| `socio/finanzas` | Gestión personal, solo lectura (`PersonalView`) |
+| `socio/finanzas` | «Mis finanzas»: ver y gestionar su dinero personal (ver abajo) |
 | `socio/[slug]/index` | Inicio: su cierre del año (si ya está aprobado), el frasco del ahorro con los 12 meses, lo atrasado por concepto con la multa que sube cada día, el próximo pago y el préstamo |
 | `socio/[slug]/pagos` | Su año mes a mes (toca un mes para ver qué tiene), «Por pagar» con cada multa explicada y «Pagados» |
 | `socio/[slug]/prestamo` | Cada préstamo: cuánto capital devolvió, cuánto le falta y sus cuotas como un camino |
@@ -68,9 +68,49 @@ Falta en el socio nativo:
 - Las sugerencias «camino al 65 %».
 - La cuenta adicional (`?cuenta=`).
 - El detalle completo del cierre (recibo por bolsa).
-- Editar la gestión personal.
+- En «Mis finanzas»: el interés del banco (configurarlo y conciliarlo) y vincular grupos.
 
 Hasta entonces, eso se hace en la web.
+
+### «Mis finanzas» (desde 0.5.0, 2026-12-16)
+
+El socio gestiona su dinero personal desde la app, lo mismo que en `/dashboard/personal`:
+
+- **Historial:** el mes con lo que entró y salió, el interés del banco en una sola línea y
+  cada día con el saldo con que cerró. Se puede ir a meses anteriores.
+- **Planes:** pagos por realizar (también los que se repiten cada semana, mes o año) y gastos
+  o ingresos previstos. Desde ahí se marca «Ya pagué» / «Ya lo recibí», se pospone, se edita
+  o se quita.
+- **Metas:** crear, apartar, sacar, editar y archivar.
+- **Me deben:** préstamos que dio y sus abonos.
+- Los botones «Gasto» e «Ingreso» del encabezado registran un movimiento.
+
+Cómo funciona:
+
+- **Lectura:** `GET /api/mobile/personal?month=AAAA-MM` devuelve el tablero de
+  `/personal-management/me` más `statement_view`
+  (`frontend/src/lib/mobilePersonalView.ts`). `statement_view` se arma con las mismas
+  funciones de la web (`statementDays`, `recentWithoutInterest`): los días con su saldo de
+  cierre (calculado en el backend) y el interés diario resumido. El teléfono no suma dinero.
+- **Escrituras:** `POST`/`PUT /api/mobile/personal/...` pasan a
+  `/personal-management/me/...` solo si están en la lista cerrada `personalWriteRoute`:
+  movimientos, pagos por realizar (crear, confirmar, posponer, quitar), planes (crear,
+  editar, cumplir, cancelar), metas (crear, editar, mover, archivar), préstamos (crear,
+  abonar, posponer). Solo para socios (un admin recibe 403), ids como UUID. El cuerpo
+  llega tal cual al backend, que lo valida con sus DTO y resuelve `me` con la sesión.
+- **Formularios** (`mobile/src/member/finance/`):
+  - Envían los mismos cuerpos que `frontend/.../personal/Forms.tsx`.
+  - Se abren en hojas que suben desde abajo, con montos grandes.
+  - Tienen un calendario propio (`kit.tsx`), así no se suma ninguna dependencia nativa.
+  - El abono lleva una clave de idempotencia (`requestId`).
+  - Los errores del backend se muestran dentro del formulario.
+
+## Pantalla de arranque
+
+`expo-splash-screen` (app.json) muestra el isotipo claro (`assets/soma-splash.png`) sobre
+el verde de la marca. Sin el plugin, Android mostraba la imagen de relleno de Expo: una
+cuadrícula gris con círculos sobre blanco, que parecía una «x». `app/_layout.tsx` la
+mantiene hasta que la sesión guardada terminó de leerse (o 5 s como máximo).
 
 ## Administración (por fases)
 

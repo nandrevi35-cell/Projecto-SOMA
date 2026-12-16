@@ -1,0 +1,86 @@
+// Lo que la app usa del tablero de gestión personal (GET /personal-management/me, el mismo
+// que la web del socio). Todo el dinero llega calculado del servidor: la app solo lo dibuja.
+export type Kind = "income" | "expense";
+
+export type Category = { id: string; kind: Kind; name: string };
+
+export type Transaction = {
+  id: string;
+  kind: Kind;
+  amount: string;
+  occurred_on: string;
+  description: string;
+  notes?: string | null;
+  category_name?: string | null;
+  interest_accrual_id?: string | null;
+  balance_after?: string | null;
+};
+
+/** Pago por realizar: solo llega su vencimiento actual. */
+export type Obligation = {
+  id: string;
+  kind: Kind;
+  frequency: string;
+  amount: string;
+  description: string;
+  due_on: string;
+  reminder_due: boolean;
+  category_name?: string | null;
+};
+
+/** Gasto o ingreso previsto: no mueve el saldo hasta que se marca como cumplido. */
+export type Plan = {
+  id: string;
+  kind: Kind;
+  amount: string;
+  planned_on: string;
+  description: string;
+  notes?: string | null;
+  category_id?: string | null;
+  category_name?: string | null;
+  status: "planned" | "completed" | "cancelled";
+};
+
+export type PersonalLoan = {
+  id: string;
+  borrower_name: string;
+  description?: string | null;
+  original_amount: string;
+  outstanding_amount: string;
+  lent_on: string;
+  reminder_on?: string | null;
+  reminder_due: boolean;
+  payments: { id: string; amount: string; paid_on: string; notes?: string | null }[];
+};
+
+export type Goal = {
+  id: string;
+  name: string;
+  target_amount: string;
+  target_on: string | null;
+  /** Calculado en el backend (personal-goals.ts). */
+  plan: { saved: number; remaining: number; progress: number; achieved: boolean; monthsLeft: number | null; perMonth: number | null; late: boolean };
+};
+
+export type GoalsBlock = { goals: Goal[]; totalSaved: number; free: number; shortfall: number };
+
+/** Armado en el gateway con las funciones de la web (mobilePersonalView.ts). */
+export type StatementView = {
+  days: { day: string; closing: number | null; rows: { id: string; kind: Kind; amount: number; description: string; category: string | null; notes: string | null }[] }[];
+  interest: { total: number; count: number } | null;
+};
+
+export type MyFinance = {
+  month: string;
+  profile: { first_name: string };
+  summary: { income: string; expense: string; personal_balance: number; balance: number; linked_capital: number };
+  transactions: Transaction[];
+  categories: Category[];
+  descriptions: string[];
+  obligations: Obligation[];
+  loans: PersonalLoan[];
+  linked_groups: { id: string; name: string; capital_available: number }[];
+  plans: Plan[] | null;
+  goals?: GoalsBlock | null;
+  statement_view?: StatementView;
+};

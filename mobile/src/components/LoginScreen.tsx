@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
+import DotTexture from "./DotTexture";
 
 type Props = {
   identifier: string;
@@ -27,9 +28,6 @@ type Props = {
   onCheckUpdates: () => void;
 };
 
-// Fixed gold dot texture of the brand heroes (same idea as the web's forest heroes).
-const dots = Array.from({ length: 42 }, (_, i) => ({ left: (i % 7) * 58 + (Math.floor(i / 7) % 2) * 29, top: Math.floor(i / 7) * 34 }));
-
 export default function LoginScreen(props: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const ready = !props.busy && !!props.identifier.trim() && !!props.password;
@@ -37,11 +35,7 @@ export default function LoginScreen(props: Props) {
     <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
         <View style={s.hero}>
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {dots.map((dot, i) => (
-              <View key={i} style={[s.dot, { left: dot.left, top: dot.top + 12 }]} />
-            ))}
-          </View>
+          <DotTexture corners="both" />
           <Image source={require("../../assets/soma.png")} style={s.logo} accessibilityIgnoresInvertColors />
           <Text style={s.wordmark}>SOMA</Text>
           <Text style={s.tagline}>Tu caja de ahorro, en tu bolsillo.</Text>
@@ -132,7 +126,6 @@ const s = StyleSheet.create({
     borderBottomRightRadius: 34,
     overflow: "hidden",
   },
-  dot: { position: "absolute", width: 4, height: 4, borderRadius: 2, backgroundColor: brand.gold, opacity: 0.22 },
   logo: { width: 68, height: 68, borderRadius: 20, borderWidth: 2, borderColor: "rgba(201,162,74,0.55)" },
   wordmark: { fontFamily: display, color: brand.paper, fontSize: 44, letterSpacing: 4, marginTop: 12 },
   tagline: { color: brand.goldSoft, fontSize: 16, marginTop: 4, textAlign: "center" },

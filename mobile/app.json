@@ -33,6 +33,15 @@
     "plugins": [
       "expo-secure-store",
       "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#1E4D2B",
+          "image": "./assets/soma-splash.png",
+          "imageWidth": 140,
+          "resizeMode": "contain"
+        }
+      ],
       "./plugins/with-release-signing.cjs",
       "./plugins/with-back-to-background.cjs",
       "expo-font"

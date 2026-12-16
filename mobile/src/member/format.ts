@@ -3,12 +3,18 @@ const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", 
 const SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const WEEKDAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
-/** "$20.00", como el panel web del socio. */
-export const money = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
+const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
 /** Parte entera y centavos por separado, para dibujar los centavos más pequeños. */
 export function moneyParts(n: number) {
-  const [whole, cents] = (Number(n) || 0).toFixed(2).split(".");
-  return { whole: `$${whole}`, cents: `.${cents}` };
+  const value = Number(n) || 0;
+  const [whole, cents] = Math.abs(value).toFixed(2).split(".");
+  return { whole: `${value < 0 ? "-" : ""}$${group(whole)}`, cents: `.${cents}` };
+}
+/** "$1,234.50": el mismo formato de la web y de los WhatsApp (money() del backend). */
+export function money(n: number) {
+  const { whole, cents } = moneyParts(n);
+  return whole + cents;
 }
 /** "15 de diciembre" (con año si no es el de `today`). */
 export function longDay(day: string, today?: string) {

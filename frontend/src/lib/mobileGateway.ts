@@ -1,6 +1,7 @@
 import { backendFetch } from './backendFetch';
 import { buildLoanViews, computeKpis, enrichAll, type RawCharge } from './memberFinance';
 import { buildMemberGroupView } from './mobileMemberView';
+import { buildMobilePersonalStatement } from './mobilePersonalView';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
 import { bodyErrorResponse, readJsonLimited } from './requestBody';
@@ -11,6 +12,36 @@ class UpstreamError extends Error {
 
 type Member = MemberNameParts & { id: string; status: string };
 type Group = { id: string; name: string; slug: string; cycle_year: number; member_count: number; failed_months_limit?: number; members?: Member[]; modules_config?: Record<string, unknown> };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PERSONAL_WRITES: { method: string; shape: (string | null)[] }[] = [
+  { method: 'POST', shape: ['transactions'] },
+  { method: 'POST', shape: ['obligations'] },
+  { method: 'POST', shape: ['obligations', null, 'confirm'] },
+  { method: 'POST', shape: ['obligations', null, 'postpone'] },
+  { method: 'POST', shape: ['obligations', null, 'deactivate'] },
+  { method: 'POST', shape: ['plans'] },
+  { method: 'PUT', shape: ['plans', null] },
+  { method: 'POST', shape: ['plans', null, 'complete'] },
+  { method: 'POST', shape: ['plans', null, 'cancel'] },
+  { method: 'POST', shape: ['goals'] },
+  { method: 'PUT', shape: ['goals', null] },
+  { method: 'POST', shape: ['goals', null, 'movements'] },
+  { method: 'POST', shape: ['goals', null, 'archive'] },
+  { method: 'POST', shape: ['loans'] },
+  { method: 'POST', shape: ['loans', null, 'payments'] },
+  { method: 'POST', shape: ['loans', null, 'postpone'] },
+];
+
+/**
+ * Ruta del backend para una escritura de «Mis finanzas» desde la app, o null si no está en la
+ * lista. `null` en la forma = un id (UUID). Siempre `/personal-management/me/...`.
+ */
+export function personalWriteRoute(method: string, parts: string[]): string | null {
+  const match = PERSONAL_WRITES.some(({ method: allowed, shape }) =>
+    allowed === method && shape.length === parts.length && shape.every((piece, i) => (piece === null ? UUID.test(parts[i]) : piece === parts[i])));
+  return match ? `/personal-management/me/${parts.join('/')}` : null;
+}
 
 function groupLabel(group: Group) {
   return { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year, memberCount: group.member_count };
@@ -67,10 +98,29 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
     if (request.method === 'GET' && path === 'auth/session') return json({ active: true });
     if (request.method === 'POST' && path === 'auth/logout') return json(await upstream('/auth/logout', { method: 'POST' }));
+    // «Mis finanzas» desde la app (docs/app-nativa.md): las mismas escrituras que la web del
+    // socio (/api/user/personal), solo las de la lista y siempre sobre la gestión del propio
+    // socio (`me`, que el backend resuelve con la sesión). El backend valida cada cuerpo.
+    if (request.method !== 'GET' && parts[0] === 'personal') {
+      const route = personalWriteRoute(request.method, parts.slice(1));
+      if (!route) return json({ message: 'Operación no disponible.' }, 404);
+      if (claims.role !== 'user') return json({ message: 'Solo para socios.' }, 403);
+      let body: unknown;
+      try {
+        body = (await readJsonLimited(request)) ?? {};
+      } catch (error) {
+        const response = bodyErrorResponse(error);
+        if (response) return json(await response.json(), response.status);
+        throw error;
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ message: 'Datos no válidos.' }, 400);
+      return json(await upstream(route, { method: request.method, body: JSON.stringify(body) }));
+    }
     if (request.method !== 'GET') return json({ message: 'Operación no disponible.' }, 405);
     if (path === 'personal') {
       const month = new URL(request.url).searchParams.get('month');
-      return json(await upstream(`/personal-management/me${month ? `?month=${encodeURIComponent(month)}` : ''}`));
+      const dashboard = await upstream(`/personal-management/me${month && /^\d{4}-\d{2}$/.test(month) ? `?month=${month}` : ''}`);
+      return json({ ...dashboard, statement_view: buildMobilePersonalStatement(Array.isArray(dashboard.transactions) ? dashboard.transactions : []) });
     }
     if (path === 'groups') {
       const groups: Group[] = await upstream(claims.role === 'admin' ? '/groups' : `/groups/user/${encodeURIComponent(claims.sub)}`);

@@ -7,3 +7,6 @@ export async function GET(request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   return mobileGateway(request, (await context.params).path);
 }
+export async function PUT(request: Request, context: Context) {
+  return mobileGateway(request, (await context.params).path);
+}

@@ -400,7 +400,7 @@ function Soma() {
   if (boot)
     return (
       <View style={s.center}>
-        <ActivityIndicator color={green} size="large" />
+        <ActivityIndicator color={green} size="large" accessibilityLabel="Cargando" />
       </View>
     );
   if (!session && activation)
