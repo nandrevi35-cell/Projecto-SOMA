@@ -58,7 +58,7 @@ export class PersonalManagementService {
      * grupos vinculados, con el saldo de toda la cuenta. null sin grupos vinculados (entonces el
      * estado de cuenta personal ya es el de la cuenta).
      */
-    private async accountStatement(userId: string, openingBalance: number | string, groups: { id: string; name: string }[], month: string) {
+    private async accountStatement(userId: string, openingBalance: number | string, groups: { id: string; name: string }[], month: string, historySince: string) {
         if (!groups.length || !this.cashStatement) return null;
         const cash = this.cashStatement;
         const [personal, entries] = await Promise.all([
@@ -71,6 +71,7 @@ export class PersonalManagementService {
             personal: rowsOf<{ id: string; day: string; amount: string }>(personal),
             groups: groups.map((group, i) => ({ id: group.id, name: group.name, entries: entries[i] })),
             month,
+            historySince,
         });
     }
 
@@ -182,7 +183,7 @@ export class PersonalManagementService {
         const somaFund = linkedGroups.reduce((sum, group) => sum + Number(group.soma_fund || 0), 0);
         const [somaFundMovements, accountStatement] = await Promise.all([
             this.somaFundMovements(linkedGroups),
-            this.accountStatement(userId, openingBalance, linkedGroups, period),
+            this.accountStatement(userId, openingBalance, linkedGroups, period, historySince),
         ]);
         // Interés de la cuenta flexible: se pasa el capital ya calculado para no consultarlo dos veces.
         // No es fatal: si el interés falla (p. ej. la migración aún no se aplicó tras un despliegue), la

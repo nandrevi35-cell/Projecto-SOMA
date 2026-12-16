@@ -211,6 +211,8 @@ export interface AccountStatement {
   month_end: number;
   /** Del más reciente al más antiguo; la multa va justo debajo de su pago. */
   rows: AccountRow[];
+  /** Saldo de toda la cuenta al cierre de cada día, de los últimos seis meses (gráfica del Resumen). */
+  history?: { date: string; balance: number }[];
 }
 
 export interface Dashboard {

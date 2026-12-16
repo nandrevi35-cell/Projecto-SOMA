@@ -8,6 +8,8 @@ import { daysLabel, ecuadorToday, fmt, fmtBalance, formatDate, formatDayShort, f
 
 const formatMonthShort = (date: string) => new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString("es-EC", { month: "long" });
 import { MovementRow } from "./MovementRow";
+import { GroupMovementRow } from "./GroupMovementRow";
+import { accountItems, recentAccountItems } from "./account";
 import { Badge, btnGhost, btnPrimary, btnSecondary, btnTiny, Empty, Eyebrow, Panel, SparkBars, Stat } from "./ui";
 import type { Dashboard, PageActions } from "./types";
 
@@ -21,9 +23,13 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
   const capital = data.summary.linked_capital;
   const total = data.summary.balance;
   const withGroups = data.linked_groups.length > 0;
-  const history = balanceHistory(data.balance_history);
+  // Con grupos vinculados la gráfica es la de TODA la cuenta (lo que dice el banco), no solo lo propio.
+  const accountHistory = data.account_statement?.history;
+  const wholeAccount = Boolean(accountHistory?.length);
+  const history = wholeAccount ? accountHistory! : balanceHistory(data.balance_history);
   const first = history[0];
-  const change = first ? personal - first.balance : 0;
+  const current = wholeAccount ? total : personal;
+  const change = first ? current - first.balance : 0;
   const somaFund = data.summary.soma_fund ?? 0;
   // Tres partes del total: dinero propio, caja de los grupos y Fondos de SOMA (multas).
   const parts = [
@@ -45,7 +51,7 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
         {history.length > 1 && (
           <div className="mt-5">
             <div className="mb-1 flex items-baseline justify-between gap-3 text-xs text-white/65">
-              <span>{withGroups ? "Tu dinero personal" : "Tu saldo"} desde {formatMonthShort(first.date)}</span>
+              <span>{wholeAccount ? "Saldo de la cuenta" : withGroups ? "Tu dinero personal" : "Tu saldo"} desde {formatMonthShort(first.date)}</span>
               <span className={`font-semibold tabular-nums ${change >= 0 ? "text-[#9FD3AE]" : "text-[#F4B4BE]"}`}>{change >= 0 ? "+" : "−"}{fmt(Math.abs(change))}</span>
             </div>
             <BalanceChart
@@ -53,7 +59,7 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
               until={ecuadorToday()}
               height={150}
               theme="dark"
-              ariaLabel={`Saldo personal desde ${formatMonthShort(first.date)}: pasó de ${fmtBalance(first.balance)} a ${fmtBalance(personal)}.`}
+              ariaLabel={`${wholeAccount ? "Saldo de la cuenta" : "Saldo personal"} desde ${formatMonthShort(first.date)}: pasó de ${fmtBalance(first.balance)} a ${fmtBalance(current)}.`}
             />
           </div>
         )}
@@ -293,6 +299,10 @@ function Attention({ data, actions }: { data: Dashboard; actions: PageActions })
 export function Overview({ data, actions }: { data: Dashboard; actions: PageActions }) {
   const summary = data.summary;
   const recent = recentWithoutInterest(data.transactions);
+  // Con grupos vinculados, los últimos movimientos son los de toda la cuenta: también los pagos de
+  // los grupos, cada uno con el saldo real de la cuenta que dejó.
+  const recentAccount = data.account_statement ? recentAccountItems(accountItems(data.account_statement.rows, data.transactions)) : null;
+  const recentInterest = recentAccount ? recentAccount.interest : recent.interest;
   const interestMonth = data.interest?.summary.monthTotal ?? 0;
   // Ingresos propios: sin los abonos de préstamos que te devuelven (eso es capital, no ingreso).
   const income = Number(summary.income) - Number(summary.loan_recovered);
@@ -330,16 +340,20 @@ export function Overview({ data, actions }: { data: Dashboard; actions: PageActi
 
       <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Attention data={data} actions={actions} />
-        <Panel title="Últimos movimientos" description="Con el saldo que dejó cada uno." flush
+        <Panel title="Últimos movimientos" description={recentAccount ? "De toda la cuenta, con el saldo que dejó cada uno." : "Con el saldo que dejó cada uno."} flush
           action={<button type="button" className={btnGhost} onClick={() => actions.goTo("movements")}>Ver todos</button>}>
-          {data.transactions.length ? (
+          {(recentAccount ? recentAccount.items.length || recentInterest : data.transactions.length) ? (
             <ul className="divide-y divide-slate-100">
-              {recent.rows.map((t) => <MovementRow key={t.id} transaction={t} showBalance />)}
-              {recent.interest && (
+              {recentAccount
+                ? recentAccount.items.map((item) => item.type === "personal"
+                  ? <MovementRow key={item.id} transaction={item.transaction} showBalance />
+                  : <GroupMovementRow key={item.id} row={item.row} attached={item.attached} />)
+                : recent.rows.map((t) => <MovementRow key={t.id} transaction={t} showBalance />)}
+              {recentInterest && (
                 <li className="flex items-center gap-3 px-5 py-3 sm:px-6">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700"><Sprout className="h-4 w-4" /></span>
-                  <p className="min-w-0 flex-1 text-sm text-slate-600">Interés del mes <span className="text-xs text-slate-500">· {recent.interest.count} {recent.interest.count === 1 ? "día" : "días"}</span></p>
-                  <p className="shrink-0 text-sm font-semibold tabular-nums text-teal-700">+{fmt(recent.interest.total)}</p>
+                  <p className="min-w-0 flex-1 text-sm text-slate-600">Interés del mes <span className="text-xs text-slate-500">· {recentInterest.count} {recentInterest.count === 1 ? "día" : "días"}</span></p>
+                  <p className="shrink-0 text-sm font-semibold tabular-nums text-teal-700">+{fmt(recentInterest.total)}</p>
                 </li>
               )}
             </ul>

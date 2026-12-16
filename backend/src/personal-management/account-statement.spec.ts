@@ -34,8 +34,26 @@ describe('buildAccountStatement (estado de cuenta de la cuenta del banco)', () =
 
     it('un mes sin movimientos arranca y cierra en el saldo que traía', () => {
         const result = buildAccountStatement({ openingBalance: 0, personal: [], groups: [{ id: 'g', name: 'G', entries: groupEntries }], month: '2026-04' });
-        expect(result).toEqual({ month_start: -35, month_end: -35, rows: [] });
+        expect(result).toMatchObject({ month_start: -35, month_end: -35, rows: [] });
         const before = buildAccountStatement({ openingBalance: 10, personal: [], groups: [{ id: 'g', name: 'G', entries: groupEntries }], month: '2026-01' });
-        expect(before).toEqual({ month_start: 10, month_end: 10, rows: [] });
+        expect(before).toMatchObject({ month_start: 10, month_end: 10, rows: [] });
+    });
+
+    it('arma la historia del saldo de toda la cuenta para la gráfica, aunque se mire otro mes', () => {
+        const result = buildAccountStatement({
+            openingBalance: 500,
+            personal: [{ id: 'a', day: '2026-02-01', amount: -20 }, { id: 'b', day: '2026-03-06', amount: 15 }],
+            groups: [{ id: 'g', name: 'G', entries: groupEntries }],
+            month: '2026-02',
+            historySince: '2026-02-05',
+        });
+        expect(result.month_end).toBe(520);
+        expect(result.history).toEqual([
+            { date: '2026-02-05', balance: 480 },
+            { date: '2026-02-10', balance: 520 },
+            { date: '2026-03-05', balance: 545 },
+            { date: '2026-03-06', balance: 560 },
+            { date: '2026-03-20', balance: 460 },
+        ]);
     });
 });

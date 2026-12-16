@@ -321,6 +321,8 @@ describe("gestión personal: movimientos de toda la cuenta (con grupos vinculado
       },
     } as typeof current;
     await open();
+    // En el Resumen, los últimos movimientos también son los de toda la cuenta.
+    expect(within(screen.getByText("Pago de Pérez Gómez - Ana María").closest("li")!).getAllByText(/1\.025,00/).length).toBeGreaterThan(0);
     goTo("Movimientos");
     const payment = screen.getByText("Pago de Pérez Gómez - Ana María").closest("li")!;
     expect(within(payment).getByText(/^\+\$25,00$/)).toBeInTheDocument();

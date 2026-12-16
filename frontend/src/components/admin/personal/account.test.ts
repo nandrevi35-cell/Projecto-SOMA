@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountBalanceSeries, accountDays, accountFlows, accountItems, accountNetByDay, accountSomaFines } from "./account";
+import { accountBalanceSeries, accountDays, accountFlows, accountItems, accountNetByDay, accountSomaFines, recentAccountItems } from "./account";
 import type { AccountRow, Transaction } from "./types";
 
 const group = (id: string, day: string, amount: number, balanceAfter: number, extra: Partial<Extract<AccountRow, { source: "group" }>> = {}): AccountRow =>
@@ -41,5 +41,18 @@ describe("estado de cuenta de toda la cuenta", () => {
     expect(accountFlows(rows)).toEqual({ income: 25, expense: 140, groupsIncome: 25, groupsExpense: 100 });
     expect(accountSomaFines(rows)).toBe(5);
     expect(accountNetByDay(rows).get("2026-12-04")).toBe(25);
+  });
+});
+
+describe("últimos movimientos de la cuenta (Resumen)", () => {
+  it("junta el interés en una línea y deja ver los pagos de los grupos", () => {
+    const withInterest: AccountRow[] = [
+      { id: "p:int", source: "personal", transactionId: "int", day: "2026-12-06", amount: 0.62, balanceAfter: 1085.62 },
+      ...rows,
+    ];
+    const txs = [...transactions, { id: "int", kind: "income", amount: "0.62", occurred_on: "2026-12-06", description: "Interés", interest_accrual_id: "a1" } as Transaction];
+    const recent = recentAccountItems(accountItems(withInterest, txs), 2);
+    expect(recent.items.map((i) => i.id)).toEqual(["p:mercado", "g:v:2"]);
+    expect(recent.interest).toEqual({ total: 0.62, count: 1 });
   });
 });
