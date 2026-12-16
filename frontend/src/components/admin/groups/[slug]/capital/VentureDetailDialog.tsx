@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { apiErrorMessage, externalSalePayload } from '@/lib/apiPayloads';
 import { BRAND, BUCKET_STYLE, money, type FundingBucket, type GroupBooks, type VentureFundings } from '@/lib/capitalBooks';
 import { CapitalDialog, fieldClass, labelClass, primaryButton, secondaryButton } from '@/components/capital/visuals';
+import { somaPrompt } from '@/components/ui/SomaDialog';
 
 interface ExternalSale { id: string; amount: number; sold_at: string; buyer_note: string | null; reversed_at: string | null; reversed_reason: string | null }
 
@@ -63,8 +64,8 @@ export default function VentureDetailDialog({ venture, onClose, onChanged }: { v
     }
 
     async function reverseSale(sale: ExternalSale) {
-        const reason = window.prompt('¿Por qué se anula esta venta?');
-        if (!reason?.trim()) return;
+        const reason = await somaPrompt({ title: '¿Anular esta venta?', message: 'Queda registrado quién la anuló y por qué.', label: '¿Por qué se anula?', confirmText: 'Anular venta' });
+        if (!reason) return;
         const res = await fetch(`/api/admin/extra-activities/${venture.id}/external-sales/${sale.id}/reverse`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
         });

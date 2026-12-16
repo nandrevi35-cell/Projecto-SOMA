@@ -73,14 +73,62 @@ export type StatementView = {
 export type MyFinance = {
   month: string;
   profile: { first_name: string };
-  summary: { income: string; expense: string; personal_balance: number; balance: number; linked_capital: number };
+  summary: { income: string; expense: string; personal_balance: number; balance: number; linked_capital: number; soma_fund?: number };
   transactions: Transaction[];
   categories: Category[];
   descriptions: string[];
   obligations: Obligation[];
   loans: PersonalLoan[];
-  linked_groups: { id: string; name: string; capital_available: number }[];
+  linked_groups: { id: string; name: string; capital_available: number; soma_fund?: number }[];
   plans: Plan[] | null;
   goals?: GoalsBlock | null;
   statement_view?: StatementView;
+  overview_view?: OverviewView;
+  soma_fund_view?: SomaFundView;
+};
+
+/** Resumen (mobilePersonalView.ts `buildMobilePersonalOverview`): todo llega calculado. */
+export type OverviewView = {
+  hero: {
+    total: number;
+    withGroups: boolean;
+    parts: { key: "own" | "groups" | "soma"; label: string; value: number; share: number }[];
+    history: { date: string; balance: number; height: number }[];
+    change: number;
+    since: string | null;
+  };
+  groups: { id: string; name: string; capital: number; somaFund: number }[];
+  month: {
+    income: number;
+    expense: number;
+    interest: number;
+    net: number;
+    incomeShare: number;
+    expenseShare: number;
+    categories: { key: string; name: string; amount: number; share: number; width: number }[];
+  };
+  payables: { total: number; count: number };
+  receivables: { total: number; count: number };
+  attention: { id: string; kind: "payment" | "loan"; title: string; detail: string; amount: number }[];
+  interest: null | {
+    enabled: boolean;
+    rateLabel: string;
+    next: { amount: number; on: string; days: number; base: number } | null;
+    monthTotal: number;
+    yearTotal: number;
+    lifetimeTotal: number;
+    bars: { on: string; amount: number; height: number }[];
+    months: { month: string; total: number; days: { on: string; days: number; amount: number; base: number; estimated: boolean }[] }[];
+  };
+};
+
+/** Fondos de SOMA (mobilePersonalView.ts `buildMobileSomaFund`). */
+export type SomaFundView = {
+  total: number;
+  count: number;
+  withSavings: number;
+  series: { date: string; balance: number }[];
+  byGroup: { label: string; amount: number }[];
+  byConcept: { label: string; amount: number; width: number }[];
+  months: { month: string; total: number; rows: { id: string; day: string; amount: number; concept: string; member: string | null; group: string; viaSavings: boolean; balanceAfter: number }[] }[];
 };

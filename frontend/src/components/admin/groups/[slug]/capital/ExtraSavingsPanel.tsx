@@ -6,6 +6,7 @@ import { Plus, Settings2 } from 'lucide-react';
 import { apiErrorMessage, extraSavingsDepositPayload, extraSavingsSettingsPayload, withdrawalActionPayload, type WithdrawalAction } from '@/lib/apiPayloads';
 import { money, moneyShort, withdrawalSplit, type AdminWithdrawal, type GroupBooks } from '@/lib/capitalBooks';
 import { CapitalDialog, DotTexture, fieldClass, heroClass, labelClass, panelClass, primaryButton, secondaryButton } from '@/components/capital/visuals';
+import { somaConfirm } from '@/components/ui/SomaDialog';
 
 export interface ExtraSavingsSettings {
     supported: boolean;
@@ -153,7 +154,7 @@ export default function ExtraSavingsPanel({ groupId, books, settings, withdrawal
                                     </>
                                 ) : (
                                     <>
-                                        <button type="button" disabled={busy} onClick={() => window.confirm('¿Cerrar este retiro? Lo ya entregado queda entregado y su ahorro extra vuelve a financiar préstamos.') && act(w, 'cancel', {}, 'Retiro cerrado')} className={secondaryButton}>Cerrar</button>
+                                        <button type="button" disabled={busy} onClick={async () => { if (await somaConfirm({ title: '¿Cerrar este retiro?', message: 'Lo ya entregado queda entregado y su ahorro extra vuelve a financiar préstamos.', confirmText: 'Sí, cerrarlo' })) await act(w, 'cancel', {}, 'Retiro cerrado'); }} className={secondaryButton}>Cerrar</button>
                                         <button type="button" disabled={split.now <= 0} onClick={() => setDialog({ kind: 'deliver', w })} className={`${primaryButton} flex-[2]`}>{split.now > 0 ? `Entregar ${money(split.now)}` : 'Esperando que vuelva'}</button>
                                     </>
                                 )}

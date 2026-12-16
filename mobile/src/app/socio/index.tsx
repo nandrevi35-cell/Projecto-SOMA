@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -12,6 +12,7 @@ import { sessionEndMessage } from "../../member/useMemberGroup";
 import { money, weekdayLong } from "../../member/format";
 import { Card, Hero, Screen, s as ui } from "../../member/ui";
 import { setPersonalCache } from "../../member/personalCache";
+import SomaDialog, { type SomaDialogSpec } from "../../components/SomaDialog";
 
 function todayEcuador() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -51,17 +52,21 @@ export default function MemberHome() {
   useFocusEffect(useCallback(() => void load(), [load]));
   const first = session?.user.firstName?.trim().split(/\s+/)[0] || "";
   const name = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "";
+  const [dialog, setDialog] = useState<SomaDialogSpec | null>(null);
   function logout() {
     const leave = () => {
       if (session) void api("auth/logout", session, {}).catch(() => undefined);
       void signOut("");
     };
-    // La vista previa web no tiene Alert.
-    if (Platform.OS === "web") return leave();
-    Alert.alert("¿Salir de SOMA?", "Tu cuenta sigue vinculada a este celular: vuelves a entrar como la vinculaste.", [
-      { text: "Cancelar", style: "cancel" },
-      { text: "Salir", style: "destructive", onPress: leave },
-    ]);
+    setDialog({
+      icon: "log-out-outline",
+      title: "¿Salir de SOMA?",
+      message: "Tu cuenta sigue vinculada a este celular: vuelves a entrar como la vinculaste.",
+      actions: [
+        { label: "Salir", tone: "primary", onPress: leave },
+        { label: "Quedarme", tone: "cancel" },
+      ],
+    });
   }
   return (
     <View style={{ flex: 1, backgroundColor: brand.paper }}>
@@ -86,8 +91,9 @@ export default function MemberHome() {
             <View style={st.financeIcon}><Ionicons name="wallet" size={26} color="#FFFFFF" /></View>
             <View style={{ flex: 1 }}>
               <Text style={st.financeEyebrow}>Mis finanzas</Text>
-              <Text style={st.financeMoney}>{money(Number(personal.summary.personal_balance) || 0)}</Text>
-              <Text style={ui.small}>Anota gastos, planes y metas</Text>
+              {/* Con grupos vinculados, el total bajo gestión, como el héroe de «Mis finanzas». */}
+              <Text style={st.financeMoney}>{money(Number(personal.linked_groups?.length ? personal.summary.balance : personal.summary.personal_balance) || 0)}</Text>
+              <Text style={ui.small}>{personal.linked_groups?.length ? "Total bajo gestión, con tus grupos" : "Anota gastos, planes y metas"}</Text>
             </View>
             <Ionicons name="chevron-forward" size={22} color={brand.forest} />
           </Pressable>
@@ -116,6 +122,7 @@ export default function MemberHome() {
         ))}
         {groups && groups.length === 0 ? <Text style={ui.text}>Todavía no estás en ningún grupo.</Text> : null}
       </Screen>
+      <SomaDialog spec={dialog} onClose={() => setDialog(null)} />
     </View>
   );
 }

@@ -20,6 +20,7 @@ import {
     type PayoutSegment,
 } from '@/lib/adminFeePayouts';
 import { EffectRow, GoldSwitch, SettingHero, SettingNote, SettingPanel, fieldClass, primaryButtonClass } from '../config/brand';
+import { somaConfirm } from '@/components/ui/SomaDialog';
 
 const moneyFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const fmt = (n: number) => moneyFmt.format(n);
@@ -215,13 +216,13 @@ export default function AdminFeePayoutPanel({ groupId }: { groupId: string }) {
         if (enabled && data && (!data.config.enabled || since !== data.config.since)) {
             const settled = data.payouts.filter((p) => !p.reversedAt).map((p) => p.period);
             const months = backfillMonths(since, data.today, data.cycleYear, settled);
-            if (months.length && !window.confirm(backfillWarning(months))) return false;
+            if (months.length && !(await somaConfirm({ title: '¿Entregar meses que ya vencieron?', message: backfillWarning(months) }))) return false;
         }
         return call(`${base}/config`, 'PUT', adminFeePayoutConfigBody({ enabled, recipientUserId: recipient, since }),
             enabled ? 'Pago de gestión encendido' : 'Pago de gestión apagado');
     };
     const runNow = async () => {
-        if (!window.confirm('Se entregará ahora la gestión que ya venció y se avisará por WhatsApp a quienes se les cubrió con su ahorro. ¿Continuar?')) return;
+        if (!(await somaConfirm({ title: '¿Entregar la gestión ahora?', message: 'Se entregará ahora la gestión que ya venció y se avisará por WhatsApp a quienes se les cubrió con su ahorro.', confirmText: 'Sí, entregar' }))) return;
         await call(`${base}/run`, 'POST', {}, 'Gestión liquidada');
     };
     const reverse = async (id: string, reason: string) => { await call(`${base}/${encodeURIComponent(id)}/reverse`, 'POST', { reason }, 'Liquidación revertida'); };

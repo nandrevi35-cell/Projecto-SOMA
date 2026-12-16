@@ -1,5 +1,7 @@
-import { recentWithoutInterest, statementDays } from '@/components/admin/personal/statement';
-import type { Transaction } from '@/components/admin/personal/types';
+import { accrualMonths, balanceHistory, expensesByCategory, recentWithoutInterest, statementDays } from '@/components/admin/personal/statement';
+import { somaFineConcept, somaFundMonths, somaFundSeries, somaFundTotals } from '@/components/admin/personal/somaFund';
+import type { Dashboard, Transaction } from '@/components/admin/personal/types';
+import { fromCents, toCents } from '@/utils/money';
 
 export type MobileStatementRow = { id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; notes: string | null };
 export type MobileStatementDay = { day: string; closing: number | null; rows: MobileStatementRow[] };
@@ -22,4 +24,191 @@ export function buildMobilePersonalStatement(transactions: Transaction[]): Mobil
     }))
     .filter((day) => day.rows.length > 0);
   return { days, interest: recentWithoutInterest(transactions, 0).interest };
+}
+
+function historyBars(points: { date: string; balance: number }[]) {
+  const values = points.map((p) => p.balance);
+  const low = Math.min(...values, 0);
+  const high = Math.max(...values, 0);
+  const range = high - low || 1;
+  return points.map((p) => ({ ...p, height: 0.08 + (0.92 * (p.balance - low)) / range }));
+}
+
+const sum = (values: number[]) => fromCents(values.reduce((total, value) => total + toCents(value), 0));
+
+export type MobilePersonalOverview = {
+  /** «Total bajo gestión» (con grupos) o «Tu saldo» (sin grupos). */
+  hero: {
+    total: number;
+    withGroups: boolean;
+    parts: { key: 'own' | 'groups' | 'soma'; label: string; value: number; share: number }[];
+    /** Saldo personal de los últimos meses (cierre de cada día con movimientos, a lo más 40);
+     *  `height` 0–1 entre el mínimo y el máximo, para dibujar columnas sin hacer cuentas. */
+    history: { date: string; balance: number; height: number }[];
+    change: number;
+    since: string | null;
+  };
+  groups: { id: string; name: string; capital: number; somaFund: number }[];
+  month: {
+    income: number;
+    expense: number;
+    interest: number;
+    net: number;
+    /** Ancho de cada barra (0–1) en la misma escala. */
+    incomeShare: number;
+    expenseShare: number;
+    categories: { key: string; name: string; amount: number; share: number; width: number }[];
+  };
+  payables: { total: number; count: number };
+  receivables: { total: number; count: number };
+  attention: { id: string; kind: 'payment' | 'loan'; title: string; detail: string; amount: number }[];
+  interest:
+    | null
+    | {
+        enabled: boolean;
+        rateLabel: string;
+        next: { amount: number; on: string; days: number; base: number } | null;
+        monthTotal: number;
+        yearTotal: number;
+        lifetimeTotal: number;
+        /** Últimos 14 días acreditados, del más antiguo al más reciente; `height` 0–1. */
+        bars: { on: string; amount: number; height: number }[];
+        months: { month: string; total: number; days: { on: string; days: number; amount: number; base: number; estimated: boolean }[] }[];
+      };
+};
+
+/**
+ * El Resumen de «Mis finanzas» para la app, con las mismas cuentas que `Overview.tsx` de la web:
+ * total bajo gestión en tres partes (dinero propio, caja de los grupos que administra y Fondos de
+ * SOMA), el mes (entró, salió, en qué), lo que pide atención y el interés diario.
+ */
+export function buildMobilePersonalOverview(data: Dashboard, today: string): MobilePersonalOverview {
+  const personal = Number(data.summary.personal_balance) || 0;
+  const capital = Number(data.summary.linked_capital) || 0;
+  const somaFund = Number(data.summary.soma_fund ?? 0) || 0;
+  const withGroups = (data.linked_groups ?? []).length > 0;
+  const rawParts = [
+    { key: 'own' as const, label: 'Dinero propio', value: personal },
+    { key: 'groups' as const, label: 'Grupos que administras', value: capital },
+    { key: 'soma' as const, label: 'Fondos de SOMA', value: somaFund },
+  ];
+  const positive = rawParts.reduce((total, part) => total + Math.max(part.value, 0), 0);
+  const history = balanceHistory(data.balance_history);
+
+  const transactions = data.transactions ?? [];
+  const interestMonth = data.interest?.summary.monthTotal ?? 0;
+  const income = fromCents(toCents(data.summary.income) - toCents(data.summary.loan_recovered));
+  const expense = Number(data.summary.expense) || 0;
+  const scale = Math.max(income, expense, 0.01);
+  const { slices } = expensesByCategory(transactions);
+  const top = slices[0]?.amount ?? 0;
+
+  const plannedExpenses = (data.plans ?? []).filter((p) => p.status === 'planned' && p.kind === 'expense');
+  const obligationExpenses = (data.obligations ?? []).filter((o) => o.kind === 'expense');
+  const loans = data.loans ?? [];
+
+  const attention: MobilePersonalOverview['attention'] = [
+    ...obligationExpenses
+      .filter((o) => o.due_on.slice(0, 10) <= today)
+      .map((o) => ({ id: o.id, kind: 'payment' as const, title: o.description, detail: o.due_on.slice(0, 10), amount: Number(o.amount) })),
+    ...loans
+      .filter((l) => l.reminder_due)
+      .map((l) => ({ id: l.id, kind: 'loan' as const, title: l.borrower_name, detail: 'Recordar el cobro', amount: Number(l.outstanding_amount) })),
+  ];
+
+  const interest = data.interest;
+  let interestView: MobilePersonalOverview['interest'] = null;
+  if (interest) {
+    const recent = [...interest.accruals].reverse().slice(-14);
+    const highest = Math.max(...recent.map((a) => a.recordedAmount || a.computedAmount), 0.01);
+    interestView = {
+      enabled: interest.settings.enabled,
+      rateLabel: interest.rateLabel,
+      next: interest.summary.next
+        ? { amount: interest.summary.next.estimatedAmount, on: interest.summary.next.accrualOn, days: interest.summary.next.days, base: interest.summary.next.baseBalance }
+        : null,
+      monthTotal: interest.summary.monthTotal,
+      yearTotal: interest.summary.yearTotal,
+      lifetimeTotal: interest.summary.lifetimeTotal,
+      bars: recent.map((a) => {
+        const amount = a.recordedAmount || a.computedAmount;
+        return { on: a.accrualOn, amount, height: amount / highest };
+      }),
+      months: accrualMonths(interest.accruals).map((group) => ({
+        month: group.month,
+        total: group.total,
+        days: group.items.map((a) => ({ on: a.accrualOn, days: a.days, amount: a.recordedAmount || a.computedAmount, base: a.baseBalance, estimated: a.estimated })),
+      })),
+    };
+  }
+
+  return {
+    hero: {
+      total: Number(data.summary.balance) || 0,
+      withGroups,
+      parts: rawParts.map((part) => ({
+        ...part,
+        share: positive > 0 ? Math.max(part.value, 0) / positive : part.key === 'own' ? 1 : 0,
+      })),
+      history: historyBars(history.slice(-40)),
+      change: history[0] ? fromCents(toCents(personal) - toCents(history[0].balance)) : 0,
+      since: history[0]?.date ?? null,
+    },
+    groups: (data.linked_groups ?? []).map((g) => ({ id: g.id, name: g.name, capital: Number(g.capital_available) || 0, somaFund: Number(g.soma_fund ?? 0) || 0 })),
+    month: {
+      income,
+      expense,
+      interest: interestMonth,
+      net: fromCents(toCents(income) - toCents(expense)),
+      incomeShare: income > 0 ? income / scale : 0,
+      expenseShare: expense > 0 ? expense / scale : 0,
+      categories: slices.map((s) => ({ key: s.key, name: s.name, amount: s.amount, share: s.share, width: top > 0 ? s.amount / top : 0 })),
+    },
+    payables: {
+      total: sum([...obligationExpenses.map((o) => Number(o.amount)), ...plannedExpenses.map((p) => Number(p.amount))]),
+      count: obligationExpenses.length + plannedExpenses.length,
+    },
+    receivables: { total: sum(loans.map((l) => Number(l.outstanding_amount))), count: loans.length },
+    attention,
+    interest: interestView,
+  };
+}
+
+export type MobileSomaFund = {
+  total: number;
+  count: number;
+  withSavings: number;
+  series: { date: string; balance: number }[];
+  byGroup: { label: string; amount: number }[];
+  byConcept: { label: string; amount: number; width: number }[];
+  months: { month: string; total: number; rows: { id: string; day: string; amount: number; concept: string; member: string | null; group: string; viaSavings: boolean; balanceAfter: number }[] }[];
+};
+
+/** «Fondos de SOMA» (docs/multas-al-fondo-soma.md) con las funciones de la web (somaFund.ts). */
+export function buildMobileSomaFund(data: Dashboard): MobileSomaFund {
+  const movements = data.soma_fund_movements ?? [];
+  const totals = somaFundTotals(movements);
+  const top = totals.byConcept[0]?.amount ?? 0;
+  return {
+    total: totals.total,
+    count: totals.count,
+    withSavings: totals.withSavings,
+    series: somaFundSeries(movements),
+    byGroup: totals.byGroup,
+    byConcept: totals.byConcept.map((c) => ({ ...c, width: top > 0 ? c.amount / top : 0 })),
+    months: somaFundMonths(movements).map((month) => ({
+      month: month.month,
+      total: month.total,
+      rows: month.rows.map((m) => ({
+        id: m.id,
+        day: m.day,
+        amount: m.amount,
+        concept: somaFineConcept(m),
+        member: m.memberName,
+        group: m.groupName,
+        viaSavings: m.via === 'savings',
+        balanceAfter: m.balanceAfter,
+      })),
+    })),
+  };
 }

@@ -3,6 +3,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
 import { passwordChecks, passwordReady } from "../passwordRules";
+import { NO_AUTOFILL } from "./access/noAutofill";
 
 // Nuevo acceso (docs/activacion-de-cuentas.md, dic 2026): la primera vez —o después de que la
 // administración la restablece— la contraseña es la cédula. El login responde
@@ -41,7 +42,7 @@ export default function CreatePasswordScreen({ cedula, busy, error, onSubmit, on
                   secureTextEntry={!show}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  autoComplete="new-password"
+                  {...NO_AUTOFILL}
                   placeholder={index === 0 ? "Mínimo 8 caracteres" : "Escríbela otra vez"}
                   placeholderTextColor="#8C978F"
                   returnKeyType={index === 0 ? "next" : "done"}

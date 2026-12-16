@@ -24,9 +24,9 @@ export default function MemberFinance() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [data, setData] = useState<MyFinance | null>(() => {
     const cached = getPersonalCache() as MyFinance | null;
-    return cached?.statement_view ? cached : null;
+    return cached?.statement_view && cached.overview_view ? cached : null;
   });
-  const [tab, setTab] = useState<FinanceTab>("movements");
+  const [tab, setTab] = useState<FinanceTab>("summary");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -61,6 +61,19 @@ export default function MemberFinance() {
     async (path: string, body: object, method?: "POST" | "PUT") => {
       try {
         return await api(`personal/${path}`, session, body, method);
+      } catch (err) {
+        const ended = sessionEndMessage(err);
+        if (ended) void signOut(ended);
+        throw err;
+      }
+    },
+    [session, signOut],
+  );
+
+  const get = useCallback(
+    async (path: string) => {
+      try {
+        return await api(`personal/${path}`, session);
       } catch (err) {
         const ended = sessionEndMessage(err);
         if (ended) void signOut(ended);
@@ -115,7 +128,7 @@ export default function MemberFinance() {
           <Text style={st.noticeText}>{notice}</Text>
         </View>
       ) : null}
-      {dialog && data ? <FinanceDialog dialog={dialog} data={data} today={today} send={send} onClose={() => setDialog(null)} onDone={done} /> : null}
+      {dialog && data ? <FinanceDialog dialog={dialog} data={data} today={today} send={send} get={get} onClose={() => setDialog(null)} onDone={done} onSwitch={setDialog} /> : null}
     </View>
   );
 }

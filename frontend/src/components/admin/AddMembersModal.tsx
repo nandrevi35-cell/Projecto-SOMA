@@ -4,6 +4,7 @@ import { X, Users, Check, Search, Loader2 } from 'lucide-react';
 import { formatMemberName } from '@/lib/memberName';
 import type { ResponsibilitiesResponse } from '@/lib/families';
 import { formatPersonName } from '@/lib/memberName';
+import { somaAlert } from '@/components/ui/SomaDialog';
 
 interface User {
     id: string;
@@ -79,7 +80,7 @@ export default function AddMembersModal({ isOpen, onClose, onSuccess, groupSlug,
                     const results = await Promise.all(Array.from(selectedUsers).map(id => fetch(`/api/admin/groups/${groupSlug}/members/${id}/guarantor`, {
                         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guarantorId }),
                     }).then(r => r.ok).catch(() => false)));
-                    if (results.some(ok => !ok)) window.alert('Se agregaron, pero no se pudo registrar el aval de todos. Revísalo en la pestaña Responsables.');
+                    if (results.some(ok => !ok)) await somaAlert({ title: 'Faltó registrar algunos avales', message: 'Se agregaron, pero no se pudo registrar el aval de todos. Revísalo en la pestaña Responsables.' });
                 }
                 onSuccess(Array.from(selectedUsers));
                 onClose();
