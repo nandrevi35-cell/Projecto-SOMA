@@ -71,6 +71,8 @@ function makeClient(overrides: Partial<{
         if (sql.includes('to_regclass')) return Promise.resolve({ rows: [{ ok: false }] });
         // Egresos pagados con ahorro (docs/pago-de-egreso-con-ahorro.md): ninguno en estas pruebas.
         if (sql.includes('savings_user_id')) return Promise.resolve({ rows: [] });
+        // Candado del ahorro del grupo (capital:<grupo>).
+        if (sql.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [] });
         throw new Error(`Unexpected query: ${sql}`);
     });
 

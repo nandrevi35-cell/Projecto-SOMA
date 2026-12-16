@@ -695,7 +695,7 @@ export class LoansService {
             // cargo, ver createLoan) -- ambos se pueden condonar con el mismo endpoint.
             const hasChargeFilter = !!chargeIds && chargeIds.length > 0;
             const chargesRes = await client.query(
-                `SELECT id, type, amount, paid_amount FROM charges
+                `SELECT id, type, amount, paid_amount, fine_amount FROM charges
                  WHERE loan_id = $1 AND type IN ('loan_payment', 'loan_interest') AND status IN ('pending', 'partial')
                  ${hasChargeFilter ? 'AND id = ANY($2::uuid[])' : ''}
                  FOR UPDATE`,
@@ -712,8 +712,11 @@ export class LoansService {
                 // loan_payment (viejo, combinado): se reescribe a solo-capital, igual que
                 // siempre. loan_interest (nuevo, propio): toda la cuota ES interés, se
                 // condona a $0 -- el capital vive aparte en su propio cargo, intacto.
-                const newAmount = charge.type === 'loan_interest' ? 0 : capitalPerMonth;
-                const newStatus = paidAmount >= newAmount ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
+                // Lo ya cobrado de la cuota no se condona: el monto nunca baja de la base pagada
+                // (si no, la cuota quedaba con más pagado que su monto, «base_sobrepagada» en el libro).
+                const paidBase = roundCents(Math.max(0, paidAmount - Number((charge as { fine_amount?: string | null }).fine_amount || 0)));
+                const newAmount = Math.max(charge.type === 'loan_interest' ? 0 : capitalPerMonth, paidBase);
+                const newStatus = paidBase >= newAmount ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
                 await client.query(
                     `UPDATE charges SET amount = $1, interest_waived = true, status = $2, updated_at = NOW() WHERE id = $3`,
                     [newAmount.toFixed(2), newStatus, charge.id]
@@ -779,9 +782,15 @@ export class LoansService {
             // permite deshacer -- reinsertarla idéntica, con su mismo id, si el admin se
             // equivoca (mismo criterio que deletePendingFeesForMember).
             const chargesRes = await client.query(
-                `SELECT * FROM charges
-                 WHERE loan_id = $1 AND type IN ('loan_payment', 'loan_capital') AND status IN ('pending', 'partial')
-                 FOR UPDATE`,
+                // Solo cuotas SIN dinero: una con abono se queda como está (se cobra lo que le
+                // falta aparte). Borrarla arrastraba sus voucher_allocations en cascada y el
+                // comprobante quedaba sin repartir (auditoría 2026-12).
+                `SELECT * FROM charges c
+                 WHERE c.loan_id = $1 AND c.type IN ('loan_payment', 'loan_capital') AND c.status IN ('pending', 'partial')
+                   AND COALESCE(c.paid_amount, 0) = 0
+                   AND NOT EXISTS (SELECT 1 FROM voucher_allocations va WHERE va.charge_id = c.id)
+                   AND NOT EXISTS (SELECT 1 FROM internal_transfers it WHERE it.to_charge_id = c.id OR it.from_charge_id = c.id)
+                 FOR UPDATE OF c`,
                 [loanId]
             );
 
