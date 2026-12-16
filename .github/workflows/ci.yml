@@ -43,7 +43,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:15
+        # Misma imagen oficial desde el espejo público de AWS: Docker Hub limita las descargas de los
+        # runners de GitHub (429 Too Many Requests) y dejaba CI en rojo sin cambio de código.
+        image: public.ecr.aws/docker/library/postgres:15
         env:
           POSTGRES_USER: soma
           POSTGRES_PASSWORD: soma
