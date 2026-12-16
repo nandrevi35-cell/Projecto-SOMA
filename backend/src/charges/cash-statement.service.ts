@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { rowsOf } from '../capital/group-cash';
-import { buildCashStatement, CashEntryInput } from './cash-statement';
+import { buildCashStatement, CashEntryInput, orderCashEntries } from './cash-statement';
 import { fullNameSql } from '../common/member-name';
 import { adminFeePayoutsReady } from '../capital/admin-fee-advances';
 import { listSomaFines } from '../capital/soma-fines';
@@ -45,9 +45,21 @@ export class CashStatementService {
 
     async getYear(groupId: string, year: number) {
         if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new BadRequestException('Año inválido');
-        const from = `${year}-01-01 00:00:00`;
-        const to = `${year}-12-31 23:59:59.999`;
-        const yearPrefix = `${year}-%`;
+        const entries = await this.loadEntries(groupId, { from: `${year}-01-01 00:00:00`, to: `${year}-12-31 23:59:59.999`, monthFrom: `${year}-01`, monthTo: `${year}-12` });
+        return buildCashStatement(entries, year);
+    }
+
+    /**
+     * Toda la historia de la caja del grupo, en orden (la multa pegada a su pago). La usa el estado
+     * de cuenta de la gestión personal, que suma la caja de los grupos vinculados a la del banco.
+     */
+    async allEntries(groupId: string): Promise<CashEntryInput[]> {
+        return orderCashEntries(await this.loadEntries(groupId, { from: '1900-01-01 00:00:00', to: '2999-12-31 23:59:59.999', monthFrom: '1900-01', monthTo: '2999-12' }));
+    }
+
+    /** Entradas de la caja entre dos momentos (y, los movimientos no oficiales, entre dos períodos). */
+    private async loadEntries(groupId: string, range: { from: string; to: string; monthFrom: string; monthTo: string }): Promise<CashEntryInput[]> {
+        const { from, to, monthFrom, monthTo } = range;
 
         const [payments, loans, movements, recoveries, payouts] = await Promise.all([
             // Comprobantes: el monto del comprobante (igual que voucherTotal) y, de sus cargos, a
@@ -74,14 +86,14 @@ export class CashStatementService {
             this.db.query(`SELECT m.id, m.type, m.amount, m.period AS month,
                     CASE WHEN to_char(m.date, 'YYYY-MM') = m.period THEN to_char(m.date, 'YYYY-MM-DD') ELSE m.period || '-01' END AS day,
                     to_char(m.date, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at, m.description, m.id AS ref_id
-                FROM liquidity_movements m WHERE m.group_id = $1 AND m.period LIKE $2`, [groupId, yearPrefix]),
+                FROM liquidity_movements m WHERE m.group_id = $1 AND m.period >= $2 AND m.period <= $3`, [groupId, monthFrom, monthTo]),
             // Lo devuelto de una salida vuelve a la caja en el mes en que se devolvió.
             this.db.query(`SELECT p.id, p.amount, to_char(p.paid_at, 'YYYY-MM') AS month, to_char(p.paid_at, 'YYYY-MM-DD') AS day,
                     to_char(p.paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at, m.description, m.id AS ref_id
                 FROM liquidity_movement_payments p JOIN liquidity_movements m ON m.id = p.movement_id
-                WHERE m.group_id = $1 AND to_char(p.paid_at, 'YYYY') = $2
+                WHERE m.group_id = $1 AND p.paid_at >= $2 AND p.paid_at <= $3
                   -- Pagado con el ahorro de un socio: no entra efectivo (se descuenta de su cierre).
-                  AND p.savings_user_id IS NULL`, [groupId, String(year)]),
+                  AND p.savings_user_id IS NULL`, [groupId, from, to]),
             this.db.query(`SELECT p.id, p.amount, p.paid_at, p.reversed_at, p.method, ${fullName('u')} AS name,
                     to_char(p.paid_at, 'YYYY-MM') AS month, to_char(p.paid_at, 'YYYY-MM-DD') AS day, to_char(p.paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at,
                     to_char(p.reversed_at, 'YYYY-MM') AS r_month, to_char(p.reversed_at, 'YYYY-MM-DD') AS r_day, to_char(p.reversed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS r_at
@@ -109,7 +121,7 @@ export class CashStatementService {
             entries.push({ id: `p:${r.id}`, kind: 'movement_recovery', month: r.month, day: r.day, at: r.at, amount: r.amount,
                 title: `Devolución: ${r.description?.trim() || 'salida'}`, detail: 'Vuelve a la caja', refId: r.ref_id });
         }
-        const inYear = (month: string | null) => Boolean(month && month.startsWith(`${year}-`));
+        const inYear = (month: string | null) => Boolean(month && month >= monthFrom && month <= monthTo);
         for (const p of rowsOf<SimpleRow & { r_month: string | null; r_day: string | null; r_at: string | null; method?: string }>(payouts)) {
             // Un descuento del fondo del cierre (docs/fondo-del-cierre.md) no saca efectivo: sale del
             // cierre y vuelve a entrar como el pago de esos valores (la fila «Pago de…» del mismo día).
@@ -130,22 +142,29 @@ export class CashStatementService {
             if (p.r_month && inYear(p.r_month)) entries.push({ id: `gr:${p.id}`, kind: 'admin_fee_reversal', month: p.r_month, day: p.r_day!, at: p.r_at!, amount: p.total,
                 title: `Reversión: ${label}`, detail: 'Vuelve a la caja' });
         }
-        // Multas al Fondo SOMA: una salida por día con lo que se cobró de multa ese día.
-        const finesByDay = new Map<string, { month: string; day: string; at: string; cents: number; count: number }>();
+        // Multas al Fondo SOMA: la que vino en un pago sale pegada a ese pago (una por comprobante);
+        // la que se pagó con el ahorro del socio, una por esa acción.
+        const fines = new Map<string, { input: CashEntryInput; cents: number; names: Set<string> }>();
         for (const f of await listSomaFines(this.db, groupId, from, to)) {
-            const prev = finesByDay.get(f.day);
-            if (prev) {
-                prev.cents += toCents(f.amount);
-                prev.count += 1;
-                if (f.at > prev.at) prev.at = f.at;
-            } else {
-                finesByDay.set(f.day, { month: f.month, day: f.day, at: f.at, cents: toCents(f.amount), count: 1 });
+            const key = `${f.via}:${f.refId}`;
+            let item = fines.get(key);
+            if (!item) {
+                const parentId = f.via === 'payment' ? `v:${f.refId}` : null;
+                item = { cents: 0, names: new Set(), input: { id: f.via === 'payment' ? `sf:v:${f.refId}` : `sf:a:${f.refId}`, kind: 'soma_fines',
+                    month: f.month, day: f.day, at: f.at, amount: 0, title: '', parentId } };
+                fines.set(key, item);
             }
+            item.cents += toCents(f.amount);
+            if (f.memberName) item.names.add(f.memberName);
+            if (f.at > item.input.at) item.input.at = f.at;
         }
-        for (const d of finesByDay.values()) {
-            entries.push({ id: `sf:${d.day}`, kind: 'soma_fines', month: d.month, day: d.day, at: d.at, amount: -fromCents(d.cents),
-                title: 'Multas al Fondo SOMA', detail: d.count === 1 ? '1 multa cobrada ese día' : `${d.count} multas cobradas ese día` });
+        for (const [key, item] of fines) {
+            const names = [...item.names].join(', ');
+            const fromPayment = key.startsWith('payment:');
+            entries.push({ ...item.input, amount: -fromCents(item.cents),
+                title: fromPayment ? 'Multa al Fondo SOMA' : names ? `Multa de ${names} pagada con su ahorro` : 'Multa pagada con ahorro',
+                detail: fromPayment ? (names ? `Multa de ${names}` : null) : 'Sale de la caja al Fondo SOMA' });
         }
-        return buildCashStatement(entries, year);
+        return entries;
     }
 }

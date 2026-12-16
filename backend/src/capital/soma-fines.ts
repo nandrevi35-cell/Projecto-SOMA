@@ -29,10 +29,10 @@ export function somaFinesConfig(modulesConfig: unknown): SomaFinesConfig {
  * entera; en cualquier otro cargo solo su `fine_amount`.
  */
 export const SOMA_FINES_ROWS_SQL = `
-    SELECT f.id, f.at, f.user_id, f.amount, f.charge_type, f.via FROM (
+    SELECT f.id, f.at, f.user_id, f.amount, f.charge_type, f.via, f.ref_id FROM (
         SELECT 'v:' || va.id AS id, v.date AS at, c.user_id,
                CASE WHEN c.type = 'fine' THEN va.amount ELSE COALESCE(va.fine_amount, 0) END AS amount,
-               c.type AS charge_type, 'payment' AS via
+               c.type AS charge_type, 'payment' AS via, va.voucher_id::text AS ref_id
         FROM voucher_allocations va
         JOIN vouchers v ON v.id = va.voucher_id
         JOIN charges c ON c.id = va.charge_id
@@ -40,7 +40,7 @@ export const SOMA_FINES_ROWS_SQL = `
         UNION ALL
         SELECT 't:' || it.id, it.date, it.to_user_id,
                CASE WHEN it.to_type = 'fine' THEN it.amount ELSE COALESCE(it.fine_amount, 0) END,
-               it.to_type, 'savings'
+               it.to_type, 'savings', COALESCE(it.action_id::text, it.id::text)
         FROM internal_transfers it
         WHERE it.group_id = $1
     ) f
@@ -74,6 +74,11 @@ export async function somaFinesOut(
 export interface SomaFineRow {
     id: string;
     userId: string | null;
+    /** Nombre completo del socio («Apellidos - Nombres»), con mayúsculas normalizadas. */
+    memberName: string | null;
+    /** `payment`: vino en el comprobante `refId`; `savings`: se pagó con su ahorro (acción `refId`). */
+    via: 'payment' | 'savings';
+    refId: string;
     amount: number;
     month: string;
     day: string;
@@ -84,15 +89,17 @@ export interface SomaFineRow {
 export async function listSomaFines(q: Queryable, groupId: string, from: string, to: string): Promise<SomaFineRow[]> {
     if (!(await isEnabled(q, groupId))) return [];
     const res = await q.query(
-        `SELECT s.id, s.user_id, s.amount,
+        `SELECT s.id, s.user_id, s.amount, s.via, s.ref_id, INITCAP(LOWER(${fullNameSql('u')})) AS member_name,
                 to_char(s.at, 'YYYY-MM') AS month, to_char(s.at, 'YYYY-MM-DD') AS day,
                 to_char(s.at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS at
            FROM (${SOMA_FINES_ROWS_SQL}) s
-          WHERE s.at >= $2::timestamp AND s.at <= $3::timestamp`,
+           LEFT JOIN users u ON u.id = s.user_id
+          WHERE s.at >= $2::timestamp AND s.at <= $3::timestamp
+          ORDER BY s.at, s.id`,
         [groupId, from, to],
     );
-    return rowsOf<{ id: string; user_id: string | null; amount: string; month: string; day: string; at: string }>(res)
-        .map((r) => ({ id: r.id, userId: r.user_id, amount: Number(r.amount), month: r.month, day: r.day, at: r.at }));
+    return rowsOf<{ id: string; user_id: string | null; amount: string; via: 'payment' | 'savings'; ref_id: string; member_name: string | null; month: string; day: string; at: string }>(res)
+        .map((r) => ({ id: r.id, userId: r.user_id, memberName: r.member_name, via: r.via, refId: r.ref_id, amount: Number(r.amount), month: r.month, day: r.day, at: r.at }));
 }
 
 export interface SomaFineMovement {

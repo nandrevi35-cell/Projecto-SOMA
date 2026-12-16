@@ -306,6 +306,35 @@ describe("gestión personal: movimientos", () => {
   });
 });
 
+describe("gestión personal: movimientos de toda la cuenta (con grupos vinculados)", () => {
+  it("muestra el pago del grupo con su multa pegada debajo y el saldo de la cuenta", async () => {
+    current = {
+      ...baseData,
+      account_statement: {
+        month_start: 1000,
+        month_end: 1020,
+        rows: [
+          { id: "p:t", source: "personal", transactionId: "t", day: "2026-09-02", amount: -5, balanceAfter: 1020 },
+          { id: "g1:v:1", source: "group", groupId: "g1", groupName: "Grupo 2026", kind: "payment", day: "2026-09-01", title: "Pago de Pérez Gómez - Ana María", detail: "Cuota", amount: 25, balanceAfter: 1025, transfer: false, parentId: null },
+          { id: "g1:sf:v:1", source: "group", groupId: "g1", groupName: "Grupo 2026", kind: "soma_fines", day: "2026-09-01", title: "Multa al Fondo SOMA", detail: "Multa de Pérez Gómez - Ana María", amount: -3, balanceAfter: 1025, transfer: true, parentId: "g1:v:1" },
+        ],
+      },
+    } as typeof current;
+    await open();
+    goTo("Movimientos");
+    const payment = screen.getByText("Pago de Pérez Gómez - Ana María").closest("li")!;
+    expect(within(payment).getByText(/^\+\$25,00$/)).toBeInTheDocument();
+    expect(within(payment).getByText(/\$3,00 de multa → Fondos de SOMA/)).toBeInTheDocument();
+    expect(within(payment).getByText("Multa de Pérez Gómez - Ana María")).toBeInTheDocument();
+    // El movimiento propio muestra el saldo de TODA la cuenta, no solo el personal.
+    expect(within(screen.getByText("Luz pagada").closest("li")!).getByText(/1\.020,00/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Grupos", pressed: false }));
+    expect(screen.queryByText("Luz pagada")).not.toBeInTheDocument();
+    expect(screen.getByText("Pago de Pérez Gómez - Ana María")).toBeInTheDocument();
+  });
+});
+
 describe("gestión personal: planificación", () => {
   it("aparta los gastos planificados solo en esta vista, avisa cuánto falta y suma el interés proyectado", async () => {
     current = { ...baseData, plans: [matricula, sueldo] };

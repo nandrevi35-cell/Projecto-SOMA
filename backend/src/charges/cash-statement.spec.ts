@@ -1,4 +1,4 @@
-import { buildCashStatement, CashEntryInput } from './cash-statement';
+import { buildCashStatement, CashEntryInput, orderCashEntries } from './cash-statement';
 
 const entry = (id: string, kind: CashEntryInput['kind'], day: string, amount: number, month = day.slice(0, 7)): CashEntryInput =>
     ({ id, kind, month, day, at: `${day}T12:00:00.000Z`, amount, title: id });
@@ -43,5 +43,20 @@ describe('estado de cuenta de la caja del grupo', () => {
         ], 2027);
         expect(result.months[2].closing).toBe(60);
         expect(result.entries.map((e) => e.id)).toEqual(['cuota', 'salida']);
+    });
+});
+
+describe('orderCashEntries (multa pegada a su pago)', () => {
+    it('la multa va justo después de su pago, con su mismo día, y no suelta si el pago no está', () => {
+        const base = { title: 't', amount: 0 } as const;
+        const ordered = orderCashEntries([
+            { ...base, id: 'sf:v:1', kind: 'soma_fines', month: '2027-03', day: '2027-03-09', at: '2027-03-09T23:00:00.000', parentId: 'v:1' },
+            { ...base, id: 'v:2', kind: 'payment', month: '2027-03', day: '2027-03-06', at: '2027-03-06T10:00:00.000' },
+            { ...base, id: 'v:1', kind: 'payment', month: '2027-03', day: '2027-03-05', at: '2027-03-05T10:00:00.000' },
+            { ...base, id: 'sf:v:9', kind: 'soma_fines', month: '2027-03', day: '2027-03-07', at: '2027-03-07T10:00:00.000', parentId: 'v:9' },
+        ]);
+        expect(ordered.map((e) => [e.id, e.day])).toEqual([
+            ['v:1', '2027-03-05'], ['sf:v:1', '2027-03-05'], ['v:2', '2027-03-06'], ['sf:v:9', '2027-03-07'],
+        ]);
     });
 });
