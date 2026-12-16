@@ -54,6 +54,8 @@ Desde la pantalla de una cuenta hay tres opciones:
 - **El PIN se comprueba en el servidor**: 5 fallos seguidos revocan el vínculo y hay que
   vincular de nuevo con código.
 - PIN débil rechazado: todos iguales (`111111`) o escaleras (`123456`, `654321`).
+- `app.json` ya no bloquea `USE_BIOMETRIC` ni `USE_FINGERPRINT` (antes sí, y la opción de huella
+  no aparecía). Son permisos normales: no se le pregunta nada al socio.
 - **La huella** solo desbloquea en el celular la llave guardada. Se pide con
   `disableDeviceFallback`: el patrón del celular no sirve como huella. Luego la llave
   va a `POST /auth/device-login`.
