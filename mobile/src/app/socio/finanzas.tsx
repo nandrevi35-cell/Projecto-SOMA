@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -7,37 +7,80 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
 import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
-import { type PersonalData } from "../../components/PersonalView";
-import MemberFinanceView from "../../member/MemberFinance";
+import MemberFinanceView, { type FinanceTab } from "../../member/MemberFinance";
+import { FinanceDialog, type Dialog } from "../../member/finance/forms";
+import { shiftPeriod, todayEcuador } from "../../member/finance/input";
+import type { MyFinance } from "../../member/finance/types";
 import { getPersonalCache, setPersonalCache } from "../../member/personalCache";
 import { sessionEndMessage } from "../../member/useMemberGroup";
+import { ErrorBanner } from "../../member/parts";
 import { Screen } from "../../member/ui";
 
-function todayEcuador() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-}
-
-// «Mis finanzas» (gestión personal), solo lectura por ahora.
+// «Mis finanzas» (gestión personal del socio): ver y gestionar, como la web.
 export default function MemberFinance() {
   const insets = useSafeAreaInsets();
   const { session, signOut } = useSession();
-  const [data, setData] = useState<PersonalData | null>(getPersonalCache());
+  const today = todayEcuador();
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [data, setData] = useState<MyFinance | null>(() => {
+    const cached = getPersonalCache() as MyFinance | null;
+    return cached?.statement_view ? cached : null;
+  });
+  const [tab, setTab] = useState<FinanceTab>("movements");
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
-  const load = useCallback(async (manual = false) => {
-    if (!session) return;
-    if (manual) setRefreshing(true);
-    try {
-      const value = await api<PersonalData>("personal", session);
-      setPersonalCache(value);
-      setData(value);
-    } catch (err) {
-      const ended = sessionEndMessage(err);
-      if (ended) void signOut(ended);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [session, signOut]);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const load = useCallback(
+    async (manual = false, target = month) => {
+      if (!session) return;
+      if (manual) setRefreshing(true);
+      try {
+        const value = await api<MyFinance>(`personal?month=${target}`, session);
+        if (target === today.slice(0, 7)) setPersonalCache(value);
+        setData(value);
+        setError("");
+      } catch (err) {
+        const ended = sessionEndMessage(err);
+        if (ended) void signOut(ended);
+        else setError(err instanceof Error ? err.message : "No se pudo cargar.");
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [session, signOut, month, today],
+  );
   useFocusEffect(useCallback(() => void load(), [load]));
+  useEffect(() => () => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+  }, []);
+
+  const send = useCallback(
+    async (path: string, body: object, method?: "POST" | "PUT") => {
+      try {
+        return await api(`personal/${path}`, session, body, method);
+      } catch (err) {
+        const ended = sessionEndMessage(err);
+        if (ended) void signOut(ended);
+        throw err;
+      }
+    },
+    [session, signOut],
+  );
+
+  const done = (message: string) => {
+    setDialog(null);
+    setNotice(message);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(""), 3500);
+    // Lo nuevo se ve en el mes actual: si estaba mirando otro mes, vuelve al de hoy.
+    const current = today.slice(0, 7);
+    if (month !== current) setMonth(current);
+    void load(false, current);
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: brand.paper }}>
       <StatusBar style="light" />
@@ -48,8 +91,31 @@ export default function MemberFinance() {
         </Pressable>
       </View>
       <Screen refreshing={refreshing} onRefresh={() => void load(true)}>
-        {data ? <MemberFinanceView data={data} today={todayEcuador()} /> : <Text style={st.loading}>Cargando…</Text>}
+        {error ? <ErrorBanner text={error} /> : null}
+        {data ? (
+          <MemberFinanceView
+            data={data}
+            today={today}
+            tab={tab}
+            onTab={setTab}
+            open={setDialog}
+            onMonth={(delta) => {
+              const next = shiftPeriod(data.month, delta);
+              setMonth(next);
+              void load(false, next);
+            }}
+          />
+        ) : !error ? (
+          <Text style={st.loading}>Cargando…</Text>
+        ) : null}
       </Screen>
+      {notice ? (
+        <View style={[st.notice, { top: insets.top + 62 }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          <Ionicons name="checkmark-circle" size={20} color={brand.forest} />
+          <Text style={st.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
+      {dialog && data ? <FinanceDialog dialog={dialog} data={data} today={today} send={send} onClose={() => setDialog(null)} onDone={done} /> : null}
     </View>
   );
 }
@@ -59,4 +125,7 @@ const st = StyleSheet.create({
   back: { flexDirection: "row", alignItems: "center", gap: 2, minHeight: 44 },
   backText: { color: "#FFFFFF", fontSize: 17, fontWeight: "600", fontFamily: display },
   loading: { textAlign: "center", color: brand.muted, marginTop: 24 },
+  // Flota sobre el contenido: si empujara la pantalla, un toque podría caer en otro botón.
+  notice: { position: "absolute", left: 16, right: 16, zIndex: 10, elevation: 6, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#E4F1E7", borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, shadowColor: brand.forestDeep, shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  noticeText: { flex: 1, fontSize: 15, fontWeight: "700", color: brand.forest },
 });

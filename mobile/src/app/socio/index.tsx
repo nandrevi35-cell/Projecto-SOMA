@@ -88,7 +88,7 @@ export default function MemberHome() {
             <View style={{ flex: 1 }}>
               <Text style={st.financeEyebrow}>Mis finanzas</Text>
               <Text style={st.financeMoney}>{money(Number(personal.summary.personal_balance) || 0)}</Text>
-              <Text style={ui.small}>Tu saldo y tus movimientos</Text>
+              <Text style={ui.small}>Anota gastos, planes y metas</Text>
             </View>
             <Ionicons name="chevron-forward" size={22} color={brand.forest} />
           </Pressable>

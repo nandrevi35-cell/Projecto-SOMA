@@ -1,7 +1,6 @@
-import { type PersonalData } from "../components/PersonalView";
-// Lo último que trajo «Mis grupos», para abrir «Mis finanzas» al instante.
-let last: PersonalData | null = null;
-export const setPersonalCache = (value: PersonalData | null) => {
+// Lo último que trajo «Mis grupos» (el mismo GET personal), para abrir «Mis finanzas» al instante.
+let last: unknown = null;
+export const setPersonalCache = (value: unknown) => {
   last = value;
 };
 export const getPersonalCache = () => last;

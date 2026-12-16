@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mobileGateway } from './mobileGateway';
+import { mobileGateway, personalWriteRoute } from './mobileGateway';
 import { backendFetch } from './backendFetch';
 
 vi.mock('./backendFetch', () => ({ backendFetch: vi.fn() }));
@@ -101,5 +101,46 @@ describe('mobile gateway authorization and finance', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/auth/change-password');
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ cedula: '1712345678', currentPassword: '1712345678', newPassword: 'nueva-clave' });
     expect(fetchMock.mock.calls[0][2]).toBe('');
+  });
+});
+
+describe('mobile gateway — Mis finanzas', () => {
+  const id = '3f2a1c4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+  const write = (path: string, body: unknown, method = 'POST', bearer = token()) =>
+    new Request(`https://bancasoma.online/api/mobile/${path}`, { method, body: JSON.stringify(body), headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' } });
+  it('only maps the listed writes, always to the caller\'s own (me) personal routes', () => {
+    expect(personalWriteRoute('POST', ['transactions'])).toBe('/personal-management/me/transactions');
+    expect(personalWriteRoute('POST', ['goals', id, 'movements'])).toBe(`/personal-management/me/goals/${id}/movements`);
+    expect(personalWriteRoute('PUT', ['plans', id])).toBe(`/personal-management/me/plans/${id}`);
+    expect(personalWriteRoute('POST', ['remove'])).toBeNull();
+    expect(personalWriteRoute('POST', ['profile'])).toBeNull();
+    expect(personalWriteRoute('PUT', ['interest'])).toBeNull();
+    expect(personalWriteRoute('POST', ['groups'])).toBeNull();
+    expect(personalWriteRoute('POST', ['goals', '..', 'movements'])).toBeNull();
+    expect(personalWriteRoute('POST', ['goals', 'other-user', 'movements'])).toBeNull();
+    expect(personalWriteRoute('DELETE', ['transactions'])).toBeNull();
+  });
+  it('forwards a member\'s movement with its body and the native token', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ active: true })).mockResolvedValueOnce(Response.json({ id: 'tx-1' }));
+    const body = { kind: 'expense', description: 'Supermercado', amount: 12.5, occurredOn: '2026-12-16' };
+    const result = await mobileGateway(write('personal/transactions', body), ['personal', 'transactions']);
+    expect(result.status).toBe(200);
+    expect(fetchMock.mock.calls[1][0]).toBe('/personal-management/me/transactions');
+    expect(fetchMock.mock.calls[1][1]?.method).toBe('POST');
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual(body);
+    expect(fetchMock.mock.calls[1][2]).toBe(token());
+  });
+  it('refuses unlisted personal writes, the admin and non-object bodies', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ active: true }));
+    expect((await mobileGateway(write('personal/remove', {}), ['personal', 'remove'])).status).toBe(404);
+    expect((await mobileGateway(write('personal/transactions', {}, 'POST', token('admin', 'admin')), ['personal', 'transactions'])).status).toBe(403);
+    expect((await mobileGateway(write('personal/transactions', [1, 2]), ['personal', 'transactions'])).status).toBe(400);
+    expect(fetchMock.mock.calls.every(call => call[0] === '/auth/session')).toBe(true);
+  });
+  it('passes backend validation errors through', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ active: true })).mockResolvedValueOnce(Response.json({ message: 'No tienes saldo libre suficiente.' }, { status: 400 }));
+    const result = await mobileGateway(write(`personal/goals/${id}/movements`, { kind: 'deposit', amount: 99999 }), ['personal', 'goals', id, 'movements']);
+    expect(result.status).toBe(400);
+    expect((await result.json()).message).toBe('No tienes saldo libre suficiente.');
   });
 });

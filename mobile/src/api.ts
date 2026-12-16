@@ -86,12 +86,13 @@ export async function api<T>(
   path: string,
   session: Session | null,
   body?: unknown,
+  method?: "POST" | "PUT",
 ): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch(`${apiOrigin}/api/mobile/${path}`, {
-      method: body === undefined ? "GET" : "POST",
+      method: method ?? (body === undefined ? "GET" : "POST"),
       headers: {
         "Content-Type": "application/json",
         ...(session ? { Authorization: `Bearer ${session.token}` } : {}),

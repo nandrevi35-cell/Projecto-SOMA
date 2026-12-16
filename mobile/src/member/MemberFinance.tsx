@@ -1,89 +1,307 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
-import { type PersonalData } from "../components/PersonalView";
-import { longDay, money } from "./format";
-import { BigMoney, Card, Eyebrow, Hero, Row, s as ui } from "./ui";
+import { longDay, money, monthLong, plural } from "./format";
+import type { Dialog } from "./finance/forms";
+import type { Goal, MyFinance, Obligation, PersonalLoan, Plan } from "./finance/types";
+import { BigMoney, Bar, Card, Empty, Eyebrow, Hero, Row, s as ui } from "./ui";
 
-// «Mis finanzas» del socio, solo lectura, con la marca del panel (antes usaba la vista
-// genérica de la 0.3, con otro verde, otro formato de dinero y secciones que la web ya quitó).
+// «Mis finanzas» del socio en la app: ver Y gestionar (como /dashboard/personal en la web).
+// Cuatro pestañas, una pregunta cada una: ¿qué pasó este mes?, ¿qué viene?, ¿para qué ahorro?,
+// ¿quién me debe? El dinero llega calculado del servidor; aquí solo se dibuja.
 // Colores por concepto, como la web personal: ingresos verde, gastos rojo, por pagar ámbar,
-// por cobrar violeta.
-const COLOR = { income: "#2E7D4F", expense: "#C2412D", payable: "#B7791F", receivable: "#7C5CBF" };
-const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-const day = (value: string) => value.slice(0, 10);
-const monthName = (month: string) => MONTHS[Number(month.slice(5, 7)) - 1] ?? "";
+// por cobrar violeta, metas dorado.
+export const COLOR = { income: "#2E7D4F", expense: "#C2412D", payable: "#B7791F", receivable: "#7C5CBF" };
 
-export default function MemberFinance({ data, today }: { data: PersonalData; today: string }) {
-  const income = Number(data.summary.income) || 0;
-  const expense = Number(data.summary.expense) || 0;
+export type FinanceTab = "movements" | "plans" | "goals" | "loans";
+const TABS: { id: FinanceTab; label: string }[] = [
+  { id: "movements", label: "Historial" },
+  { id: "plans", label: "Planes" },
+  { id: "goals", label: "Metas" },
+  { id: "loans", label: "Me deben" },
+];
+
+const dateOnly = (value: string) => value.slice(0, 10);
+const monthTitle = (month: string) => `${monthLong(Number(month.slice(5, 7)) - 1)} ${month.slice(0, 4)}`;
+
+type Props = {
+  data: MyFinance;
+  today: string;
+  tab: FinanceTab;
+  onTab: (tab: FinanceTab) => void;
+  onMonth: (delta: number) => void;
+  open: (dialog: Dialog) => void;
+};
+
+export default function MemberFinance({ data, today, tab, onTab, onMonth, open }: Props) {
+  const linked = data.linked_groups.length > 0;
   return (
     <>
       <Hero>
         <Eyebrow light>Mis finanzas</Eyebrow>
         <Text style={ui.heroText}>Tu saldo hoy</Text>
         <BigMoney value={Number(data.summary.personal_balance) || 0} light size={44} />
+        {linked ? <Text style={[ui.heroText, { fontSize: 14 }]}>Sin contar el dinero de tus grupos.</Text> : null}
+        <Row style={{ gap: 10, marginTop: 10 }}>
+          <HeroButton icon="remove" label="Gasto" onPress={() => open({ type: "movement", kind: "expense" })} />
+          <HeroButton icon="add" label="Ingreso" onPress={() => open({ type: "movement", kind: "income" })} gold />
+        </Row>
       </Hero>
-      <Row style={{ gap: 12, alignItems: "stretch" }}>
-        <Metric icon="arrow-down" color={COLOR.income} label={`Ingresos de ${monthName(data.month)}`} value={income} />
-        <Metric icon="arrow-up" color={COLOR.expense} label={`Gastos de ${monthName(data.month)}`} value={expense} />
-      </Row>
-      {data.obligations.length ? (
-        <Card>
-          <Text style={ui.title}>Por confirmar</Text>
-          {data.obligations.map((item) => {
-            const payable = item.kind === "expense";
-            return (
-              <Line
-                key={item.id}
-                color={payable ? COLOR.payable : COLOR.receivable}
-                title={item.description}
-                subtitle={`${payable ? "Por pagar" : "Por cobrar"} · ${longDay(day(item.due_on), today)}`}
-                value={money(Number(item.amount))}
-              />
-            );
-          })}
-        </Card>
-      ) : null}
-      <Card>
-        <Text style={ui.title}>Movimientos de {monthName(data.month)}</Text>
-        {data.transactions.length === 0 ? <Text style={ui.text}>Todavía no hay movimientos este mes.</Text> : null}
-        {data.transactions.map((item) => {
-          const isIncome = item.kind === "income";
+      <View style={st.tabs} accessibilityRole="tablist">
+        {TABS.map((item) => {
+          const on = item.id === tab;
           return (
-            <Line
-              key={item.id}
-              color={isIncome ? COLOR.income : COLOR.expense}
-              title={item.description}
-              subtitle={longDay(day(item.occurred_on), today)}
-              value={`${isIncome ? "+" : "−"}${money(Number(item.amount))}`}
-              valueColor={isIncome ? COLOR.income : COLOR.expense}
-            />
+            <Pressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onTab(item.id)} style={[st.tab, on && st.tabOn]}>
+              <Text style={[st.tabText, on && st.tabTextOn]} numberOfLines={1}>
+                {item.label}
+              </Text>
+            </Pressable>
           );
         })}
-      </Card>
-      {data.loans.length ? (
-        <Card>
-          <Text style={ui.title}>Préstamos que diste</Text>
-          {data.loans.map((item) => (
-            <Line key={item.id} color={COLOR.receivable} title={item.borrower_name} subtitle="Te falta cobrar" value={money(Number(item.outstanding_amount))} />
-          ))}
-        </Card>
-      ) : null}
-      {data.linked_groups.length ? (
-        <Card>
-          <Text style={ui.title}>Grupos vinculados</Text>
-          {data.linked_groups.map((item) => (
-            <Line key={item.id} color={brand.forest} title={item.name} subtitle="Dinero disponible del grupo" value={money(item.capital_available)} />
-          ))}
-        </Card>
-      ) : null}
-      <Text style={[ui.small, { textAlign: "center", paddingHorizontal: 12 }]}>Para registrar o cambiar movimientos, entra a SOMA desde la web.</Text>
+      </View>
+      {tab === "movements" ? <Movements data={data} today={today} onMonth={onMonth} /> : null}
+      {tab === "plans" ? <Plans data={data} today={today} open={open} /> : null}
+      {tab === "goals" ? <Goals data={data} today={today} open={open} /> : null}
+      {tab === "loans" ? <Loans data={data} today={today} open={open} /> : null}
+      <Text style={[ui.small, { textAlign: "center", paddingHorizontal: 16 }]}>El interés del banco y los grupos que administras se configuran en la web.</Text>
     </>
   );
 }
 
+function HeroButton({ icon, label, onPress, gold }: { icon: "add" | "remove"; label: string; onPress: () => void; gold?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`Registrar ${label.toLowerCase()}`} onPress={onPress} style={[st.heroButton, gold && { backgroundColor: brand.gold }]}>
+      <Ionicons name={icon} size={20} color={gold ? brand.forestDeep : "#FFFFFF"} />
+      <Text style={[st.heroButtonText, gold && { color: brand.forestDeep }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+// ------------------------------------------------------------------ movimientos
+function Movements({ data, today, onMonth }: { data: MyFinance; today: string; onMonth: (delta: number) => void }) {
+  const view = data.statement_view;
+  const current = data.month >= today.slice(0, 7);
+  return (
+    <>
+      <View style={st.monthNav}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Mes anterior" onPress={() => onMonth(-1)} style={st.monthArrow} hitSlop={6}>
+          <Ionicons name="chevron-back" size={22} color={brand.forest} />
+        </Pressable>
+        <Text style={st.monthTitle}>{monthTitle(data.month)}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Mes siguiente" disabled={current} onPress={() => onMonth(1)} style={[st.monthArrow, current && { opacity: 0.3 }]} hitSlop={6}>
+          <Ionicons name="chevron-forward" size={22} color={brand.forest} />
+        </Pressable>
+      </View>
+      <Row style={{ gap: 12, alignItems: "stretch" }}>
+        <Metric icon="arrow-down" color={COLOR.income} label="Entró" value={Number(data.summary.income) || 0} />
+        <Metric icon="arrow-up" color={COLOR.expense} label="Salió" value={Number(data.summary.expense) || 0} />
+      </Row>
+      {view?.interest ? (
+        <Card style={{ paddingVertical: 14 }}>
+          <Row style={{ justifyContent: "space-between" }}>
+            <Row style={{ flex: 1 }}>
+              <Ionicons name="trending-up" size={20} color={COLOR.income} />
+              <View style={{ flex: 1 }}>
+                <Text style={ui.label}>Interés del banco</Text>
+                <Text style={ui.small}>{plural(view.interest.count, "día", "días")} este mes</Text>
+              </View>
+            </Row>
+            <Text style={[ui.amount, { color: COLOR.income }]}>+{money(view.interest.total)}</Text>
+          </Row>
+        </Card>
+      ) : null}
+      {!view || view.days.length === 0 ? (
+        <Empty title="Sin movimientos" text={current ? "Usa los botones Gasto e Ingreso para anotar lo que pasa con tu dinero." : "Este mes no tiene movimientos."} />
+      ) : (
+        view.days.map((day) => (
+          <Card key={day.day} style={{ gap: 6 }}>
+            <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+              <Text style={[ui.label, { fontWeight: "800", flexShrink: 1 }]}>{longDay(day.day, today)}</Text>
+              {day.closing !== null ? <Text style={[ui.small, { marginLeft: 8 }]}>Saldo {money(day.closing)}</Text> : null}
+            </Row>
+            {day.rows.map((row) => (
+              <Line
+                key={row.id}
+                color={row.kind === "income" ? COLOR.income : COLOR.expense}
+                title={row.description}
+                subtitle={row.category ?? (row.kind === "income" ? "Ingreso" : "Gasto")}
+                value={`${row.kind === "income" ? "+" : "−"}${money(row.amount)}`}
+                valueColor={row.kind === "income" ? COLOR.income : COLOR.expense}
+              />
+            ))}
+          </Card>
+        ))
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ planes
+type Upcoming = { key: string; date: string; kind: "income" | "expense"; description: string; amount: number; repeats: boolean; plan?: Plan; obligation?: Obligation };
+
+function Plans({ data, today, open }: { data: MyFinance; today: string; open: (dialog: Dialog) => void }) {
+  const items: Upcoming[] = [
+    ...data.obligations.map((o) => ({ key: `o${o.id}`, date: dateOnly(o.due_on), kind: o.kind, description: o.description, amount: Number(o.amount), repeats: o.frequency !== "one_time", obligation: o })),
+    ...(data.plans ?? []).filter((p) => p.status === "planned").map((p) => ({ key: `p${p.id}`, date: dateOnly(p.planned_on), kind: p.kind, description: p.description, amount: Number(p.amount), repeats: false, plan: p })),
+  ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return (
+    <>
+      <Row style={{ gap: 10 }}>
+        <ActionButton icon="arrow-up" label="Por pagar" onPress={() => open({ type: "plan", kind: "expense" })} />
+        <ActionButton icon="arrow-down" label="Por recibir" onPress={() => open({ type: "plan", kind: "income" })} />
+      </Row>
+      {items.length === 0 ? (
+        <Empty title="Nada planificado" text="Anota lo que vas a pagar o recibir (arriendo, matrícula, sueldo) y te lo recordamos por WhatsApp." />
+      ) : (
+        items.map((item) => {
+          const late = item.date < today;
+          const income = item.kind === "income";
+          return (
+            <Card key={item.key} style={late ? { borderWidth: 1.5, borderColor: "#F2C4BC" } : undefined}>
+              <Row style={{ alignItems: "flex-start" }}>
+                <View style={[st.tag, { backgroundColor: income ? COLOR.receivable : COLOR.payable }]} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={ui.label}>{item.description}</Text>
+                  <Text style={[ui.small, late && { color: "#B42318", fontWeight: "700" }]}>
+                    {late ? "Atrasado · " : ""}
+                    {income ? "Llega" : "Pagas"} el {longDay(item.date, today)}
+                    {item.repeats ? " · se repite" : ""}
+                  </Text>
+                </View>
+                <Text style={[ui.amount, { color: income ? COLOR.income : brand.ink }]}>{income ? "+" : ""}{money(item.amount)}</Text>
+              </Row>
+              <Row style={{ gap: 8, flexWrap: "wrap" }}>
+                {item.obligation ? (
+                  <>
+                    <SmallButton primary label="Ya pagué" onPress={() => open({ type: "confirmObligation", obligation: item.obligation! })} />
+                    <SmallButton label="Más tarde" onPress={() => open({ type: "postponeObligation", obligation: item.obligation! })} />
+                    <SmallButton label="Quitar" danger onPress={() => open({ type: "deleteObligation", obligation: item.obligation! })} />
+                  </>
+                ) : (
+                  <>
+                    <SmallButton primary label={income ? "Ya lo recibí" : "Ya pagué"} onPress={() => open({ type: "completePlan", plan: item.plan! })} />
+                    <SmallButton label="Editar" onPress={() => open({ type: "plan", kind: item.kind, plan: item.plan })} />
+                    <SmallButton label="Cancelar" danger onPress={() => open({ type: "cancelPlan", plan: item.plan! })} />
+                  </>
+                )}
+              </Row>
+            </Card>
+          );
+        })
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ metas
+function Goals({ data, today, open }: { data: MyFinance; today: string; open: (dialog: Dialog) => void }) {
+  const block = data.goals;
+  if (!block) return <Empty title="Metas no disponibles" text="Intenta más tarde." />;
+  return (
+    <>
+      <Card>
+        <Row style={{ gap: 12, alignItems: "stretch" }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={ui.small}>Apartado para metas</Text>
+            <Text style={[st.metricValue, { color: "#8A6A1F" }]} numberOfLines={1} adjustsFontSizeToFit>{money(block.totalSaved)}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={ui.small}>Libre para usar</Text>
+            <Text style={[st.metricValue, { color: brand.forest }]} numberOfLines={1} adjustsFontSizeToFit>{money(Math.max(block.free, 0))}</Text>
+          </View>
+        </Row>
+        {block.shortfall > 0 ? <Text style={ui.fine}>Tu saldo bajó de lo apartado: faltan {money(block.shortfall)} para cubrir tus metas.</Text> : null}
+      </Card>
+      <ActionButton icon="flag-outline" label="Nueva meta" onPress={() => open({ type: "goal" })} />
+      {block.goals.length === 0 ? (
+        <Empty title="Sin metas todavía" text="Aparta dinero para algo (Navidad, útiles, emergencias) sin sacarlo de tu cuenta." />
+      ) : (
+        block.goals.map((goal) => <GoalCard key={goal.id} goal={goal} today={today} open={open} />)
+      )}
+    </>
+  );
+}
+
+function GoalCard({ goal, today, open }: { goal: Goal; today: string; open: (dialog: Dialog) => void }) {
+  const p = goal.plan;
+  const pct = Math.round(p.progress * 100);
+  return (
+    <Card>
+      <Row style={{ alignItems: "flex-start" }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={ui.label}>{goal.name}</Text>
+          <Text style={ui.small}>
+            {p.achieved ? "¡Meta cumplida!" : `Te faltan ${money(p.remaining)}`}
+            {goal.target_on ? ` · para el ${longDay(dateOnly(goal.target_on), today)}` : ""}
+          </Text>
+        </View>
+        <Text style={[ui.amount, { color: "#8A6A1F" }]}>{pct} %</Text>
+      </Row>
+      <Bar pct={Math.min(pct, 100)} color={brand.gold} track="#EFE7D1" />
+      <Text style={ui.text}>
+        {money(p.saved)} de {money(Number(goal.target_amount))}
+        {!p.achieved && p.perMonth ? ` · aparta ${money(p.perMonth)} al mes` : ""}
+      </Text>
+      {p.late ? <Text style={ui.fine}>La fecha ya pasó: puedes cambiarla en Editar.</Text> : null}
+      <Row style={{ gap: 8, flexWrap: "wrap" }}>
+        {!p.achieved ? <SmallButton primary label="Apartar" onPress={() => open({ type: "goalMove", goal, kind: "deposit" })} /> : null}
+        {p.saved > 0 ? <SmallButton label="Sacar" onPress={() => open({ type: "goalMove", goal, kind: "withdrawal" })} /> : null}
+        <SmallButton label="Editar" onPress={() => open({ type: "goal", goal })} />
+        <SmallButton label="Archivar" danger onPress={() => open({ type: "archiveGoal", goal })} />
+      </Row>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ me deben
+function Loans({ data, today, open }: { data: MyFinance; today: string; open: (dialog: Dialog) => void }) {
+  const active = data.loans.filter((loan) => Number(loan.outstanding_amount) > 0);
+  return (
+    <>
+      <ActionButton icon="hand-left-outline" label="Le presté a alguien" onPress={() => open({ type: "loan" })} />
+      {active.length === 0 ? (
+        <Empty title="Nadie te debe" text="Si le prestas dinero a alguien, anótalo aquí y registra cada abono." />
+      ) : (
+        active.map((loan) => <LoanCard key={loan.id} loan={loan} today={today} open={open} />)
+      )}
+    </>
+  );
+}
+
+function LoanCard({ loan, today, open }: { loan: PersonalLoan; today: string; open: (dialog: Dialog) => void }) {
+  const outstanding = Number(loan.outstanding_amount);
+  return (
+    <Card style={loan.reminder_due ? { borderWidth: 1.5, borderColor: "#D9C9F2" } : undefined}>
+      <Row style={{ alignItems: "flex-start" }}>
+        <View style={[st.tag, { backgroundColor: COLOR.receivable }]} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={ui.label}>{loan.borrower_name}</Text>
+          <Text style={ui.small}>
+            Le prestaste {money(Number(loan.original_amount))} el {longDay(dateOnly(loan.lent_on), today)}
+            {loan.description ? ` · ${loan.description}` : ""}
+          </Text>
+          {loan.reminder_due ? <Text style={[ui.small, { color: COLOR.receivable, fontWeight: "700" }]}>Ya es momento de cobrar</Text> : null}
+        </View>
+        <View style={{ alignItems: "flex-end" }}>
+          <Text style={ui.small}>Te debe</Text>
+          <Text style={[ui.amount, { color: COLOR.receivable }]}>{money(outstanding)}</Text>
+        </View>
+      </Row>
+      {loan.payments.length ? (
+        <Text style={ui.small}>
+          {plural(loan.payments.length, "abono", "abonos")} · el último el {longDay(dateOnly(loan.payments[0].paid_on), today)}
+        </Text>
+      ) : null}
+      <Row style={{ gap: 8, flexWrap: "wrap" }}>
+        <SmallButton primary label="Me devolvió" onPress={() => open({ type: "loanPayment", loan })} />
+        <SmallButton label="Recordar después" onPress={() => open({ type: "postponeLoan", loan })} />
+      </Row>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ piezas
 function Metric({ icon, color, label, value }: { icon: React.ComponentProps<typeof Ionicons>["name"]; color: string; label: string; value: number }) {
   return (
     <Card style={{ flex: 1, padding: 16, gap: 6 }}>
@@ -111,9 +329,42 @@ function Line({ color, title, subtitle, value, valueColor }: { color: string; ti
   );
 }
 
+function ActionButton({ icon, label, onPress }: { icon: React.ComponentProps<typeof Ionicons>["name"]; label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={st.action}>
+      <Ionicons name={icon} size={19} color={brand.forest} />
+      <Text style={st.actionText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function SmallButton({ label, onPress, primary, danger }: { label: string; onPress: () => void; primary?: boolean; danger?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={[st.small, primary && st.smallPrimary]}>
+      <Text style={[st.smallText, primary && { color: "#FFFFFF" }, danger && { color: "#B42318" }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const st = StyleSheet.create({
+  heroButton: { flex: 1, minHeight: 50, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.14)" },
+  heroButtonText: { fontFamily: display, fontSize: 17, color: "#FFFFFF" },
+  tabs: { flexDirection: "row", backgroundColor: "#EBE8DE", borderRadius: 18, padding: 4, gap: 4 },
+  tab: { flex: 1, minHeight: 46, borderRadius: 14, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
+  tabOn: { backgroundColor: "#FFFFFF", shadowColor: brand.forestDeep, shadowOpacity: 0.08, shadowRadius: 6, elevation: 1 },
+  tabText: { fontSize: 14, fontWeight: "700", color: brand.muted },
+  tabTextOn: { color: brand.forest },
+  monthNav: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  monthArrow: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF" },
+  monthTitle: { fontFamily: display, fontSize: 20, color: brand.ink, textTransform: "capitalize" },
   metricIcon: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   metricValue: { fontFamily: display, fontSize: 22 },
   line: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
-  tag: { width: 6, alignSelf: "stretch", borderRadius: 3 },
+  tag: { width: 6, alignSelf: "stretch", borderRadius: 3, minHeight: 36 },
+  action: { flex: 1, minHeight: 52, borderRadius: 18, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#FFFFFF", borderWidth: 1.5, borderColor: brand.forest, paddingHorizontal: 10 },
+  actionText: { fontFamily: display, fontSize: 16, color: brand.forest, textAlign: "center", flexShrink: 1 },
+  // Los botones de una tarjeta se reparten el ancho: ninguno queda solo en una segunda fila.
+  small: { flexGrow: 1, flexBasis: 0, minWidth: 72, minHeight: 44, borderRadius: 14, paddingHorizontal: 8, alignItems: "center", justifyContent: "center", backgroundColor: "#F1EFE7" },
+  smallPrimary: { backgroundColor: brand.forest },
+  smallText: { fontSize: 15, fontWeight: "700", color: brand.forest, textAlign: "center" },
 });
