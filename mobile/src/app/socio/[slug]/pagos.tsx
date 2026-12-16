@@ -87,7 +87,8 @@ function YearCard({ data, selected, onSelect }: { data: MemberGroupView; selecte
   );
 }
 
-function LineRow({ line, today }: { line: ChargeLine; today: string }) {
+// En un grupo con fecha, la fecha ya está en el título: cada número en un solo lugar.
+function LineRow({ line, showDue }: { line: ChargeLine; showDue: boolean }) {
   return (
     <View style={st.line}>
       <View style={[st.tag, { backgroundColor: line.color }]} />
@@ -99,11 +100,9 @@ function LineRow({ line, today }: { line: ChargeLine; today: string }) {
         </Text>
         {line.fine > 0 ? (
           <Text style={ui.fine}>+{money(line.fine)} de multa · {plural(line.daysOverdue, "día", "días")} de atraso</Text>
-        ) : line.daysOverdue > 0 ? (
+        ) : showDue && line.daysOverdue > 0 ? (
           <Text style={ui.small}>Venció el {shortDay(line.dueDay)} · sin multa</Text>
-        ) : (
-          <Text style={ui.small}>Vence el {longDay(line.dueDay, today)}</Text>
-        )}
+        ) : null}
       </View>
       <Text style={ui.amount}>{money(line.amount)}</Text>
     </View>
@@ -111,7 +110,7 @@ function LineRow({ line, today }: { line: ChargeLine; today: string }) {
 }
 
 function DueList({ data }: { data: MemberGroupView }) {
-  if (data.due.groups.length === 0) return <Empty title="No tienes nada por pagar" text="Cuando se genere tu próxima cuota aparecerá aquí." />;
+  if (data.due.groups.length === 0) return <Empty title="No tienes nada por pagar" text="Estás al día con todo lo de este grupo." />;
   return (
     <>
       {data.due.groups.map((group) => (
@@ -124,7 +123,7 @@ function DueList({ data }: { data: MemberGroupView }) {
             <Text style={st.total}>{money(group.total)}</Text>
           </Row>
           {group.lines.map((line) => (
-            <LineRow key={line.id} line={line} today={data.today} />
+            <LineRow key={line.id} line={line} showDue={group.overdue} />
           ))}
         </Card>
       ))}

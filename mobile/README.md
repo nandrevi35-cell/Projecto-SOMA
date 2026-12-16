@@ -16,7 +16,8 @@ Decisión del 2026-12-15, «Nativas para ambos». El diseño completo está en [
 - **Socio:** «Mis grupos» y, por grupo, Inicio, Pagos, Préstamo y Grupo como pantallas nativas, con la marca (papel, bosque, oro y Bricolage).
   - Todo el dinero llega calculado de `GET /api/mobile/member/groups/:slug`. El teléfono solo lo dibuja.
 - **Admin:** sin cambios. Sigue en la WebView mientras se migra cada pantalla.
-- **APK:** 57 652 950 bytes, SHA-256 `9795d490ff6c9e87b37c4868645a700614fc6407096a5b916a548931d969af74`, el mismo certificado (`6bfc639f…94acb4`).
+- **APK:** 57 652 862 bytes, SHA-256 `fd0b3399558fdf6a6b0d6ace7773c6a708f4fc5e70726a207efa715f289b0e26`, el mismo certificado (`6bfc639f…94acb4`).
+- **Probada el 2026-12-16 en el Redmi Note 13:** con la cuenta de socio funcionan «Mis grupos», «Mis finanzas», las cuatro pestañas de los dos grupos (cierre 2026, frasco en 0 % en 2027) y Atrás hasta salir. Al reabrir vuelve a «Mis grupos», sin pantalla en blanco. La gestión sigue igual (Miembros, Caja y Reportes). No se probó «Crea tu contraseña» en el teléfono, solo en el navegador.
 - **Requiere la web desplegada:** el gateway nuevo (`member/groups/:slug` y `auth/change-password`) tiene que estar en producción antes de publicar esta APK.
 
 ## 0.4.2 — Atrás en el panel del socio (compilada, nunca publicada: la reemplaza la 0.5.0)
