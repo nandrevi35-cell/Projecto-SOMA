@@ -68,8 +68,12 @@ administrador de grupo, decide en cuál columna de la tabla de arriba está.
 - «Mis grupos» muestra la marca «Admin» y el botón «Administrar grupo»; dentro del panel, la
   franja «Administras este grupo» (Miembros) y «Volver a mi panel» en vez de «Volver a grupos».
 
+## Sus propios préstamos
+
+Decisión del usuario (2026-12-17): un administrador de grupo **puede** aprobar su propia
+solicitud de préstamo y crearse un préstamo a sí mismo, igual que el administrador principal.
+No hay un bloqueo a propósito; no lo agregues sin preguntar.
+
 ## Pendiente
 
 - La APK: hoy el administrador de grupo entra desde la web/PWA.
-- Decidir si un administrador de grupo puede aprobar su propia solicitud de préstamo o crearse
-  un préstamo a sí mismo (hoy puede, como el administrador principal).
