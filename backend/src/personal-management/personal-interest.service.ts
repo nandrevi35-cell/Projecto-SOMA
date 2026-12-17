@@ -1,3 +1,5 @@
+// El interés solo lo paga el banco: el efectivo no entra en la base (docs/efectivo.md).
+import { bankOnlySql } from './personal-cash';
 import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DatabaseService } from '../database.service';
@@ -144,7 +146,7 @@ export class PersonalInterestService implements OnApplicationBootstrap {
         const result = await runner.query(
             `SELECT p.opening_balance + COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE -t.amount END), 0) AS balance
              FROM personal_profiles p
-             LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL AND t.occurred_on <= $2::date
+             LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL AND t.occurred_on <= $2::date AND ${bankOnlySql('t')}
              WHERE p.user_id = $1 GROUP BY p.opening_balance`, [userId, on]);
         return Number(result.rows[0]?.balance || 0);
     }

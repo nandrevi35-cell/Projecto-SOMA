@@ -1,3 +1,5 @@
+import type { DatabaseService } from '../database.service';
+import type { ChargesReportsService } from '../charges/charges-reports.service';
 import { nextPersonalObligationDueDate, PersonalManagementService } from './personal-management.service';
 
 function makeClient(outstanding = '24.00', existingRequest = false) {
@@ -102,6 +104,27 @@ describe('PersonalManagementService.getDashboard', () => {
             expect(result.month).toBe('2026-03');
             expect(result.summary.personal_balance).toBe(110);
             expect(result.summary.balance).toBe(310);
+        } finally { jest.useRealTimers(); }
+    });
+
+    it('con efectivo: dinero propio = banco + efectivo, y el estado de cuenta y los totales del mes no cuentan los traspasos (docs/efectivo.md)', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-12-16T15:00:00Z'));
+        try {
+            const sqls: string[] = [];
+            const answer = (sql: string) => {
+                sqls.push(sql);
+                if (sql.includes('SELECT p.*')) return {rowCount:1,rows:[{opening_balance:'100', cash_enabled:true, cash_opening_balance:'20'}]};
+                if (sql.includes('AS cash_net')) return {rows:[{net:'-30', cash_net:'45.50'}]};
+                if (sql.includes('AS income')) return {rows:[{income:'0',expense:'15'}]};
+                if (sql.includes('cash_month_start')) return {rows:[{month_start:'100',month_end:'70',cash_month_start:'20',cash_month_end:'65.5'}]};
+                return {rows:[]};
+            };
+            const db = { query: jest.fn((sql: string) => Promise.resolve(answer(sql))) } as unknown as DatabaseService;
+            const result = await new PersonalManagementService(db, {} as unknown as ChargesReportsService).getDashboard('user');
+            expect(result.summary).toMatchObject({ bank_balance: 70, cash_balance: 65.5, personal_balance: 135.5, cash_enabled: true });
+            expect(result.cash_statement).toEqual({ month_start: '20', month_end: '65.5' });
+            expect(sqls.find((sql) => sql.includes('AS income'))).toContain("->> 'transfer_id') IS NULL");
+            expect(sqls.find((sql) => sql.includes('WITH running'))).toContain('PARTITION BY');
         } finally { jest.useRealTimers(); }
     });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMobileAccountStatement, buildMobileFlows, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
+import { buildMobileAccountStatement, buildMobileCash, buildMobileFlows, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
 import type { Transaction } from '@/components/admin/personal/types';
 
 const tx = (id: string, day: string, kind: 'income' | 'expense', amount: string, balance: string, extra: Partial<Transaction> = {}): Transaction =>
@@ -15,7 +15,7 @@ describe('estado de cuenta de Mis finanzas en la app', () => {
     ]);
     expect(view.interest).toEqual({ total: 0.3, count: 2 });
     expect(view.days.map((d) => d.day)).toEqual(['2026-12-15', '2026-12-01']);
-    expect(view.days[0]).toEqual({ day: '2026-12-15', closing: 1000.15, rows: [{ id: 'super', kind: 'expense', amount: 50, description: 'super', category: 'Comida', notes: null, flow: 'expense', categoryKey: 'none' }] });
+    expect(view.days[0]).toEqual({ day: '2026-12-15', closing: 1000.15, rows: [{ id: 'super', kind: 'expense', amount: 50, description: 'super', category: 'Comida', notes: null, flow: 'expense', categoryKey: 'none', account: 'bank', transfer: false }] });
   });
   it('sin interés no inventa la línea', () => {
     expect(buildMobilePersonalStatement([tx('a', '2026-12-01', 'income', '10', '10')]).interest).toBeNull();
@@ -147,5 +147,45 @@ describe('estado de cuenta de toda la cuenta (con grupos vinculados)', () => {
     expect(view.recent.wholeAccount).toBe(true);
     expect(view.recent.items.map((i) => i.id)).toEqual(['mercado', 'g:v:2', 'g:l:1']);
     expect(view.recent.interest).toEqual({ total: 0.62, count: 1 });
+  });
+});
+
+describe('efectivo en la app (docs/efectivo.md)', () => {
+  const transactions = [
+    tx('pan', '2026-12-16', 'expense', '3.50', '96.50', { account: 'cash', category_id: 'c1', category_name: 'Comida' }),
+    tx('retiro-b', '2026-12-15', 'expense', '60', '940', { transfer_id: 't1' }),
+    tx('retiro-c', '2026-12-15', 'income', '60', '100', { account: 'cash', transfer_id: 't1' }),
+    tx('luz', '2026-12-10', 'expense', '20', '1000', { category_id: 'c2', category_name: 'Servicios' }),
+  ];
+  const dashboard = {
+    month: '2026-12',
+    summary: { income: '0', expense: '23.5', loan_recovered: '0', loaned: '0', pending_expenses: '0', balance: 1036.5, personal_balance: 1036.5, bank_balance: 940, cash_balance: 96.5, cash_enabled: true, linked_capital: 0 },
+    statement: { month_start: '1020', month_end: '940' },
+    cash_statement: { month_start: '40', month_end: '96.5' },
+    profile: { cash_opening_balance: '40' },
+    balance_history: [{ date: '2026-12-01', balance: '1020' }, { date: '2026-12-15', balance: '940' }],
+    transactions, categories: [], linked_groups: [], obligations: [], loans: [], plans: [],
+  } as unknown as Parameters<typeof buildMobileCash>[0];
+
+  it('cada cuenta con su estado de cuenta y su saldo', () => {
+    expect(buildMobilePersonalStatement(transactions).days.flatMap((d) => d.rows.map((r) => r.id))).toEqual(['retiro-b', 'luz']);
+    const cash = buildMobileCash(dashboard)!;
+    expect(cash).toMatchObject({ bank: 940, cash: 96.5, opening: 40, monthStart: 40, monthEnd: 96.5, income: 60, expense: 3.5 });
+    expect(cash.statement.days.map((d) => [d.day, d.closing])).toEqual([['2026-12-16', 96.5], ['2026-12-15', 100]]);
+    expect(cash.statement.days[1].rows[0]).toMatchObject({ account: 'cash', transfer: true, flow: null });
+  });
+
+  it('Gastos junta las dos cuentas y deja fuera el retiro; el saldo muestra banco y efectivo', () => {
+    const flows = buildMobileFlows(transactions);
+    expect(flows.expense).toMatchObject({ total: 23.5, count: 2, others: 0 });
+    expect(flows.days.flatMap((d) => d.rows.map((r) => [r.id, r.account]))).toEqual([['pan', 'cash'], ['luz', 'bank']]);
+    const hero = buildMobilePersonalOverview(dashboard, '2026-12-16').hero;
+    expect(hero).toMatchObject({ total: 1036.5, split: { bank: 940, cash: 96.5 }, historyLabel: 'Tu cuenta del banco', change: -80 });
+  });
+
+  it('sin efectivo no hay vista de efectivo ni desglose', () => {
+    const plain = { ...dashboard, summary: { ...dashboard.summary, cash_enabled: false } };
+    expect(buildMobileCash(plain)).toBeNull();
+    expect(buildMobilePersonalOverview(plain, '2026-12-16').hero.split).toBeNull();
   });
 });

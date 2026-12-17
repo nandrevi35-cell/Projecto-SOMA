@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { CashTransferDto, SetCashDto } from './dto/personal.dto';
 import { CompletePersonalPlanDto, ConfirmObligationDto, CreateCategoryDto, CreateObligationDto, CreatePersonalLoanDto, CreatePersonalLoanPaymentDto, CreateProfileDto, CreateRecurrenceDto, CreateTransactionDto, DeactivateObligationDto, HolidayDto, LinkGroupDto, PersonalGoalDto, PersonalGoalMovementDto, PersonalPlanDto, PostponeObligationDto, ReconcileInterestDto, SetPersonalCategoryBudgetDto, UpdateInterestSettingsDto } from './dto/personal.dto';
 import { PersonalManagementService } from './personal-management.service';
 import { PersonalInterestService } from './personal-interest.service';
@@ -27,6 +28,8 @@ export class PersonalManagementController {
     myDashboard(@CurrentUser() actor: AuthUser, @Query('month') month?: string) { return this.service.getDashboard(actor.sub, month); }
     @Get(':userId') @Roles('admin', 'user') dashboard(@PersonalOwner() userId: string, @Query('month') month?: string) { return this.service.getDashboard(userId, month); }
     @Post(':userId/transactions') @Roles('admin', 'user') transaction(@PersonalOwner() userId: string, @Body() dto: CreateTransactionDto, @CurrentUser() actor: AuthUser) { return this.service.createTransaction(userId, dto, actor.sub); }
+    @Put(':userId/cash') @Roles('admin', 'user') setCash(@PersonalOwner() userId: string, @Body() dto: SetCashDto) { return this.service.setCash(userId, dto); }
+    @Post(':userId/cash/transfers') @Roles('admin', 'user') cashTransfer(@PersonalOwner() userId: string, @Body() dto: CashTransferDto, @CurrentUser() actor: AuthUser) { return this.service.cashTransfer(userId, dto, actor.sub); }
     @Post(':userId/recurrences') @Roles('admin', 'user') recurrence(@PersonalOwner() userId: string, @Body() dto: CreateRecurrenceDto, @CurrentUser() actor: AuthUser) { return this.service.createRecurrence(userId, dto, actor.sub); }
     @Post(':userId/recurrences/:recurrenceId/deactivate') @Roles('admin', 'user') deactivateRecurrence(@PersonalOwner() userId: string, @Param('recurrenceId') id: string, @CurrentUser() actor: AuthUser) { return this.service.deactivateRecurrence(userId, id, actor.sub); }
     @Post(':userId/obligations') @Roles('admin', 'user') obligation(@PersonalOwner() userId: string, @Body() dto: CreateObligationDto, @CurrentUser() actor: AuthUser) { return this.service.createObligation(userId, dto, actor.sub); }

@@ -43,6 +43,22 @@ export function BalanceHero({ data, view, onSomaFund, actions }: { data: MyFinan
           </View>
         </View>
       ) : null}
+      {hero?.split && !withGroups ? (
+        <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }} accessibilityLabel={`En el banco ${money(hero.split.bank)}, en efectivo ${money(hero.split.cash)}`}>
+          {[
+            { icon: "business-outline" as const, label: "En el banco", value: hero.split.bank },
+            { icon: "cash-outline" as const, label: "En efectivo", value: hero.split.cash },
+          ].map((box) => (
+            <View key={box.label} style={st.splitBox}>
+              <Row style={{ gap: 6 }}>
+                <Ionicons name={box.icon} size={14} color="rgba(246,245,240,0.75)" />
+                <Text style={st.heroSmall}>{box.label}</Text>
+              </Row>
+              <Text style={st.partValue} numberOfLines={1} adjustsFontSizeToFit>{money(box.value)}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {withGroups && hero ? (
         <View style={{ marginTop: 10, gap: 10 }}>
           <View style={st.parts} accessibilityLabel={hero.parts.map((p) => `${p.label} ${money(p.value)}`).join(", ")}>
@@ -65,6 +81,11 @@ export function BalanceHero({ data, view, onSomaFund, actions }: { data: MyFinan
                   <Text style={[st.partValue, tappable && { textDecorationLine: "underline" }]} numberOfLines={1} adjustsFontSizeToFit>
                     {money(part.value)}
                   </Text>
+                  {part.key === "own" && hero.split ? (
+                    <Text style={[st.heroSmall, { fontSize: 12 }]} numberOfLines={2}>
+                      {money(hero.split.bank)} banco · {money(hero.split.cash)} efectivo
+                    </Text>
+                  ) : null}
                 </>
               );
               return tappable ? (
@@ -484,6 +505,7 @@ export function SomaFundTab({ view, today }: { view?: SomaFundView; today: strin
 }
 
 const st = StyleSheet.create({
+  splitBox: { flex: 1, gap: 2, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "rgba(255,255,255,0.1)" },
   heroSmall: { fontSize: 13, color: "rgba(255,255,255,0.72)" },
   spark: { height: 54, flexDirection: "row", alignItems: "flex-end", gap: 2 },
   sparkBar: { flex: 1, backgroundColor: "rgba(201,162,74,0.75)", borderTopLeftRadius: 2, borderTopRightRadius: 2 },

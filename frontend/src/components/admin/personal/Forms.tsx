@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ecuadorToday, fmt, FREQUENCY_LABEL } from "./format";
 import { api, personalApi } from "./usePersonal";
 import { btnGhost, btnPrimary, Field, inputClass, Modal, Segmented } from "./ui";
-import type { Dashboard, Goal, MovementKind, PersonalLoan, Plan } from "./types";
+import type { CashAccount, Dashboard, Goal, MovementKind, PersonalLoan, Plan } from "./types";
 
 interface FormProps {
   userId: string;
@@ -58,13 +58,18 @@ export function MovementForm({ userId, data, onClose, onSaved }: FormProps & { d
   const [occurredOn, setOccurredOn] = useState(ecuadorToday());
   const [categoryId, setCategoryId] = useState("");
   const [notes, setNotes] = useState("");
+  const [account, setAccount] = useState<CashAccount>("bank");
   const { saving, error, run } = useSubmit(onSaved, onClose);
   const categories = data.categories.filter((c) => c.kind === kind && c.name !== "Intereses");
+  const cashEnabled = Boolean(data.summary.cash_enabled);
 
   return (
     <Modal title="Registrar movimiento" subtitle="Un ingreso o un gasto que ya ocurrió." onClose={onClose} busy={saving}>
-      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(`${personalApi(userId)}/transactions`, "POST", { kind, description, amount: Number(amount), occurredOn, categoryId: categoryId || undefined, notes: notes || undefined }), "Movimiento registrado."); }}>
+      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(`${personalApi(userId)}/transactions`, "POST", { kind, description, amount: Number(amount), occurredOn, categoryId: categoryId || undefined, notes: notes || undefined, ...(cashEnabled && account === "cash" ? { account } : {}) }), "Movimiento registrado."); }}>
         <Segmented label="Tipo de movimiento" value={kind} onChange={(next) => { setKind(next); setCategoryId(""); }} options={[{ value: "expense", label: "Gasto" }, { value: "income", label: "Ingreso" }]} />
+        {cashEnabled && (
+          <Segmented label={kind === "expense" ? "¿Con qué pagaste?" : "¿Dónde entró?"} value={account} onChange={setAccount} options={[{ value: "bank", label: "Cuenta del banco" }, { value: "cash", label: "Efectivo" }]} />
+        )}
         <Field label="Descripción">
           <input list="personal-descriptions" required value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} placeholder="Ej.: Supermercado" maxLength={255} />
           <datalist id="personal-descriptions">{data.descriptions.map((d) => <option key={d} value={d} />)}</datalist>
@@ -339,6 +344,65 @@ export function GoalMoveForm({ userId, goal, kind, free, onClose, onSaved }: For
         </Field>
         <Field label="Nota (opcional)"><input value={note} onChange={(e) => setNote(e.target.value)} className={`${inputClass} text-base sm:text-sm`} maxLength={255} placeholder={deposit ? "Ej.: De la quincena" : "Ej.: Compré los útiles"} /></Field>
         <Footer saving={saving} error={error} label={deposit ? "Apartar" : "Sacar"} onClose={onClose} />
+      </Form>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------------- efectivo
+/**
+ * Activar el efectivo (docs/efectivo.md): cuánto efectivo tiene hoy. Si ya lo usa, corregir ese
+ * monto inicial o quitarlo (solo cuando ya no le queda efectivo).
+ */
+export function CashSetupForm({ userId, data, onClose, onSaved }: FormProps & { data: Dashboard }) {
+  const enabled = Boolean(data.summary.cash_enabled);
+  const opening = (data.profile as { cash_opening_balance?: string | number } | undefined)?.cash_opening_balance;
+  const [amount, setAmount] = useState(enabled && opening != null ? String(Number(opening)) : "");
+  const { saving, error, run } = useSubmit(onSaved, onClose);
+  const url = `${personalApi(userId)}/cash`;
+  return (
+    <Modal
+      title={enabled ? "Tu efectivo" : "¿Tienes dinero en efectivo?"}
+      subtitle={enabled ? "Corrige con cuánto efectivo empezaste o deja de usarlo." : "Anota también lo que tienes en la billetera o en casa. Tu cuenta del banco no cambia."}
+      onClose={onClose}
+      busy={saving}
+    >
+      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(url, "PUT", { enabled: true, openingAmount: Number(amount || 0) }), enabled ? "Efectivo actualizado." : "Listo: ya puedes anotar tu efectivo."); }}>
+        <Field label={enabled ? "Efectivo con el que empezaste (USD)" : "¿Cuánto efectivo tienes hoy? (USD)"}>
+          <input required inputMode="decimal" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} placeholder="0,00" autoFocus />
+        </Field>
+        <p className="text-sm text-slate-500">Desde hoy, al registrar un gasto o un ingreso eliges si fue con tu cuenta del banco o en efectivo. El interés del banco no cuenta el efectivo.</p>
+        <Footer saving={saving} error={error} label={enabled ? "Guardar" : "Empezar a usar efectivo"} onClose={onClose} />
+        {enabled && (
+          <button type="button" disabled={saving} onClick={() => void run(() => api(url, "PUT", { enabled: false }), "Dejaste de usar efectivo.")} className="w-full rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">
+            Dejar de usar efectivo
+          </button>
+        )}
+      </Form>
+    </Modal>
+  );
+}
+
+/** Retirar del banco o depositar efectivo: el dinero propio no cambia, solo de dónde está. */
+export function CashTransferForm({ userId, data, onClose, onSaved }: FormProps & { data: Dashboard }) {
+  const [direction, setDirection] = useState<"withdraw" | "deposit">("withdraw");
+  const [amount, setAmount] = useState("");
+  const [occurredOn, setOccurredOn] = useState(ecuadorToday());
+  const { saving, error, run } = useSubmit(onSaved, onClose);
+  const cash = data.summary.cash_balance ?? 0;
+  const bank = data.summary.bank_balance ?? data.summary.personal_balance;
+  return (
+    <Modal title="Retirar o depositar" subtitle="Mueve dinero entre tu cuenta del banco y tu efectivo." onClose={onClose} busy={saving}>
+      <Form onSubmit={(e) => { e.preventDefault(); void run(() => api(`${personalApi(userId)}/cash/transfers`, "POST", { direction, amount: Number(amount), occurredOn }), direction === "withdraw" ? "Retiro anotado." : "Depósito anotado."); }}>
+        <Segmented label="Qué hiciste" value={direction} onChange={setDirection} options={[{ value: "withdraw", label: "Retiré del banco" }, { value: "deposit", label: "Deposité efectivo" }]} />
+        <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm text-slate-600">
+          {direction === "withdraw" ? <>Sale de tu cuenta del banco ({fmt(bank)}) y entra a tu efectivo.</> : <>Sale de tu efectivo ({fmt(cash)}) y entra a tu cuenta del banco.</>}
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Monto (USD)"><input required inputMode="decimal" type="number" min="0.01" step="0.01" max={direction === "deposit" ? cash : undefined} value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} placeholder="0,00" /></Field>
+          <Field label="Fecha"><input required type="date" max={ecuadorToday()} value={occurredOn} onChange={(e) => setOccurredOn(e.target.value)} className={inputClass} /></Field>
+        </div>
+        <Footer saving={saving} error={error} label={direction === "withdraw" ? "Anotar retiro" : "Anotar depósito"} onClose={onClose} />
       </Form>
     </Modal>
   );

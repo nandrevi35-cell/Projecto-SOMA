@@ -1,3 +1,5 @@
+// Lo apartado puede estar en el banco o en efectivo: el dinero libre cuenta los dos (docs/efectivo.md).
+import { cashOpeningSql } from './personal-cash';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { fromCents, toCents } from '../common/money';
@@ -79,7 +81,7 @@ export class PersonalGoalsService {
         const client = await this.db.getClient();
         try {
             await client.query('BEGIN');
-            const profile = await client.query('SELECT opening_balance FROM personal_profiles WHERE user_id = $1 AND is_active FOR UPDATE', [userId]);
+            const profile = await client.query(`SELECT p.opening_balance + ${cashOpeningSql('p')} AS opening_balance FROM personal_profiles p WHERE p.user_id = $1 AND p.is_active FOR UPDATE`, [userId]);
             if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
             const goal = await client.query(`SELECT id FROM personal_goals WHERE id = $1 AND user_id = $2 AND status = 'active'`, [goalId, userId]);
             if (!goal.rowCount) throw new NotFoundException('La meta no existe o ya fue archivada');
@@ -128,7 +130,7 @@ export class PersonalGoalsService {
         if (targetOn && targetOn.slice(0, 10) < ecuadorDateKey()) throw new BadRequestException('La fecha de la meta no puede estar en el pasado');
     }
 
-    /** Saldo personal de hoy (mismo cálculo que el resumen), en centavos. */
+    /** Saldo personal de hoy (mismo cálculo que el resumen: banco + efectivo), en centavos. */
     private async personalBalanceCents(db: Queryable, userId: string, opening: string | number) {
         const total = await db.query(`SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS net FROM personal_transactions
             WHERE user_id = $1 AND voided_at IS NULL AND occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date`, [userId]);

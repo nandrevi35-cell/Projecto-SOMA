@@ -1,16 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Landmark, Plus, Search, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, Landmark, Plus, Search, Wallet } from "lucide-react";
 import { accountBalanceSeries, accountDays, accountFlows, accountItems, accountNetByDay, accountSomaFines, type AccountItem } from "./account";
 import { GroupMovementRow } from "./GroupMovementRow";
 import { BalanceChart } from "./BalanceChart";
 import { ecuadorToday, fmt, fmtBalance, formatDayShort, monthLabel } from "./format";
 import { MovementRow } from "./MovementRow";
-import { categoryKey, flowBreakdown, monthBalanceSeries, monthFlows, ownFlow, statementDays } from "./statement";
+import { accountOf, categoryKey, flowBreakdown, monthBalanceSeries, monthFlows, ownFlow, statementDays } from "./statement";
 import { FlowSummary } from "./FlowSummary";
 import { Empty, inputClass } from "./ui";
-import type { Dashboard, FlowPreset, PageActions, Transaction } from "./types";
+import type { CashAccount, Dashboard, FlowPreset, PageActions, Transaction } from "./types";
 
 type Filter = "all" | "income" | "expense" | "interest" | "loans" | "groups";
 
@@ -58,30 +58,66 @@ const matchesItem = (item: AccountItem, filter: Filter, q: string, category: str
  * día y, en cada movimiento, el saldo que dejó. Los saldos vienen calculados del backend.
  */
 export function MovementsPanel({ data, actions, preset }: { data: Dashboard; actions: PageActions; preset?: FlowPreset | null }) {
+  // Con efectivo (docs/efectivo.md) cada cuenta tiene su estado de cuenta: el banco y el efectivo.
+  const [account, setAccount] = useState<CashAccount>("bank");
+  const cashEnabled = Boolean(data.summary.cash_enabled);
   // Con grupos vinculados el estado de cuenta es el de TODA la cuenta del banco: lo propio, la caja
   // de los grupos y los Fondos de SOMA (`account.ts`).
-  return data.account_statement ? <AccountMovementsPanel data={data} actions={actions} preset={preset} /> : <PersonalMovementsPanel data={data} actions={actions} preset={preset} />;
+  const panel = cashEnabled && account === "cash"
+    ? <PersonalMovementsPanel key="cash" data={data} actions={actions} preset={preset} account="cash" />
+    : data.account_statement
+      ? <AccountMovementsPanel data={data} actions={actions} preset={preset} />
+      : <PersonalMovementsPanel key="bank" data={data} actions={actions} preset={preset} account={cashEnabled ? "bank" : undefined} />;
+  if (!cashEnabled) return panel;
+  return (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="Cuenta" className="grid grid-cols-2 gap-2">
+        {([
+          { value: "bank" as const, label: "Cuenta del banco", amount: data.summary.bank_balance ?? data.summary.personal_balance, icon: <Landmark className="h-4 w-4" aria-hidden /> },
+          { value: "cash" as const, label: "Efectivo", amount: data.summary.cash_balance ?? 0, icon: <Banknote className="h-4 w-4" aria-hidden /> },
+        ]).map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={account === option.value}
+            onClick={() => setAccount(option.value)}
+            className={`min-h-14 rounded-2xl px-4 py-2 text-left transition ${account === option.value ? "bg-[#1E4D2B] text-white shadow-md" : "bg-white text-[#13251A] ring-1 ring-slate-900/[0.08] hover:bg-slate-50"}`}
+          >
+            <span className={`flex items-center gap-1.5 text-xs font-semibold ${account === option.value ? "text-[#C9A24A]" : "text-slate-500"}`}>{option.icon}{option.label}</span>
+            <span className="mt-0.5 block font-display text-lg font-semibold tabular-nums">{fmtBalance(option.amount)}</span>
+          </button>
+        ))}
+      </div>
+      {panel}
+    </div>
+  );
 }
 
-function PersonalMovementsPanel({ data, actions, preset }: { data: Dashboard; actions: PageActions; preset?: FlowPreset | null }) {
+function PersonalMovementsPanel({ data, actions, preset, account }: { data: Dashboard; actions: PageActions; preset?: FlowPreset | null; account?: CashAccount }) {
   const { search, setSearch, filter, setFilter, category, setCategory, q } = useMovementFilters(preset);
 
   const today = ecuadorToday();
   const currentMonth = data.month === today.slice(0, 7);
-  const monthStart = Number(data.statement?.month_start ?? NaN);
-  const monthEnd = Number(data.statement?.month_end ?? NaN);
+  const isCash = account === "cash";
+  // Solo la cuenta elegida; Gastos e Ingresos muestran las dos (el total del mes es uno solo).
+  const accountTx = useMemo(() => (account ? data.transactions.filter((t) => accountOf(t) === account) : data.transactions), [data.transactions, account]);
+  const statement = isCash ? data.cash_statement : data.statement;
+  const monthStart = Number(statement?.month_start ?? NaN);
+  const monthEnd = Number(statement?.month_end ?? NaN);
   const hasStatement = Number.isFinite(monthStart) && Number.isFinite(monthEnd);
-  const flows = useMemo(() => monthFlows(data.transactions), [data.transactions]);
-  const allDays = useMemo(() => statementDays(data.transactions), [data.transactions]);
-  const series = useMemo(() => (hasStatement ? monthBalanceSeries(data.transactions, data.month, monthStart) : []), [data.transactions, data.month, monthStart, hasStatement]);
+  const flows = useMemo(() => monthFlows(accountTx), [accountTx]);
+  const allDays = useMemo(() => statementDays(accountTx), [accountTx]);
+  const series = useMemo(() => (hasStatement ? monthBalanceSeries(accountTx, data.month, monthStart) : []), [accountTx, data.month, monthStart, hasStatement]);
   const monthLast = new Date(Date.UTC(+data.month.slice(0, 4), +data.month.slice(5, 7), 0)).toISOString().slice(0, 10);
   const chartUntil = currentMonth ? today : monthLast;
   const netByDay = useMemo(() => new Map(allDays.map((d) => [d.day, d.net])), [allDays]);
 
   const days = useMemo(() => {
-    const filtered = data.transactions.filter((t) => matches(t, filter, category) && t.description.toLocaleLowerCase().includes(q));
+    const base = isFlowFilter(filter) ? data.transactions : accountTx;
+    const filtered = base.filter((t) => matches(t, filter, category) && t.description.toLocaleLowerCase().includes(q));
     return statementDays(filtered);
-  }, [data.transactions, filter, category, q]);
+  }, [data.transactions, accountTx, filter, category, q]);
   // Con Gastos o Ingresos: el total de lo que se ve (respeta la búsqueda) y sus categorías.
   const breakdown = useMemo(
     () => (isFlowFilter(filter) ? flowBreakdown(data.transactions.filter((t) => t.description.toLocaleLowerCase().includes(q)), filter) : null),
@@ -95,11 +131,12 @@ function PersonalMovementsPanel({ data, actions, preset }: { data: Dashboard; ac
       <div className="bg-[#1E4D2B] px-5 pb-4 pt-5 text-[#F6F5F0] sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C9A24A]">Estado de cuenta</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C9A24A]">{isCash ? "Tu efectivo" : "Estado de cuenta"}</p>
             <h2 className="mt-1 font-display text-xl font-semibold tracking-tight">{monthLabel(data.month)}</h2>
+            {isCash && <button type="button" onClick={actions.setupCash} className="mt-1 min-h-9 text-xs text-white/70 underline decoration-white/30 underline-offset-4 hover:text-white">Ajustar el efectivo inicial</button>}
           </div>
-          <button type="button" onClick={actions.newMovement} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#C9A24A] px-4 text-sm font-bold text-[#13251A] transition hover:bg-[#D6B25C]">
-            <Plus className="h-4 w-4" /> Registrar
+          <button type="button" onClick={isCash ? actions.cashTransfer : actions.newMovement} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#C9A24A] px-4 text-sm font-bold text-[#13251A] transition hover:bg-[#D6B25C]">
+            {isCash ? <><ArrowLeftRight className="h-4 w-4" /> Retirar o depositar</> : <><Plus className="h-4 w-4" /> Registrar</>}
           </button>
         </div>
         {hasStatement && (
@@ -121,7 +158,7 @@ function PersonalMovementsPanel({ data, actions, preset }: { data: Dashboard; ac
                   until={chartUntil}
                   height={130}
                   theme="dark"
-                  ariaLabel={`Saldo de ${monthLabel(data.month)}: empezó en ${fmtBalance(monthStart)} y ${currentMonth ? "hoy es" : "cerró en"} ${fmtBalance(monthEnd)}.`}
+                  ariaLabel={`${isCash ? "Efectivo" : "Saldo"} de ${monthLabel(data.month)}: empezó en ${fmtBalance(monthStart)} y ${currentMonth ? "hoy es" : "cerró en"} ${fmtBalance(monthEnd)}.`}
                   describe={(date) => {
                     const net = netByDay.get(date);
                     return net == null ? null : `Ese día ${net >= 0 ? "entró" : "salió"} ${fmt(Math.abs(net))} neto`;
@@ -174,7 +211,7 @@ function PersonalMovementsPanel({ data, actions, preset }: { data: Dashboard; ac
           </p>
         </>
       ) : (
-        <Empty icon={<Wallet className="h-6 w-6" />} title="Sin movimientos" text={data.transactions.length ? "Ningún movimiento coincide con el filtro." : "No hay movimientos en este mes."} />
+        <Empty icon={<Wallet className="h-6 w-6" />} title="Sin movimientos" text={accountTx.length ? "Ningún movimiento coincide con el filtro." : isCash ? "No anotaste efectivo este mes. Al registrar un gasto elige «Efectivo»." : "No hay movimientos en este mes."} />
       )}
     </section>
   );
@@ -197,6 +234,11 @@ function AccountMovementsPanel({ data, actions, preset }: { data: Dashboard; act
   const monthLast = new Date(Date.UTC(+data.month.slice(0, 4), +data.month.slice(5, 7), 0)).toISOString().slice(0, 10);
   const chartUntil = currentMonth ? today : monthLast;
   const days = useMemo(() => accountDays(items.filter((item) => matchesItem(item, filter, q, category))), [items, filter, q, category]);
+  // Gastos e Ingresos: lo propio de las dos cuentas (banco y efectivo), como el total de arriba.
+  const flowDays = useMemo(
+    () => (isFlowFilter(filter) && data.summary.cash_enabled ? statementDays(data.transactions.filter((t) => matches(t, filter, category) && t.description.toLocaleLowerCase().includes(q))) : null),
+    [data.transactions, data.summary.cash_enabled, filter, category, q],
+  );
   const breakdown = useMemo(
     () => (isFlowFilter(filter) ? flowBreakdown(data.transactions.filter((t) => t.description.toLocaleLowerCase().includes(q)), filter) : null),
     [data.transactions, filter, q],
@@ -276,7 +318,14 @@ function AccountMovementsPanel({ data, actions, preset }: { data: Dashboard; act
 
       {breakdown && <FlowSummary breakdown={breakdown} month={data.month} category={category} onCategory={setCategory} />}
 
-      {days.length ? (
+      {flowDays ? (
+        flowDays.length ? flowDays.map((d) => (
+          <div key={d.day}>
+            <p className="bg-[#F6F5F0] px-5 py-2 text-xs font-semibold capitalize text-[#13251A]/70 sm:px-6">{formatDayShort(d.day)}</p>
+            <ul className="divide-y divide-slate-100">{d.rows.map((t) => <MovementRow key={t.id} transaction={t} />)}</ul>
+          </div>
+        )) : <Empty icon={<Wallet className="h-6 w-6" />} title="Sin movimientos" text="Ningún movimiento coincide con el filtro." />
+      ) : days.length ? (
         <>
           {days.map((d) => (
             <div key={d.day}>

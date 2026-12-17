@@ -7,7 +7,7 @@ export type QueuedMovement = {
   /** El `requestId` del movimiento: también su id en la cola. */
   id: string;
   createdAt: number;
-  body: { kind: "income" | "expense"; amount: number; occurredOn: string; description: string; categoryId?: string; notes?: string; requestId: string };
+  body: { kind: "income" | "expense"; amount: number; occurredOn: string; description: string; categoryId?: string; notes?: string; requestId: string; account?: "bank" | "cash" };
   /** Por qué el servidor lo rechazó (si lo hizo); se queda a la vista hasta que el socio lo quite. */
   error?: string;
 };
