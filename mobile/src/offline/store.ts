@@ -9,33 +9,82 @@ export type Cached<T> = { data: T; savedAt: number };
 
 export const isConnectionError = (error: unknown) => error instanceof ApiError && error.status === 0;
 
+// Copia en memoria de lo último que trajo el servidor, por cuenta: vive mientras el proceso de la
+// app viva (también tras bloquearse), así que volver a una pantalla la muestra sin leer el archivo.
+const memory = new Map<string, Cached<unknown>>();
+const memoryKey = (userId: string, key: string) => `${userId}\u0000${key}`;
+const inflight = new Map<string, Promise<unknown>>();
+
 export async function saveCopy(userId: string, key: string, data: unknown) {
+  const value = { savedAt: Date.now(), data };
+  memory.set(memoryKey(userId, key), value);
   try {
-    await writeText(userId, key, JSON.stringify({ savedAt: Date.now(), data }));
+    await writeText(userId, key, JSON.stringify(value));
   } catch {
     // Sin espacio o sin permiso: la app sigue, solo que sin copia para entrar sin internet.
   }
 }
 
+/** Lo que ya está en memoria, sin esperar: para el primer dibujo de una pantalla. */
+export function peekCopy<T>(userId: string | undefined, key: string): Cached<T> | null {
+  return userId ? ((memory.get(memoryKey(userId, key)) as Cached<T> | undefined) ?? null) : null;
+}
+
 export async function readCopy<T>(userId: string, key: string): Promise<Cached<T> | null> {
+  const remembered = peekCopy<T>(userId, key);
+  if (remembered) return remembered;
   const raw = await readText(userId, key);
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Cached<T>;
-    return typeof value?.savedAt === "number" && value.data !== undefined ? value : null;
+    if (typeof value?.savedAt !== "number" || value.data === undefined) return null;
+    memory.set(memoryKey(userId, key), value);
+    return value;
   } catch {
     return null;
   }
 }
 
-/**
- * Pide al servidor y guarda la copia; sin conexión (o entrando sin internet) devuelve la última
- * copia, con la hora en que se guardó. Sin copia, el error de conexión sigue su curso.
- */
-export async function loadWithCopy<T>(path: string, session: Session, key: string): Promise<{ data: T; savedAt: number | null }> {
-  try {
-    const data = await api<T>(path, session);
+/** Una sola petición a la vez por cuenta y ruta: la precarga y la pantalla comparten la misma. */
+function fetchShared<T>(path: string, session: Session, key: string): Promise<T> {
+  const id = memoryKey(session.user.id, key);
+  const running = inflight.get(id) as Promise<T> | undefined;
+  if (running) return running;
+  const request = api<T>(path, session).then((data) => {
     void saveCopy(session.user.id, key, data);
+    return data;
+  });
+  inflight.set(id, request);
+  void request.finally(() => inflight.delete(id)).catch(() => undefined);
+  return request;
+}
+
+/**
+ * Pide al servidor y guarda la copia. Mientras llega, `onCopy` recibe al instante la última copia
+ * (de memoria o del celular) para dibujar sin esperar; la respuesta nueva la reemplaza. Sin conexión
+ * (o entrando sin internet) devuelve esa copia con la hora en que se guardó. Sin copia, el error de
+ * conexión sigue su curso.
+ */
+export async function loadWithCopy<T>(
+  path: string,
+  session: Session,
+  key: string,
+  onCopy?: (copy: Cached<T>) => void,
+): Promise<{ data: T; savedAt: number | null }> {
+  let settled = false;
+  const request = fetchShared<T>(path, session, key);
+  // La copia solo se dibuja si llega antes que la respuesta.
+  void request.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  if (onCopy) {
+    void readCopy<T>(session.user.id, key).then((copy) => {
+      if (copy && !settled) onCopy(copy);
+    });
+  }
+  try {
+    const data = await request;
     return { data, savedAt: null };
   } catch (error) {
     if (!isConnectionError(error)) throw error;
@@ -43,6 +92,12 @@ export async function loadWithCopy<T>(path: string, session: Session, key: strin
     if (!copy) throw error;
     return copy;
   }
+}
+
+/** Trae por detrás lo que el socio probablemente abrirá, para que aparezca al instante. */
+export function prefetch(path: string, session: Session, key: string) {
+  if (session.offline) return;
+  void fetchShared(path, session, key).catch(() => undefined);
 }
 
 // --- Cola ---
@@ -98,4 +153,8 @@ export function sendQueued(session: Session): Promise<number> {
   return flushing;
 }
 
-export { clearUser as forgetOfflineData };
+/** Al desvincular la cuenta: se borra lo guardado de ella, en el celular y en memoria. */
+export async function forgetOfflineData(userId: string) {
+  for (const key of [...memory.keys()]) if (key.startsWith(`${userId}\u0000`)) memory.delete(key);
+  await clearUser(userId);
+}

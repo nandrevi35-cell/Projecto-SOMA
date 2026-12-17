@@ -64,15 +64,36 @@ leer:
 | Archivo | Pantalla |
 |---|---|
 | `groups` | «Mis grupos» |
-| `personal-home` | tarjeta de «Mis finanzas» en «Mis grupos» |
-| `personal-<mes>` | «Mis finanzas», un archivo por mes visto |
+| `personal-<mes>` | «Mis finanzas», un archivo por mes visto (el mes en curso también alimenta la tarjeta de «Mis grupos») |
+| `profile` | «Mi perfil» |
 | `group-<slug>` | Inicio, Pagos, Préstamo y Grupo de cada grupo |
 
 - `loadWithCopy` pide al servidor y guarda la copia. Sin conexión devuelve la copia con la hora
   en que se guardó, y las pantallas muestran «Sin internet · Ves lo que se guardó el…»
   (`OfflineBanner`).
 - Es la misma respuesta ya calculada por el servidor. El teléfono sigue sin sumar dinero.
-- Desvincular la cuenta borra su carpeta.
+- Desvincular la cuenta borra su carpeta y su copia en memoria.
+
+### Con internet: al instante (2026-12-17)
+
+La red hasta el servidor cuesta 0,25–0,55 s por petición (Cloudflare → túnel → VPS; dentro del
+servidor cada salto web→backend son 10–60 ms), así que esperar la respuesta para dibujar se notaba.
+Ahora las pantallas no esperan:
+
+- **La copia se dibuja primero.** `loadWithCopy(path, session, key, onCopy)` pide al servidor y, a
+  la vez, entrega a `onCopy` la última copia (de memoria, o del archivo del celular tras abrir la
+  app). La pantalla la dibuja sin aviso y la respuesta nueva la reemplaza en cuanto llega. Las
+  pantallas solo llenan con la copia lo que aún está vacío, así que una copia tardía nunca tapa la
+  respuesta nueva. El aviso «Sin internet» sigue siendo solo para cuando la respuesta no llega.
+- **Memoria por cuenta, no por sesión.** La copia en memoria (`peekCopy`) vive mientras viva el
+  proceso de la app, también tras bloquearse; así el primer dibujo de cada pantalla ya trae datos.
+- **Precarga.** Cuando «Mis grupos» recibe la lista, trae por detrás cada grupo y «Mi perfil»
+  (`prefetch`); la tarjeta de finanzas pide el mismo `personal?month=<mes>` que «Mis finanzas».
+  Una petición en curso se comparte: la pantalla no la repite.
+- Se probó dejar que el gateway verificara la sesión en paralelo con los datos: ahorraba un salto
+  interno (10–60 ms) pero rompía la regla de que, con la sesión reemplazada, no se consulta nada
+  más. No compensa.
+- La administración sigue siendo el panel web dentro de la app (WebView): esto no la acelera.
 
 ## Anotar sin internet
 

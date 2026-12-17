@@ -11,10 +11,10 @@ import MemberFinanceView, { type FinanceTab } from "../../member/MemberFinance";
 import { FinanceDialog, type Dialog } from "../../member/finance/forms";
 import { requestId, shiftPeriod, todayEcuador } from "../../member/finance/input";
 import type { MyFinance } from "../../member/finance/types";
-import { getPersonalCache, setPersonalCache } from "../../member/personalCache";
+import { personalRequest } from "../../member/personalRequest";
 import { sessionEndMessage } from "../../member/useMemberGroup";
 import { ErrorBanner, OfflineBanner } from "../../member/parts";
-import { enqueueMovement, isConnectionError, loadQueue, loadWithCopy, removeQueued } from "../../offline/store";
+import { enqueueMovement, isConnectionError, loadQueue, loadWithCopy, peekCopy, removeQueued } from "../../offline/store";
 import type { QueuedMovement } from "../../offline/queue";
 import { Screen } from "../../member/ui";
 
@@ -24,10 +24,8 @@ export default function MemberFinance() {
   const { session, signOut, syncVersion } = useSession();
   const today = todayEcuador();
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [data, setData] = useState<MyFinance | null>(() => {
-    const cached = getPersonalCache() as MyFinance | null;
-    return cached?.statement_view && cached.overview_view && cached.account_view !== undefined ? cached : null;
-  });
+  // Lo último que se vio de este mes (o lo que «Mis grupos» precargó) aparece al instante.
+  const [data, setData] = useState<MyFinance | null>(() => peekCopy<MyFinance>(session?.user.id, personalRequest(today.slice(0, 7)).key)?.data ?? null);
   const [tab, setTab] = useState<FinanceTab>("summary");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState("");
@@ -44,10 +42,10 @@ export default function MemberFinance() {
       if (manual) setRefreshing(true);
       try {
         // Sin internet, la última copia de ese mes guardada en el celular (docs/app-sin-internet.md).
-        const result = await loadWithCopy<MyFinance>(`personal?month=${target}`, session, `personal-${target}`);
-        const value = result.data;
-        if (target === today.slice(0, 7)) setPersonalCache(value);
-        setData(value);
+        const { path, key } = personalRequest(target);
+        // Mientras llega, la copia de ese mes (si la hay) se dibuja sin esperar.
+        const result = await loadWithCopy<MyFinance>(path, session, key, (copy) => setData((current) => (current?.month === target ? current : copy.data)));
+        setData(result.data);
         setSavedAt(result.savedAt);
         setError("");
       } catch (err) {
@@ -61,7 +59,7 @@ export default function MemberFinance() {
     },
     // syncVersion: al mandarse lo anotado sin internet, se vuelve a pedir el mes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [session, signOut, month, today, syncVersion],
+    [session, signOut, month, syncVersion],
   );
   useFocusEffect(useCallback(() => void load(), [load]));
   useEffect(() => () => {

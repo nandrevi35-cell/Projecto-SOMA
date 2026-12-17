@@ -8,12 +8,12 @@ import { ApiError, type Group } from "../../api";
 import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
 import { type PersonalData } from "../../components/PersonalView";
-import { sessionEndMessage } from "../../member/useMemberGroup";
+import { groupRequest, sessionEndMessage } from "../../member/useMemberGroup";
+import { personalRequest } from "../../member/personalRequest";
 import { OfflineBanner } from "../../member/parts";
-import { loadWithCopy } from "../../offline/store";
+import { loadWithCopy, peekCopy, prefetch } from "../../offline/store";
 import { money, weekdayLong } from "../../member/format";
 import { Card, Hero, Screen, s as ui } from "../../member/ui";
-import { setPersonalCache } from "../../member/personalCache";
 import { Avatar } from "../../member/Avatar";
 
 function todayEcuador() {
@@ -24,9 +24,11 @@ function todayEcuador() {
 export default function MemberHome() {
   const insets = useSafeAreaInsets();
   const { session, signOut, syncVersion } = useSession();
-  const [groups, setGroups] = useState<Group[] | null>(null);
+  const month = todayEcuador().slice(0, 7);
+  // Lo último que se vio aparece al instante; la respuesta nueva lo reemplaza (offline/store.ts).
+  const [groups, setGroups] = useState<Group[] | null>(() => peekCopy<Group[]>(session?.user.id, "groups")?.data ?? null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [personal, setPersonal] = useState<PersonalData | null>(null);
+  const [personal, setPersonal] = useState<PersonalData | null>(() => peekCopy<PersonalData>(session?.user.id, personalRequest(month).key)?.data ?? null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async (manual = false) => {
@@ -34,18 +36,26 @@ export default function MemberHome() {
     if (manual) setRefreshing(true);
     try {
       // Sin internet se usa la última copia guardada en el celular (docs/app-sin-internet.md).
-      const [list, own] = await Promise.all([
-        loadWithCopy<Group[]>("groups", session, "groups"),
-        loadWithCopy<PersonalData | null>("personal", session, "personal-home").catch((err) => {
+      const own = personalRequest(month);
+      const [list, mine] = await Promise.all([
+        loadWithCopy<Group[]>("groups", session, "groups", (copy) => setGroups((current) => current ?? copy.data)),
+        loadWithCopy<PersonalData | null>(own.path, session, own.key, (copy) => setPersonal((current) => current ?? copy.data)).catch((err) => {
           if (err instanceof ApiError && err.status === 404) return { data: null, savedAt: null };
           throw err;
         }),
       ]);
       setGroups(list.data);
-      setPersonal(own.data);
-      setPersonalCache(own.data);
-      setSavedAt(list.savedAt ?? own.savedAt);
+      setPersonal(mine.data);
+      setSavedAt(list.savedAt ?? mine.savedAt);
       setError("");
+      // Cada grupo se trae por detrás: al tocarlo ya está (useMemberGroup usa la misma copia).
+      if (list.savedAt === null) {
+        for (const group of list.data) {
+          const next = groupRequest(group.slug);
+          prefetch(next.path, session, next.key);
+        }
+        prefetch("profile", session, "profile");
+      }
     } catch (err) {
       const ended = sessionEndMessage(err);
       if (ended) void signOut(ended);
@@ -55,7 +65,7 @@ export default function MemberHome() {
     }
     // syncVersion: al mandarse lo anotado sin internet, se vuelve a pedir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, signOut, syncVersion]);
+  }, [session, signOut, syncVersion, month]);
   useFocusEffect(useCallback(() => void load(), [load]));
   const first = session?.user.firstName?.trim().split(/\s+/)[0] || "";
   const name = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "";

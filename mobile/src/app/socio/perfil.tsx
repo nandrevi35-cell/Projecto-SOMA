@@ -9,6 +9,7 @@ import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
 import { sessionEndMessage } from "../../member/useMemberGroup";
 import { Loading } from "../../member/parts";
+import { loadWithCopy, peekCopy, saveCopy } from "../../offline/store";
 import { Card, Eyebrow, Hero, Screen, s as ui } from "../../member/ui";
 import { Field, FormError, GhostButton, Note, PrimaryButton, Segmented, Sheet, TextBox, DateField } from "../../member/finance/kit";
 import { Avatar } from "../../member/Avatar";
@@ -65,7 +66,8 @@ function todayEcuador() {
 export default function MemberProfileScreen() {
   const insets = useSafeAreaInsets();
   const { session, signIn, signOut, updateUser } = useSession();
-  const [profile, setProfile] = useState<ProfileView | null>(null);
+  // El último perfil visto (o el que «Mis grupos» precargó) aparece al instante.
+  const [profile, setProfile] = useState<ProfileView | null>(() => peekCopy<Profile>(session?.user.id, "profile")?.data.view ?? null);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [confirm, setConfirm] = useState<SomaDialogSpec | null>(null);
@@ -78,7 +80,9 @@ export default function MemberProfileScreen() {
   const load = useCallback(async () => {
     if (!session) return;
     try {
-      apply(await api<Profile>("profile", session));
+      const result = await loadWithCopy<Profile>("profile", session, "profile", (copy) => setProfile((current) => current ?? copy.data.view));
+      if (result.savedAt === null) apply(result.data);
+      else setProfile(result.data.view);
       setError("");
     } catch (err) {
       const ended = sessionEndMessage(err);
@@ -92,6 +96,7 @@ export default function MemberProfileScreen() {
 
   const send = useCallback(async (path: string, body?: object, method?: "POST" | "PUT" | "DELETE") => {
     const data = await api<Profile>(path, session, body, method);
+    if (session) void saveCopy(session.user.id, "profile", data);
     apply(data);
     return data;
   }, [apply, session]);
