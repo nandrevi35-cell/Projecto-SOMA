@@ -29,6 +29,8 @@ export async function readSession(): Promise<Session | null> {
   }
 }
 export async function saveSession(session: Session | null) {
+  // La sesión sin internet vive solo en memoria: al reconectarse se cambia por una real.
+  if (session?.offline) return;
   if (Platform.OS === "web") {
     preview = session;
     return;

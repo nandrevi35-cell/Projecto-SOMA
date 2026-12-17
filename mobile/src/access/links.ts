@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { requestId } from "../member/finance/input";
+import { forgetOfflineData } from "../offline/store";
 import { parseAccounts, removeAccount, upsertAccount, withMethod, type LinkedAccount, type UnlockMethod } from "./model";
 
 // Dónde guarda el celular sus cuentas vinculadas (docs/vincular-cuenta.md):
@@ -64,11 +65,45 @@ export async function setMethod(linkId: string, method: UnlockMethod): Promise<L
 
 export async function forgetAccount(linkId: string): Promise<LinkedAccount[]> {
   await write(`soma.link.${linkId}`, null);
-  const next = removeAccount(await loadAccounts(), linkId);
+  await write(`soma.pin.${linkId}`, null);
+  const list = await loadAccounts();
+  const gone = list.find((item) => item.linkId === linkId);
+  // Lo guardado para entrar sin internet se va con la cuenta (también lo que faltaba enviar).
+  if (gone) await forgetOfflineData(gone.subject);
+  const next = removeAccount(list, linkId);
   await saveAccounts(next);
   return next;
 }
 
 export async function readSecret(linkId: string): Promise<string | null> {
   return read(`soma.link.${linkId}`);
+}
+
+// --- Entrar sin internet con PIN (docs/app-sin-internet.md) ---
+// El PIN lo comprueba el servidor. Para poder entrar sin conexión, el celular guarda una copia
+// cifrada por Android (SecureStore, igual que el secreto del vínculo) cada vez que el servidor lo
+// acepta. Sin internet se compara con esa copia; 5 fallos seguidos la borran y hace falta conexión.
+
+export async function rememberPin(linkId: string, pin: string) {
+  await write(`soma.pin.${linkId}`, JSON.stringify({ pin, failures: 0 }));
+}
+
+export type OfflinePinCheck = "ok" | "wrong" | "unknown";
+
+export async function checkOfflinePin(linkId: string, pin: string): Promise<OfflinePinCheck> {
+  const raw = await read(`soma.pin.${linkId}`);
+  if (!raw) return "unknown";
+  try {
+    const saved = JSON.parse(raw) as { pin: string; failures: number };
+    if (saved.pin === pin) {
+      if (saved.failures) await write(`soma.pin.${linkId}`, JSON.stringify({ pin, failures: 0 }));
+      return "ok";
+    }
+    const failures = (saved.failures || 0) + 1;
+    await write(`soma.pin.${linkId}`, failures >= 5 ? null : JSON.stringify({ pin: saved.pin, failures }));
+    return "wrong";
+  } catch {
+    await write(`soma.pin.${linkId}`, null);
+    return "unknown";
+  }
 }

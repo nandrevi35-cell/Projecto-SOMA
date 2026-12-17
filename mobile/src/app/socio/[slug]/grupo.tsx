@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { brand, display } from "../../../brand";
 import { useMemberGroup } from "../../../member/useMemberGroup";
 import { Card, Eyebrow, Hero, Row, Screen, s as ui } from "../../../member/ui";
-import { ErrorBanner, Loading } from "../../../member/parts";
+import { ErrorBanner, OfflineBanner, Loading } from "../../../member/parts";
 
 const RULE_COLOR: Record<string, string> = {
   fees: "#2E7D4F",
@@ -22,11 +22,12 @@ function initials(name: string) {
 
 // Grupo: las reglas del grupo en palabras simples y quiénes son los socios (sin datos personales).
 export default function MemberGroupInfo() {
-  const { data, error, refreshing, refresh } = useMemberGroup();
+  const { data, savedAt, error, refreshing, refresh } = useMemberGroup();
   if (!data) return <Loading error={error} onRetry={refresh} />;
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <ErrorBanner text={error} />
+      <OfflineBanner savedAt={savedAt} />
       <Hero>
         <Eyebrow light>Ciclo {data.group.cycleYear} · enero a diciembre</Eyebrow>
         <Text style={st.name}>{data.group.name}</Text>

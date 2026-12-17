@@ -1,13 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { api, ApiError } from "../api";
+import { ApiError } from "../api";
+import { loadWithCopy } from "../offline/store";
 import { useSession } from "../sessionContext";
 import { type MemberGroupView } from "./types";
 
 // Caché en memoria: al volver a una pestaña los datos aparecen al instante y se refrescan por
-// detrás (como lib/memoryCache.ts en la web). Nunca se guarda dinero en el disco del teléfono.
-const cache = new Map<string, MemberGroupView>();
-const inflight = new Map<string, Promise<MemberGroupView>>();
+// detrás (como lib/memoryCache.ts en la web).
+// Además, la última respuesta de cada grupo se guarda en el celular para verla sin internet
+// (docs/app-sin-internet.md); `savedAt` dice de cuándo es cuando se está viendo esa copia.
+type Loaded = { data: MemberGroupView; savedAt: number | null };
+const cache = new Map<string, Loaded>();
+const inflight = new Map<string, Promise<Loaded>>();
 
 export function sessionEndMessage(error: unknown) {
   if (!(error instanceof ApiError) || error.status !== 401) return null;
@@ -24,7 +28,7 @@ export function useMemberGroup() {
   const slug = useContext(MemberGroupSlug);
   const { session, signOut } = useSession();
   const key = session ? `${session.sessionId}:${slug}` : "";
-  const [data, setData] = useState<MemberGroupView | null>(() => cache.get(key) ?? null);
+  const [loaded, setLoaded] = useState<Loaded | null>(() => cache.get(key) ?? null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const alive = useRef(true);
@@ -41,14 +45,14 @@ export function useMemberGroup() {
       try {
         let request = inflight.get(key);
         if (!request) {
-          request = api<MemberGroupView>(`member/groups/${encodeURIComponent(slug)}`, session);
+          request = loadWithCopy<MemberGroupView>(`member/groups/${encodeURIComponent(slug)}`, session, `group-${slug}`);
           inflight.set(key, request);
           void request.finally(() => inflight.delete(key)).catch(() => undefined);
         }
         const value = await request;
         cache.set(key, value);
         if (alive.current) {
-          setData(value);
+          setLoaded(value);
           setError("");
         }
       } catch (err) {
@@ -65,9 +69,9 @@ export function useMemberGroup() {
   useFocusEffect(
     useCallback(() => {
       const cached = cache.get(key);
-      if (cached) setData(cached);
+      if (cached) setLoaded(cached);
       void load();
     }, [load, key]),
   );
-  return { data, error, refreshing, refresh: () => load(true) };
+  return { data: loaded?.data ?? null, savedAt: loaded?.savedAt ?? null, error, refreshing, refresh: () => load(true) };
 }

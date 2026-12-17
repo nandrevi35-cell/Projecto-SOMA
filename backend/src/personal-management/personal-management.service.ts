@@ -218,8 +218,32 @@ export class PersonalManagementService {
             const category = await this.db.query('SELECT 1 FROM personal_categories WHERE id = $1 AND user_id = $2 AND kind = $3', [dto.categoryId, userId, dto.kind]);
             if (!category.rowCount) throw new BadRequestException('La categoría no corresponde a este usuario o tipo de movimiento');
         }
-        const result = await this.db.query(`INSERT INTO personal_transactions (user_id, category_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [userId, dto.categoryId || null, dto.kind, dto.amount, dto.occurredOn, dto.description.trim(), dto.notes?.trim() || null, actor]);
-        return result.rows[0];
+        type Row = Record<string, unknown> & { id: string };
+        const values = [userId, dto.categoryId || null, dto.kind, dto.amount, dto.occurredOn, dto.description.trim(), dto.notes?.trim() || null, actor];
+        // Un movimiento anotado sin internet en la app llega con su `requestId`: si el envío se
+        // repite, se devuelve el que ya existe (migración 1789320000000; antes de aplicarla se
+        // inserta como siempre).
+        if (dto.requestId && await this.hasTransactionRequestId()) {
+            const inserted = await this.db.query(`INSERT INTO personal_transactions (user_id, category_id, kind, amount, occurred_on, description, notes, created_by, request_id)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                ON CONFLICT (user_id, request_id) WHERE request_id IS NOT NULL DO NOTHING
+                RETURNING *`, [...values, dto.requestId]);
+            if (inserted.rowCount) return rowsOf<Row>(inserted)[0];
+            const existing = await this.db.query('SELECT * FROM personal_transactions WHERE user_id = $1 AND request_id = $2', [userId, dto.requestId]);
+            return rowsOf<Row>(existing)[0];
+        }
+        const result = await this.db.query(`INSERT INTO personal_transactions (user_id, category_id, kind, amount, occurred_on, description, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, values);
+        return rowsOf<Row>(result)[0];
+    }
+
+    private transactionRequestIdReady = false;
+
+    /** ¿Ya está la columna `request_id`? Solo se recuerda el «sí»: la migración se aplica con el servicio andando. */
+    private async hasTransactionRequestId(): Promise<boolean> {
+        if (this.transactionRequestIdReady) return true;
+        const result = await this.db.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'personal_transactions' AND column_name = 'request_id'`);
+        this.transactionRequestIdReady = (result.rowCount ?? 0) > 0;
+        return this.transactionRequestIdReady;
     }
 
     async setCategoryBudget(userId: string, dto: SetPersonalCategoryBudgetDto, actor: string) {

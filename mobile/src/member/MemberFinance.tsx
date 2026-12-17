@@ -8,6 +8,7 @@ import type { AccountView, Goal, MyFinance, Obligation, PersonalLoan, Plan } fro
 import { Bar, Card, Empty, Row, s as ui } from "./ui";
 import { BalanceHero, InterestTab, SomaFundTab, Summary } from "./finance/Overview";
 import { MovementLine } from "./finance/Movement";
+import type { QueuedMovement } from "../offline/queue";
 
 // «Mis finanzas» del socio en la app: ver Y gestionar (como /dashboard/personal en la web).
 // Cuatro pestañas, una pregunta cada una: ¿qué pasó este mes?, ¿qué viene?, ¿para qué ahorro?,
@@ -42,9 +43,12 @@ type Props = {
   onTab: (tab: FinanceTab) => void;
   onMonth: (delta: number) => void;
   open: (dialog: Dialog) => void;
+  /** Gastos e ingresos anotados sin internet que esperan ser enviados (docs/app-sin-internet.md). */
+  pending?: QueuedMovement[];
+  onRemovePending?: (id: string) => void;
 };
 
-export default function MemberFinance({ data, today, tab, onTab, onMonth, open }: Props) {
+export default function MemberFinance({ data, today, tab, onTab, onMonth, open, pending = [], onRemovePending }: Props) {
   const tabs = tabsFor(data);
   const current = tabs.some((item) => item.id === tab) ? tab : "summary";
   return (
@@ -72,6 +76,7 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open }
           );
         })}
       </ScrollView>
+      <PendingCard items={pending} today={today} onRemove={onRemovePending} />
       {current === "summary" ? <Summary data={data} today={today} open={open} onTab={onTab} /> : null}
       {current === "movements" ? <Movements data={data} today={today} onMonth={onMonth} /> : null}
       {current === "plans" ? <Plans data={data} today={today} open={open} /> : null}
@@ -90,6 +95,48 @@ function HeroButton({ icon, label, onPress, gold }: { icon: "add" | "remove"; la
       <Ionicons name={icon} size={20} color={gold ? brand.forestDeep : "#FFFFFF"} />
       <Text style={[st.heroButtonText, gold && { color: brand.forestDeep }]}>{label}</Text>
     </Pressable>
+  );
+}
+
+// ------------------------------------------------------------------ por enviar
+// Lo anotado sin internet: se lista tal cual, sin sumarlo a ningún saldo (el saldo lo da el
+// servidor cuando llega). Si el servidor rechazó uno, se ve el motivo y se puede quitar.
+function PendingCard({ items, today, onRemove }: { items: QueuedMovement[]; today: string; onRemove?: (id: string) => void }) {
+  if (!items.length) return null;
+  const failed = items.some((item) => item.error);
+  return (
+    <Card style={[{ gap: 10 }, st.pending]}>
+      <Row style={{ gap: 10, alignItems: "center" }}>
+        <View style={st.pendingIcon}>
+          <Ionicons name={failed ? "alert-circle-outline" : "cloud-upload-outline"} size={20} color="#7A5B14" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[ui.label, { fontWeight: "800" }]}>Por enviar ({items.length})</Text>
+          <Text style={ui.small}>Anotado sin internet. Se envía solo al volver la conexión; aún no cuenta en tu saldo.</Text>
+        </View>
+      </Row>
+      {items.map((item) => {
+        const income = item.body.kind === "income";
+        return (
+          <View key={item.id} style={st.pendingRow}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={ui.label} numberOfLines={2}>{item.body.description}</Text>
+              <Text style={ui.small}>{longDay(item.body.occurredOn, today)}</Text>
+              {item.error ? <Text style={st.pendingError}>No se pudo guardar: {item.error}</Text> : null}
+            </View>
+            <Text style={[st.pendingAmount, { color: income ? COLOR.income : COLOR.expense }]}>
+              {income ? "+" : "−"}
+              {money(item.body.amount)}
+            </Text>
+            {item.error && onRemove ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.body.description}`} onPress={() => onRemove(item.id)} style={st.pendingRemove}>
+                <Ionicons name="trash-outline" size={20} color="#B42318" />
+              </Pressable>
+            ) : null}
+          </View>
+        );
+      })}
+    </Card>
   );
 }
 
@@ -186,14 +233,14 @@ function AccountMovements({ data, view, today, onMonth }: { data: MyFinance; vie
       <MonthNav month={data.month} current={current} onMonth={onMonth} />
       <Card>
         <Text style={ui.small}>Toda la cuenta: tu dinero, la caja de los grupos y los Fondos de SOMA.</Text>
-        <Row style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-          <View style={{ gap: 2 }}>
+        <Row style={{ alignItems: "flex-start", gap: 12 }}>
+          <View style={{ flex: 1, gap: 2 }}>
             <Text style={ui.small}>Saldo al empezar</Text>
-            <Text style={[st.metricValue, { color: brand.ink, fontSize: 18 }]}>{money(view.monthStart)}</Text>
+            <Text style={[st.metricValue, { color: brand.ink }]} numberOfLines={1} adjustsFontSizeToFit>{money(view.monthStart)}</Text>
           </View>
-          <View style={{ gap: 2, alignItems: "flex-end" }}>
+          <View style={{ flex: 1, gap: 2, alignItems: "flex-end" }}>
             <Text style={ui.small}>{current ? "Saldo hoy" : "Saldo al cerrar"}</Text>
-            <Text style={[st.metricValue, { color: brand.forest }]}>{money(view.monthEnd)}</Text>
+            <Text style={[st.metricValue, { color: brand.forest }]} numberOfLines={1} adjustsFontSizeToFit>{money(view.monthEnd)}</Text>
           </View>
         </Row>
       </Card>
@@ -447,6 +494,12 @@ function SmallButton({ label, onPress, primary, danger }: { label: string; onPre
 }
 
 const st = StyleSheet.create({
+  pending: { backgroundColor: "#FBF1DD", borderWidth: 1, borderColor: "#EAD7A6" },
+  pendingIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: "#F3E2B8", alignItems: "center", justifyContent: "center" },
+  pendingRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#EAD7A6" },
+  pendingAmount: { fontFamily: display, fontSize: 16 },
+  pendingError: { color: "#B42318", fontSize: 13, fontWeight: "600", marginTop: 2 },
+  pendingRemove: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   heroButton: { flex: 1, minHeight: 50, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.14)" },
   heroButtonText: { fontFamily: display, fontSize: 17, color: "#FFFFFF" },
   // Siete secciones no caben a lo ancho: una fila que se desliza, como las pestañas de la web en el celular.
