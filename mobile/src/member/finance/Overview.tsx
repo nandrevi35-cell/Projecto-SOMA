@@ -118,7 +118,7 @@ function Recent({ recent, onAll }: { recent: NonNullable<OverviewView["recent"]>
 }
 
 // ------------------------------------------------------------------ resumen
-export function Summary({ data, today, open, onTab }: { data: MyFinance; today: string; open: (dialog: Dialog) => void; onTab: (tab: "movements" | "plans" | "loans" | "interest" | "goals") => void }) {
+export function Summary({ data, today, open, onTab, onFlow }: { data: MyFinance; today: string; open: (dialog: Dialog) => void; onTab: (tab: "movements" | "plans" | "loans" | "interest" | "goals") => void; onFlow?: (kind: "income" | "expense", category?: string) => void }) {
   const view = data.overview_view;
   if (!view) return <Empty title="Resumen no disponible" text="Desliza hacia abajo para actualizar." />;
   const month = view.month;
@@ -128,8 +128,9 @@ export function Summary({ data, today, open, onTab }: { data: MyFinance; today: 
       <Card>
         <Eyebrow>¿Cómo va tu mes?</Eyebrow>
         <Text style={[ui.small, { textTransform: "capitalize", marginTop: -6 }]}>{monthTitle(data.month)}</Text>
-        <FlowRow label="Entró" hint={month.interest > 0 ? `con ${money(month.interest)} de interés` : null} value={month.income} share={month.incomeShare} color={COLOR.income} />
-        <FlowRow label="Salió" value={month.expense} share={month.expenseShare} color={COLOR.expense} />
+        {/* Tocar «Entró», «Salió» o una categoría abre Movimientos con solo esos y su total. */}
+        <FlowRow label="Entró" hint={month.interest > 0 ? `con ${money(month.interest)} de interés` : null} value={month.income} share={month.incomeShare} color={COLOR.income} onPress={onFlow ? () => onFlow("income") : undefined} />
+        <FlowRow label="Salió" value={month.expense} share={month.expenseShare} color={COLOR.expense} onPress={onFlow ? () => onFlow("expense") : undefined} />
         <View style={[st.net, { backgroundColor: month.net >= 0 ? "#E4F1E7" : "#FBE7E3" }]}>
           <Text style={{ fontSize: 15, color: month.net >= 0 ? brand.forest : "#9B2C1C" }}>
             {month.net >= 0 ? "Te quedan " : "Gastaste más de lo que entró: "}
@@ -140,15 +141,23 @@ export function Summary({ data, today, open, onTab }: { data: MyFinance; today: 
         <Text style={[ui.label, { marginTop: 6 }]}>¿En qué se fue?</Text>
         {month.categories.length ? (
           month.categories.map((c) => (
-            <View key={c.key} style={{ gap: 4 }}>
+            <Pressable
+              key={c.key}
+              accessibilityRole="button"
+              accessibilityLabel={`${c.name}: ${money(c.amount)}. Ver estos gastos`}
+              disabled={!onFlow}
+              onPress={() => onFlow?.("expense", c.key)}
+              style={({ pressed }) => [{ gap: 4, paddingVertical: 2 }, pressed && { opacity: 0.6 }]}
+            >
               <Row style={{ justifyContent: "space-between" }}>
                 <Text style={[ui.text, { flex: 1, color: brand.ink }]}>{c.name}</Text>
                 <Text style={ui.text}>
                   <Text style={{ fontWeight: "800", color: brand.ink }}>{money(c.amount)}</Text> · {Math.round(c.share * 100)} %
                 </Text>
+                {onFlow ? <Ionicons name="chevron-forward" size={16} color={brand.muted} /> : null}
               </Row>
               <Bar pct={Math.max(c.width * 100, 2)} color="#E58A7A" track="#F3EFE6" height={8} />
-            </View>
+            </Pressable>
           ))
         ) : (
           <Text style={ui.text}>Aún no hay gastos este mes.</Text>
@@ -225,17 +234,24 @@ export function Summary({ data, today, open, onTab }: { data: MyFinance; today: 
   );
 }
 
-function FlowRow({ label, hint, value, share, color }: { label: string; hint?: string | null; value: number; share: number; color: string }) {
+function FlowRow({ label, hint, value, share, color, onPress }: { label: string; hint?: string | null; value: number; share: number; color: string; onPress?: () => void }) {
   return (
-    <View style={{ gap: 5 }}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} ${money(value)}: ver el detalle`}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => [{ gap: 5, paddingVertical: 2 }, pressed && { opacity: 0.6 }]}
+    >
       <Row style={{ justifyContent: "space-between" }}>
         <Text style={[ui.label, { flex: 1 }]}>
           {label} {hint ? <Text style={ui.small}>{hint}</Text> : null}
         </Text>
         <Text style={[ui.amount, { color: brand.ink }]}>{money(value)}</Text>
+        {onPress ? <Ionicons name="chevron-forward" size={18} color={brand.muted} /> : null}
       </Row>
       <Bar pct={value > 0 ? Math.max(share * 100, 2) : 0} color={color} track="#F1EFE7" height={12} />
-    </View>
+    </Pressable>
   );
 }
 

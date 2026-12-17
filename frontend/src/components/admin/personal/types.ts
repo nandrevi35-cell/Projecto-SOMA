@@ -293,8 +293,16 @@ export interface GoalsBlock {
 export type Tab = "summary" | "goals" | "planning" | "interest" | "receivables" | "movements" | "somaFund";
 
 /** Acciones que la página orquesta (modales, confirmaciones, navegación). Los paneles solo las invocan. */
+/** Movimientos abierto directo en Gastos o Ingresos (y, si se quiere, en una categoría). */
+export interface FlowPreset {
+  kind: MovementKind;
+  category: string | null;
+}
+
 export interface PageActions {
   goTo: (tab: Tab) => void;
+  /** Abre Movimientos filtrado en gastos o ingresos, con su total (desde «¿Cómo va tu mes?»). */
+  showFlow: (kind: MovementKind, category?: string | null) => void;
   newMovement: () => void;
   newLoan: () => void;
   confirmObligation: (obligation: Obligation) => void;

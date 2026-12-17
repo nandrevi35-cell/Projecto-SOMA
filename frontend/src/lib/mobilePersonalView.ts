@@ -1,10 +1,17 @@
-import { accrualMonths, balanceHistory, expensesByCategory, recentWithoutInterest, statementDays } from '@/components/admin/personal/statement';
+import { accrualMonths, balanceHistory, categoryKey, expensesByCategory, flowBreakdown, ownFlow, recentWithoutInterest, statementDays, type FlowBreakdown } from '@/components/admin/personal/statement';
 import { somaFineConcept, somaFundMonths, somaFundSeries, somaFundTotals } from '@/components/admin/personal/somaFund';
 import { accountDays, accountFlows, accountItems, accountSomaFines, recentAccountItems, type AccountItem } from '@/components/admin/personal/account';
 import type { Dashboard, GroupCashKind, Transaction } from '@/components/admin/personal/types';
 import { fromCents, toCents } from '@/utils/money';
 
-export type MobileStatementRow = { id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; notes: string | null };
+/**
+ * `flow`: si el movimiento pasa el filtro Gastos o Ingresos (null = interés o préstamo a otros), y
+ * `categoryKey` su categoría ("none" = sin categoría). Con eso la app filtra sin calcular nada.
+ */
+type FlowFields = { flow: 'income' | 'expense' | null; categoryKey: string };
+const flowFields = (t: Transaction): FlowFields => ({ flow: ownFlow(t), categoryKey: categoryKey(t) });
+
+export type MobileStatementRow = { id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; notes: string | null } & FlowFields;
 export type MobileStatementDay = { day: string; closing: number | null; rows: MobileStatementRow[] };
 export type MobilePersonalStatement = { days: MobileStatementDay[]; interest: { total: number; count: number } | null };
 
@@ -21,7 +28,7 @@ export function buildMobilePersonalStatement(transactions: Transaction[]): Mobil
       closing: day.closing,
       rows: day.rows
         .filter((t) => !t.interest_accrual_id)
-        .map((t) => ({ id: t.id, kind: t.kind, amount: Number(t.amount), description: t.description, category: t.category_name ?? null, notes: t.notes ?? null })),
+        .map((t) => ({ id: t.id, kind: t.kind, amount: Number(t.amount), description: t.description, category: t.category_name ?? null, notes: t.notes ?? null, ...flowFields(t) })),
     }))
     .filter((day) => day.rows.length > 0);
   return { days, interest: recentWithoutInterest(transactions, 0).interest };
@@ -29,7 +36,7 @@ export function buildMobilePersonalStatement(transactions: Transaction[]): Mobil
 
 /** Un movimiento listo para dibujar: propio, o de la caja de un grupo con su multa al Fondo SOMA debajo. */
 export type MobileMovementItem =
-  | { type: 'personal'; id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; balanceAfter: number | null }
+  | ({ type: 'personal'; id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; balanceAfter: number | null } & FlowFields)
   | {
       type: 'group';
       id: string;
@@ -48,7 +55,7 @@ export type MobileMovementItem =
 
 function personalItem(t: Transaction, balanceAfter: string | number | null | undefined): MobileMovementItem {
   const balance = balanceAfter === null || balanceAfter === undefined || balanceAfter === '' ? null : Number(balanceAfter);
-  return { type: 'personal', id: t.id, kind: t.kind, amount: Number(t.amount), description: t.description, category: t.category_name ?? null, balanceAfter: balance };
+  return { type: 'personal', id: t.id, kind: t.kind, amount: Number(t.amount), description: t.description, category: t.category_name ?? null, balanceAfter: balance, ...flowFields(t) };
 }
 
 function movementItem(item: AccountItem): MobileMovementItem {
@@ -318,4 +325,16 @@ export function buildMobileSomaFund(data: Dashboard): MobileSomaFund {
       })),
     })),
   };
+}
+
+// ------------------------------------------------------------------ gastos e ingresos
+export type MobileFlows = { income: FlowBreakdown; expense: FlowBreakdown };
+
+/**
+ * Los filtros Gastos e Ingresos de «Movimientos» (y los toques en «¿Cómo va tu mes?»): el total del
+ * mes, cuántos movimientos y cada categoría con su total, con `flowBreakdown`, la misma función de
+ * la web. El teléfono solo elige cuál mostrar (docs/app-nativa.md).
+ */
+export function buildMobileFlows(transactions: Transaction[]): MobileFlows {
+  return { income: flowBreakdown(transactions, 'income'), expense: flowBreakdown(transactions, 'expense') };
 }

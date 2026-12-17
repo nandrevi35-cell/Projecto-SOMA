@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMobileAccountStatement, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
+import { buildMobileAccountStatement, buildMobileFlows, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
 import type { Transaction } from '@/components/admin/personal/types';
 
 const tx = (id: string, day: string, kind: 'income' | 'expense', amount: string, balance: string, extra: Partial<Transaction> = {}): Transaction =>
@@ -15,11 +15,33 @@ describe('estado de cuenta de Mis finanzas en la app', () => {
     ]);
     expect(view.interest).toEqual({ total: 0.3, count: 2 });
     expect(view.days.map((d) => d.day)).toEqual(['2026-12-15', '2026-12-01']);
-    expect(view.days[0]).toEqual({ day: '2026-12-15', closing: 1000.15, rows: [{ id: 'super', kind: 'expense', amount: 50, description: 'super', category: 'Comida', notes: null }] });
+    expect(view.days[0]).toEqual({ day: '2026-12-15', closing: 1000.15, rows: [{ id: 'super', kind: 'expense', amount: 50, description: 'super', category: 'Comida', notes: null, flow: 'expense', categoryKey: 'none' }] });
   });
   it('sin interés no inventa la línea', () => {
     expect(buildMobilePersonalStatement([tx('a', '2026-12-01', 'income', '10', '10')]).interest).toBeNull();
     expect(buildMobilePersonalStatement([]).days).toEqual([]);
+  });
+});
+
+describe('gastos e ingresos del mes (filtros de Movimientos en la app)', () => {
+  it('cada uno con total, cuántos y categorías; el préstamo y el interés van aparte', () => {
+    const transactions = [
+      tx('super', '2026-12-15', 'expense', '50.10', '900', { category_id: 'c1', category_name: 'Comida', category_color: '#f00' }),
+      tx('pan', '2026-12-14', 'expense', '0.20', '950.10', { category_id: 'c1', category_name: 'Comida', category_color: '#f00' }),
+      tx('luz', '2026-12-10', 'expense', '20', '950.30', { category_id: 'c2', category_name: 'Servicios', category_color: '#00f' }),
+      tx('prestamo', '2026-12-05', 'expense', '100', '970.30', { loan_id: 'l1' }),
+      tx('int', '2026-12-02', 'income', '0.30', '1070.30', { interest_accrual_id: 'a1' }),
+      tx('sueldo', '2026-12-01', 'income', '1070', '1070'),
+    ];
+    const flows = buildMobileFlows(transactions);
+    expect(flows.expense).toMatchObject({ total: 70.3, count: 3, others: 100 });
+    expect(flows.expense.categories.map((c) => [c.key, c.name, c.amount, c.count])).toEqual([['c1', 'Comida', 50.3, 2], ['c2', 'Servicios', 20, 1]]);
+    expect(flows.income).toMatchObject({ total: 1070, count: 1, others: 0.3 });
+    // Cada fila dice qué filtro pasa y su categoría: la app filtra sin sumar.
+    const rows = buildMobilePersonalStatement(transactions).days.flatMap((d) => d.rows);
+    expect(rows.map((r) => [r.id, r.flow, r.categoryKey])).toEqual([
+      ['super', 'expense', 'c1'], ['pan', 'expense', 'c1'], ['luz', 'expense', 'c2'], ['prestamo', null, 'none'], ['sueldo', 'income', 'none'],
+    ]);
   });
 });
 

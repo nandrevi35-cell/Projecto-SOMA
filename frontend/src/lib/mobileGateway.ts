@@ -1,7 +1,7 @@
 import { backendFetch } from './backendFetch';
 import { buildLoanViews, computeKpis, enrichAll, type RawCharge } from './memberFinance';
 import { buildMemberGroupView } from './mobileMemberView';
-import { buildMobileAccountStatement, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
+import { buildMobileAccountStatement, buildMobileFlows, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
 import { ecuadorToday } from '@/components/admin/personal/format';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
@@ -199,6 +199,7 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
         overview_view: buildMobilePersonalOverview(dashboard, ecuadorToday()),
         soma_fund_view: buildMobileSomaFund(dashboard),
         account_view: buildMobileAccountStatement(dashboard),
+        flows_view: buildMobileFlows(Array.isArray(dashboard.transactions) ? dashboard.transactions : []),
       });
     }
     if (path === 'personal/groups') return json(await upstream('/personal-management/me/groups'));

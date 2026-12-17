@@ -4,7 +4,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
 import { longDay, money, monthLong, plural } from "./format";
 import type { Dialog } from "./finance/forms";
-import type { AccountView, Goal, MyFinance, Obligation, PersonalLoan, Plan } from "./finance/types";
+import type { AccountView, FlowBreakdown, FlowFields, Goal, MyFinance, Obligation, PersonalLoan, Plan } from "./finance/types";
 import { Bar, Card, Empty, Row, s as ui } from "./ui";
 import { BalanceHero, InterestTab, SomaFundTab, Summary } from "./finance/Overview";
 import { MovementLine } from "./finance/Movement";
@@ -51,6 +51,8 @@ type Props = {
 export default function MemberFinance({ data, today, tab, onTab, onMonth, open, pending = [], onRemovePending }: Props) {
   const tabs = tabsFor(data);
   const current = tabs.some((item) => item.id === tab) ? tab : "summary";
+  // Filtro de Movimientos: se conserva al cambiar de mes; el Resumen lo abre en Gastos o Ingresos.
+  const [moves, setMoves] = useState<MoveFilter>(ALL_MOVES);
   return (
     <>
       <BalanceHero
@@ -68,7 +70,16 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open, 
         {tabs.map((item) => {
           const on = item.id === current;
           return (
-            <Pressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onTab(item.id)} style={[st.tab, on && st.tabOn]}>
+            <Pressable
+              key={item.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => {
+                setMoves(ALL_MOVES);
+                onTab(item.id);
+              }}
+              style={[st.tab, on && st.tabOn]}
+            >
               <Text style={[st.tabText, on && st.tabTextOn]} numberOfLines={1}>
                 {item.label}
               </Text>
@@ -77,8 +88,23 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open, 
         })}
       </ScrollView>
       <PendingCard items={pending} today={today} onRemove={onRemovePending} />
-      {current === "summary" ? <Summary data={data} today={today} open={open} onTab={onTab} /> : null}
-      {current === "movements" ? <Movements data={data} today={today} onMonth={onMonth} /> : null}
+      {current === "summary" ? (
+        <Summary
+          data={data}
+          today={today}
+          open={open}
+          onTab={onTab}
+          onFlow={
+            data.flows_view
+              ? (kind, category) => {
+                  setMoves({ filter: kind, category: category ?? null });
+                  onTab("movements");
+                }
+              : undefined
+          }
+        />
+      ) : null}
+      {current === "movements" ? <Movements data={data} today={today} onMonth={onMonth} moves={moves} onMoves={setMoves} /> : null}
       {current === "plans" ? <Plans data={data} today={today} open={open} /> : null}
       {current === "goals" ? <Goals data={data} today={today} open={open} /> : null}
       {current === "loans" ? <Loans data={data} today={today} open={open} /> : null}
@@ -141,11 +167,101 @@ function PendingCard({ items, today, onRemove }: { items: QueuedMovement[]; toda
 }
 
 // ------------------------------------------------------------------ movimientos
-function Movements({ data, today, onMonth }: { data: MyFinance; today: string; onMonth: (delta: number) => void }) {
+// Filtros de Movimientos, como la web: Gastos e Ingresos muestran uno por uno con su total (y sus
+// categorías); el total y las categorías llegan calculados en `flows_view`, aquí solo se compara.
+type MoveKind = "all" | "income" | "expense" | "groups";
+type MoveFilter = { filter: MoveKind; category: string | null };
+const ALL_MOVES: MoveFilter = { filter: "all", category: null };
+
+function passes(row: FlowFields, moves: MoveFilter) {
+  if (moves.filter === "all") return true;
+  if (moves.filter === "groups") return false;
+  return row.flow === moves.filter && (!moves.category || row.categoryKey === moves.category);
+}
+
+function MoveChips({ moves, onMoves, groups, flows }: { moves: MoveFilter; onMoves: (moves: MoveFilter) => void; groups: boolean; flows: boolean }) {
+  const options: { id: MoveKind; label: string }[] = [
+    { id: "all", label: "Todos" },
+    ...(flows ? [{ id: "expense" as const, label: "Gastos" }, { id: "income" as const, label: "Ingresos" }] : []),
+    ...(groups ? [{ id: "groups" as const, label: "Grupos" }] : []),
+  ];
+  if (options.length < 2) return null;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} accessibilityRole="tablist">
+      {options.map((option) => {
+        const on = option.id === moves.filter;
+        return (
+          <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onMoves({ filter: option.id, category: null })} style={[st.tab, on && st.tabOn]}>
+            <Text style={[st.tabText, on && st.tabTextOn]}>{option.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+/** El total de los gastos (o ingresos) del mes, cuántos son y sus categorías para quedarse con una. */
+function FlowCard({ breakdown, category, onCategory }: { breakdown: FlowBreakdown; category: string | null; onCategory: (key: string | null) => void }) {
+  const income = breakdown.kind === "income";
+  const color = income ? COLOR.income : COLOR.expense;
+  const selected = category ? breakdown.categories.find((c) => c.key === category) : undefined;
+  const amount = selected ? selected.amount : breakdown.total;
+  const count = selected ? selected.count : breakdown.count;
+  return (
+    <Card style={{ gap: 10 }}>
+      <Row style={{ gap: 12, alignItems: "center" }}>
+        <View style={[st.flowIcon, { backgroundColor: `${color}1A` }]}>
+          <Ionicons name={income ? "arrow-down" : "arrow-up"} size={20} color={color} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={ui.small} numberOfLines={1}>{selected ? selected.name : income ? "Total de ingresos" : "Total de gastos"}</Text>
+          <Text style={[st.flowTotal, { color }]} numberOfLines={1} adjustsFontSizeToFit>{money(amount)}</Text>
+          <Text style={ui.small}>
+            {plural(count, income ? "ingreso" : "gasto", income ? "ingresos" : "gastos")}
+            {selected && breakdown.total > 0 ? ` · ${Math.round(selected.share * 100)} % de ${money(breakdown.total)}` : ""}
+          </Text>
+        </View>
+      </Row>
+      {!selected && breakdown.others > 0 ? (
+        <Text style={ui.small}>
+          {income ? `Además entraron ${money(breakdown.others)} de interés del banco y abonos de préstamos.` : `Además salieron ${money(breakdown.others)} en préstamos a otros.`}
+        </Text>
+      ) : null}
+      {breakdown.categories.length > 1 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {[{ key: null, name: "Todas", color: brand.ink, amount: null as number | null }, ...breakdown.categories].map((c) => {
+            const on = c.key === category;
+            return (
+              <Pressable
+                key={c.key ?? "all"}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={c.amount === null ? "Todas las categorías" : `${c.name}: ${money(c.amount)}`}
+                onPress={() => onCategory(on ? null : c.key)}
+                style={[st.chip, on && st.chipOn]}
+              >
+                {c.amount !== null ? <View style={[st.chipDot, { backgroundColor: c.color }]} /> : null}
+                <Text style={[st.chipText, on && { color: "#FFFFFF" }]}>{c.name}</Text>
+                {c.amount !== null ? <Text style={[st.chipAmount, on && { color: "rgba(255,255,255,0.8)" }]}>{money(c.amount)}</Text> : null}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+    </Card>
+  );
+}
+
+type MovesProps = { data: MyFinance; today: string; onMonth: (delta: number) => void; moves: MoveFilter; onMoves: (moves: MoveFilter) => void };
+
+function Movements({ data, today, onMonth, moves, onMoves }: MovesProps) {
   const view = data.statement_view;
   const current = data.month >= today.slice(0, 7);
   // Con grupos vinculados, el estado de cuenta es el de TODA la cuenta del banco (como la web).
-  if (data.account_view) return <AccountMovements data={data} view={data.account_view} today={today} onMonth={onMonth} />;
+  if (data.account_view) return <AccountMovements data={data} view={data.account_view} today={today} onMonth={onMonth} moves={moves} onMoves={onMoves} />;
+  const flows = data.flows_view;
+  const breakdown = flows && (moves.filter === "income" || moves.filter === "expense") ? flows[moves.filter] : null;
+  const days = (view?.days ?? []).map((day) => ({ ...day, rows: day.rows.filter((row) => passes(row, moves)) })).filter((day) => day.rows.length > 0);
   return (
     <>
       <MonthNav month={data.month} current={current} onMonth={onMonth} />
@@ -153,11 +269,16 @@ function Movements({ data, today, onMonth }: { data: MyFinance; today: string; o
         <Metric icon="arrow-down" color={COLOR.income} label="Entró" value={Number(data.summary.income) || 0} />
         <Metric icon="arrow-up" color={COLOR.expense} label="Salió" value={Number(data.summary.expense) || 0} />
       </Row>
-      {view?.interest ? <InterestLine interest={view.interest} /> : null}
-      {!view || view.days.length === 0 ? (
-        <Empty title="Sin movimientos" text={current ? "Usa los botones Gasto e Ingreso para anotar lo que pasa con tu dinero." : "Este mes no tiene movimientos."} />
+      <MoveChips moves={moves} onMoves={onMoves} groups={false} flows={!!flows} />
+      {breakdown ? <FlowCard breakdown={breakdown} category={moves.category} onCategory={(category) => onMoves({ ...moves, category })} /> : null}
+      {view?.interest && moves.filter === "all" ? <InterestLine interest={view.interest} /> : null}
+      {days.length === 0 ? (
+        <Empty
+          title="Sin movimientos"
+          text={view?.days.length ? "Ningún movimiento coincide con el filtro." : current ? "Usa los botones Gasto e Ingreso para anotar lo que pasa con tu dinero." : "Este mes no tiene movimientos."}
+        />
       ) : (
-        view.days.map((day) => (
+        days.map((day) => (
           <Card key={day.day} style={{ gap: 6 }}>
             <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
               <Text style={[ui.label, { fontWeight: "800", flexShrink: 1 }]}>{longDay(day.day, today)}</Text>
@@ -211,22 +332,17 @@ function InterestLine({ interest }: { interest: { total: number; count: number }
   );
 }
 
-type AccountFilter = "all" | "own" | "groups";
-const ACCOUNT_FILTERS: { id: AccountFilter; label: string }[] = [
-  { id: "all", label: "Todos" },
-  { id: "own", label: "Míos" },
-  { id: "groups", label: "Grupos" },
-];
-
 /**
  * Estado de cuenta de toda la cuenta del banco (AccountMovementsPanel de la web): lo propio y
  * cada pago de los grupos vinculados, con el saldo de la cuenta y la multa al Fondo SOMA debajo.
  */
-function AccountMovements({ data, view, today, onMonth }: { data: MyFinance; view: AccountView; today: string; onMonth: (delta: number) => void }) {
-  const [filter, setFilter] = useState<AccountFilter>("all");
+function AccountMovements({ data, view, today, onMonth, moves, onMoves }: Omit<MovesProps, "data"> & { data: MyFinance; view: AccountView }) {
   const current = data.month >= today.slice(0, 7);
+  const filter = moves.filter;
+  const flows = data.flows_view;
+  const breakdown = flows && (filter === "income" || filter === "expense") ? flows[filter] : null;
   const days = view.days
-    .map((day) => ({ ...day, items: day.items.filter((item) => filter === "all" || (filter === "groups" ? item.type === "group" : item.type === "personal")) }))
+    .map((day) => ({ ...day, items: day.items.filter((item) => (filter === "groups" ? item.type === "group" : item.type === "personal" ? passes(item, moves) : filter === "all")) }))
     .filter((day) => day.items.length > 0);
   return (
     <>
@@ -254,17 +370,9 @@ function AccountMovements({ data, view, today, onMonth }: { data: MyFinance; vie
           {view.somaFines > 0 ? ` · ${money(view.somaFines)} de multas pasaron al Fondo SOMA (no cambian el saldo)` : ""}
         </Text>
       ) : null}
-      {view.interest && filter !== "groups" ? <InterestLine interest={view.interest} /> : null}
-      <Row style={{ gap: 8 }}>
-        {ACCOUNT_FILTERS.map((option) => {
-          const on = option.id === filter;
-          return (
-            <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFilter(option.id)} style={[st.tab, on && st.tabOn]}>
-              <Text style={[st.tabText, on && st.tabTextOn]}>{option.label}</Text>
-            </Pressable>
-          );
-        })}
-      </Row>
+      {view.interest && filter === "all" ? <InterestLine interest={view.interest} /> : null}
+      <MoveChips moves={moves} onMoves={onMoves} groups flows={!!flows} />
+      {breakdown ? <FlowCard breakdown={breakdown} category={moves.category} onCategory={(category) => onMoves({ ...moves, category })} /> : null}
       {days.length === 0 ? (
         <Empty title="Sin movimientos" text={view.days.length ? "Ningún movimiento coincide con el filtro." : "Este mes no tiene movimientos."} />
       ) : (
@@ -494,6 +602,13 @@ function SmallButton({ label, onPress, primary, danger }: { label: string; onPre
 }
 
 const st = StyleSheet.create({
+  flowIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  flowTotal: { fontFamily: display, fontSize: 28 },
+  chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 999, backgroundColor: "#F1EFE7" },
+  chipOn: { backgroundColor: brand.ink },
+  chipDot: { width: 9, height: 9, borderRadius: 5 },
+  chipText: { fontSize: 14, fontWeight: "700", color: brand.ink },
+  chipAmount: { fontSize: 13, color: brand.muted },
   pending: { backgroundColor: "#FBF1DD", borderWidth: 1, borderColor: "#EAD7A6" },
   pendingIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: "#F3E2B8", alignItems: "center", justifyContent: "center" },
   pendingRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#EAD7A6" },

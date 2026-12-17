@@ -67,9 +67,15 @@ export type GoalsBlock = { goals: Goal[]; totalSaved: number; free: number; shor
 /** Tipo de entrada de la caja de un grupo (frontend `lib/cashStatement.ts`). */
 export type GroupCashKind = "payment" | "loan" | "movement_in" | "movement_out" | "movement_recovery" | "closeout_payout" | "closeout_reversal" | "admin_fee_payout" | "admin_fee_reversal" | "soma_fines";
 
+/**
+ * Qué filtro pasa un movimiento propio (Gastos o Ingresos; null = interés o préstamo a otros) y su
+ * categoría ("none" = sin categoría). Lo decide el gateway; la app solo compara.
+ */
+export type FlowFields = { flow?: Kind | null; categoryKey?: string };
+
 /** Un movimiento listo para dibujar (mobilePersonalView.ts `MobileMovementItem`). */
 export type MovementItem =
-  | { type: "personal"; id: string; kind: Kind; amount: number; description: string; category: string | null; balanceAfter: number | null }
+  | ({ type: "personal"; id: string; kind: Kind; amount: number; description: string; category: string | null; balanceAfter: number | null } & FlowFields)
   | {
       type: "group";
       id: string;
@@ -98,7 +104,7 @@ export type AccountView = {
 
 /** Armado en el gateway con las funciones de la web (mobilePersonalView.ts). */
 export type StatementView = {
-  days: { day: string; closing: number | null; rows: { id: string; kind: Kind; amount: number; description: string; category: string | null; notes: string | null }[] }[];
+  days: { day: string; closing: number | null; rows: ({ id: string; kind: Kind; amount: number; description: string; category: string | null; notes: string | null } & FlowFields)[] }[];
   interest: { total: number; count: number } | null;
 };
 
@@ -119,6 +125,18 @@ export type MyFinance = {
   soma_fund_view?: SomaFundView;
   /** `null` sin grupos vinculados. */
   account_view?: AccountView | null;
+  /** Totales de los filtros Gastos e Ingresos (`buildMobileFlows`). */
+  flows_view?: { income: FlowBreakdown; expense: FlowBreakdown };
+};
+
+/** El detalle de gastos o ingresos del mes (statement.ts `flowBreakdown` en la web). */
+export type FlowBreakdown = {
+  kind: Kind;
+  total: number;
+  count: number;
+  categories: { key: string; name: string; color: string; amount: number; share: number; count: number }[];
+  /** Interés o préstamos del mismo tipo, que no cuentan en el total. */
+  others: number;
 };
 
 /** Resumen (mobilePersonalView.ts `buildMobilePersonalOverview`): todo llega calculado. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accrualMonths, expensesByCategory, monthBalanceSeries, monthFlows, recentWithoutInterest, statementDays } from "./statement";
+import { accrualMonths, expensesByCategory, flowBreakdown, monthBalanceSeries, monthFlows, ownFlow, recentWithoutInterest, statementDays } from "./statement";
 import type { Transaction } from "./types";
 
 // Como llegan del backend: del más reciente al más antiguo, con el saldo que dejó cada uno.
@@ -39,6 +39,32 @@ describe("estado de cuenta", () => {
 
   it("entradas y salidas del mes suman en centavos", () => {
     expect(monthFlows(december)).toEqual({ income: 950.71, expense: 468.2 });
+  });
+});
+
+describe("detalle de gastos e ingresos (filtros de Movimientos)", () => {
+  it("los gastos propios: total, cuántos y por categoría; el préstamo entregado va aparte", () => {
+    const expense = flowBreakdown(december, "expense");
+    expect(expense).toMatchObject({ kind: "expense", total: 368.2, count: 4, others: 100 });
+    expect(expense.categories.map((c) => [c.key, c.amount, c.count])).toEqual([["home", 320], ["food", 48.2]].map(([k, a]) => [k, a, k === "home" ? 1 : 3]));
+    // Lo de «Salió» del mes = gastos propios + lo que va aparte.
+    expect(expense.total + expense.others).toBeCloseTo(monthFlows(december).expense);
+  });
+
+  it("los ingresos propios sin el interés del banco, que va aparte", () => {
+    const income = flowBreakdown(december, "income");
+    expect(income).toMatchObject({ total: 950, count: 1, others: 0.71 });
+    expect(income.categories).toEqual([{ key: "none", name: "Sin categoría", color: "#94a3b8", amount: 950, share: 1, count: 1 }]);
+  });
+
+  it("qué movimientos pasan cada filtro", () => {
+    expect(december.map((t) => [t.id, ownFlow(t)])).toEqual([
+      ["mercado", "expense"], ["interes", null], ["arriendo", "expense"], ["prestamo", null], ["sueldo", "income"], ["pan", "expense"], ["leche", "expense"],
+    ]);
+  });
+
+  it("sin movimientos: todo en cero", () => {
+    expect(flowBreakdown([], "expense")).toEqual({ kind: "expense", total: 0, count: 0, categories: [], others: 0 });
   });
 });
 
