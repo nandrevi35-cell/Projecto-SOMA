@@ -5,6 +5,7 @@
 #   scripts/copia-local.sh reset    borra la base, aplica todas las migraciones y carga los datos de prueba
 #   scripts/copia-local.sh real     borra la base y carga una copia de PRODUCCIÓN tal cual (solo lectura allá;
 #                                   idéntica: mismas cuentas y contraseñas; nada se envía)
+#   scripts/copia-local.sh codigo   muestra el último código de WhatsApp (vincular, recuperar): en la copia no se envía
 #   scripts/copia-local.sh stop     detiene Postgres
 # El backend, la web y Metro se arrancan aparte (ver el documento).
 set -euo pipefail
@@ -29,6 +30,12 @@ start_db() {
 case "${1:-}" in
   db) start_db ;;
   stop) "$BIN/pg_ctl" -D "$DATA" stop -m fast ;;
+  codigo)
+    (cd "$ROOT/backend" && node -e "
+const {Client}=require('pg');(async()=>{const c=new Client({host:'127.0.0.1',port:5433,user:'soma',database:'soma_local'});await c.connect();
+const r=await c.query(\"SELECT substring(message from '[0-9]{6}') AS codigo, to_char(created_at AT TIME ZONE 'America/Guayaquil','HH24:MI') AS hora FROM notification_deliveries WHERE message ~ '[0-9]{6}' ORDER BY created_at DESC LIMIT 1\");
+console.log(r.rows[0] ? 'Código: '+r.rows[0].codigo+'  (pedido a las '+r.rows[0].hora+')' : 'Todavía no se pidió ningún código');await c.end()})()")
+    ;;
   reset)
     start_db
     sql "DROP DATABASE IF EXISTS soma_local WITH (FORCE)" "CREATE DATABASE soma_local"
@@ -43,7 +50,7 @@ case "${1:-}" in
       "docker exec soma-postgres pg_dump -U nixjosue -d SOMAdb --no-owner --no-acl --inserts --rows-per-insert=500" > "$DUMP")
     (cd "$ROOT/backend" && node scripts/load-prod-copy.cjs "$DUMP")
     ;;
-  *) sed -n 2,9p "$0"; exit 1 ;;
+  *) sed -n 2,10p "$0"; exit 1 ;;
 esac
 if [ "${1:-}" = reset ] || [ "${1:-}" = real ]; then
   echo "La base se recreó: reinicia copia-backend (se cae al perder su conexión) y vuelve a entrar en la app."

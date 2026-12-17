@@ -89,8 +89,8 @@ de `scripts/staging-refresh.sh` y eligió esta). `scripts/copia-local.sh real`:
   (`copia-backend` usa el `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH` de producción, guardados solo en
   `.claude/launch.json`, que git ignora; se leen del contenedor del backend con
   `ssh root@45.81.4.48 'docker exec $(docker ps -qf name=soma-backend) printenv ADMIN_USERNAME ADMIN_PASSWORD_HASH'`),
-  y cada socio con su cédula y su contraseña. Para vincular, el código queda en
-  `notification_deliveries` (los teléfonos son reales, por eso WhatsApp apunta a un puerto muerto:
+  y cada socio con su cédula y su contraseña. Para vincular, el código no se envía: se ve con
+  `scripts/copia-local.sh codigo` (los teléfonos son reales, por eso WhatsApp apunta a un puerto muerto:
   **nunca** le pongas un `EVOLUTION_API_URL` real a `copia-backend`).
 - Los datos personales de todos los socios quedan en `~/.local/opt/soma-local/data` de esta PC: no
   se copian a otro lado ni al repo. `reset` vuelve a los datos de prueba inventados.
@@ -105,6 +105,11 @@ SOMA (pagos con `processBatchPayment`, préstamos con `createLoan`), se niega a 
 base local vacía y no pone teléfonos. Tras cargar, `GET /charges/integrity-check` da `ok: true`.
 
 ## Lo que ya encontró
+
+- Una cuenta vinculada en «SOMA local» guarda su usuario: al pasar de los datos de prueba a la copia
+  real, la del administrador seguía mandando `admin.prueba` y rechazaba la contraseña real. Se
+  arregla borrando los datos de esa app (`adb shell pm clear site.bancasoma.app.local`, no toca la
+  app de producción) y vinculando de nuevo.
 
 - Tras `reset` o `real` hay que **reiniciar `copia-backend`**: la base se recrea con `DROP … WITH
   (FORCE)`, el backend pierde su conexión y se cae. La app sigue mostrando la última copia con
