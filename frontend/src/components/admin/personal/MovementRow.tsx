@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode } from "react";
-import { ArrowDownLeft, ArrowUpRight, HandCoins, ReceiptText, Sprout } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, HandCoins, ReceiptText, Sprout } from "lucide-react";
 import { daysLabel, fmt, fmtBalance, formatDayShort } from "./format";
 import { Badge, TONES, Tone } from "./ui";
 import type { Transaction } from "./types";
@@ -19,6 +19,8 @@ export function movementMeta(t: Transaction): MovementMeta {
   if (t.interest_accrual_id) {
     return { tone: "teal", icon: <Sprout className={icon} />, label: t.interest_days ? `Interés · ${daysLabel(t.interest_days)}` : "Interés", signedKind: "income" };
   }
+  // Retirar o depositar efectivo (docs/efectivo.md): sale de una cuenta y entra a la otra.
+  if (t.transfer_id) return { tone: "slate", icon: <ArrowLeftRight className={icon} />, label: t.account === "cash" ? (t.kind === "income" ? "Entró al efectivo" : "Salió del efectivo") : (t.kind === "income" ? "Entró al banco" : "Salió del banco"), signedKind: t.kind };
   if (t.loan_id) return { tone: "violet", icon: <HandCoins className={icon} />, label: "Préstamo entregado", signedKind: "expense" };
   if (t.repayment_loan_id) return { tone: "violet", icon: <HandCoins className={icon} />, label: "Abono recibido", signedKind: "income" };
   if (t.obligation_id) return { tone: "amber", icon: <ReceiptText className={icon} />, label: "Pago confirmado", signedKind: "expense" };
@@ -71,6 +73,7 @@ export function MovementRow({ transaction: t, compact = false, showBalance = fal
           ) : (
             <span>{meta.label}</span>
           )}
+          {t.account === "cash" && !t.transfer_id && <Badge tone="amber"><Banknote aria-hidden className="mr-0.5 inline h-3 w-3" />Efectivo</Badge>}
           {!compact && note && <span className="min-w-0 max-w-full truncate text-slate-400">· {note}</span>}
         </p>
       </div>

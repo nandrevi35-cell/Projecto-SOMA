@@ -9,7 +9,7 @@ import { formatMemberName } from "@/lib/memberName";
 import { fmt } from "./format";
 import { GroupsDialog } from "./GroupsDialog";
 import { InterestPanel } from "./InterestPanel";
-import { CompletePlanForm, GoalForm, GoalMoveForm, LoanForm, LoanPaymentForm, MovementForm, PlanForm, PostponeForm } from "./Forms";
+import { CompletePlanForm, GoalForm, GoalMoveForm, LoanForm, LoanPaymentForm, MovementForm, CashSetupForm, CashTransferForm, PlanForm, PostponeForm } from "./Forms";
 import { GoalsPanel } from "./GoalsPanel";
 import { MonthNav } from "./MonthNav";
 import { SomaFundPanel } from "./SomaFundPanel";
@@ -24,6 +24,8 @@ import { btnPrimary, Eyebrow } from "./ui";
 type Dialog =
   | null
   | { type: "movement" }
+  | { type: "cashSetup" }
+  | { type: "cashTransfer" }
   | { type: "loan" }
   | { type: "groups" }
   | { type: "loanPayment"; loan: PersonalLoan }
@@ -88,6 +90,8 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
         setTab("movements");
       },
       newMovement: () => setDialog({ type: "movement" }),
+      setupCash: () => setDialog({ type: "cashSetup" }),
+      cashTransfer: () => setDialog({ type: "cashTransfer" }),
       newLoan: () => setDialog({ type: "loan" }),
       confirmObligation: (obligation) => setConfirm({ type: "payment", obligation }),
       postponeObligation: (obligation) => setDialog({ type: "postponeObligation", obligation }),
@@ -240,6 +244,8 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
       </div>
 
       {data && dialog?.type === "movement" && <MovementForm userId={userId} data={data} onClose={closeDialog} onSaved={load} />}
+      {data && dialog?.type === "cashSetup" && <CashSetupForm userId={userId} data={data} onClose={closeDialog} onSaved={load} />}
+      {data && dialog?.type === "cashTransfer" && <CashTransferForm userId={userId} data={data} onClose={closeDialog} onSaved={load} />}
       {dialog?.type === "loan" && <LoanForm userId={userId} onClose={closeDialog} onSaved={load} />}
       {dialog?.type === "loanPayment" && <LoanPaymentForm userId={userId} loan={dialog.loan} onClose={closeDialog} onSaved={load} />}
       {dialog?.type === "postponeLoan" && (

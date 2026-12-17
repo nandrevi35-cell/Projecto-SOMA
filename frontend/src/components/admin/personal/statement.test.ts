@@ -94,3 +94,23 @@ describe("Resumen sin que el interés tape los movimientos", () => {
     expect(groups.map((g) => [g.month, g.items.length, g.total])).toEqual([["2026-12", 2, 1.46], ["2026-11", 2, 2.52]]);
   });
 });
+
+describe("efectivo (docs/efectivo.md)", () => {
+  const withCash = [
+    tx("pan", "expense", "2.50", "2026-12-10", "37.50", { account: "cash", category_id: "food", category_name: "Alimentación" }),
+    tx("retiro-banco", "expense", "40.00", "2026-12-09", "960.00", { transfer_id: "t1" }),
+    tx("retiro-efectivo", "income", "40.00", "2026-12-09", "40.00", { account: "cash", transfer_id: "t1" }),
+    tx("luz", "expense", "30.00", "2026-12-08", "1000.00", { category_id: "home", category_name: "Hogar" }),
+  ];
+
+  it("retirar o depositar no es gasto ni ingreso, ni siquiera «otros»", () => {
+    const expenses = flowBreakdown(withCash, "expense");
+    expect(expenses).toMatchObject({ total: 32.5, count: 2, others: 0 });
+    expect(flowBreakdown(withCash, "income")).toMatchObject({ total: 0, count: 0, others: 0 });
+    expect(withCash.map(ownFlow)).toEqual(["expense", null, null, "expense"]);
+  });
+
+  it("el gasto en efectivo cuenta en su categoría como cualquier gasto", () => {
+    expect(expensesByCategory(withCash).slices.map((s) => [s.name, s.amount])).toEqual([["Hogar", 30], ["Alimentación", 2.5]]);
+  });
+});

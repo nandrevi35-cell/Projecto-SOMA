@@ -14,6 +14,23 @@ export class CreateTransactionDto {
     @IsOptional() @IsString() @MaxLength(2000) notes?: string;
     /** Clave de la app para no duplicar un movimiento anotado sin internet si el envío se repite. */
     @IsOptional() @IsUUID() requestId?: string;
+    /** De qué cuenta sale o a cuál entra (docs/efectivo.md). Sin decir nada, el banco. */
+    @IsOptional() @IsIn(['bank', 'cash']) account?: 'bank' | 'cash';
+}
+
+/** Usar efectivo o dejar de usarlo, con cuánto efectivo empieza (docs/efectivo.md). */
+export class SetCashDto {
+    @IsBoolean() enabled!: boolean;
+    @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) openingAmount?: number;
+}
+
+/** Retirar (banco → efectivo) o depositar (efectivo → banco). */
+export class CashTransferDto {
+    @IsIn(['withdraw', 'deposit']) direction!: 'withdraw' | 'deposit';
+    @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) amount!: number;
+    @IsDateString() occurredOn!: string;
+    @IsOptional() @IsString() @MaxLength(255) description?: string;
+    @IsOptional() @IsUUID() requestId?: string;
 }
 
 export class CreateCategoryDto {

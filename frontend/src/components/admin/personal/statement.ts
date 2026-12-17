@@ -10,8 +10,14 @@ export interface BalancePoint {
   balance: number;
 }
 
-/** Movimiento que es "dinero propio" (sin interés, préstamos ni abonos, que tienen su lugar aparte). */
-export const isOwnMovement = (t: Transaction) => !t.interest_accrual_id && !t.loan_id && !t.repayment_loan_id;
+/** Retirar o depositar efectivo (docs/efectivo.md): mueve dinero entre cuentas, no es ingreso ni gasto. */
+export const isTransfer = (t: Transaction) => Boolean(t.transfer_id);
+
+/** La cuenta del movimiento: el banco salvo que diga efectivo. */
+export const accountOf = (t: Transaction) => (t.account === "cash" ? "cash" : "bank");
+
+/** Movimiento que es "dinero propio" (sin interés, préstamos, abonos ni traspasos, que tienen su lugar aparte). */
+export const isOwnMovement = (t: Transaction) => !t.interest_accrual_id && !t.loan_id && !t.repayment_loan_id && !isTransfer(t);
 
 export const signedAmount = (t: Transaction) => (t.kind === "income" ? 1 : -1) * Number(t.amount);
 
@@ -96,7 +102,7 @@ export function flowBreakdown(transactions: Transaction[], kind: MovementKind): 
   const map = new Map<string, { name: string; color: string; cents: number; count: number }>();
   let othersCents = 0;
   for (const t of transactions) {
-    if (t.kind !== kind) continue;
+    if (t.kind !== kind || isTransfer(t)) continue;
     if (!isOwnMovement(t)) {
       othersCents += toCents(t.amount);
       continue;

@@ -1,3 +1,5 @@
+// La proyección camina día a día con el interés del banco: parte del saldo del banco (docs/efectivo.md).
+import { bankOnlySql } from './personal-cash';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { roundMoney } from '../common/money';
@@ -80,7 +82,7 @@ export class PersonalPlansService {
         const [balance, planned, payments] = await Promise.all([
             this.db.query(`SELECT p.opening_balance + COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE -t.amount END), 0) AS balance
                 FROM personal_profiles p
-                LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL AND t.occurred_on <= $2::date
+                LEFT JOIN personal_transactions t ON t.user_id = p.user_id AND t.voided_at IS NULL AND t.occurred_on <= $2::date AND ${bankOnlySql('t')}
                 WHERE p.user_id = $1 GROUP BY p.opening_balance`, [userId, today]),
             this.db.query(`SELECT id, kind, amount, planned_on::text AS planned_on, description FROM personal_plans
                 WHERE user_id = $1 AND status = 'planned' ORDER BY planned_on, created_at`, [userId]),

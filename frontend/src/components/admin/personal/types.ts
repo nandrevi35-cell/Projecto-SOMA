@@ -28,9 +28,15 @@ export interface Transaction {
   interest_days?: number;
   interest_base?: string;
   interest_bank_amount?: string | null;
-  /** Saldo personal que dejó este movimiento, como en el estado de cuenta del banco. */
+  /** Saldo que dejó este movimiento en SU cuenta (banco o efectivo), como en el estado de cuenta. */
   balance_after?: string | null;
+  /** De qué cuenta salió o a cuál entró (docs/efectivo.md). Sin el dato: el banco. */
+  account?: CashAccount;
+  /** Retirar o depositar efectivo: dos movimientos con el mismo id, no son ingreso ni gasto. */
+  transfer_id?: string | null;
 }
+
+export type CashAccount = "bank" | "cash";
 
 export interface LinkedGroup {
   id: string;
@@ -234,13 +240,19 @@ export interface Dashboard {
     loan_recovered: string;
     pending_expenses: string;
     balance: number;
+    /** Dinero propio = banco + efectivo. */
     personal_balance: number;
+    bank_balance?: number;
+    cash_balance?: number;
+    cash_enabled?: boolean;
     linked_capital: number;
     /** Σ multas de los grupos vinculados que pasaron al Fondo SOMA. */
     soma_fund?: number;
   };
   /** Saldo personal al empezar y al cerrar el mes consultado. */
   statement?: { month_start: string | null; month_end: string | null };
+  /** Lo mismo para el efectivo, si lo usa (docs/efectivo.md). */
+  cash_statement?: { month_start: string | null; month_end: string | null } | null;
   /** Saldo personal al cierre de cada día con movimientos, de los últimos seis meses. */
   balance_history?: { date: string; balance: string }[];
   transactions: Transaction[];
@@ -304,6 +316,9 @@ export interface PageActions {
   /** Abre Movimientos filtrado en gastos o ingresos, con su total (desde «¿Cómo va tu mes?»). */
   showFlow: (kind: MovementKind, category?: string | null) => void;
   newMovement: () => void;
+  /** Efectivo (docs/efectivo.md): activarlo, o retirar/depositar. */
+  setupCash: () => void;
+  cashTransfer: () => void;
   newLoan: () => void;
   confirmObligation: (obligation: Obligation) => void;
   postponeObligation: (obligation: Obligation) => void;

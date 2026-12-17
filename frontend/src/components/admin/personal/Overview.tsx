@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, BellRing, ChevronRight, Target, Check, HandCoins, ListOrdered, Receipt, Sprout, Wallet } from "lucide-react";
+import { AlertCircle, ArrowLeftRight, Banknote, BellRing, ChevronRight, Target, Check, HandCoins, Landmark, ListOrdered, Receipt, Sprout, Wallet } from "lucide-react";
 import { BalanceChart } from "./BalanceChart";
 import { goalSentence } from "./GoalsPanel";
 import { balanceHistory, expensesByCategory, recentWithoutInterest } from "./statement";
@@ -28,7 +28,12 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
   const wholeAccount = Boolean(accountHistory?.length);
   const history = wholeAccount ? accountHistory! : balanceHistory(data.balance_history);
   const first = history[0];
-  const current = wholeAccount ? total : personal;
+  // Efectivo (docs/efectivo.md): la gráfica es la del banco; el dinero propio suma los dos.
+  const cashEnabled = Boolean(data.summary.cash_enabled);
+  const bank = data.summary.bank_balance ?? personal;
+  const cash = data.summary.cash_balance ?? 0;
+  // La gráfica es de la cuenta del banco: su punto final no lleva el efectivo.
+  const current = wholeAccount ? total - cash : cashEnabled ? bank : personal;
   const change = first ? current - first.balance : 0;
   const somaFund = data.summary.soma_fund ?? 0;
   // Tres partes del total: dinero propio, caja de los grupos y Fondos de SOMA (multas).
@@ -51,7 +56,7 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
         {history.length > 1 && (
           <div className="mt-5">
             <div className="mb-1 flex items-baseline justify-between gap-3 text-xs text-white/65">
-              <span>{wholeAccount ? "Saldo de la cuenta" : withGroups ? "Tu dinero personal" : "Tu saldo"} desde {formatMonthShort(first.date)}</span>
+              <span>{wholeAccount ? "Saldo de la cuenta" : cashEnabled ? "Tu cuenta del banco" : withGroups ? "Tu dinero personal" : "Tu saldo"} desde {formatMonthShort(first.date)}</span>
               <span className={`font-semibold tabular-nums ${change >= 0 ? "text-[#9FD3AE]" : "text-[#F4B4BE]"}`}>{change >= 0 ? "+" : "−"}{fmt(Math.abs(change))}</span>
             </div>
             <BalanceChart
@@ -62,6 +67,20 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
               ariaLabel={`${wholeAccount ? "Saldo de la cuenta" : "Saldo personal"} desde ${formatMonthShort(first.date)}: pasó de ${fmtBalance(first.balance)} a ${fmtBalance(current)}.`}
             />
           </div>
+        )}
+
+        {cashEnabled && !withGroups && (
+          <dl aria-label="Dónde está tu dinero propio" className="mt-4 grid grid-cols-2 gap-2">
+            {[
+              { label: "En el banco", value: bank, icon: <Landmark className="h-4 w-4" aria-hidden /> },
+              { label: "En efectivo", value: cash, icon: <Banknote className="h-4 w-4" aria-hidden /> },
+            ].map((part) => (
+              <div key={part.label} className="rounded-2xl bg-white/10 px-3.5 py-2.5 ring-1 ring-white/10">
+                <dt className="flex items-center gap-1.5 text-xs text-white/70">{part.icon}{part.label}</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{fmtBalance(part.value)}</dd>
+              </div>
+            ))}
+          </dl>
         )}
 
         {withGroups && (
@@ -80,6 +99,12 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
                       <button type="button" onClick={() => actions.goTo("somaFund")} className="underline decoration-white/30 underline-offset-4 hover:decoration-white">{fmtBalance(part.value)}</button>
                     ) : fmtBalance(part.value)}
                   </dd>
+                  {part.key === "own" && cashEnabled && (
+                    <dd className="mt-0.5 flex flex-wrap gap-x-2 text-xs tabular-nums text-white/65">
+                      <span className="inline-flex items-center gap-1"><Landmark className="h-3 w-3" aria-hidden />{fmtBalance(bank)} en el banco</span>
+                      <span className="inline-flex items-center gap-1"><Banknote className="h-3 w-3" aria-hidden />{fmtBalance(cash)} en efectivo</span>
+                    </dd>
+                  )}
                 </div>
               ))}
             </dl>
@@ -93,7 +118,17 @@ function BalanceHero({ data, actions }: { data: Dashboard; actions: PageActions 
           <button type="button" onClick={() => actions.goTo("movements")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/15">
             <ListOrdered className="h-4 w-4" /> Estado de cuenta
           </button>
+          {cashEnabled && (
+            <button type="button" onClick={actions.cashTransfer} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/15">
+              <ArrowLeftRight className="h-4 w-4" /> Retirar o depositar
+            </button>
+          )}
         </div>
+        {!cashEnabled && (
+          <button type="button" onClick={actions.setupCash} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-sm text-white/75 underline decoration-white/30 underline-offset-4 hover:text-white">
+            <Banknote className="h-4 w-4" aria-hidden /> ¿Tienes dinero en efectivo? Anótalo también
+          </button>
+        )}
       </div>
     </div>
   );
