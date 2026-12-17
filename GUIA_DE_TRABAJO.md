@@ -309,7 +309,9 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
-### Versión 0.5.0 (compilada, sin publicar)
+### Versión 0.5.0 (publicada el 2026-12-16)
+
+APK de 58 063 105 bytes, SHA-256 `165f262a07877efdec724341a73f0a772d0be939691c6c83e9539c47bf33924a`, mismo certificado (`6bfc639f…94acb4`). La descarga pública de `/descargar` se verificó con el mismo hash. La migración `1789320000000` ya está aplicada (pgmigrations 89/89).
 
 Decisión del usuario del 2026-12-15: pantallas nativas para socio y administración, porque con la WebView la app «no parece una apk». El diseño está en `docs/app-nativa.md`.
 

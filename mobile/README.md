@@ -4,7 +4,7 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/ap
 
 > **Retomada el 2026-12-13: la app convive con la web instalable (PWA).** De la 0.4.0 a la 0.4.2 el socio veía el panel web dentro de una WebView. **Desde la 0.5.0 las pantallas del socio son nativas**, y las de administración pasarán a serlo una por una ([docs/app-nativa.md](../docs/app-nativa.md)). Ver `CLAUDE.md` → "Mobile app". `/descargar` ofrece la app debajo de la PWA mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
 
-## 0.5.0 — pantallas nativas del socio e ingreso nuevo (compilada, sin publicar)
+## 0.5.0 — pantallas nativas del socio e ingreso nuevo (publicada el 2026-12-16)
 
 Decisión del 2026-12-15, «Nativas para ambos». El diseño completo está en [docs/app-nativa.md](../docs/app-nativa.md).
 
@@ -16,7 +16,8 @@ Decisión del 2026-12-15, «Nativas para ambos». El diseño completo está en [
 - **Socio:** «Mis grupos» y, por grupo, Inicio, Pagos, Préstamo y Grupo como pantallas nativas, con la marca (papel, bosque, oro y Bricolage).
   - Todo el dinero llega calculado de `GET /api/mobile/member/groups/:slug`. El teléfono solo lo dibuja.
 - **Admin:** sin cambios. Sigue en la WebView mientras se migra cada pantalla.
-- **APK:** 57 652 862 bytes, SHA-256 `fd0b3399558fdf6a6b0d6ace7773c6a708f4fc5e70726a207efa715f289b0e26`, el mismo certificado (`6bfc639f…94acb4`).
+- **Vinculación, bloqueo y sin internet:** vincular la cuenta con código de WhatsApp y entrar con huella o PIN ([docs/vincular-cuenta.md](../docs/vincular-cuenta.md)); se bloquea al cerrar o al salir más de un minuto; sin internet se ve lo último guardado y los gastos e ingresos anotados se envían después ([docs/app-sin-internet.md](../docs/app-sin-internet.md)).
+- **APK publicada:** 58 063 105 bytes, SHA-256 `165f262a07877efdec724341a73f0a772d0be939691c6c83e9539c47bf33924a`, el mismo certificado (`6bfc639f…94acb4`). La descarga pública se verificó con el mismo hash.
 - **Probada el 2026-12-16 en el Redmi Note 13:** con la cuenta de socio funcionan «Mis grupos», «Mis finanzas», las cuatro pestañas de los dos grupos (cierre 2026, frasco en 0 % en 2027) y Atrás hasta salir. Al reabrir vuelve a «Mis grupos», sin pantalla en blanco. La gestión sigue igual (Miembros, Caja y Reportes). No se probó «Crea tu contraseña» en el teléfono, solo en el navegador.
 - **Requiere la web desplegada:** el gateway nuevo (`member/groups/:slug` y `auth/change-password`) tiene que estar en producción antes de publicar esta APK.
 
