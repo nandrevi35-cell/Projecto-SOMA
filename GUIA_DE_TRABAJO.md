@@ -309,6 +309,14 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
+### Versión 0.6.0 (publicada el 2026-12-17)
+
+APK de 58 217 886 bytes, SHA-256 `a9fe492f8f2c0becd63e36b28fcb7ca58b1fea8fa7fbfe909495f1bb669839e8`, mismo certificado (`6bfc639f…94acb4`). La descarga pública de `/descargar` se verificó con el mismo hash.
+
+- Perfil del socio (`docs/perfil.md`, PR #173) y efectivo en «Mis finanzas» (`docs/efectivo.md`, PR #174).
+- Antes de publicarla se desplegó la web y se aplicó la migración `1789340000000_personal-cash` (pgmigrations 91/91).
+- El servidor solo sirve el APK que nombra `android.json`: se sube el APK, se comprueba su hash y al final se reemplaza el manifiesto (copia + `mv`).
+
 ### Versión 0.5.0 (publicada el 2026-12-16)
 
 APK de 58 063 105 bytes, SHA-256 `165f262a07877efdec724341a73f0a772d0be939691c6c83e9539c47bf33924a`, mismo certificado (`6bfc639f…94acb4`). La descarga pública de `/descargar` se verificó con el mismo hash. La migración `1789320000000` ya está aplicada (pgmigrations 89/89).
