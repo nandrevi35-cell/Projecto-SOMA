@@ -3,7 +3,7 @@
 // solo se agrupan y se resumen. Todo en centavos enteros, con `money.ts`.
 
 import { fromCents, toCents } from "@/utils/money";
-import type { Transaction } from "./types";
+import type { MovementKind, Transaction } from "./types";
 
 export interface BalancePoint {
   date: string;
@@ -69,25 +69,65 @@ export interface CategorySlice {
   share: number;
 }
 
+/** Clave de la categoría de un movimiento ("none" = sin categoría), la misma en filtros y totales. */
+export const categoryKey = (t: Transaction) => t.category_id || "none";
+
+/**
+ * Si un movimiento es un gasto o un ingreso «propio» (los filtros Gastos e Ingresos): fuera quedan
+ * el interés diario y los préstamos a otros (entregas y abonos), que tienen su propio filtro.
+ */
+export const ownFlow = (t: Transaction): MovementKind | null => (isOwnMovement(t) ? t.kind : null);
+
+export interface FlowBreakdown {
+  kind: MovementKind;
+  total: number;
+  count: number;
+  /** De mayor a menor; `share` es la parte del total y `count` cuántos movimientos. */
+  categories: (CategorySlice & { count: number })[];
+  /** Lo que también entró o salió en el mes pero no es propio (interés, préstamos): se aclara aparte. */
+  others: number;
+}
+
+/**
+ * El detalle de los gastos (o ingresos) del mes: total, cuántos y por categoría. Es la cuenta de los
+ * filtros Gastos/Ingresos de Movimientos y de «¿En qué se fue?» del Resumen (y de la app).
+ */
+export function flowBreakdown(transactions: Transaction[], kind: MovementKind): FlowBreakdown {
+  const map = new Map<string, { name: string; color: string; cents: number; count: number }>();
+  let othersCents = 0;
+  for (const t of transactions) {
+    if (t.kind !== kind) continue;
+    if (!isOwnMovement(t)) {
+      othersCents += toCents(t.amount);
+      continue;
+    }
+    const key = categoryKey(t);
+    const entry = map.get(key) ?? { name: t.category_name || "Sin categoría", color: t.category_color || "#94a3b8", cents: 0, count: 0 };
+    entry.cents += toCents(t.amount);
+    entry.count += 1;
+    map.set(key, entry);
+  }
+  const totalCents = [...map.values()].reduce((sum, e) => sum + e.cents, 0);
+  const categories = [...map.entries()]
+    .map(([key, e]) => ({ key, name: e.name, color: e.color, amount: fromCents(e.cents), share: totalCents ? e.cents / totalCents : 0, count: e.count }))
+    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+  return {
+    kind,
+    total: fromCents(totalCents),
+    count: categories.reduce((sum, c) => sum + c.count, 0),
+    categories,
+    others: fromCents(othersCents),
+  };
+}
+
 /**
  * En qué se fue el dinero del mes: gastos propios por categoría, de mayor a menor. Quedan fuera
  * los préstamos entregados (no son gasto: es dinero que vuelve) y los movimientos sin categoría
  * van a "Sin categoría".
  */
 export function expensesByCategory(transactions: Transaction[]): { total: number; slices: CategorySlice[] } {
-  const map = new Map<string, { name: string; color: string; cents: number }>();
-  for (const t of transactions) {
-    if (t.kind !== "expense" || !isOwnMovement(t)) continue;
-    const key = t.category_id || "none";
-    const entry = map.get(key) ?? { name: t.category_name || "Sin categoría", color: t.category_color || "#94a3b8", cents: 0 };
-    entry.cents += toCents(t.amount);
-    map.set(key, entry);
-  }
-  const totalCents = [...map.values()].reduce((sum, e) => sum + e.cents, 0);
-  const slices = [...map.entries()]
-    .map(([key, e]) => ({ key, name: e.name, color: e.color, amount: fromCents(e.cents), share: totalCents ? e.cents / totalCents : 0 }))
-    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
-  return { total: fromCents(totalCents), slices };
+  const { total, categories } = flowBreakdown(transactions, "expense");
+  return { total, slices: categories.map((c) => ({ key: c.key, name: c.name, color: c.color, amount: c.amount, share: c.share })) };
 }
 
 /**

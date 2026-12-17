@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, BellRing, Target, Check, HandCoins, ListOrdered, Receipt, Sprout, Wallet } from "lucide-react";
+import { AlertCircle, BellRing, ChevronRight, Target, Check, HandCoins, ListOrdered, Receipt, Sprout, Wallet } from "lucide-react";
 import { BalanceChart } from "./BalanceChart";
 import { goalSentence } from "./GoalsPanel";
 import { balanceHistory, expensesByCategory, recentWithoutInterest } from "./statement";
@@ -112,19 +112,29 @@ function MonthFlow({ data, actions, income, expense, interestMonth }: { data: Da
   return (
     <Panel title="¿Cómo va tu mes?" description={monthLabel(data.month)}>
       <div className="space-y-3">
+        {/* Tocar «Entró» o «Salió» abre Movimientos con solo esos movimientos y su total. */}
         {[
-          { label: "Entró", value: income, bar: "bg-emerald-500", hint: interestMonth > 0 ? `con ${fmt(interestMonth)} de interés` : null },
-          { label: "Salió", value: expense, bar: "bg-rose-500", hint: null },
+          { kind: "income" as const, label: "Entró", value: income, bar: "bg-emerald-500", hint: interestMonth > 0 ? `con ${fmt(interestMonth)} de interés` : null },
+          { kind: "expense" as const, label: "Salió", value: expense, bar: "bg-rose-500", hint: null },
         ].map((row) => (
-          <div key={row.label}>
+          <button
+            key={row.label}
+            type="button"
+            onClick={() => actions.showFlow(row.kind)}
+            aria-label={`${row.label} ${fmt(row.value)}: ver ${row.kind === "income" ? "los ingresos" : "los gastos"} del mes`}
+            className="group -mx-2 block w-[calc(100%+1rem)] rounded-xl px-2 py-1 text-left transition hover:bg-slate-50"
+          >
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span className="font-medium text-slate-700">{row.label} {row.hint && <span className="text-xs font-normal text-slate-500">{row.hint}</span>}</span>
-              <strong className="tabular-nums text-slate-900">{fmt(row.value)}</strong>
+              <span className="inline-flex items-center gap-1.5">
+                <strong className="tabular-nums text-slate-900">{fmt(row.value)}</strong>
+                <ChevronRight aria-hidden className="h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5" />
+              </span>
             </div>
             <div className="mt-1.5 h-3 rounded-full bg-slate-100">
               <div className={`h-3 rounded-full ${row.bar}`} style={{ width: `${row.value > 0 ? Math.max(2, (row.value / scale) * 100) : 0}%` }} />
             </div>
-          </div>
+          </button>
         ))}
         <p className={`rounded-2xl px-3.5 py-2.5 text-sm ${net >= 0 ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"}`}>
           {net >= 0 ? "Te quedan " : "Gastaste más de lo que entró: "}<strong className="tabular-nums">{net >= 0 ? "+" : "−"}{fmt(Math.abs(net))}</strong>{net >= 0 ? " este mes." : "."}
@@ -136,13 +146,24 @@ function MonthFlow({ data, actions, income, expense, interestMonth }: { data: Da
         <ul className="mt-3 space-y-3" aria-label="Gastos del mes por categoría">
           {slices.map((slice) => (
             <li key={slice.key}>
-              <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="min-w-0 truncate text-slate-700">{slice.name}</span>
-                <span className="shrink-0 tabular-nums text-slate-900"><strong className="font-semibold">{fmt(slice.amount)}</strong> <span className="text-xs text-slate-500">{Math.round(slice.share * 100)} %</span></span>
-              </div>
-              <div className="mt-1 h-2 rounded-full bg-slate-100">
-                <div className="h-2 rounded-full bg-rose-400" style={{ width: `${top > 0 ? Math.max(2, (slice.amount / top) * 100) : 0}%` }} />
-              </div>
+              {/* Cada categoría abre sus gastos uno por uno, con el total. */}
+              <button
+                type="button"
+                onClick={() => actions.showFlow("expense", slice.key)}
+                aria-label={`${slice.name}: ${fmt(slice.amount)}. Ver estos gastos`}
+                className="group -mx-2 block w-[calc(100%+1rem)] rounded-xl px-2 py-1 text-left transition hover:bg-slate-50"
+              >
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-slate-700">{slice.name}</span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 tabular-nums text-slate-900">
+                    <strong className="font-semibold">{fmt(slice.amount)}</strong> <span className="text-xs text-slate-500">{Math.round(slice.share * 100)} %</span>
+                    <ChevronRight aria-hidden className="h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+                <div className="mt-1 h-2 rounded-full bg-slate-100">
+                  <div className="h-2 rounded-full bg-rose-400" style={{ width: `${top > 0 ? Math.max(2, (slice.amount / top) * 100) : 0}%` }} />
+                </div>
+              </button>
             </li>
           ))}
         </ul>

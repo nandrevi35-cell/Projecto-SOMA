@@ -17,7 +17,7 @@ import { MovementsPanel } from "./MovementsPanel";
 import { Overview } from "./Overview";
 import { PlanningPanel } from "./PlanningPanel";
 import { ReceivablesPanel } from "./ReceivablesPanel";
-import type { Goal, LinkedGroup, MovementKind, Obligation, PageActions, PersonalLoan, Plan, Tab } from "./types";
+import type { FlowPreset, Goal, LinkedGroup, MovementKind, Obligation, PageActions, PersonalLoan, Plan, Tab } from "./types";
 import { api, personalApi, usePersonalDashboard } from "./usePersonal";
 import { btnPrimary, Eyebrow } from "./ui";
 
@@ -67,6 +67,7 @@ const TABS: { id: Tab; label: string }[] = [
  */
 export function PersonalWorkspace({ userId, member = false, onTitle }: { userId: string; member?: boolean; onTitle?: (title: string) => void }) {
   const [tab, setTab] = useState<Tab>("summary");
+  const [flowPreset, setFlowPreset] = useState<FlowPreset | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [saving, setSaving] = useState(false);
@@ -78,7 +79,14 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
 
   const actions: PageActions = useMemo(
     () => ({
-      goTo: setTab,
+      goTo: (next) => {
+        setFlowPreset(null);
+        setTab(next);
+      },
+      showFlow: (kind, category = null) => {
+        setFlowPreset({ kind, category });
+        setTab("movements");
+      },
       newMovement: () => setDialog({ type: "movement" }),
       newLoan: () => setDialog({ type: "loan" }),
       confirmObligation: (obligation) => setConfirm({ type: "payment", obligation }),
@@ -210,7 +218,7 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setTab(id)}
+                  onClick={() => actions.goTo(id)}
                   aria-current={tab === id ? "page" : undefined}
                   className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition ${tab === id ? "bg-white text-[#1E4D2B] shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
                 >
@@ -225,7 +233,7 @@ export function PersonalWorkspace({ userId, member = false, onTitle }: { userId:
             {tab === "planning" && <PlanningPanel userId={userId} data={data} actions={actions} />}
             {tab === "interest" && <InterestPanel userId={userId} data={data} onChanged={load} canEditHolidays={!member} />}
             {tab === "receivables" && <ReceivablesPanel data={data} actions={actions} />}
-            {tab === "movements" && <MovementsPanel data={data} actions={actions} />}
+            {tab === "movements" && <MovementsPanel data={data} actions={actions} preset={flowPreset} />}
             {tab === "somaFund" && <SomaFundPanel data={data} />}
           </>
         )}

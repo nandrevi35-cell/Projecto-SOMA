@@ -6,10 +6,11 @@ import { accountBalanceSeries, accountDays, accountFlows, accountItems, accountN
 import { GroupMovementRow } from "./GroupMovementRow";
 import { BalanceChart } from "./BalanceChart";
 import { ecuadorToday, fmt, fmtBalance, formatDayShort, monthLabel } from "./format";
-import { MovementRow, movementMeta } from "./MovementRow";
-import { monthBalanceSeries, monthFlows, statementDays } from "./statement";
+import { MovementRow } from "./MovementRow";
+import { categoryKey, flowBreakdown, monthBalanceSeries, monthFlows, ownFlow, statementDays } from "./statement";
+import { FlowSummary } from "./FlowSummary";
 import { Empty, inputClass } from "./ui";
-import type { Dashboard, PageActions, Transaction } from "./types";
+import type { Dashboard, FlowPreset, PageActions, Transaction } from "./types";
 
 type Filter = "all" | "income" | "expense" | "interest" | "loans" | "groups";
 
@@ -22,19 +23,32 @@ const FILTERS: { value: Filter; label: string }[] = [
 ];
 const GROUPS_FILTER: { value: Filter; label: string } = { value: "groups", label: "Grupos" };
 
-const matches = (t: Transaction, filter: Filter) => {
+const matches = (t: Transaction, filter: Filter, category: string | null = null) => {
   if (filter === "all") return true;
   if (filter === "groups") return false;
   if (filter === "interest") return Boolean(t.interest_accrual_id);
   if (filter === "loans") return Boolean(t.loan_id || t.repayment_loan_id);
   // Ingresos/gastos "propios": sin interés (tiene su filtro) ni movimientos de préstamos.
-  if (t.interest_accrual_id || t.loan_id || t.repayment_loan_id) return false;
-  return movementMeta(t).signedKind === filter;
+  return ownFlow(t) === filter && (!category || categoryKey(t) === category);
 };
 
+const isFlowFilter = (filter: Filter): filter is "income" | "expense" => filter === "income" || filter === "expense";
+
+/** Filtro, categoría y búsqueda de Movimientos; arranca en lo que pidió el Resumen (`preset`). */
+function useMovementFilters(preset: FlowPreset | null | undefined) {
+  const [search, setSearch] = useState("");
+  const [filter, setFilterState] = useState<Filter>(preset?.kind ?? "all");
+  const [category, setCategory] = useState<string | null>(preset?.category ?? null);
+  const setFilter = (next: Filter) => {
+    setFilterState(next);
+    setCategory(null);
+  };
+  return { search, setSearch, filter, setFilter, category, setCategory, q: search.toLocaleLowerCase() };
+}
+
 /** Con grupos vinculados: lo de los grupos solo pasa los filtros «Todos» y «Grupos». */
-const matchesItem = (item: AccountItem, filter: Filter, q: string) => {
-  if (item.type === "personal") return matches(item.transaction, filter) && item.transaction.description.toLocaleLowerCase().includes(q);
+const matchesItem = (item: AccountItem, filter: Filter, q: string, category: string | null) => {
+  if (item.type === "personal") return matches(item.transaction, filter, category) && item.transaction.description.toLocaleLowerCase().includes(q);
   if (filter !== "all" && filter !== "groups") return false;
   return !q || [item.row, ...item.attached].some((r) => `${r.title} ${r.detail ?? ""} ${r.groupName}`.toLocaleLowerCase().includes(q));
 };
@@ -43,16 +57,14 @@ const matchesItem = (item: AccountItem, filter: Filter, q: string) => {
  * Estado de cuenta del mes, como la app del banco: el saldo con que empezó, cómo se movió día a
  * día y, en cada movimiento, el saldo que dejó. Los saldos vienen calculados del backend.
  */
-export function MovementsPanel({ data, actions }: { data: Dashboard; actions: PageActions }) {
+export function MovementsPanel({ data, actions, preset }: { data: Dashboard; actions: PageActions; preset?: FlowPreset | null }) {
   // Con grupos vinculados el estado de cuenta es el de TODA la cuenta del banco: lo propio, la caja
   // de los grupos y los Fondos de SOMA (`account.ts`).
-  return data.account_statement ? <AccountMovementsPanel data={data} actions={actions} /> : <PersonalMovementsPanel data={data} actions={actions} />;
+  return data.account_statement ? <AccountMovementsPanel data={data} actions={actions} preset={preset} /> : <PersonalMovementsPanel data={data} actions={actions} preset={preset} />;
 }
 
-function PersonalMovementsPanel({ data, actions }: { data: Dashboard; actions: PageActions }) {
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const q = search.toLocaleLowerCase();
+function PersonalMovementsPanel({ data, actions, preset }: { data: Dashboard; actions: PageActions; preset?: FlowPreset | null }) {
+  const { search, setSearch, filter, setFilter, category, setCategory, q } = useMovementFilters(preset);
 
   const today = ecuadorToday();
   const currentMonth = data.month === today.slice(0, 7);
@@ -67,9 +79,14 @@ function PersonalMovementsPanel({ data, actions }: { data: Dashboard; actions: P
   const netByDay = useMemo(() => new Map(allDays.map((d) => [d.day, d.net])), [allDays]);
 
   const days = useMemo(() => {
-    const filtered = data.transactions.filter((t) => matches(t, filter) && t.description.toLocaleLowerCase().includes(q));
+    const filtered = data.transactions.filter((t) => matches(t, filter, category) && t.description.toLocaleLowerCase().includes(q));
     return statementDays(filtered);
-  }, [data.transactions, filter, q]);
+  }, [data.transactions, filter, category, q]);
+  // Con Gastos o Ingresos: el total de lo que se ve (respeta la búsqueda) y sus categorías.
+  const breakdown = useMemo(
+    () => (isFlowFilter(filter) ? flowBreakdown(data.transactions.filter((t) => t.description.toLocaleLowerCase().includes(q)), filter) : null),
+    [data.transactions, filter, q],
+  );
   const visibleCount = days.reduce((sum, d) => sum + d.rows.length, 0);
 
   return (
@@ -121,8 +138,8 @@ function PersonalMovementsPanel({ data, actions }: { data: Dashboard; actions: P
       </div>
 
       {/* Buscar y filtrar. */}
-      <div className="space-y-3 border-b border-slate-100 px-5 py-3 sm:flex sm:items-center sm:gap-3 sm:space-y-0 sm:px-6">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+      <div className="space-y-3 border-b border-slate-100 px-5 py-3 sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:space-y-0 sm:px-6">
+        <div className="relative min-w-0 flex-1 sm:min-w-[14rem] sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input aria-label="Buscar movimientos" placeholder="Buscar descripción" value={search} onChange={(e) => setSearch(e.target.value)} className={`${inputClass} pl-10 text-base sm:text-sm`} />
         </div>
@@ -140,6 +157,8 @@ function PersonalMovementsPanel({ data, actions }: { data: Dashboard; actions: P
           ))}
         </div>
       </div>
+
+      {breakdown && <FlowSummary breakdown={breakdown} month={data.month} category={category} onCategory={setCategory} />}
 
       {days.length ? (
         <>
@@ -162,11 +181,9 @@ function PersonalMovementsPanel({ data, actions }: { data: Dashboard; actions: P
 }
 
 /** Estado de cuenta de la cuenta del banco con grupos vinculados: cada pago de los socios a la vista. */
-function AccountMovementsPanel({ data, actions }: { data: Dashboard; actions: PageActions }) {
+function AccountMovementsPanel({ data, actions, preset }: { data: Dashboard; actions: PageActions; preset?: FlowPreset | null }) {
   const statement = data.account_statement!;
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const q = search.toLocaleLowerCase();
+  const { search, setSearch, filter, setFilter, category, setCategory, q } = useMovementFilters(preset);
 
   const today = ecuadorToday();
   const currentMonth = data.month === today.slice(0, 7);
@@ -179,7 +196,11 @@ function AccountMovementsPanel({ data, actions }: { data: Dashboard; actions: Pa
   const netByDay = useMemo(() => accountNetByDay(statement.rows), [statement.rows]);
   const monthLast = new Date(Date.UTC(+data.month.slice(0, 4), +data.month.slice(5, 7), 0)).toISOString().slice(0, 10);
   const chartUntil = currentMonth ? today : monthLast;
-  const days = useMemo(() => accountDays(items.filter((item) => matchesItem(item, filter, q))), [items, filter, q]);
+  const days = useMemo(() => accountDays(items.filter((item) => matchesItem(item, filter, q, category))), [items, filter, q, category]);
+  const breakdown = useMemo(
+    () => (isFlowFilter(filter) ? flowBreakdown(data.transactions.filter((t) => t.description.toLocaleLowerCase().includes(q)), filter) : null),
+    [data.transactions, filter, q],
+  );
   const visibleCount = days.reduce((sum, d) => sum + d.items.length, 0);
   const filters = [...FILTERS, GROUPS_FILTER];
 
@@ -233,8 +254,8 @@ function AccountMovementsPanel({ data, actions }: { data: Dashboard; actions: Pa
         )}
       </div>
 
-      <div className="space-y-3 border-b border-slate-100 px-5 py-3 sm:flex sm:items-center sm:gap-3 sm:space-y-0 sm:px-6">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+      <div className="space-y-3 border-b border-slate-100 px-5 py-3 sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:space-y-0 sm:px-6">
+        <div className="relative min-w-0 flex-1 sm:min-w-[14rem] sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input aria-label="Buscar movimientos" placeholder="Buscar descripción o socio" value={search} onChange={(e) => setSearch(e.target.value)} className={`${inputClass} pl-10 text-base sm:text-sm`} />
         </div>
@@ -252,6 +273,8 @@ function AccountMovementsPanel({ data, actions }: { data: Dashboard; actions: Pa
           ))}
         </div>
       </div>
+
+      {breakdown && <FlowSummary breakdown={breakdown} month={data.month} category={category} onCategory={setCategory} />}
 
       {days.length ? (
         <>
