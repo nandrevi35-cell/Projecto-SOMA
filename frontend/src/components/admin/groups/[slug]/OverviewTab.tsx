@@ -8,7 +8,9 @@ import { formatMemberName } from '@/lib/memberName';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
 import { RecipientsModal } from './NotificationsPanel';
 import SomaMemberCard from './SomaMemberCard';
+import GroupAdminBanner from './GroupAdminBanner';
 import ExtraAccountNameDialog from './ExtraAccountNameDialog';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 import { extraAccountOwner, extraAccountShortName, nestUnderOwner, shortNameInitials } from '@/lib/extraAccountOrder';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/apiPayloads';
@@ -48,6 +50,8 @@ export default function OverviewTab({
     onExtraAccountCreated,
 }: OverviewTabProps) {
     const IconComponent = ICON_MAP[group.icon || 'PiggyBank'] || PiggyBank;
+    // Agregar, quitar o editar socios es del administrador de SOMA (docs/admin-de-grupo.md).
+    const canManage = useAdminAccess().manageMembers;
     const [assigningMember, setAssigningMember] = useState<Member | null>(null);
     const [editingMember, setEditingMember] = useState<Member | null>(null);
     const [notificationMember, setNotificationMember] = useState<Member | null>(null);
@@ -95,6 +99,7 @@ export default function OverviewTab({
 
     return (
         <>
+        <GroupAdminBanner />
             {/* Celular: el nombre del grupo ya está en la barra superior; aquí solo conteo + acción. */}
             <div className="mb-3 flex items-center gap-2 lg:hidden">
                 <p className="min-w-0 flex-1 text-sm font-semibold text-slate-600">
@@ -105,9 +110,9 @@ export default function OverviewTab({
                         {showSuspendedOnly ? 'Ver todos' : `${suspendedCount} suspendido${suspendedCount === 1 ? '' : 's'}`}
                     </button>
                 )}
-                <button type="button" onClick={() => setShowAddModal(true)} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-sm font-black text-white active:scale-95">
+{canManage && (<button type="button" onClick={() => setShowAddModal(true)} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-sm font-black text-white active:scale-95">
                     <UserPlus className="h-4 w-4" aria-hidden="true" /> Agregar
-                </button>
+                </button>)}
             </div>
 
             {/* Banner Card */}
@@ -140,7 +145,7 @@ export default function OverviewTab({
                 </div>
 
                 {/* Actions */}
-                <div className="relative z-10">
+                {canManage && <div className="relative z-10">
                     <button
                         onClick={() => setShowAddModal(true)}
                         className="flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3 font-black text-white shadow-xl shadow-slate-900/20 transition-all hover:bg-black active:scale-95 sm:w-auto"
@@ -148,14 +153,14 @@ export default function OverviewTab({
                         <UserPlus className="w-5 h-5" />
                         <span>Agregar Miembros</span>
                     </button>
-                </div>
+                </div>}
             </div>
 
             <div className="mb-6 hidden flex-wrap items-center justify-between gap-3 px-1 lg:flex">
                 <h2 className="text-2xl font-black text-slate-800 tracking-tighter">Participantes</h2>
                 {suspendedCount > 0 && <button type="button" onClick={() => setShowSuspendedOnly(value => !value)} aria-pressed={showSuspendedOnly} className={`rounded-xl px-3 py-2 text-sm font-bold ${showSuspendedOnly ? 'bg-rose-100 text-rose-800' : 'bg-white text-slate-600 hover:bg-rose-50'}`}>{showSuspendedOnly ? 'Mostrar todos' : 'Ver suspendidos'}</button>}
             </div>
-            <SomaMemberCard groupId={group.id} members={group.members} onChanged={() => onRefresh?.()} />
+            {canManage && <SomaMemberCard groupId={group.id} members={group.members} onChanged={() => onRefresh?.()} />}
             <label className="mb-4 flex min-h-12 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 text-slate-500">
                 <Search className="h-5 w-5 shrink-0" aria-hidden="true" /><input aria-label="Buscar miembro" placeholder="Nombre, cédula o teléfono" value={search} onChange={event => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent py-3 text-base text-slate-900 outline-none" />
             </label>
@@ -178,13 +183,13 @@ export default function OverviewTab({
                                 ? <p className="text-sm text-slate-600">Cuenta adicional de {member.family_head_name}: sus avisos le llegan a su WhatsApp ({member.family_head_phone || 'sin WhatsApp'}) y la ve desde su panel.</p>
                                 : <div className="grid gap-1 text-sm text-slate-600"><p className="break-all">{member.email}</p><p>{member.telefono || 'Sin teléfono'}</p></div>}
                             <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200 pt-3">
-                                {regular(member) && <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>}
-                                {regular(member) && <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>}
-                                {member.is_extra_account && <button disabled={creatingExtra !== null} onClick={() => renameExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">Cambiar nombre</button>}
-                                {regular(member) && <button disabled={creatingExtra !== null} onClick={() => createExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">{creatingExtra === member.id ? 'Abriendo cuenta…' : 'Cuenta adicional'}</button>}
+                                {canManage && regular(member) && <button onClick={() => setEditingMember(member)} className="min-h-11 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-800">Editar</button>}
+                                {canManage && regular(member) && <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>}
+                                {canManage && member.is_extra_account && <button disabled={creatingExtra !== null} onClick={() => renameExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">Cambiar nombre</button>}
+                                {canManage && regular(member) && <button disabled={creatingExtra !== null} onClick={() => createExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">{creatingExtra === member.id ? 'Abriendo cuenta…' : 'Cuenta adicional'}</button>}
                                 <button onClick={() => onManageMemberStatus(member.id)} className="col-span-2 min-h-11 rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-700">Estado y suspensión</button>
-                                {notificationsEnabled && regular(member) && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
-                                <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200">Quitar</button>
+                                {notificationsEnabled && canManage && regular(member) && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
+                                {canManage && <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200">Quitar</button>}
                             </div>
                             </div>}
                         </article>
@@ -295,7 +300,7 @@ export default function OverviewTab({
                                         </td>
                                         <td className="py-6 px-8 text-right">
                                             <div className="flex items-center justify-end gap-3">
-                                                {member.is_extra_account && <button
+                                                {canManage && member.is_extra_account && <button
                                                     onClick={() => renameExtraAccount(member)}
                                                     disabled={creatingExtra !== null}
                                                     className="p-2.5 text-slate-400 hover:text-[#7A5B12] hover:bg-[#FBF7EC] rounded-xl transition-all hover:scale-110 active:scale-90 disabled:opacity-50"
@@ -304,7 +309,7 @@ export default function OverviewTab({
                                                 >
                                                     <Edit2 className="w-4.5 h-4.5" />
                                                 </button>}
-                                                {regular(member) && <button
+                                                {canManage && regular(member) && <button
                                                     onClick={() => createExtraAccount(member)}
                                                     disabled={creatingExtra !== null}
                                                     className="p-2.5 text-slate-400 hover:text-[#7A5B12] hover:bg-[#FBF7EC] rounded-xl transition-all hover:scale-110 active:scale-90 disabled:opacity-50"
@@ -313,7 +318,7 @@ export default function OverviewTab({
                                                 >
                                                     <CopyPlus className="w-4.5 h-4.5" />
                                                 </button>}
-                                                {regular(member) && <><button
+                                                {canManage && regular(member) && <><button
                                                     onClick={() => setEditingMember(member)}
                                                     className="p-2.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Editar Miembro"
@@ -335,7 +340,7 @@ export default function OverviewTab({
                                                 >
                                                     <UserMinus className="w-4.5 h-4.5" />
                                                 </button>
-                                                {notificationsEnabled && regular(member) && <button
+                                                {notificationsEnabled && canManage && regular(member) && <button
                                                     onClick={() => setNotificationMember(member)}
                                                     className="p-2.5 text-slate-400 hover:text-violet-700 hover:bg-violet-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Preferencias de avisos"
@@ -343,13 +348,13 @@ export default function OverviewTab({
                                                 >
                                                     <Bell className="w-4.5 h-4.5" />
                                                 </button>}
-                                                <button
+                                                {canManage && <button
                                                     onClick={() => setMemberToRemove(member)}
                                                     className="p-2.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all hover:scale-110 active:scale-90"
                                                     title="Eliminar del Grupo"
                                                 >
                                                     <Trash2 className="w-4.5 h-4.5" />
-                                                </button>
+                                                </button>}
                                             </div>
                                         </td>
                                     </tr>

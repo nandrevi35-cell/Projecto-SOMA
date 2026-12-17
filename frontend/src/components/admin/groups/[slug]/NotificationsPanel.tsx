@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { formatMemberName } from '@/lib/memberName';
 import NotificationDeliveryHistory from './NotificationDeliveryHistory';
 import MemberStatusBadge from '@/components/groups/MemberStatusBadge';
+import { ReadOnlyNote, useConfigReadOnly } from '@/components/admin/ReadOnly';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 
 const displayMemberName = (member: Member) => (formatMemberName(member) || 'Socio').toLowerCase();
 const memberSearchable = (member: Member) =>
@@ -159,6 +161,7 @@ function AutomationModal({
     const interval = automation?.fine_notice_interval_days || 1;
     const anchors = [...(automation?.payment_days || [])].sort((a, b) => a - b);
     const MAX_ANCHORS = 4;
+    const readOnly = useConfigReadOnly();
 
     // Alterna un día como fijo (recordatorio). Máx 4, mínimo 1.
     const toggleAnchor = (day: number) => {
@@ -235,8 +238,9 @@ function AutomationModal({
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2">
-                        {/* CONTROLES */}
-                        <div className="p-6 flex flex-col gap-5">
+                        {/* CONTROLES (el administrador de un grupo solo los ve) */}
+                        <fieldset disabled={readOnly} className="p-6 flex flex-col gap-5 min-w-0">
+                            {readOnly && <ReadOnlyNote />}
                             {/* Master */}
                             <div className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${enabled ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                                 <div>
@@ -314,7 +318,7 @@ function AutomationModal({
                                 </div>
                             </div>
 
-                        </div>
+                        </fieldset>
 
                         {/* PREVIEW CALENDARIO */}
                         <div className="p-6 bg-slate-50/70 border-t md:border-t-0 md:border-l border-slate-100">
@@ -346,7 +350,7 @@ function AutomationModal({
                                         <button
                                             key={d}
                                             onClick={() => toggleAnchor(d)}
-                                            disabled={!enabled}
+                                            disabled={!enabled || readOnly}
                                             title={isAnchor ? 'Quitar día fijo' : 'Fijar como día de recordatorio'}
                                             className={`aspect-square rounded-lg border flex items-center justify-center text-[13px] font-bold tabular-nums relative transition-all ${cellCls[kind]} ${isAnchor ? 'ring-2 ring-current ring-offset-1 ring-offset-slate-50' : 'hover:border-slate-400'} ${enabled ? 'cursor-pointer' : 'cursor-default'}`}
                                         >
@@ -419,6 +423,7 @@ export function RecipientsModal({ allMembers, initialMember, onSetNotificationMo
     getAvatarColor: (first: string, last: string) => string;
     onOpenSuspensionDetails?: (memberId: string) => void;
 }) {
+    const { manageMembers } = useAdminAccess();
     const [searchQuery, setSearchQuery] = useState(() => initialMember ? memberSearchable(initialMember).trim() : '');
     const [savingId, setSavingId] = useState<string | null>(null);
     const [savingAdminId, setSavingAdminId] = useState<string | null>(null);
@@ -461,13 +466,21 @@ export function RecipientsModal({ allMembers, initialMember, onSetNotificationMo
     const AdminBadge = ({ member }: { member: Member }) => {
         const memberId = member.user_id || member.id;
         const isAdmin = !!member.is_group_admin;
+        // Nombrar administradores es del administrador de SOMA (docs/admin-de-grupo.md).
+        if (!manageMembers) {
+            return isAdmin ? (
+                <span className="shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-[9.5px] font-black uppercase tracking-wide bg-emerald-100 text-emerald-700 border border-emerald-200">
+                    <Shield className="w-3 h-3" /> Admin
+                </span>
+            ) : null;
+        }
         const saving = savingAdminId === memberId;
         return (
             <button
                 type="button"
                 disabled={saving}
                 onClick={() => handleToggleGroupAdmin(memberId, isAdmin)}
-                title={isAdmin ? 'Administrador del grupo -- recibe alertas del sistema automático de pagos' : 'Marcar como administrador del grupo'}
+                title={isAdmin ? 'Administrador del grupo: ve el panel de este grupo y recibe sus alertas' : 'Marcar como administrador del grupo (verá el panel de este grupo)'}
                 className={`shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-[9.5px] font-black uppercase tracking-wide transition-all disabled:opacity-50 ${isAdmin
                     ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
                     : 'bg-slate-100 text-slate-400 border border-transparent hover:text-slate-600'
@@ -560,7 +573,7 @@ export function RecipientsModal({ allMembers, initialMember, onSetNotificationMo
                                                             <button
                                                                 key={opt.value}
                                                                 title={opt.hint}
-                                                                disabled={saving}
+                                                                disabled={saving || !manageMembers}
                                                                 onClick={() => handleChangeMode(depId, opt.value)}
                                                                 className={`px-3 py-1.5 rounded-lg text-[10.5px] font-black uppercase tracking-wide transition-all disabled:opacity-50 ${mode === opt.value
                                                                     ? 'bg-violet-600 text-white shadow-sm'

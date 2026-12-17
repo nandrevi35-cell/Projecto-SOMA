@@ -23,7 +23,7 @@ export const ENTITY_GROUP_SQL: Record<GroupEntity, string> = {
     withdrawal: 'SELECT id, group_id FROM extra_savings_withdrawals WHERE id = ANY($1::uuid[])',
 };
 
-interface RequestParts {
+export interface RequestParts {
     params?: Record<string, unknown>;
     body?: unknown;
     query?: Record<string, unknown>;
@@ -68,16 +68,18 @@ export async function resolveRequestGroup(db: Queryable, request: RequestParts, 
                         : 'SELECT id FROM savings_groups WHERE slug = $1',
                     [value],
                 );
-                if (res.rows.length !== 1) return null;
-                groups.add(String(res.rows[0].id));
+                const rows = res.rows as Array<{ id: string }>;
+                if (rows.length !== 1) return null;
+                groups.add(String(rows[0].id));
             }
             continue;
         }
         const ids = [...new Set(values)];
         if (!ids.every((id) => UUID.test(id))) return null;
         const res = await db.query(ENTITY_GROUP_SQL[ref.kind], [ids]);
-        if (res.rows.length !== ids.length) return null;
-        for (const row of res.rows) {
+        const rows = res.rows as Array<{ group_id: string | null }>;
+        if (rows.length !== ids.length) return null;
+        for (const row of rows) {
             if (!row.group_id) return null;
             groups.add(String(row.group_id));
         }

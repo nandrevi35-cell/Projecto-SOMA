@@ -154,18 +154,18 @@ function routes(): Route[] {
         const mod = require(file) as Record<string, unknown>;
         for (const exported of Object.values(mod)) {
             if (typeof exported !== 'function') continue;
-            const base = Reflect.getMetadata(PATH_METADATA, exported);
+            const base = Reflect.getMetadata(PATH_METADATA, exported) as string | undefined;
             if (base === undefined) continue;
             const proto = (exported as { prototype: object }).prototype;
             for (const name of Object.getOwnPropertyNames(proto)) {
                 const handler = Reflect.get(proto, name) as object;
-                const path = typeof handler === 'function' ? Reflect.getMetadata(PATH_METADATA, handler) : undefined;
+                const path = typeof handler === 'function' ? (Reflect.getMetadata(PATH_METADATA, handler) as string | undefined) : undefined;
                 if (path === undefined || name === 'constructor') continue;
                 const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number];
                 out.push({
-                    line: `${method} ${join2(String(base), String(path))}`,
-                    roles: Reflect.getMetadata(ROLES_KEY, handler) ?? Reflect.getMetadata(ROLES_KEY, exported),
-                    rule: Reflect.getMetadata(GROUP_ADMIN_KEY, handler),
+                    line: `${method} ${join2(base, path)}`,
+                    roles: (Reflect.getMetadata(ROLES_KEY, handler) ?? Reflect.getMetadata(ROLES_KEY, exported)) as Route['roles'],
+                    rule: Reflect.getMetadata(GROUP_ADMIN_KEY, handler) as Route['rule'],
                 });
             }
         }

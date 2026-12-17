@@ -14,8 +14,7 @@ const CHARGE_G2 = 'c2c2c2c2-c2c2-42c2-82c2-c2c2c2c2c2c2';
 const ACTION_G2 = 'a2a2a2a2-a2a2-42a2-82a2-a2a2a2a2a2a2';
 
 /** Una base mínima: dos grupos, cargos en ambos y un admin solo del primero. */
-const db = {
-    query: jest.fn(async (sql: string, params: unknown[] = []) => {
+function answer(sql: string, params: unknown[]) {
         if (sql.includes('FROM savings_groups WHERE id')) return { rows: [G1, G2].includes(params[0] as string) ? [{ id: params[0] }] : [] };
         if (sql.includes('FROM savings_groups WHERE slug')) return { rows: params[0] === 'grupo-uno' ? [{ id: G1 }] : [] };
         if (sql.includes('FROM charges')) {
@@ -28,8 +27,8 @@ const db = {
         if (sql.includes('FROM shadow_voucher_decisions')) return { rows: [] };
         if (sql.includes('FROM group_members gm')) return { rows: params[0] === G1 && params[1] === ADMIN_OF_G1 ? [{ '?column?': 1 }] : [] };
         throw new Error(`consulta inesperada: ${sql}`);
-    }),
-};
+}
+const db = { query: jest.fn((sql: string, params: unknown[] = []) => Promise.resolve().then(() => answer(sql, params))) };
 
 class Routes {
     @Roles('admin') adminOnly() { }
@@ -42,7 +41,7 @@ const guard = new RolesGuard(new Reflector(), db as never);
 function run(handler: keyof Routes, user: object | undefined, req: Record<string, unknown> = {}) {
     const request = { user, ...req } as Record<string, unknown>;
     const context = {
-        getHandler: () => Routes.prototype[handler],
+        getHandler: () => Reflect.get(Routes.prototype, handler) as object,
         getClass: () => Routes,
         switchToHttp: () => ({ getRequest: () => request }),
     } as unknown as ExecutionContext;

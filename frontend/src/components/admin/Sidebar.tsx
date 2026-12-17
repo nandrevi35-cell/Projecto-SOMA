@@ -23,7 +23,8 @@ import {
     ScanLine,
     MoreHorizontal
 } from 'lucide-react';
-import { Coins, ShieldCheck } from 'lucide-react';
+import { Coins, Eye, ShieldCheck } from 'lucide-react';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 import type { LucideIcon } from 'lucide-react';
 // Helper object for dynamic usage
 const ModuleIcons = { Wallet, AlertCircle, Banknote, Receipt, LayoutDashboard };
@@ -67,6 +68,12 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
     const searchParams = useSearchParams();
     const currentTab = searchParams.get('tab') || 'overview';
     const { currentTime, isSimulated } = useTime();
+    // Administrador de un grupo (docs/admin-de-grupo.md): solo su grupo, el reloj sin
+    // cambiarlo y nada de lo que es de toda la plataforma.
+    const { mode: accessMode, changeClock } = useAdminAccess();
+    const groupAdmin = accessMode === 'group';
+    const backHref = groupAdmin ? '/dashboard' : '/admin/groups';
+    const backLabel = groupAdmin ? 'Volver a mi panel' : 'Volver a Grupos';
     const [showTimeModal, setShowTimeModal] = useState(false);
     const [showAdminChannel, setShowAdminChannel] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -161,13 +168,13 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
 
     return (
         <>
-            <TimeConfigModal isOpen={showTimeModal} onClose={() => setShowTimeModal(false)} />
+            <TimeConfigModal isOpen={showTimeModal && changeClock} onClose={() => setShowTimeModal(false)} />
             {showAdminChannel && <AdminChannelDialog onClose={() => setShowAdminChannel(false)} />}
 
             {/* Celular: barra superior compacta + barra inferior con las secciones (el cajón queda para "Más"). */}
             <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-2 border-b border-emerald-800 bg-[#047857] px-2 text-white shadow-sm lg:hidden">
                 {isGroupView ? (
-                    <button type="button" onClick={() => router.push('/admin/groups')} aria-label="Volver a Grupos" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl focus-visible:outline-2 focus-visible:outline-white active:bg-white/10">
+                    <button type="button" onClick={() => router.push(backHref)} aria-label={backLabel} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl focus-visible:outline-2 focus-visible:outline-white active:bg-white/10">
                         <ArrowLeft className="h-5 w-5" />
                     </button>
                 ) : (
@@ -221,7 +228,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                                     {isGroupView ? 'GRUPO' : 'SOMA'} <span className="font-light opacity-80">Admin</span>
                                 </h1>
                                 <p className="text-[10px] text-emerald-200 uppercase tracking-widest font-medium opacity-80 mt-0.5">
-                                    {isGroupView ? 'Vista Detallada' : 'Gestión Global'}
+                                    {groupAdmin ? 'Administras este grupo' : isGroupView ? 'Vista Detallada' : 'Gestión Global'}
                                 </p>
                             </div>
                         </div>
@@ -243,10 +250,10 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                             {/* GROUP CONTEXT MENU */}
                             <NavItem
                                 icon={ChevronLeft}
-                                label="Volver a Grupos"
+                                label={backLabel}
                                 active={false}
                                 collapsed={compact}
-                                onClick={() => navigateTo('/admin/groups')}
+                                onClick={() => navigateTo(backHref)}
                             />
 
                             <div className={`my-4 border-t border-emerald-600/30 ${compact ? 'mx-2' : ''}`} />
@@ -287,8 +294,10 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                             </DndContext>
 
                             <div className={`my-4 border-t border-emerald-600/30 ${compact ? 'mx-2' : ''}`} />
-                            <NavItem icon={ScanLine} label="Revisar comprobantes" active={false} collapsed={compact} onClick={() => navigateTo('/admin/receipt-review')} />
-                            <NavItem icon={NotebookTabs} label="Gestión personal" active={false} collapsed={compact} onClick={() => navigateTo('/admin/personal')} />
+                            {!groupAdmin && <>
+                                <NavItem icon={ScanLine} label="Revisar comprobantes" active={false} collapsed={compact} onClick={() => navigateTo('/admin/receipt-review')} />
+                                <NavItem icon={NotebookTabs} label="Gestión personal" active={false} collapsed={compact} onClick={() => navigateTo('/admin/personal')} />
+                            </>}
                         </>
                     ) : (
                         <>
@@ -333,8 +342,11 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                         )}
 
                         <button
-                            onClick={() => { setMobileOpen(false); setShowTimeModal(true); }}
-                            className={`w-full bg-emerald-800/40 rounded-xl overflow-hidden border border-emerald-600/30 transition-all hover:bg-emerald-700/50 text-left ${compact ? 'w-10 h-10 flex items-center justify-center p-0' : 'p-4'}`}
+                            type="button"
+                            disabled={!changeClock}
+                            aria-label={changeClock ? undefined : 'Reloj Global: lo cambia el administrador de SOMA'}
+                            onClick={() => { if (!changeClock) return; setMobileOpen(false); setShowTimeModal(true); }}
+                            className={`w-full disabled:cursor-default disabled:hover:bg-emerald-800/40 bg-emerald-800/40 rounded-xl overflow-hidden border border-emerald-600/30 transition-all hover:bg-emerald-700/50 text-left ${compact ? 'w-10 h-10 flex items-center justify-center p-0' : 'p-4'}`}
                         >
                             {compact ? (
                                 <Clock className="w-5 h-5 text-emerald-200" />
@@ -361,14 +373,13 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
 
                                     {/* Hint to click */}
                                     <div className="mt-3 pt-2 border-t border-emerald-600/30 text-[10px] text-emerald-300/60 flex items-center gap-1">
-                                        <Settings className="w-3 h-3" />
-                                        Click para configurar
+                                        {changeClock ? <><Settings className="w-3 h-3" /> Click para configurar</> : <><Eye className="w-3 h-3" /> Solo lo cambia el administrador de SOMA</>}
                                     </div>
                                 </>
                             )}
                         </button>
 
-                        <button
+                        {!groupAdmin && <button
                             type="button"
                             onClick={() => { setMobileOpen(false); setShowAdminChannel(true); }}
                             aria-label="Canal de administración"
@@ -376,7 +387,7 @@ export default function AdminSidebar({ collapsed, setCollapsed, enabledModules =
                         >
                             <ShieldCheck className={compact ? 'h-5 w-5 text-emerald-200' : 'h-4 w-4'} />
                             {!compact && <span>Canal de administración</span>}
-                        </button>
+                        </button>}
                     </div>
                 </nav>
 

@@ -5,6 +5,7 @@ import { X, Save, Settings2, BellRing, ShieldCheck, ChevronRight, Calculator } f
 import { MODULES } from '@/app/admin/groups/[slug]/constants';
 import SomaSelect from '@/components/ui/SomaSelect';
 import { calculateFineFromDays } from '@/utils/financialUtils';
+import { ReadOnlyNote, useConfigReadOnly } from '@/components/admin/ReadOnly';
 
 interface UnifiedConfigModalProps {
     isOpen: boolean;
@@ -22,6 +23,8 @@ const TAB_ICONS: Record<string, any> = {
 };
 
 export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSave, saving, initialModule = 'fees' }: UnifiedConfigModalProps) {
+    // El administrador de un grupo ve las reglas de cada módulo, sin cambiarlas.
+    const readOnly = useConfigReadOnly();
     // Todos los módulos del grupo se configuran desde este único modal (antes
     // Préstamos y Actividad Extra usaban el ModuleConfigModal por separado).
     const FINANCIAL_MODULE_KEYS = ['fees', 'agasajo', 'loans', 'adminFee', 'extraActivity'];
@@ -195,6 +198,8 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                         {/* Content Area */}
                         <div className="min-h-0 p-4 sm:p-6 overflow-y-auto flex-1 space-y-5 scrollbar-hide">
                             <div className="md:hidden"><SomaSelect label="Módulo" value={activeTab} onChange={setActiveTab} options={financialModules.map(([key, module]) => ({ value: key, label: module.title }))} /></div>
+                            {readOnly && <ReadOnlyNote />}
+                            <fieldset disabled={readOnly} className="contents">
                             {/* Enable Toggle Card */}
                             <div className={`flex items-center justify-between p-5 rounded-2xl border transition-all duration-300 ${isEnabled ? 'bg-emerald-50/50 border-emerald-100/60' : 'bg-slate-50 border-slate-200'}`}>
                                 <div>
@@ -295,6 +300,7 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                                 </div>
                             )}
                             {isEnabled && <div className="h-4" />}
+                            </fieldset>
                         </div>
 
                         {/* Footer */}
@@ -302,15 +308,15 @@ export default function UnifiedConfigModal({ isOpen, onClose, groupConfig, onSav
                             <span className="hidden sm:block text-xs font-bold tracking-tight text-slate-500">Editando: <span className="text-slate-700">{activeModule.title}</span></span>
                             <div className="flex w-full sm:w-auto justify-end gap-2 sm:gap-4">
                                 <button onClick={onClose} className="min-h-11 text-slate-400 hover:text-slate-800 font-bold px-4 transition-colors text-sm">
-                                    Cancelar
+                                    {readOnly ? 'Cerrar' : 'Cancelar'}
                                 </button>
-                                <button
+                                {!readOnly && <button
                                     onClick={handleSave}
                                     disabled={saving}
                                     className="px-4 sm:px-8 py-3 bg-slate-900 hover:bg-black text-white font-bold rounded-xl shadow-lg shadow-slate-900/20 transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap text-sm"
                                 >
                                     {saving ? 'Guardando...' : <><Save className="w-4 h-4" /> Guardar Cambios</>}
-                                </button>
+                                </button>}
                             </div>
                         </div>
                     </div>

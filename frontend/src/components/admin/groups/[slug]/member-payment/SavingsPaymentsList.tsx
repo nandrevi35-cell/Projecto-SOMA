@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { money } from '@/lib/capitalBooks';
 import { roundMoney } from '@/utils/money';
 import { somaConfirm } from '@/components/ui/SomaDialog';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 
 interface ActionRow {
     id: string;
@@ -30,6 +31,7 @@ export default function SavingsPaymentsList({ groupId, memberId, nameOf, refresh
     refreshKey?: number;
     onChanged: () => void;
 }) {
+    const { sendWhatsApp } = useAdminAccess();
     const [rows, setRows] = useState<ActionRow[]>([]);
     const [busy, setBusy] = useState<string | null>(null);
 
@@ -92,10 +94,10 @@ export default function SavingsPaymentsList({ groupId, memberId, nameOf, refresh
                                 <span className="block text-xs text-slate-500">{new Date(row.performed_at).toLocaleString('es-EC', { dateStyle: 'medium', timeStyle: 'short' })}{row.undone_at ? ' · deshecho' : ''}</span>
                             </div>
                             {!row.undone_at && <>
-                                <button type="button" onClick={() => void notify(row.id)} disabled={busy !== null}
+                                {sendWhatsApp && <button type="button" onClick={() => void notify(row.id)} disabled={busy !== null}
                                     className="flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50 disabled:opacity-50">
                                     <MessageCircle className="h-3.5 w-3.5" />{busy === row.id ? 'Enviando…' : 'Enviar avisos'}
-                                </button>
+                                </button>}
                                 <button type="button" onClick={() => void undo(row.id)} disabled={busy !== null}
                                     className="flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50">
                                     <Undo2 className="h-3.5 w-3.5" />Deshacer
