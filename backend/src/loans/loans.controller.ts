@@ -6,12 +6,14 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { DatabaseService } from '../database.service';
 import { assertCanReadMemberAccount } from '../common/member-account';
 import { CreateLoanDto, UpdateLoanStatusDto, RestructureLoanDto, WaiveInterestDto, ConsolidateLoanCapitalDto, NotifyLoanPlansThisMonthDto } from './dto/loans.dto';
+import { GroupAdmin, entityParam, groupBody, groupParam } from '../common/group-admin/group-admin.decorator';
 
 @Controller('loans')
 export class LoansController {
     constructor(private readonly loansService: LoansService, private readonly db: DatabaseService) { }
 
     @Roles('admin')
+    @GroupAdmin('write', groupBody('groupId'))
     @Post()
     async createLoan(@Body() dto: CreateLoanDto) {
         return this.loansService.createLoan(dto);
@@ -21,6 +23,7 @@ export class LoansController {
     // (member-view, charges/user/..., loans/user/...). Antes aceptaba 'user' y cualquier socio
     // con sesión podía leerlo a través de los proxies /api/admin/*.
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId')
     async getLoansByGroup(@Param('groupId') groupId: string) {
         return this.loansService.getLoansByGroup(groupId);
@@ -39,24 +42,28 @@ export class LoansController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/liquidity')
     async getLiquidity(@Param('groupId') groupId: string) {
         return this.loansService.getLiquidity(groupId);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('loan', 'id'))
     @Put(':id/status')
     async updateLoanStatus(@Param('id') id: string, @Body() body: UpdateLoanStatusDto) {
         return this.loansService.updateLoanStatus(id, body.status);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('loan', 'id'))
     @Delete(':id')
     async deleteLoan(@Param('id') id: string) {
         return this.loansService.deleteLoan(id);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('loan', 'id'))
     @Patch(':id/restructure')
     async restructureLoan(@Param('id') id: string, @Body() body: RestructureLoanDto) {
         return this.loansService.restructureLoan(id, body.newTermMonths);
@@ -72,12 +79,14 @@ export class LoansController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('loan', 'id'))
     @Post(':id/waive-interest')
     async waiveLoanInterest(@Param('id') id: string, @Body() body: WaiveInterestDto, @CurrentUser() currentUser: AuthUser) {
         return this.loansService.waiveLoanInterest(id, currentUser.sub, body?.chargeIds);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('loan', 'id'))
     @Post(':id/consolidate-capital')
     async consolidateLoanCapital(@Param('id') id: string, @Body() body: ConsolidateLoanCapitalDto, @CurrentUser() currentUser: AuthUser) {
         return this.loansService.consolidateLoanCapital(id, body?.asOfDate, currentUser.sub);

@@ -9,6 +9,7 @@ import { ReceiptReviewService } from './receipt-review.service';
 import { DismissIntakeDto } from './dto/dismiss-intake.dto';
 import { ReviewDiagnosisDto } from './dto/review-diagnosis.dto';
 import { ShadowModeService } from './shadow-mode.service';
+import { GroupAdmin, entityParam, groupParam } from '../common/group-admin/group-admin.decorator';
 
 const RECEIPTS_STORAGE_PATH = resolve(process.env.RECEIPTS_STORAGE_PATH || '/app/storage/receipts');
 
@@ -47,12 +48,14 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('pending-for-group/:groupId')
     async pendingForGroup(@Param('groupId') groupId: string) {
         return this.receiptReviewService.listPendingForGroup(groupId);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('pending-for-member/:groupId/:userId')
     async pendingForMember(@Param('groupId') groupId: string, @Param('userId') userId: string) {
         return this.receiptReviewService.getPendingForMember(groupId, userId);
@@ -71,6 +74,7 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('intake', 'intakeId'))
     @Patch(':intakeId/dismiss')
     async dismiss(
         @Param('intakeId') intakeId: string,
@@ -85,6 +89,7 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('intake', 'intakeId'))
     @Post(':intakeId/retry-processing')
     async retryProcessing(@Param('intakeId') intakeId: string) {
         if (!await this.receiptReviewService.canRetryProcessing(intakeId)) {
@@ -95,12 +100,14 @@ export class ReceiptReviewController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('intake', 'intakeId'))
     @Post(':intakeId/reprocess')
     async reprocess(@Param('intakeId') intakeId: string) {
         return this.receiptReviewService.retryAutoApply(intakeId);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', entityParam('intake', 'intakeId'))
     @Get(':intakeId/image')
     async getImage(@Param('intakeId') intakeId: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
         const { imagePath, mimetype } = await this.receiptReviewService.getImagePath(intakeId);

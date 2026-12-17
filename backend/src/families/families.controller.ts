@@ -4,6 +4,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { FamiliesService } from './families.service';
 import { GuarantorChargeDto, SaveRelationshipDto, SaveRelationshipsBatchDto, SetGuarantorDto } from './dto/families.dto';
+import { GroupAdmin, groupParam } from '../common/group-admin/group-admin.decorator';
 
 /** Familias, avisos y avales (docs/familias-y-avales.md). Todo es del administrador. */
 @Controller()
@@ -35,6 +36,7 @@ export class FamiliesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get('groups/:id/responsibilities')
     responsibilities(@Param('id') id: string) {
         return this.families.getGroupResponsibilities(id);

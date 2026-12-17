@@ -488,9 +488,15 @@ export class GroupsService {
                 g.slug,
                 g.created_at,
                 g.cycle_year,
-                (SELECT COUNT(*) FROM group_members WHERE group_id = g.id)::int as member_count
+                (SELECT COUNT(*) FROM group_members WHERE group_id = g.id)::int as member_count,
+                -- Administra el grupo desde el panel (docs/admin-de-grupo.md): la misma regla
+                -- que isActiveGroupAdmin, que es la que de verdad abre las rutas.
+                (gm.is_group_admin = true AND COALESCE(gm.status, 'active') = 'active'
+                    AND COALESCE((to_jsonb(u) ->> 'is_soma')::boolean, false) = false
+                    AND (to_jsonb(u) ->> 'account_owner_id') IS NULL) AS can_manage
             FROM savings_groups g
             JOIN group_members gm ON g.id = gm.group_id
+            JOIN users u ON u.id = gm.user_id
             WHERE gm.user_id = $1
             ORDER BY g.created_at DESC
         `;

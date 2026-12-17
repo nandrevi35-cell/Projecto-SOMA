@@ -16,7 +16,7 @@ describe('PersonalManagementController access', () => {
     {} as unknown as PersonalPlansService,
     {} as unknown as PersonalGoalsService,
   );
-  const guard = new RolesGuard(new Reflector());
+  const guard = new RolesGuard(new Reflector(), { query: jest.fn() } as never);
   const context = (handler: Function, role: string) =>
     ({
       getHandler: () => handler,
@@ -26,23 +26,23 @@ describe('PersonalManagementController access', () => {
 
   beforeEach(() => service.getDashboard.mockReset());
 
-  it('allows a user to read only their own dashboard', () => {
-    expect(guard.canActivate(context(controller.myDashboard, 'user'))).toBe(
+  it('allows a user to read only their own dashboard', async () => {
+    await expect(guard.canActivate(context(controller.myDashboard, 'user'))).resolves.toBe(
       true,
     );
     void controller.myDashboard({ sub: 'owner', role: 'user' }, '2026-10');
     expect(service.getDashboard).toHaveBeenCalledWith('owner', '2026-10');
   });
 
-  it('lets a user manage only their own profile; enabling, removing and holidays stay admin-only', () => {
+  it('lets a user manage only their own profile; enabling, removing and holidays stay admin-only', async () => {
     const handler = (name: keyof PersonalManagementController) =>
       Reflect.get(PersonalManagementController.prototype, name) as (...args: unknown[]) => unknown;
     for (const name of ['dashboard', 'confirmObligation', 'transaction', 'updateInterest', 'holidays'] as const) {
-      expect(guard.canActivate(context(handler(name), 'user'))).toBe(true);
+      await expect(guard.canActivate(context(handler(name), 'user'))).resolves.toBe(true);
     }
     for (const name of ['list', 'createProfile', 'removeProfile', 'addHoliday', 'removeHoliday'] as const) {
-      expect(() => guard.canActivate(context(handler(name), 'user'))).toThrow(ForbiddenException);
-      expect(guard.canActivate(context(handler(name), 'admin'))).toBe(true);
+      await expect(guard.canActivate(context(handler(name), 'user'))).rejects.toThrow(ForbiddenException);
+      await expect(guard.canActivate(context(handler(name), 'admin'))).resolves.toBe(true);
     }
   });
 

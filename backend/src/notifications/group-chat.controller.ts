@@ -4,6 +4,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { GroupChatService } from './group-chat.service';
+import { GroupAdmin, groupParam } from '../common/group-admin/group-admin.decorator';
 
 export class SetGroupChatDto {
     @IsBoolean()
@@ -19,6 +20,7 @@ export class GroupChatController {
     constructor(private readonly groupChat: GroupChatService) { }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/group-chat-messages')
     status(@Param('id') groupId: string) {
         return this.groupChat.getStatus(groupId);
