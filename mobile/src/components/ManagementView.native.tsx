@@ -26,7 +26,12 @@ export type ManagementViewProps = {
   beforeContentScript?: string;
   /** Appended to the WebView user agent so the web knows it runs inside the app. */
   userAgentSuffix?: string;
+  /** false mientras está escondida detrás de otra pantalla: no atiende Atrás. */
+  active?: boolean;
+  /** Para cambiar de pantalla sin recargar la página (ver `go`). */
+  panelRef?: React.MutableRefObject<ManagementHandle | null>;
 };
+export type ManagementHandle = { go: (path: string) => void };
 // Reports the URL of client-side navigations (pushState). Whether Atrás can go back comes only
 // from the native WebView (onNavigationStateChange, also fired on every pushState/popstate on
 // Android): history.length counts forward entries too, so after going back to the first page it
@@ -49,8 +54,38 @@ export default function ManagementView({
   loadingLabel = "Abriendo gestión…",
   beforeContentScript,
   userAgentSuffix,
+  active = true,
+  panelRef,
 }: ManagementViewProps) {
   const web = useRef<WebView>(null);
+  // Cambiar de pantalla dentro de la misma página (puente __somaNavigate de MobileAdminShell en la
+  // web): el grupo, el JavaScript y la sesión ya están cargados, así que es instantáneo. Con una
+  // web sin el puente, la página se carga con la cookie que ya tiene (sin volver a entregar sesión).
+  const ready = useRef(false);
+  // Escondida (detrás de la lista nativa) la página no decide qué pantalla se ve.
+  const visible = useRef(active);
+  useEffect(() => {
+    visible.current = active;
+  }, [active]);
+  const pending = useRef<string | null>(null);
+  const jump = (path: string) =>
+    web.current?.injectJavaScript(
+      `(function(p){if(!(window.__somaNavigate&&window.__somaNavigate(p)))window.location.assign(p);})(${JSON.stringify(path)});true;`,
+    );
+  useEffect(() => {
+    if (!panelRef) return;
+    panelRef.current = {
+      go: (path) => {
+        if (!path.startsWith("/admin")) return;
+        // Si la página aún está cargando, se va ahí en cuanto termine.
+        if (ready.current) jump(path);
+        else pending.current = path;
+      },
+    };
+    return () => {
+      panelRef.current = null;
+    };
+  }, [panelRef]);
   const canGoBack = useRef(false);
   const checking = useRef(false);
   const mounted = useRef(true);
@@ -73,6 +108,7 @@ export default function ManagementView({
     [session.token, target],
   );
   useEffect(() => {
+    if (!active) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (canGoBack.current) {
         web.current?.goBack();
@@ -82,7 +118,7 @@ export default function ManagementView({
       return false;
     });
     return () => sub.remove();
-  }, [onRootBack]);
+  }, [onRootBack, active]);
   async function verifySession() {
     setFailed(true);
     if (checking.current) return;
@@ -104,7 +140,7 @@ export default function ManagementView({
         void verifySession();
         return;
       }
-      if (isKnownLocation(url)) {
+      if (visible.current && isKnownLocation(url)) {
         onNavigate(url);
       }
     } catch {
@@ -190,7 +226,18 @@ export default function ManagementView({
             else setFailed(true);
           }
         }}
-        onLoadStart={() => setFailed(false)}
+        onLoadStart={() => {
+          ready.current = false;
+          setFailed(false);
+        }}
+        onLoadEnd={(event) => {
+          // La entrega de sesión (POST) redirige a la página: solo cuenta la página ya cargada.
+          if (event.nativeEvent.url.includes("/api/mobile-session")) return;
+          ready.current = true;
+          const next = pending.current;
+          pending.current = null;
+          if (next) jump(next);
+        }}
       />
       {failed && (
         <View style={s.failure}>

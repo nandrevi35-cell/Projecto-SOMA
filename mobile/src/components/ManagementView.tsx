@@ -12,7 +12,12 @@ export type ManagementViewProps = {
   loadingLabel?: string;
   beforeContentScript?: string;
   userAgentSuffix?: string;
+  /** false mientras está escondida detrás de otra pantalla: no atiende Atrás. */
+  active?: boolean;
+  /** Para cambiar de pantalla sin recargar la página (ver `go`). */
+  panelRef?: React.MutableRefObject<ManagementHandle | null>;
 };
+export type ManagementHandle = { go: (path: string) => void };
 // Native builds resolve ManagementView.native.tsx. Web preview never transfers a token to an iframe.
 export default function ManagementView({ target }: ManagementViewProps) {
   return (

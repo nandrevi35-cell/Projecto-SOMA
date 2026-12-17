@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -17,7 +17,7 @@ import {
   validManagementPath,
 } from "../management";
 import { useUpdates } from "./UpdateProvider";
-import ManagementView from "./ManagementView";
+import ManagementView, { type ManagementHandle } from "./ManagementView";
 import { appUserAgent } from "../webPanel";
 import AdminGroupsHome from "./AdminGroupsHome";
 
@@ -35,7 +35,7 @@ export default function AdminWorkspace({
   error,
   busy,
 }: Props) {
-  const params = useLocalSearchParams<{ workspace?: string; visit?: string }>();
+  const params = useLocalSearchParams<{ workspace?: string }>();
   const target =
     params.workspace && validManagementPath(params.workspace)
       ? params.workspace
@@ -48,10 +48,17 @@ export default function AdminWorkspace({
   const [more, setMore] = useState(false);
   const [logout, setLogout] = useState(false);
   const updates = useUpdates();
+  // Una sola WebView para toda la gestión: se crea al entrar (escondida detrás de la lista nativa
+  // de grupos, así la sesión y el JavaScript ya están listos al tocar el primero) y queda viva.
+  // Cambiar de pestaña o de grupo navega dentro de esa página en vez de recrearla, que costaba
+  // entregar la sesión, recargar la página, el JavaScript y todos los datos del grupo en cada toque.
+  const panel = useRef<ManagementHandle | null>(null);
+  const [webTarget] = useState(target);
   function navigate(path: string) {
     setObserved(apiOrigin + path);
-    router.setParams({ workspace: path, visit: String(Date.now()) });
+    router.setParams({ workspace: path });
     setMore(false);
+    if (path !== "/admin/groups") panel.current?.go(path);
   }
   const nativeGroups = location?.path === "/admin/groups";
   const backPath = location?.group
@@ -93,15 +100,20 @@ export default function AdminWorkspace({
           </Text>
         </View>
       )}
-      {nativeGroups ? <AdminGroupsHome session={session} onOpen={navigate} onSessionEnd={onSessionEnd} /> : <ManagementView
-        session={session}
-        target={target}
-        requestKey={params.visit || "initial"}
-        onNavigate={setObserved}
-        onSessionEnd={onSessionEnd}
-        onRootBack={() => navigate(backPath || "/admin/groups")}
-        userAgentSuffix={appUserAgent(updates.version)}
-      />}
+      {nativeGroups ? <AdminGroupsHome session={session} onOpen={navigate} onSessionEnd={onSessionEnd} /> : null}
+      <View style={nativeGroups ? s.hidden : s.fill}>
+        <ManagementView
+          session={session}
+          target={webTarget}
+          requestKey="panel"
+          onNavigate={setObserved}
+          onSessionEnd={onSessionEnd}
+          onRootBack={() => navigate(backPath || "/admin/groups")}
+          userAgentSuffix={appUserAgent(updates.version)}
+          active={!nativeGroups}
+          panelRef={panel}
+        />
+      </View>
       <View style={s.bottom}>
         {tabs.map((item) => (
           <Pressable
@@ -269,6 +281,7 @@ function MenuItem({
 const s = StyleSheet.create({
   errorBox: { padding: 14, backgroundColor: "#fff0f2" },
   fill: { flex: 1, backgroundColor: "#f8fafc" },
+  hidden: { display: "none" },
   header: {
     flexDirection: "row",
     alignItems: "center",

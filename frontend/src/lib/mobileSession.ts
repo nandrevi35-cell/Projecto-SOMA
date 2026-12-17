@@ -1,27 +1,9 @@
 import { NextResponse } from 'next/server';
 import { backendFetch } from './backendFetch';
 import { sessionCookieOptions } from './sessionCookie';
+import { managementTarget, memberTarget } from './mobileTargets';
 
-export function managementTarget(value: string): boolean {
-  return (
-    /^\/admin(?:\?mobileAction=clock)?$/.test(value) ||
-    /^\/admin\/(groups|personal|receipt-review)$/.test(value) ||
-    value === '/admin/groups?view=manage' ||
-    /^\/admin\/personal\/[a-zA-Z0-9-]{1,120}$/.test(value) ||
-    /^\/admin\/groups\/[a-zA-Z0-9-]{1,120}(?:\?tab=(overview|pagos|reportes|config))?$/.test(
-      value,
-    )
-  );
-}
-
-// Panel web del socio que la app Android abre dentro de su WebView (desde 0.4.0).
-export function memberTarget(value: string): boolean {
-  return (
-    value === '/dashboard' ||
-    value === '/dashboard/personal' ||
-    /^\/groups\/[a-zA-Z0-9-]{1,120}(?:\/(pagos|prestamo|miembros))?$/.test(value)
-  );
-}
+export { managementTarget, memberTarget };
 
 // Reuses a verified active native session; never issues a second login/session.
 export async function mobileSession(request: Request): Promise<Response> {

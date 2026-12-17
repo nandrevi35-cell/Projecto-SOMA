@@ -154,6 +154,20 @@ pasa a ser nativa. La lista de grupos ya es nativa (`AdminGroupsHome`). Cada pan
 nueva sigue la misma regla: el gateway calcula y el teléfono dibuja. La WebView queda como
 respaldo para lo que aún no se migró.
 
+**Una sola WebView viva (0.6.1, 2026-12-17).** Antes cada toque en las pestañas de abajo (Miembros,
+Caja, Reportes, Configuración) o en un grupo recreaba la WebView: entregar la sesión
+(`/api/mobile-session`), recargar la página, el JavaScript y todos los datos del grupo, varios
+viajes de 0,25–0,55 s cada uno. Ahora `AdminWorkspace` crea una sola WebView al entrar (escondida
+detrás de la lista nativa de grupos, así ya está lista al tocar el primero) y nunca la destruye;
+cambiar de pantalla llama a `ManagementView`'s `go(path)`, que inyecta
+`window.__somaNavigate(path)`: el puente de `MobileAdminShell` (solo con la cookie
+`soma_mobile_shell`, solo rutas de `managementTarget`, `lib/mobileTargets.ts`) hace
+`router.replace`, así que el grupo ya cargado solo cambia de pestaña, como en la web, y el
+historial no crece (Atrás sigue llevando a la lista). Con una web sin el puente, la página se
+carga con `location.assign` usando la cookie que ya tiene. Un toque antes de que la página termine
+de cargar queda en espera y se aplica al terminar. Escondida, la página no atiende Atrás ni decide
+qué pantalla se ve. La lista nativa de grupos también se dibuja con la última copia.
+
 Orden propuesto: Caja (lista de socios con lo que deben y registrar un pago), Revisar Pagos,
 Préstamos y solicitudes, Resumen y, al final, Configuración.
 

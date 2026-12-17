@@ -1,19 +1,22 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { api, ApiError, type Group, type Session } from "../api";
+import { ApiError, type Group, type Session } from "../api";
+import { loadWithCopy, peekCopy } from "../offline/store";
 
 export default function AdminGroupsHome({ session, onOpen, onSessionEnd }: {
   session: Session; onOpen: (path: string) => void; onSessionEnd: () => void;
 }) {
-  const [groups, setGroups] = useState<Group[]>([]);
+  // La última lista vista aparece al instante y se refresca por detrás (offline/store.ts).
+  const [groups, setGroups] = useState<Group[]>(() => peekCopy<Group[]>(session.user.id, "admin-groups")?.data ?? []);
   const [search, setSearch] = useState("");
-  const [busy, setBusy] = useState(true);
+  // Sin copia se ve el indicador de carga (y no «Todavía no tienes grupos») hasta que llegue.
+  const [busy, setBusy] = useState(() => !peekCopy<Group[]>(session.user.id, "admin-groups"));
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
-    api<Group[]>("groups", session).then(data => { if (active) setGroups(data); }).catch(error => {
+    loadWithCopy<Group[]>("groups", session, "admin-groups", copy => { if (active) setGroups(current => current.length ? current : copy.data); }).then(result => { if (active) setGroups(result.data); }).catch(error => {
       if (!active) return;
       if (error instanceof ApiError && error.status === 401) onSessionEnd();
       else setError("No se pudieron cargar tus grupos. Inténtalo de nuevo.");
