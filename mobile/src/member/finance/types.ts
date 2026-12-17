@@ -71,7 +71,15 @@ export type GroupCashKind = "payment" | "loan" | "movement_in" | "movement_out" 
  * Qué filtro pasa un movimiento propio (Gastos o Ingresos; null = interés o préstamo a otros) y su
  * categoría ("none" = sin categoría). Lo decide el gateway; la app solo compara.
  */
-export type FlowFields = { flow?: Kind | null; categoryKey?: string };
+export type FlowFields = {
+  flow?: Kind | null;
+  categoryKey?: string;
+  /** Efectivo (docs/efectivo.md): de qué cuenta es y si es un retiro/depósito (no es gasto ni ingreso). */
+  account?: "bank" | "cash";
+  transfer?: boolean;
+};
+
+export type StatementRow = { id: string; kind: Kind; amount: number; description: string; category: string | null; notes: string | null } & FlowFields;
 
 /** Un movimiento listo para dibujar (mobilePersonalView.ts `MobileMovementItem`). */
 export type MovementItem =
@@ -104,8 +112,20 @@ export type AccountView = {
 
 /** Armado en el gateway con las funciones de la web (mobilePersonalView.ts). */
 export type StatementView = {
-  days: { day: string; closing: number | null; rows: ({ id: string; kind: Kind; amount: number; description: string; category: string | null; notes: string | null } & FlowFields)[] }[];
+  days: { day: string; closing: number | null; rows: StatementRow[] }[];
   interest: { total: number; count: number } | null;
+};
+
+/** El efectivo (`buildMobileCash`): saldos y su propio estado de cuenta del mes. */
+export type CashView = {
+  bank: number;
+  cash: number;
+  opening: number;
+  monthStart: number | null;
+  monthEnd: number | null;
+  income: number;
+  expense: number;
+  statement: StatementView;
 };
 
 export type MyFinance = {
@@ -126,7 +146,9 @@ export type MyFinance = {
   /** `null` sin grupos vinculados. */
   account_view?: AccountView | null;
   /** Totales de los filtros Gastos e Ingresos (`buildMobileFlows`). */
-  flows_view?: { income: FlowBreakdown; expense: FlowBreakdown };
+  flows_view?: { income: FlowBreakdown; expense: FlowBreakdown; days?: { day: string; rows: StatementRow[] }[] };
+  /** `null` si no usa efectivo (docs/efectivo.md). */
+  cash_view?: CashView | null;
 };
 
 /** El detalle de gastos o ingresos del mes (statement.ts `flowBreakdown` en la web). */
@@ -145,6 +167,8 @@ export type OverviewView = {
     total: number;
     withGroups: boolean;
     parts: { key: "own" | "groups" | "soma"; label: string; value: number; share: number }[];
+    /** Con efectivo: cuánto del dinero propio está en el banco y cuánto en efectivo. */
+    split?: { bank: number; cash: number } | null;
     history: { date: string; balance: number; height: number }[];
     historyLabel?: string;
     change: number;

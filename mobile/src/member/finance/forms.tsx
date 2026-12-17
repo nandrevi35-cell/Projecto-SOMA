@@ -12,6 +12,8 @@ export type Send = (path: string, body: object, method?: "POST" | "PUT") => Prom
 
 export type Dialog =
   | { type: "movement"; kind: Kind }
+  | { type: "cashSetup" }
+  | { type: "cashTransfer" }
   | { type: "plan"; kind: Kind; plan?: Plan }
   | { type: "completePlan"; plan: Plan }
   | { type: "cancelPlan"; plan: Plan }
@@ -73,6 +75,10 @@ export function FinanceDialog(props: Props) {
   switch (dialog.type) {
     case "movement":
       return <MovementForm {...props} initialKind={dialog.kind} />;
+    case "cashSetup":
+      return <CashSetupForm {...props} />;
+    case "cashTransfer":
+      return <CashTransferForm {...props} />;
     case "plan":
       return <PlanForm {...props} initialKind={dialog.kind} plan={dialog.plan} />;
     case "completePlan":
@@ -104,13 +110,16 @@ function MovementForm({ data, today, send, onClose, onDone, initialKind }: Props
   const [occurredOn, setOccurredOn] = useState(today);
   const [categoryId, setCategoryId] = useState("");
   const [notes, setNotes] = useState("");
+  const [account, setAccount] = useState<"bank" | "cash">("bank");
   const { saving, error, setError, run } = useSubmit(onDone);
   const income = kind === "income";
+  const withCash = !!data.cash_view;
   const submit = () => {
     const value = parseAmount(amount);
     if (!description.trim()) return setError("Escribe en qué fue.");
     if (value === null) return setError("Escribe un monto válido, por ejemplo 12.50.");
-    void run(() => send("transactions", { kind, description: description.trim(), amount: value, occurredOn, categoryId: categoryId || undefined, notes: notes.trim() || undefined }), income ? "Ingreso registrado." : "Gasto registrado.");
+    const body = { kind, description: description.trim(), amount: value, occurredOn, categoryId: categoryId || undefined, notes: notes.trim() || undefined, ...(withCash && account === "cash" ? { account } : {}) };
+    void run(() => send("transactions", body), income ? "Ingreso registrado." : "Gasto registrado.");
   };
   return (
     <Sheet visible title={income ? "Registrar ingreso" : "Registrar gasto"} subtitle="Algo que ya pasó: cambia tu saldo desde hoy." busy={saving} onClose={onClose}>
@@ -118,6 +127,11 @@ function MovementForm({ data, today, send, onClose, onDone, initialKind }: Props
       <Field label="¿Cuánto?">
         <MoneyBox value={amount} onChange={setAmount} />
       </Field>
+      {withCash ? (
+        <Field label={income ? "¿Dónde entró?" : "¿Con qué pagaste?"}>
+          <Segmented value={account} onChange={setAccount} options={[{ value: "bank", label: "Cuenta del banco" }, { value: "cash", label: "Efectivo" }]} />
+        </Field>
+      ) : null}
       <Field label={income ? "¿De dónde vino?" : "¿En qué fue?"}>
         <TextBox value={description} onChangeText={setDescription} placeholder={income ? "Ej.: Sueldo" : "Ej.: Supermercado"} maxLength={255} accessibilityLabel="Descripción" />
         <Chips items={suggestions(data.descriptions, description)} onPick={setDescription} />
@@ -131,6 +145,68 @@ function MovementForm({ data, today, send, onClose, onDone, initialKind }: Props
       </Field>
       <FormError text={error} />
       <PrimaryButton label={income ? "Guardar ingreso" : "Guardar gasto"} busy={saving} onPress={submit} />
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------ efectivo
+// Efectivo (docs/efectivo.md): los mismos formularios que la web (Forms.tsx), mismos cuerpos.
+function CashSetupForm({ data, send, onClose, onDone }: Props) {
+  const cash = data.cash_view;
+  const [amount, setAmount] = useState(cash ? String(cash.opening) : "");
+  const { saving, error, setError, run } = useSubmit(onDone);
+  const submit = () => {
+    // El efectivo inicial puede ser 0 (aún no tiene, pero quiere anotarlo desde hoy).
+    const value = /^\s*0+([.,]0{1,2})?\s*$/.test(amount) || amount.trim() === "" ? 0 : parseAmount(amount);
+    if (value === null) return setError("Escribe un monto válido, por ejemplo 40.");
+    void run(() => send("cash", { enabled: true, openingAmount: value }, "PUT"), cash ? "Efectivo actualizado." : "Listo: ya puedes anotar tu efectivo.");
+  };
+  return (
+    <Sheet
+      visible
+      title={cash ? "Tu efectivo" : "¿Tienes dinero en efectivo?"}
+      subtitle={cash ? "Corrige con cuánto efectivo empezaste o deja de usarlo." : "Anota también lo que tienes en la billetera o en casa. Tu cuenta del banco no cambia."}
+      busy={saving}
+      onClose={onClose}
+    >
+      <Field label={cash ? "Efectivo con el que empezaste" : "¿Cuánto efectivo tienes hoy?"}>
+        <MoneyBox value={amount} onChange={setAmount} autoFocus />
+      </Field>
+      <Note>Desde hoy, al anotar un gasto o un ingreso eliges si fue con tu cuenta del banco o en efectivo. El interés del banco no cuenta el efectivo.</Note>
+      <FormError text={error} />
+      <PrimaryButton label={cash ? "Guardar" : "Empezar a usar efectivo"} busy={saving} onPress={submit} />
+      {cash ? <GhostButton label="Dejar de usar efectivo" onPress={() => void run(() => send("cash", { enabled: false }, "PUT"), "Dejaste de usar efectivo.")} /> : null}
+    </Sheet>
+  );
+}
+
+function CashTransferForm({ data, today, send, onClose, onDone, onSwitch }: Props) {
+  const cash = data.cash_view;
+  const [direction, setDirection] = useState<"withdraw" | "deposit">("withdraw");
+  const [amount, setAmount] = useState("");
+  const [occurredOn, setOccurredOn] = useState(today);
+  // Un id por intento: si la respuesta no llega y se reintenta, el servidor no lo duplica.
+  const [id] = useState(requestId);
+  const { saving, error, setError, run } = useSubmit(onDone);
+  const withdraw = direction === "withdraw";
+  const submit = () => {
+    const value = parseAmount(amount);
+    if (value === null) return setError("Escribe un monto válido, por ejemplo 20.");
+    void run(() => send("cash/transfers", { direction, amount: value, occurredOn, requestId: id }), withdraw ? "Retiro anotado." : "Depósito anotado.");
+  };
+  return (
+    <Sheet visible title="Retirar o depositar" subtitle="Mueve dinero entre tu cuenta del banco y tu efectivo. Tu dinero propio no cambia." busy={saving} onClose={onClose}>
+      <Segmented value={direction} onChange={setDirection} options={[{ value: "withdraw", label: "Retiré del banco" }, { value: "deposit", label: "Deposité efectivo" }]} />
+      <Note>{withdraw ? `Sale de tu cuenta del banco (${money(cash?.bank ?? 0)}) y entra a tu efectivo.` : `Sale de tu efectivo (${money(cash?.cash ?? 0)}) y entra a tu cuenta del banco.`}</Note>
+      <Field label="¿Cuánto?">
+        <MoneyBox value={amount} onChange={setAmount} autoFocus />
+      </Field>
+      <Field label="Fecha">
+        <DateField value={occurredOn} onChange={setOccurredOn} today={today} max={today} />
+      </Field>
+      <FormError text={error} />
+      <PrimaryButton label={withdraw ? "Anotar retiro" : "Anotar depósito"} busy={saving} onPress={submit} />
+      {onSwitch ? <GhostButton label="Ajustar el efectivo inicial" onPress={() => onSwitch({ type: "cashSetup" })} /> : null}
     </Sheet>
   );
 }

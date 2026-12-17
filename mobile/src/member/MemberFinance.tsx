@@ -4,7 +4,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
 import { longDay, money, monthLong, plural } from "./format";
 import type { Dialog } from "./finance/forms";
-import type { AccountView, FlowBreakdown, FlowFields, Goal, MyFinance, Obligation, PersonalLoan, Plan } from "./finance/types";
+import type { AccountView, CashView, FlowBreakdown, FlowFields, Goal, MyFinance, Obligation, PersonalLoan, Plan, StatementRow } from "./finance/types";
 import { Bar, Card, Empty, Row, s as ui } from "./ui";
 import { BalanceHero, InterestTab, SomaFundTab, Summary } from "./finance/Overview";
 import { MovementLine } from "./finance/Movement";
@@ -60,10 +60,24 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open, 
         view={data.overview_view}
         onSomaFund={() => onTab("somaFund")}
         actions={
-          <Row style={{ gap: 10, marginTop: 10 }}>
-            <HeroButton icon="remove" label="Gasto" onPress={() => open({ type: "movement", kind: "expense" })} />
-            <HeroButton icon="add" label="Ingreso" onPress={() => open({ type: "movement", kind: "income" })} gold />
-          </Row>
+          <>
+            <Row style={{ gap: 10, marginTop: 10 }}>
+              <HeroButton icon="remove" label="Gasto" onPress={() => open({ type: "movement", kind: "expense" })} />
+              <HeroButton icon="add" label="Ingreso" onPress={() => open({ type: "movement", kind: "income" })} gold />
+            </Row>
+            {/* Efectivo (docs/efectivo.md): opcional y discreto hasta que lo active. */}
+            {data.cash_view ? (
+              <Pressable accessibilityRole="button" onPress={() => open({ type: "cashTransfer" })} style={st.heroLink} hitSlop={4}>
+                <Ionicons name="swap-horizontal" size={18} color="#FFFFFF" />
+                <Text style={st.heroLinkText}>Retirar o depositar</Text>
+              </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={() => open({ type: "cashSetup" })} style={st.heroLink} hitSlop={4}>
+                <Ionicons name="cash-outline" size={18} color="rgba(255,255,255,0.8)" />
+                <Text style={[st.heroLinkText, { fontWeight: "600", textDecorationLine: "underline", color: "rgba(255,255,255,0.8)" }]}>¿Tienes dinero en efectivo? Anótalo</Text>
+              </Pressable>
+            )}
+          </>
         }
       />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabs} style={st.tabsWrap} accessibilityRole="tablist">
@@ -254,13 +268,128 @@ function FlowCard({ breakdown, category, onCategory }: { breakdown: FlowBreakdow
 
 type MovesProps = { data: MyFinance; today: string; onMonth: (delta: number) => void; moves: MoveFilter; onMoves: (moves: MoveFilter) => void };
 
-function Movements({ data, today, onMonth, moves, onMoves }: MovesProps) {
+/** Cómo se describe una fila del estado de cuenta: su categoría, o qué es (y si fue en efectivo). */
+function rowSubtitle(row: StatementRow, account?: "bank" | "cash") {
+  if (row.transfer) return row.account === "cash" ? (row.kind === "income" ? "Entró al efectivo" : "Salió del efectivo") : row.kind === "income" ? "Entró al banco" : "Salió del banco";
+  const base = row.category ?? (row.kind === "income" ? "Ingreso" : "Gasto");
+  return row.account === "cash" && account !== "cash" ? `${base} · Efectivo` : base;
+}
+
+function StatementLine({ row, account }: { row: StatementRow; account?: "bank" | "cash" }) {
+  const color = row.transfer ? brand.muted : row.kind === "income" ? COLOR.income : COLOR.expense;
+  return <Line color={color} title={row.description} subtitle={rowSubtitle(row, account)} value={`${row.kind === "income" ? "+" : "−"}${money(row.amount)}`} valueColor={color} />;
+}
+
+/** Gastos o Ingresos con efectivo: los de las dos cuentas, por día (llegan armados en `flows_view.days`). */
+function flowDaysFor(data: MyFinance, moves: MoveFilter) {
+  const days = data.cash_view && (moves.filter === "income" || moves.filter === "expense") ? data.flows_view?.days : undefined;
+  return days?.map((day) => ({ ...day, rows: day.rows.filter((row) => passes(row, moves)) })).filter((day) => day.rows.length > 0) ?? null;
+}
+
+function FlowDays({ days, today }: { days: { day: string; rows: StatementRow[] }[]; today: string }) {
+  if (!days.length) return <Empty title="Sin movimientos" text="Ningún movimiento coincide con el filtro." />;
+  return (
+    <>
+      {days.map((day) => (
+        <Card key={day.day} style={{ gap: 6 }}>
+          <Text style={[ui.label, { fontWeight: "800" }]}>{longDay(day.day, today)}</Text>
+          {day.rows.map((row) => <StatementLine key={row.id} row={row} />)}
+        </Card>
+      ))}
+    </>
+  );
+}
+
+/** Con efectivo, Movimientos tiene dos estados de cuenta: la cuenta del banco y el efectivo. */
+function Movements(props: MovesProps) {
+  const { data } = props;
+  const [account, setAccount] = useState<"bank" | "cash">("bank");
+  const cash = data.cash_view;
+  const picker = cash ? (
+    <View style={{ flexDirection: "row", gap: 10 }} accessibilityRole="tablist">
+      {([
+        { id: "bank" as const, label: "Cuenta del banco", icon: "business-outline" as const, value: cash.bank },
+        { id: "cash" as const, label: "Efectivo", icon: "cash-outline" as const, value: cash.cash },
+      ]).map((option) => {
+        const on = account === option.id;
+        return (
+          <Pressable key={option.id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setAccount(option.id)} style={[st.accountCard, on && st.accountCardOn]}>
+            <Row style={{ gap: 6 }}>
+              <Ionicons name={option.icon} size={15} color={on ? brand.gold : brand.muted} />
+              <Text style={[ui.small, { fontWeight: "700" }, on && { color: brand.gold }]} numberOfLines={1}>{option.label}</Text>
+            </Row>
+            <Text style={[st.accountValue, on && { color: "#FFFFFF" }]} numberOfLines={1} adjustsFontSizeToFit>{money(option.value)}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  ) : null;
+  const body = cash && account === "cash" ? <CashMovements {...props} cash={cash} /> : data.account_view ? <AccountMovements {...props} view={data.account_view} /> : <BankMovements {...props} />;
+  return (
+    <>
+      {picker}
+      {body}
+    </>
+  );
+}
+
+/** El estado de cuenta del efectivo: con lo que empezó el mes, lo que entró y salió, y cada movimiento. */
+function CashMovements({ data, today, onMonth, moves, onMoves, cash }: MovesProps & { cash: CashView }) {
+  const current = data.month >= today.slice(0, 7);
+  const flows = data.flows_view;
+  const breakdown = flows && (moves.filter === "income" || moves.filter === "expense") ? flows[moves.filter] : null;
+  const flowDays = flowDaysFor(data, moves);
+  const days = cash.statement.days;
+  return (
+    <>
+      <MonthNav month={data.month} current={current} onMonth={onMonth} />
+      {cash.monthStart !== null && cash.monthEnd !== null ? (
+        <Card>
+          <Row style={{ alignItems: "flex-start", gap: 12 }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={ui.small}>Efectivo al empezar</Text>
+              <Text style={[st.metricValue, { color: brand.ink }]} numberOfLines={1} adjustsFontSizeToFit>{money(cash.monthStart)}</Text>
+            </View>
+            <View style={{ flex: 1, gap: 2, alignItems: "flex-end" }}>
+              <Text style={ui.small}>{current ? "Efectivo hoy" : "Al cerrar"}</Text>
+              <Text style={[st.metricValue, { color: brand.forest }]} numberOfLines={1} adjustsFontSizeToFit>{money(cash.monthEnd)}</Text>
+            </View>
+          </Row>
+        </Card>
+      ) : null}
+      <Row style={{ gap: 12, alignItems: "stretch" }}>
+        <Metric icon="arrow-down" color={COLOR.income} label="Entró" value={cash.income} />
+        <Metric icon="arrow-up" color={COLOR.expense} label="Salió" value={cash.expense} />
+      </Row>
+      <MoveChips moves={moves} onMoves={onMoves} groups={false} flows={!!flows} />
+      {breakdown ? <FlowCard breakdown={breakdown} category={moves.category} onCategory={(category) => onMoves({ ...moves, category })} /> : null}
+      {flowDays ? (
+        <FlowDays days={flowDays} today={today} />
+      ) : days.length === 0 ? (
+        <Empty title="Sin movimientos en efectivo" text="Al anotar un gasto o un ingreso, elige «Efectivo»." />
+      ) : (
+        days.map((day) => (
+          <Card key={day.day} style={{ gap: 6 }}>
+            <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+              <Text style={[ui.label, { fontWeight: "800", flexShrink: 1 }]}>{longDay(day.day, today)}</Text>
+              {day.closing !== null ? <Text style={[ui.small, { marginLeft: 8 }]}>Quedó {money(day.closing)}</Text> : null}
+            </Row>
+            {day.rows.map((row) => <StatementLine key={row.id} row={row} account="cash" />)}
+          </Card>
+        ))
+      )}
+    </>
+  );
+}
+
+function BankMovements({ data, today, onMonth, moves, onMoves }: MovesProps) {
   const view = data.statement_view;
   const current = data.month >= today.slice(0, 7);
   // Con grupos vinculados, el estado de cuenta es el de TODA la cuenta del banco (como la web).
   if (data.account_view) return <AccountMovements data={data} view={data.account_view} today={today} onMonth={onMonth} moves={moves} onMoves={onMoves} />;
   const flows = data.flows_view;
   const breakdown = flows && (moves.filter === "income" || moves.filter === "expense") ? flows[moves.filter] : null;
+  const flowDays = flowDaysFor(data, moves);
   const days = (view?.days ?? []).map((day) => ({ ...day, rows: day.rows.filter((row) => passes(row, moves)) })).filter((day) => day.rows.length > 0);
   return (
     <>
@@ -272,7 +401,9 @@ function Movements({ data, today, onMonth, moves, onMoves }: MovesProps) {
       <MoveChips moves={moves} onMoves={onMoves} groups={false} flows={!!flows} />
       {breakdown ? <FlowCard breakdown={breakdown} category={moves.category} onCategory={(category) => onMoves({ ...moves, category })} /> : null}
       {view?.interest && moves.filter === "all" ? <InterestLine interest={view.interest} /> : null}
-      {days.length === 0 ? (
+      {flowDays ? (
+        <FlowDays days={flowDays} today={today} />
+      ) : days.length === 0 ? (
         <Empty
           title="Sin movimientos"
           text={view?.days.length ? "Ningún movimiento coincide con el filtro." : current ? "Usa los botones Gasto e Ingreso para anotar lo que pasa con tu dinero." : "Este mes no tiene movimientos."}
@@ -284,16 +415,7 @@ function Movements({ data, today, onMonth, moves, onMoves }: MovesProps) {
               <Text style={[ui.label, { fontWeight: "800", flexShrink: 1 }]}>{longDay(day.day, today)}</Text>
               {day.closing !== null ? <Text style={[ui.small, { marginLeft: 8 }]}>Saldo {money(day.closing)}</Text> : null}
             </Row>
-            {day.rows.map((row) => (
-              <Line
-                key={row.id}
-                color={row.kind === "income" ? COLOR.income : COLOR.expense}
-                title={row.description}
-                subtitle={row.category ?? (row.kind === "income" ? "Ingreso" : "Gasto")}
-                value={`${row.kind === "income" ? "+" : "−"}${money(row.amount)}`}
-                valueColor={row.kind === "income" ? COLOR.income : COLOR.expense}
-              />
-            ))}
+            {day.rows.map((row) => <StatementLine key={row.id} row={row} account="bank" />)}
           </Card>
         ))
       )}
@@ -341,6 +463,7 @@ function AccountMovements({ data, view, today, onMonth, moves, onMoves }: Omit<M
   const filter = moves.filter;
   const flows = data.flows_view;
   const breakdown = flows && (filter === "income" || filter === "expense") ? flows[filter] : null;
+  const flowDays = flowDaysFor(data, moves);
   const days = view.days
     .map((day) => ({ ...day, items: day.items.filter((item) => (filter === "groups" ? item.type === "group" : item.type === "personal" ? passes(item, moves) : filter === "all")) }))
     .filter((day) => day.items.length > 0);
@@ -373,7 +496,9 @@ function AccountMovements({ data, view, today, onMonth, moves, onMoves }: Omit<M
       {view.interest && filter === "all" ? <InterestLine interest={view.interest} /> : null}
       <MoveChips moves={moves} onMoves={onMoves} groups flows={!!flows} />
       {breakdown ? <FlowCard breakdown={breakdown} category={moves.category} onCategory={(category) => onMoves({ ...moves, category })} /> : null}
-      {days.length === 0 ? (
+      {flowDays ? (
+        <FlowDays days={flowDays} today={today} />
+      ) : days.length === 0 ? (
         <Empty title="Sin movimientos" text={view.days.length ? "Ningún movimiento coincide con el filtro." : "Este mes no tiene movimientos."} />
       ) : (
         days.map((day) => (
@@ -602,6 +727,11 @@ function SmallButton({ label, onPress, primary, danger }: { label: string; onPre
 }
 
 const st = StyleSheet.create({
+  heroLink: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginTop: 6, alignSelf: "flex-start" },
+  heroLinkText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  accountCard: { flex: 1, minHeight: 64, gap: 4, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(19,37,26,0.08)" },
+  accountCardOn: { backgroundColor: brand.forest, borderColor: brand.forest },
+  accountValue: { fontFamily: display, fontSize: 19, color: brand.ink },
   flowIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   flowTotal: { fontFamily: display, fontSize: 28 },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 999, backgroundColor: "#F1EFE7" },

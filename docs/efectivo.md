@@ -48,3 +48,21 @@ Rutas: `PUT /personal-management/:userId/cash` `{enabled, openingAmount?}` y
 occurredOn, description?, requestId?}`; `account` opcional en `POST .../transactions`.
 Pruebas: `personal-management.service.spec.ts`, `test/personal-cash-db.e2e-spec.ts` (Postgres
 real), `statement.test.ts`.
+
+## En la app (0.6.0)
+
+Igual que la web y con el mismo dinero calculado en el servidor: el teléfono solo dibuja.
+
+- El gateway (`GET /api/mobile/personal`) añade `cash_view` (`buildMobileCash` en
+  `lib/mobilePersonalView.ts`: banco, efectivo, apertura, entradas y salidas del mes sin traspasos,
+  y el estado del efectivo con `balance_after`). `statement_view` es solo el banco; cada fila trae
+  `account` y `transfer`. `overview_view.hero.split` da «$X banco · $Y efectivo» y
+  `flows_view.days` reúne los gastos e ingresos de las dos cuentas para el filtro.
+- Escrituras por la lista cerrada `personalWriteRoute`: `PUT cash` y `POST cash/transfers`
+  (además de `account` en `transactions`).
+- Pantallas (`mobile/src/member/`): en Resumen, «Retirar o depositar» o el enlace discreto
+  «¿Tienes dinero en efectivo? Anótalo»; en Movimientos, el selector Cuenta del banco · Efectivo;
+  en Gasto/Ingreso, «¿Con qué pagaste?» / «¿Dónde entró?» solo si el efectivo está activo.
+  Los traspasos se ven como «Salió del banco» / «Entró al efectivo».
+- Sin internet: un gasto o ingreso en efectivo entra en la cola como cualquier otro (lleva
+  `account`). Activar el efectivo y los retiros/depósitos necesitan conexión.

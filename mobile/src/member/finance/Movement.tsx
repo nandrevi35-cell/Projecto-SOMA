@@ -32,13 +32,16 @@ const signed = (amount: number) => `${amount >= 0 ? "+" : "−"}${money(Math.abs
 export function MovementLine({ item }: { item: MovementItem }) {
   if (item.type === "personal") {
     const income = item.kind === "income";
-    const color = income ? INCOME : EXPENSE;
+    // Retirar o depositar efectivo (docs/efectivo.md): mueve dinero entre cuentas, no es gasto ni ingreso.
+    const color = item.transfer ? brand.muted : income ? INCOME : EXPENSE;
+    const where = item.account === "cash" ? "efectivo" : "banco";
+    const subtitle = item.transfer ? `${income ? "Entró al" : "Salió del"} ${where}` : `${item.category ?? (income ? "Ingreso" : "Gasto")}${item.account === "cash" ? " · Efectivo" : ""}`;
     return (
       <View style={st.row}>
-        <Icon name={income ? "arrow-down" : "arrow-up"} color={color} />
+        <Icon name={item.transfer ? "swap-horizontal" : income ? "arrow-down" : "arrow-up"} color={color} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={ui.label}>{item.description}</Text>
-          <Text style={ui.small}>{item.category ?? (income ? "Ingreso" : "Gasto")}</Text>
+          <Text style={ui.small}>{subtitle}</Text>
         </View>
         <Amount value={`${income ? "+" : "−"}${money(item.amount)}`} color={color} balance={item.balanceAfter} />
       </View>

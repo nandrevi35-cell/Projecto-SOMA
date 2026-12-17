@@ -1,7 +1,7 @@
 import { backendFetch } from './backendFetch';
 import { buildLoanViews, computeKpis, enrichAll, type RawCharge } from './memberFinance';
 import { buildMemberGroupView } from './mobileMemberView';
-import { buildMobileAccountStatement, buildMobileFlows, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
+import { buildMobileAccountStatement, buildMobileCash, buildMobileFlows, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
 import { ecuadorToday } from '@/components/admin/personal/format';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
@@ -37,6 +37,9 @@ const PERSONAL_WRITES: { method: string; shape: (string | null)[] }[] = [
   // Grupos que administra y suma al total bajo gestión.
   { method: 'POST', shape: ['groups'] },
   { method: 'POST', shape: ['groups', null, 'unlink'] },
+  // Efectivo (docs/efectivo.md): activarlo o quitarlo, y retirar/depositar.
+  { method: 'PUT', shape: ['cash'] },
+  { method: 'POST', shape: ['cash', 'transfers'] },
 ];
 
 /**
@@ -224,6 +227,7 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
         soma_fund_view: buildMobileSomaFund(dashboard),
         account_view: buildMobileAccountStatement(dashboard),
         flows_view: buildMobileFlows(Array.isArray(dashboard.transactions) ? dashboard.transactions : []),
+        cash_view: buildMobileCash(dashboard),
       });
     }
     if (path === 'personal/groups') return json(await upstream('/personal-management/me/groups'));

@@ -4,6 +4,12 @@ Aplicación React Native con Expo para Android. Usa `https://bancasoma.online/ap
 
 > **Retomada el 2026-12-13: la app convive con la web instalable (PWA).** De la 0.4.0 a la 0.4.2 el socio veía el panel web dentro de una WebView. **Desde la 0.5.0 las pantallas del socio son nativas**, y las de administración pasarán a serlo una por una ([docs/app-nativa.md](../docs/app-nativa.md)). Ver `CLAUDE.md` → "Mobile app". `/descargar` ofrece la app debajo de la PWA mientras haya una versión publicada. Toda publicación se confirma antes con el usuario.
 
+## 0.6.0 — perfil y efectivo (compilada, sin publicar)
+
+- **Perfil** (`socio/perfil`, [docs/perfil.md](../docs/perfil.md)): avatar, apodo, correo, WhatsApp con código y solicitudes de cambio de datos.
+- **Efectivo** en «Mis finanzas» ([docs/efectivo.md](../docs/efectivo.md)): opcional; Gasto/Ingreso eligen banco o efectivo, «Retirar o depositar», Movimientos por cuenta. El interés sigue siendo solo del banco.
+- **Requiere la web desplegada** (PR #174) y la migración `1789340000000_personal-cash` aplicada; sin ella el efectivo responde «todavía no está disponible».
+
 ## 0.5.0 — pantallas nativas del socio e ingreso nuevo (publicada el 2026-12-16)
 
 Decisión del 2026-12-15, «Nativas para ambos». El diseño completo está en [docs/app-nativa.md](../docs/app-nativa.md).

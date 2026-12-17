@@ -1,4 +1,4 @@
-import { accrualMonths, balanceHistory, categoryKey, expensesByCategory, flowBreakdown, ownFlow, recentWithoutInterest, statementDays, type FlowBreakdown } from '@/components/admin/personal/statement';
+import { accountOf, accrualMonths, balanceHistory, categoryKey, expensesByCategory, flowBreakdown, monthFlows, ownFlow, recentWithoutInterest, statementDays, type FlowBreakdown } from '@/components/admin/personal/statement';
 import { somaFineConcept, somaFundMonths, somaFundSeries, somaFundTotals } from '@/components/admin/personal/somaFund';
 import { accountDays, accountFlows, accountItems, accountSomaFines, recentAccountItems, type AccountItem } from '@/components/admin/personal/account';
 import type { Dashboard, GroupCashKind, Transaction } from '@/components/admin/personal/types';
@@ -8,8 +8,8 @@ import { fromCents, toCents } from '@/utils/money';
  * `flow`: si el movimiento pasa el filtro Gastos o Ingresos (null = interés o préstamo a otros), y
  * `categoryKey` su categoría ("none" = sin categoría). Con eso la app filtra sin calcular nada.
  */
-type FlowFields = { flow: 'income' | 'expense' | null; categoryKey: string };
-const flowFields = (t: Transaction): FlowFields => ({ flow: ownFlow(t), categoryKey: categoryKey(t) });
+type FlowFields = { flow: 'income' | 'expense' | null; categoryKey: string; account: 'bank' | 'cash'; transfer: boolean };
+const flowFields = (t: Transaction): FlowFields => ({ flow: ownFlow(t), categoryKey: categoryKey(t), account: accountOf(t), transfer: Boolean(t.transfer_id) });
 
 export type MobileStatementRow = { id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; notes: string | null } & FlowFields;
 export type MobileStatementDay = { day: string; closing: number | null; rows: MobileStatementRow[] };
@@ -21,8 +21,9 @@ export type MobilePersonalStatement = { days: MobileStatementDay[]; interest: { 
  * (calculado por el backend), y el interés diario del banco resumido en una sola cifra, como en
  * el Resumen de la web. El teléfono solo dibuja (docs/app-nativa.md).
  */
-export function buildMobilePersonalStatement(transactions: Transaction[]): MobilePersonalStatement {
-  const days = statementDays(transactions)
+export function buildMobilePersonalStatement(transactions: Transaction[], account: 'bank' | 'cash' = 'bank'): MobilePersonalStatement {
+  // Cada cuenta (banco o efectivo, docs/efectivo.md) tiene su estado de cuenta y su saldo.
+  const days = statementDays(transactions.filter((t) => accountOf(t) === account))
     .map((day) => ({
       day: day.day,
       closing: day.closing,
@@ -31,7 +32,38 @@ export function buildMobilePersonalStatement(transactions: Transaction[]): Mobil
         .map((t) => ({ id: t.id, kind: t.kind, amount: Number(t.amount), description: t.description, category: t.category_name ?? null, notes: t.notes ?? null, ...flowFields(t) })),
     }))
     .filter((day) => day.rows.length > 0);
-  return { days, interest: recentWithoutInterest(transactions, 0).interest };
+  return { days, interest: account === 'bank' ? recentWithoutInterest(transactions, 0).interest : null };
+}
+
+export type MobileCashView = {
+  bank: number;
+  cash: number;
+  /** Con lo que empezó el efectivo (para corregirlo). */
+  opening: number;
+  /** El estado de cuenta del efectivo en el mes: saldo al empezar y al cerrar, entró y salió. */
+  monthStart: number | null;
+  monthEnd: number | null;
+  income: number;
+  expense: number;
+  statement: MobilePersonalStatement;
+};
+
+/** El efectivo (docs/efectivo.md), o null si no lo usa. Todo calculado aquí, como en la web. */
+export function buildMobileCash(data: Dashboard): MobileCashView | null {
+  if (!data.summary.cash_enabled) return null;
+  const cashRows = (data.transactions ?? []).filter((t) => accountOf(t) === 'cash');
+  const flows = monthFlows(cashRows);
+  const toNumber = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? null : Number(value));
+  return {
+    bank: Number(data.summary.bank_balance ?? data.summary.personal_balance) || 0,
+    cash: Number(data.summary.cash_balance ?? 0) || 0,
+    opening: Number((data.profile as { cash_opening_balance?: string | number } | undefined)?.cash_opening_balance ?? 0) || 0,
+    monthStart: toNumber(data.cash_statement?.month_start),
+    monthEnd: toNumber(data.cash_statement?.month_end),
+    income: flows.income,
+    expense: flows.expense,
+    statement: buildMobilePersonalStatement(data.transactions ?? [], 'cash'),
+  };
 }
 
 /** Un movimiento listo para dibujar: propio, o de la caja de un grupo con su multa al Fondo SOMA debajo. */
@@ -146,6 +178,8 @@ export type MobilePersonalOverview = {
     total: number;
     withGroups: boolean;
     parts: { key: 'own' | 'groups' | 'soma'; label: string; value: number; share: number }[];
+    /** Con efectivo: cuánto del dinero propio está en el banco y cuánto en efectivo. */
+    split: { bank: number; cash: number } | null;
     /** Saldo personal de los últimos meses (cierre de cada día con movimientos, a lo más 40);
      *  `height` 0–1 entre el mínimo y el máximo, para dibujar columnas sin hacer cuentas. */
     history: { date: string; balance: number; height: number }[];
@@ -205,7 +239,11 @@ export function buildMobilePersonalOverview(data: Dashboard, today: string): Mob
   const accountHistory = data.account_statement?.history ?? [];
   const wholeAccount = accountHistory.length > 0;
   const history = wholeAccount ? accountHistory : balanceHistory(data.balance_history);
-  const current = wholeAccount ? Number(data.summary.balance) || 0 : personal;
+  // Efectivo (docs/efectivo.md): la gráfica es de la cuenta del banco, su punto final no lo lleva.
+  const cashEnabled = Boolean(data.summary.cash_enabled);
+  const bank = Number(data.summary.bank_balance ?? personal) || 0;
+  const cash = cashEnabled ? Number(data.summary.cash_balance ?? 0) || 0 : 0;
+  const current = wholeAccount ? fromCents(toCents(Number(data.summary.balance) || 0) - toCents(cash)) : cashEnabled ? bank : personal;
 
   const transactions = data.transactions ?? [];
   const interestMonth = data.interest?.summary.monthTotal ?? 0;
@@ -262,8 +300,9 @@ export function buildMobilePersonalOverview(data: Dashboard, today: string): Mob
         ...part,
         share: positive > 0 ? Math.max(part.value, 0) / positive : part.key === 'own' ? 1 : 0,
       })),
+      split: cashEnabled ? { bank, cash } : null,
       history: historyBars(history.slice(-40)),
-      historyLabel: wholeAccount ? 'Saldo de la cuenta' : withGroups ? 'Tu dinero personal' : 'Tu saldo',
+      historyLabel: wholeAccount ? 'Saldo de la cuenta' : cashEnabled ? 'Tu cuenta del banco' : withGroups ? 'Tu dinero personal' : 'Tu saldo',
       change: history[0] ? fromCents(toCents(current) - toCents(history[0].balance)) : 0,
       since: history[0]?.date ?? null,
     },
@@ -328,7 +367,12 @@ export function buildMobileSomaFund(data: Dashboard): MobileSomaFund {
 }
 
 // ------------------------------------------------------------------ gastos e ingresos
-export type MobileFlows = { income: FlowBreakdown; expense: FlowBreakdown };
+export type MobileFlows = {
+  income: FlowBreakdown;
+  expense: FlowBreakdown;
+  /** Los gastos e ingresos propios del mes de las dos cuentas (banco y efectivo), por día. */
+  days: { day: string; rows: MobileStatementRow[] }[];
+};
 
 /**
  * Los filtros Gastos e Ingresos de «Movimientos» (y los toques en «¿Cómo va tu mes?»): el total del
@@ -336,5 +380,9 @@ export type MobileFlows = { income: FlowBreakdown; expense: FlowBreakdown };
  * la web. El teléfono solo elige cuál mostrar (docs/app-nativa.md).
  */
 export function buildMobileFlows(transactions: Transaction[]): MobileFlows {
-  return { income: flowBreakdown(transactions, 'income'), expense: flowBreakdown(transactions, 'expense') };
+  const days = statementDays(transactions.filter((t) => ownFlow(t) !== null)).map((day) => ({
+    day: day.day,
+    rows: day.rows.map((t) => ({ id: t.id, kind: t.kind, amount: Number(t.amount), description: t.description, category: t.category_name ?? null, notes: t.notes ?? null, ...flowFields(t) })),
+  }));
+  return { income: flowBreakdown(transactions, 'income'), expense: flowBreakdown(transactions, 'expense'), days };
 }

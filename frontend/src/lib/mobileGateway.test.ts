@@ -126,6 +126,9 @@ describe('mobile gateway — Mis finanzas', () => {
   it('only maps the listed writes, always to the caller\'s own (me) personal routes', () => {
     expect(personalWriteRoute('POST', ['transactions'])).toBe('/personal-management/me/transactions');
     expect(personalWriteRoute('POST', ['goals', id, 'movements'])).toBe(`/personal-management/me/goals/${id}/movements`);
+    expect(personalWriteRoute('PUT', ['cash'])).toBe('/personal-management/me/cash');
+    expect(personalWriteRoute('POST', ['cash', 'transfers'])).toBe('/personal-management/me/cash/transfers');
+    expect(personalWriteRoute('POST', ['cash'])).toBeNull();
     expect(personalWriteRoute('PUT', ['plans', id])).toBe(`/personal-management/me/plans/${id}`);
     expect(personalWriteRoute('POST', ['remove'])).toBeNull();
     expect(personalWriteRoute('POST', ['profile'])).toBeNull();
