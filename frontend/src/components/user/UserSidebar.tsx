@@ -9,20 +9,17 @@ import { MemberAvatar, storedInitials, useStoredUser } from './profile/MemberAva
 import { greetingOf } from '@/lib/loginResponse';
 import { memberSections } from './memberNav';
 import { motion, AnimatePresence } from '@/components/ui/motion';
+import { useCachedResource } from '@/lib/memoryCache';
+import { fetchPersonalBalance, personalBalanceKey } from '@/lib/memberSummary';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
     const pathname = usePathname();
     const user = useStoredUser();
     const [isMobile, setIsMobile] = useState(false);
-    // Solo quien tiene la gestión personal habilitada ve el acceso (el backend responde 404 si no).
-    const [hasPersonal, setHasPersonal] = useState(false);
-    useEffect(() => {
-        let alive = true;
-        fetch('/api/user/personal', { cache: 'no-store' })
-            .then((response) => { if (alive) setHasPersonal(response.ok); })
-            .catch(() => { if (alive) setHasPersonal(false); });
-        return () => { alive = false; };
-    }, []);
+    // Solo quien tiene la gestión personal habilitada ve el acceso. Comparte la petición (y la
+    // copia guardada) con la tarjeta de «Mis grupos»: una sola llamada liviana.
+    const personal = useCachedResource(user?.id ? personalBalanceKey(user.id) : null, fetchPersonalBalance, { persist: true });
+    const hasPersonal = personal.data?.balance !== null && personal.data?.balance !== undefined;
 
     // Check if we are inside a group
     // Path structure: /groups/[slug]

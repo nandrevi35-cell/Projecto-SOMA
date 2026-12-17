@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { SavedCopyNotice } from '@/components/user/panel/SavedCopyNotice';
 import { useMemberFinance } from '../useMemberFinance';
 import { DueList, PaidList, YearClock } from '@/components/user/panel/PaymentLists';
 import HowToPay from '@/components/user/panel/HowToPay';
@@ -13,7 +14,7 @@ type Tab = 'porPagar' | 'pagados';
 // Pagos del socio: lo que debe (atrasado y por fecha), lo que ya pagó (con fecha) y su año
 // mes a mes. Reemplaza "Lo que debo", "Próximos vencimientos" y la matriz anual del Resumen.
 export default function MemberPaymentsPage() {
-    const { slug, loading, error, today, due, paidHistory, months, year } = useMemberFinance();
+    const { slug, loading, error, savedAt, updateFailed, today, due, paidHistory, months, year } = useMemberFinance();
     const [tab, setTab] = useState<Tab>('porPagar');
     const [howToPay, setHowToPay] = useState(false);
 
@@ -25,6 +26,7 @@ export default function MemberPaymentsPage() {
     return (
         <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
             <div className="hidden md:block"><PageTitle title="Pagos" subtitle="Lo que debes, lo que ya pagaste y tu año mes a mes." /></div>
+            <SavedCopyNotice savedAt={savedAt} failed={updateFailed} />
 
             <AccountSwitcher slug={slug} />
 

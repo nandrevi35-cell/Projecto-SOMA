@@ -222,3 +222,19 @@ describe('PersonalManagementService.setCategoryBudget', () => {
         expect(db.query.mock.calls.flatMap(([sql]: [string]) => sql).join('\n')).not.toContain('INSERT INTO personal_transactions');
     });
 });
+
+describe('PersonalManagementService.getBalance (tarjeta de «Mis grupos»)', () => {
+    it('devuelve solo el dinero propio (banco + efectivo) sin armar el panel', async () => {
+        const query = jest.fn()
+            .mockResolvedValueOnce({ rowCount: 1, rows: [{ opening_balance: '100.10', cash_opening_balance: '20' }] })
+            .mockResolvedValueOnce({ rows: [{ net: '50.25', cash_net: '-5.05' }] });
+        const service = new PersonalManagementService({ query } as unknown as DatabaseService, {} as unknown as ChargesReportsService);
+        await expect(service.getBalance('u1')).resolves.toEqual({ personal_balance: 165.3 });
+        expect(query).toHaveBeenCalledTimes(2);
+    });
+
+    it('responde 404 si no tiene la gestión habilitada', async () => {
+        const query = jest.fn().mockResolvedValueOnce({ rowCount: 0, rows: [] });
+        await expect(new PersonalManagementService({ query } as unknown as DatabaseService, {} as unknown as ChargesReportsService).getBalance('u1')).rejects.toThrow('no está habilitada');
+    });
+});

@@ -26,6 +26,7 @@ export class PersonalManagementController {
     @Get('me')
     @Roles('admin', 'user')
     myDashboard(@CurrentUser() actor: AuthUser, @Query('month') month?: string) { return this.service.getDashboard(actor.sub, month); }
+    @Get(':userId/balance') @Roles('admin', 'user') balance(@PersonalOwner() userId: string) { return this.service.getBalance(userId); }
     @Get(':userId') @Roles('admin', 'user') dashboard(@PersonalOwner() userId: string, @Query('month') month?: string) { return this.service.getDashboard(userId, month); }
     @Post(':userId/transactions') @Roles('admin', 'user') transaction(@PersonalOwner() userId: string, @Body() dto: CreateTransactionDto, @CurrentUser() actor: AuthUser) { return this.service.createTransaction(userId, dto, actor.sub); }
     @Put(':userId/cash') @Roles('admin', 'user') setCash(@PersonalOwner() userId: string, @Body() dto: SetCashDto) { return this.service.setCash(userId, dto); }
