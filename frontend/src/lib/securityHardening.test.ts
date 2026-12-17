@@ -84,7 +84,10 @@ describe('lo que el navegador recibe del login', () => {
             success: true, role: 'user', token: 'jwt',
             user: { id: 'u1', first_name: 'Ana', cedula: '1712345678', telefono: '099', email: 'a@b.ec' },
         });
-        expect(out).toEqual({ success: true, role: 'user', user: { id: 'u1', first_name: 'Ana' } });
+        expect(out).toEqual({ success: true, role: 'user', user: { id: 'u1', first_name: 'Ana', nickname: null, avatar: null } });
+        // El apodo y el avatar del perfil sí llegan: son el saludo y la barra (docs/perfil.md).
+        expect(loginResponseForBrowser({ success: true, role: 'user', token: 'jwt', user: { id: 'u1', first_name: 'Ana', nickname: 'Anita', avatar: 'buho', cedula: '1' } }))
+            .toEqual({ success: true, role: 'user', user: { id: 'u1', first_name: 'Ana', nickname: 'Anita', avatar: 'buho' } });
     });
 
     it('el admin (sin usuario) y los errores pasan sin token', () => {
@@ -95,7 +98,7 @@ describe('lo que el navegador recibe del login', () => {
     it('storedUserFrom descarta valores sin id', () => {
         expect(storedUserFrom(null)).toBeNull();
         expect(storedUserFrom({ first_name: 'Ana' })).toBeNull();
-        expect(storedUserFrom({ id: 'u1' })).toEqual({ id: 'u1', first_name: '' });
+        expect(storedUserFrom({ id: 'u1' })).toEqual({ id: 'u1', first_name: '', nickname: null, avatar: null });
     });
 });
 

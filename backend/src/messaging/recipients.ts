@@ -12,6 +12,8 @@
  *
  * Los códigos de acceso y recuperación NO usan esto: van siempre al teléfono propio.
  */
+import { greetingNameSql } from '../common/member-name';
+
 export { noticeGreeting } from './message-catalog';
 
 export type NoticeRoute = 'own' | 'head';
@@ -98,8 +100,8 @@ export async function loadNoticeRecipients(db: Queryable, groupId: string, userI
     const params: unknown[] = [groupId];
     if (userIds) params.push(userIds);
     const res = await db.query(
-        `SELECT gm.user_id, u.first_name, u.is_soma, u.telefono, gm.notification_mode,
-                h.id AS head_id, h.first_name AS head_first_name, h.telefono AS head_telefono
+        `SELECT gm.user_id, ${greetingNameSql('u')} AS first_name, u.is_soma, u.telefono, gm.notification_mode,
+                h.id AS head_id, ${greetingNameSql('h')} AS head_first_name, h.telefono AS head_telefono
            FROM group_members gm
            JOIN users u ON u.id = gm.user_id
            LEFT JOIN users h ON h.id = gm.family_head_id

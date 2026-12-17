@@ -10,3 +10,7 @@ export async function POST(request: Request, context: Context) {
 export async function PUT(request: Request, context: Context) {
   return mobileGateway(request, (await context.params).path);
 }
+// Cancelar una solicitud del perfil (docs/perfil.md).
+export async function DELETE(request: Request, context: Context) {
+  return mobileGateway(request, (await context.params).path);
+}

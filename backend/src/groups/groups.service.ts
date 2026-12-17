@@ -9,7 +9,7 @@ import { auditActorId } from '../common/audit-actor';
 import { roundMoney } from '../common/money';
 import { distributeLiquidityPayment, type PendingMovement } from './liquidity-payment';
 import { buildChargeTemplate, COPYABLE_TYPES, type TemplateSourceRow } from './member-charges';
-import { fullNameSql } from '../common/member-name';
+import { fullNameSql, greetingNameSql } from '../common/member-name';
 import { randomBytes } from 'crypto';
 import { extraAccountNames, normalizeAccountLabel } from './extra-account';
 
@@ -1041,7 +1041,7 @@ export class GroupsService {
         const group = groupRes.rows[0] as { id: string } | undefined;
         if (!group) throw new BadRequestException('Grupo no encontrado');
         const memberRes = await db.query(
-            `SELECT gm.status, u.first_name, u.second_name AS last_name, u.is_soma, ${fullNameSql('u')} AS full_name
+            `SELECT gm.status, ${greetingNameSql('u')} AS first_name, u.second_name AS last_name, u.is_soma, ${fullNameSql('u')} AS full_name
                FROM group_members gm JOIN users u ON u.id = gm.user_id
               WHERE gm.group_id = $1 AND gm.user_id::text = $2 ${lock ? 'FOR UPDATE OF gm' : ''}`, [group.id, userId]);
         const member = memberRes.rows[0] as { status: string; first_name: string; last_name: string; is_soma: boolean; full_name: string | null } | undefined;

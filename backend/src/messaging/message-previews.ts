@@ -145,6 +145,8 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
     { id: 'approval', category: 'Acceso', label: 'Cuenta aprobada', message: buildAccessMessage('approval', { firstName }) },
     { id: 'recovery', category: 'Acceso', label: 'Recuperar acceso', message: buildAccessMessage('recovery', { firstName, otp: '123456' }) },
     { id: 'device_link', category: 'Acceso', label: 'Código para vincular la app', message: buildAccessMessage('device_link', { firstName, otp: '123456' }) },
+    { id: 'phone_change', category: 'Acceso', label: 'Código para el WhatsApp nuevo (perfil)', message: buildAccessMessage('phone_change', { firstName, otp: '123456' }) },
+    { id: 'phone_changed', category: 'Acceso', label: 'Aviso al número anterior (perfil)', message: buildAccessMessage('phone_changed', { firstName, phoneHint: '67' }) },
     { id: 'phone_mismatch', category: 'Acceso', label: 'Número distinto al registrado', message: buildAccessMessage('phone_mismatch', { firstName, phoneHint: '35' }) },
     {
       id: 'receipt_full',

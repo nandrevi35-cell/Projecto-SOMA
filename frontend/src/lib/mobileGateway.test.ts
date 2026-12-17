@@ -55,9 +55,24 @@ describe('mobile gateway authorization and finance', () => {
     fetchMock.mockResolvedValue(Response.json({ token: token(), role: 'user', user: { id: 'member-1', first_name: 'Ana', second_name: 'Vera', cedula: 'private', password: 'private', recovery_token: 'private' } }));
     const result = await mobileGateway(new Request('https://bancasoma.online/api/mobile/auth/login', { method: 'POST', body: JSON.stringify({ identifier: '123', password: 'pass' }) }), ['auth', 'login']);
     const body = await result.json();
-    expect(body.user).toEqual({ id: 'member-1', name: 'Vera - Ana', firstName: 'Ana' });
+    expect(body.user).toEqual({ id: 'member-1', name: 'Vera - Ana', firstName: 'Ana', nickname: null, avatar: null });
     expect(body).not.toHaveProperty('recovery_token');
     expect(fetchMock.mock.calls[0][2]).toBe('');
+  });
+
+  it('con apodo, la app saluda con él y el nombre completo sigue siendo el real (docs/perfil.md)', async () => {
+    fetchMock.mockResolvedValue(Response.json({ token: token(), role: 'user', user: { id: 'member-1', first_name: 'Ana', second_name: 'Vera', nickname: ' Anita ', avatar: 'buho' } }));
+    const result = await mobileGateway(new Request('https://bancasoma.online/api/mobile/auth/login', { method: 'POST', body: JSON.stringify({ identifier: '123', password: 'pass' }) }), ['auth', 'login']);
+    expect((await result.json()).user).toEqual({ id: 'member-1', name: 'Vera - Ana', firstName: 'Anita', nickname: 'Anita', avatar: 'buho' });
+  });
+
+  it('el perfil solo por las rutas de la lista y solo para socios', async () => {
+    fetchMock.mockImplementation(async (route: string) => Response.json(route === '/auth/session' ? { active: true } : { id: 'member-1', greetingName: 'Ana' }));
+    const get = await mobileGateway(new Request('https://bancasoma.online/api/mobile/profile', { headers: { authorization: `Bearer ${token()}` } }), ['profile']);
+    expect(get.status).toBe(200);
+    expect(fetchMock.mock.calls.map((call) => call[0])).toContain('/profile/me');
+    const bad = await mobileGateway(new Request('https://bancasoma.online/api/mobile/profile/requests/x', { method: 'POST', headers: { authorization: `Bearer ${token()}` }, body: '{}' }), ['profile', 'requests', 'x']);
+    expect(bad.status).toBe(404);
   });
   it('builds the native member view on the server, scoped to the caller', async () => {
     const routes: Record<string, unknown> = {

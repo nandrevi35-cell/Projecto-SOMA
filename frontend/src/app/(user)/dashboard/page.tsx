@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck, ChevronRight, Users, type LucideIcon } from 'lucide-react';
 import { InstallBanner } from '@/components/pwa/InstallApp';
 import { Hero, PanelLoading } from '@/components/user/panel/ui';
+import { greetingOf } from '@/lib/loginResponse';
+import { MemberAvatar } from '@/components/user/profile/MemberAvatar';
 
 const ICON_MAP: Record<string, LucideIcon> = {
     PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck,
@@ -22,17 +24,13 @@ interface Group {
 
 const TODAY = new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', weekday: 'long', day: 'numeric', month: 'long' });
 
-function firstNameOf(raw: unknown): string {
-    const first = String(raw || '').trim().split(/\s+/)[0] || '';
-    return first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : '';
-}
-
 // «Mis grupos» del socio, con la marca del panel (Dic 2026): saludo en verde bosque, sus grupos
 // como tarjetas del mismo alto que llenan la fila, y su gestión personal si la tiene.
 export default function UserDashboard() {
     const [groups, setGroups] = useState<Group[]>([]);
     const [loading, setLoading] = useState(true);
     const [firstName, setFirstName] = useState('');
+    const [avatar, setAvatar] = useState<string | null>(null);
     // Saldo de su gestión personal; `null` si no la tiene habilitada.
     const [personalBalance, setPersonalBalance] = useState<number | null>(null);
 
@@ -41,7 +39,8 @@ export default function UserDashboard() {
             const stored = localStorage.getItem('soma_user');
             if (!stored) return;
             const u = JSON.parse(stored);
-            setFirstName(firstNameOf(u?.first_name));
+            setFirstName(greetingOf(u));
+            setAvatar(typeof u?.avatar === 'string' ? u.avatar : null);
             try {
                 void fetch('/api/user/personal', { cache: 'no-store' })
                     .then(async (response) => {
@@ -69,6 +68,9 @@ export default function UserDashboard() {
     return (
         <div className="screen-enter mx-auto max-w-5xl space-y-3 p-4 md:space-y-4 md:p-8">
             <Hero>
+                <Link href="/dashboard/perfil" aria-label="Mi perfil" className="press float-right ml-3 rounded-full ring-4 ring-[#C9A24A]/40">
+                    <MemberAvatar avatar={avatar} initials={(firstName || 'S')[0].toUpperCase()} size={52} />
+                </Link>
                 <p className="text-[13px] text-[#CFE0D2] first-letter:uppercase">{TODAY.format(new Date())}</p>
                 <h1 className="mt-1 font-display text-[30px] font-extrabold leading-tight tracking-tight md:text-4xl">{firstName ? `Hola, ${firstName}` : 'Hola'}</h1>
                 <p className="mt-1.5 text-sm text-[#CFE0D2]">

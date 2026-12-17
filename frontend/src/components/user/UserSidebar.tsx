@@ -5,11 +5,14 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { logout } from '@/lib/logout';
 import { LogOut, LayoutDashboard, Wallet } from 'lucide-react';
+import { MemberAvatar, storedInitials, useStoredUser } from './profile/MemberAvatar';
+import { greetingOf } from '@/lib/loginResponse';
 import { memberSections } from './memberNav';
 import { motion, AnimatePresence } from '@/components/ui/motion';
 
 export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCollapsed: (v: boolean) => void }) {
     const pathname = usePathname();
+    const user = useStoredUser();
     const [isMobile, setIsMobile] = useState(false);
     // Solo quien tiene la gestión personal habilitada ve el acceso (el backend responde 404 si no).
     const [hasPersonal, setHasPersonal] = useState(false);
@@ -136,6 +139,19 @@ export default function UserSidebar({ collapsed, setCollapsed }: { collapsed: bo
 
             {/* User Footer / Back to Dashboard */}
             <div className={`p-6 border-t space-y-2 border-white/10`}>
+                <Link
+                    href="/dashboard/perfil"
+                    aria-current={pathname === '/dashboard/perfil' ? 'page' : undefined}
+                    className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-2xl transition-all ${pathname === '/dashboard/perfil' ? 'bg-[#F5ECD3] text-[#1E4D2B]' : 'text-[#F6F5F0] hover:bg-white/10'} ${collapsed ? 'justify-center px-0' : ''}`}
+                >
+                    <MemberAvatar avatar={user?.avatar} initials={storedInitials(user)} size={36} />
+                    {!collapsed && (
+                        <span className="min-w-0">
+                            <span className="block truncate font-bold text-sm">{greetingOf(user) || 'Mi perfil'}</span>
+                            <span className={`block text-xs ${pathname === '/dashboard/perfil' ? 'text-[#5B4410]' : 'text-[#9FBBA6]'}`}>Mi perfil</span>
+                        </span>
+                    )}
+                </Link>
                 {isGroupContext && (
                     <Link
                         href="/dashboard"

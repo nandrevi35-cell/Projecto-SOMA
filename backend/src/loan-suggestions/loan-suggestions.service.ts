@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException, Optional } from '@n
 import { DatabaseService } from '../database.service';
 import { TimeService } from '../time/time.service';
 import { fromCents, toCents } from '../common/money';
-import { formatFullName } from '../common/member-name';
+import { formatFullName, greetingNameSql } from '../common/member-name';
 import { auditActorId } from '../common/audit-actor';
 import { loadGroupCash, rowsOf, sumIfTableExists } from '../capital/group-cash';
 import { CapitalBooksService } from '../capital/capital-books.service';
@@ -226,7 +226,7 @@ export class LoanSuggestionsService {
             this.capital.usersWithOpenWithdrawal(this.db, group.id),
             this.db.query(
                 `SELECT gm.user_id, COALESCE(gm.status, 'active') AS status, COALESCE(u.is_soma, false) AS is_soma, (to_jsonb(u) ->> 'account_owner_id') IS NOT NULL AS is_extra_account,
-                        u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
+                        u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name, ${greetingNameSql('u')} AS greeting_name
                    FROM group_members gm JOIN users u ON u.id = gm.user_id
                   WHERE gm.group_id = $1`, [group.id]),
             this.db.query(
@@ -278,7 +278,7 @@ export class LoanSuggestionsService {
         for (const l of cycleLoans) lentBy.set(l.userId, (lentBy.get(l.userId) ?? 0) + l.amountCents);
 
         const members: SuggestionMemberInput[] = [];
-        for (const row of rowsOf<{ user_id: string; status: string; is_soma: boolean; is_extra_account?: boolean; first_name: string | null; middle_name: string | null; last_name: string | null; second_last_name: string | null }>(membersRes)) {
+        for (const row of rowsOf<{ user_id: string; status: string; is_soma: boolean; is_extra_account?: boolean; greeting_name?: string | null; first_name: string | null; middle_name: string | null; last_name: string | null; second_last_name: string | null }>(membersRes)) {
             const participant = participants.get(row.user_id);
             // SOMA y las cuentas adicionales (docs/cuenta-adicional.md) no reciben propuestas: el
             // préstamo de una cuenta adicional lo pide su dueño al administrador.
@@ -288,7 +288,7 @@ export class LoanSuggestionsService {
             members.push({
                 userId: row.user_id,
                 fullName: formatFullName(row),
-                firstName: (row.first_name || '').trim() || 'socio',
+                firstName: (row.greeting_name || row.first_name || '').trim() || 'socio',
                 status: row.status,
                 overdue: own.some((c) => ['pending', 'partial'].includes(c.status) && !OVERDUE_EXEMPT.has(c.type)
                     && pendingBase(c) > 0 && calculateDaysOverdue(new Date(c.due_date), now) > 0),

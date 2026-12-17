@@ -3,8 +3,8 @@
 import React from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { logout } from '@/lib/logout';
-import { LogOut, ChevronLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
+import { MemberAvatar, storedInitials, useStoredUser } from './profile/MemberAvatar';
 import { memberSections, isSectionActive } from './memberNav';
 import NavIndicator from '@/components/ui/NavIndicator';
 
@@ -20,6 +20,8 @@ export function memberGroupSlug(pathname: string): string | null {
 export default function MobileHeader() {
     const pathname = usePathname();
     const groupSlug = memberGroupSlug(pathname);
+    const user = useStoredUser();
+    const onProfile = pathname === '/dashboard/perfil';
 
     // "Mis grupos" queda en la barra superior; la inferior es solo para las 4 secciones.
     const tabs = groupSlug ? memberSections(groupSlug).map((section) => ({ ...section, active: isSectionActive(section, pathname) })) : [];
@@ -39,14 +41,16 @@ export default function MobileHeader() {
                     ) : (
                         <span className="px-2 text-lg font-bold tracking-tight">SOMA</span>
                     )}
-                    <button
-                        type="button"
-                        onClick={() => { void logout(); }}
-                        className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[#CFE0D2] transition-colors hover:text-white active:bg-white/10"
+                    {/* El avatar abre el perfil (docs/perfil.md); «Cerrar sesión» está ahí. */}
+                    <Link
+                        href="/dashboard/perfil"
+                        aria-label="Mi perfil"
+                        aria-current={onProfile ? 'page' : undefined}
+                        className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium text-[#CFE0D2] transition-colors hover:text-white active:bg-white/10"
                     >
-                        <LogOut className="h-4 w-4" aria-hidden="true" />
-                        Salir
-                    </button>
+                        <span className="hidden min-[360px]:inline">Mi perfil</span>
+                        <MemberAvatar avatar={user?.avatar} initials={storedInitials(user)} size={34} className="ring-2 ring-[#C9A24A]/50" />
+                    </Link>
                 </div>
             </header>
 

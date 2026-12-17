@@ -4,7 +4,7 @@ import { randomBytes, randomInt, randomUUID } from 'crypto';
 import { DatabaseService } from '../database.service';
 import { MessageQueueService } from '../humanization/message-queue.service';
 import { buildAccessMessage } from '../messaging/message-catalog';
-import { AuthService, withoutSecrets } from './auth.service';
+import { AuthService, greetingName, signedInUser } from './auth.service';
 import { SessionService } from './session.service';
 import { clearLoginFailures } from './auth-limits';
 import {
@@ -110,7 +110,7 @@ export class DeviceLinkService {
             [id, subject, input.deviceId, cleanDeviceName(input.deviceName), hashLinkCode(id, code), LINK_CODE_MINUTES],
         )).rows[0] as { expires_at: Date };
 
-        const firstName = checked.role === 'admin' ? '' : (typeof checked.user.first_name === 'string' ? checked.user.first_name : '');
+        const firstName = checked.role === 'admin' ? '' : greetingName(checked.user);
         await this.messages.enqueue(phone, buildAccessMessage('device_link', { firstName, otp: code }));
 
         return {
@@ -286,6 +286,6 @@ export class DeviceLinkService {
             return { success: true, role: 'admin' as const, token: await this.sessions.issue('admin', 'admin') };
         }
         const token = await this.sessions.issue(account.user.id, 'user');
-        return { success: true, role: 'user' as const, token, user: withoutSecrets(account.user as unknown as Row) };
+        return { success: true, role: 'user' as const, token, user: signedInUser(account.user as unknown as Row) };
     }
 }

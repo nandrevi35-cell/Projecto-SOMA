@@ -57,6 +57,13 @@ export async function addAccount(account: LinkedAccount, secret: string): Promis
   return next;
 }
 
+/** El perfil cambió el apodo (docs/perfil.md): el desbloqueo saluda con él. */
+export async function renameAccount(subject: string, firstName: string): Promise<void> {
+  const list = await loadAccounts();
+  if (!list.some((item) => item.subject === subject)) return;
+  await saveAccounts(list.map((item) => (item.subject === subject ? { ...item, firstName } : item)));
+}
+
 export async function setMethod(linkId: string, method: UnlockMethod): Promise<LinkedAccount[]> {
   const next = withMethod(await loadAccounts(), linkId, method);
   await saveAccounts(next);

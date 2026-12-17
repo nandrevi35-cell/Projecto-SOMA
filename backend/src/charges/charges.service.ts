@@ -10,6 +10,7 @@ import { buildClosureReportMessage } from './closure-report';
 import { CapitalBooksService } from '../capital/capital-books.service';
 import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, nextDueFrom, suspendedMonthsLeft, type NoticeReader } from '../messaging/message-catalog';
 import { greetingFields, noticeRecipientsFor, loadNoticeRecipients, groupByPhone, joinNames } from '../messaging/recipients';
+import { greetingNameSql } from '../common/member-name';
 
 // Redondea a centavos justo después de sumar/restar montos en punto flotante. Sin esto,
 // acumular varios pagos parciales (ej. 33.33 + 33.33 + 33.34) puede dar un resultado
@@ -532,7 +533,7 @@ export class ChargesService implements OnApplicationBootstrap {
 
     private async notifyVoucherDeleted(userId: string, groupId: string | null, amount: number, reason?: string): Promise<void> {
         try {
-            const userRes = await this.db.query('SELECT first_name, telefono FROM users WHERE id = $1', [userId]);
+            const userRes = await this.db.query(`SELECT ${greetingNameSql('users')} AS first_name, telefono FROM users WHERE id = $1`, [userId]);
             if (userRes.rows.length === 0) return;
             const { first_name: firstName, telefono: ownPhone } = userRes.rows[0];
             // A quien recibe los avisos del socio (él, su jefe o los dos). Un comprobante viejo
@@ -590,7 +591,7 @@ export class ChargesService implements OnApplicationBootstrap {
     // buildClosureReportMessage (puro, ver closure-report.ts).
     private async buildClosureReportText(groupId: string, userId: string): Promise<{ messages: Array<{ text: string; phone: string }>; firstName: string } | null> {
         const userRes = await this.db.query(
-            `SELECT u.first_name AS "firstName", g.name AS "groupName"
+            `SELECT ${greetingNameSql('u')} AS "firstName", g.name AS "groupName"
              FROM users u, savings_groups g
              WHERE u.id = $1 AND g.id = $2`,
             [userId, groupId]
@@ -1134,7 +1135,7 @@ export class ChargesService implements OnApplicationBootstrap {
                 const identityRes = await this.db.query(
                     `SELECT d.matched_user_id AS user_id, i.phone,
                             -- Si el comprobante lo mandó el responsable de SOMA, se le saluda a él.
-                            CASE WHEN u.is_soma THEN COALESCE(head.first_name, u.first_name) ELSE u.first_name END AS first_name,
+                            CASE WHEN u.is_soma THEN COALESCE(${greetingNameSql('head')}, u.first_name) ELSE ${greetingNameSql('u')} END AS first_name,
                             g.name AS group_name
                      FROM whatsapp_receipt_intakes i
                      LEFT JOIN shadow_voucher_decisions d ON d.intake_id = i.id
@@ -1168,14 +1169,14 @@ export class ChargesService implements OnApplicationBootstrap {
 
             const currentPeriodKey = ecuadorPeriodKey();
 
-            const members = await this.db.query(`SELECT gm.user_id,gm.family_head_id,gm.notification_mode,gm.status,u.first_name,u.second_name,u.telefono
+            const members = await this.db.query(`SELECT gm.user_id,gm.family_head_id,gm.notification_mode,gm.status,${greetingNameSql('u')} AS first_name,u.second_name,u.telefono
                 FROM group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.group_id=$1`, [groupId]);
             const memberById = new Map(members.rows.map(row => [row.user_id,row]));
             // El responsable de SOMA puede no ser socio del grupo: se carga aparte para avisarle.
             const outsideHeads=[...new Set((members.rows as Array<{ family_head_id: string | null }>).map(row=>row.family_head_id).filter((id): id is string=>!!id&&!memberById.has(id)))];
             const outsideHeadById=new Map<string,{ user_id:string; first_name:string; telefono:string|null }>();
             if (outsideHeads.length>0) {
-                const heads=await this.db.query('SELECT id AS user_id, first_name, telefono FROM users WHERE id = ANY($1::uuid[])',[outsideHeads]);
+                const heads=await this.db.query(`SELECT id AS user_id, ${greetingNameSql('users')} AS first_name, telefono FROM users WHERE id = ANY($1::uuid[])`,[outsideHeads]);
                 for (const head of heads.rows as Array<{ user_id:string; first_name:string; telefono:string|null }>) outsideHeadById.set(head.user_id,head);
             }
             const recipients = new Map<string,{ userId:string; firstName:string; phone:string; contributions:Map<string,any> }>();

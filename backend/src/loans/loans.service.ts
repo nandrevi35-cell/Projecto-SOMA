@@ -11,7 +11,7 @@ import { buildLoanPlanMessage, LoanPlanInstallment } from './loan-message-builde
 import { CapitalBooksService } from '../capital/capital-books.service';
 import { loadGroupCash } from '../capital/group-cash';
 import { greetingFields, noticeRecipientsFor, type NoticeRecipient } from '../messaging/recipients';
-import { fullNameSql } from '../common/member-name';
+import { fullNameSql, greetingNameSql } from '../common/member-name';
 
 export interface CreateLoanInput {
     groupId: string;
@@ -234,7 +234,7 @@ export class LoansService {
             const loanRes = await this.db.query(
                 `SELECT l.id, l.group_id, l.user_id, l.original_amount, l.amount,
                         l.interest_rate, l.term_months, l.notified_at,
-                        u.first_name, g.slug AS group_slug
+                        ${greetingNameSql('u')} AS first_name, g.slug AS group_slug
                  FROM loans l
                  JOIN users u ON u.id = l.user_id
                  JOIN savings_groups g ON g.id = l.group_id
