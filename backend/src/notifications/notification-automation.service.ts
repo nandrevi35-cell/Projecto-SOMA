@@ -12,6 +12,7 @@ import { money, payToFromConfig, safeInline, title } from '../messaging/message-
 import { auditActorId } from '../common/audit-actor';
 import { greetingFields, joinNames, noticeRecipientsFor, phoneKey } from '../messaging/recipients';
 import { openGroupSql } from '../groups/group-closed';
+import { greetingNameSql } from '../common/member-name';
 
 // Mismo redondeo a centavos que ChargesService.roundCents -- no se importa de ahí para
 // no crear un ciclo de módulos (ChargesModule ya importa NotificationsModule).
@@ -205,7 +206,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         totalPending: number; finePending: number; onlyCapital: boolean; modulesConfig: unknown;
     }>> {
         const res = await this.db.query(
-            `SELECT gm.group_id, gm.user_id, u.first_name, g.modules_config,
+            `SELECT gm.group_id, gm.user_id, ${greetingNameSql('u')} AS first_name, g.modules_config,
                     c.id AS charge_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.status,
                     c.interest_waived, c.rules_config, l.amount AS loan_amount, l.interest_rate AS loan_interest_rate
              FROM group_members gm
@@ -523,7 +524,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         const chargesRes = await runner.query(
             `SELECT c.rules_config, c.id, c.user_id, c.type, c.amount, c.paid_amount, c.fine_amount, c.due_date, c.period, c.status, c.notes, c.loan_id,
                     c.interest_waived,
-                    u.first_name, u.telefono,
+                    ${greetingNameSql('u')} AS first_name, u.telefono,
                     l.amount as loan_amount, l.interest_rate as loan_interest_rate
              FROM charges c
              JOIN users u ON u.id = c.user_id
@@ -556,7 +557,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         // una sola consulta -- se necesita tanto para el dueño de la deuda como para su
         // eventual jefe de familia (que puede no tener cargos propios este mes).
         const membersRes = await runner.query(
-            `SELECT gm.user_id, u.first_name, u.telefono, gm.family_head_id, gm.notification_mode, gm.status, u.is_soma
+            `SELECT gm.user_id, ${greetingNameSql('u')} AS first_name, u.telefono, gm.family_head_id, gm.notification_mode, gm.status, u.is_soma
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              WHERE gm.group_id = $1`,
             [groupId]
@@ -580,7 +581,7 @@ export class NotificationAutomationService implements OnApplicationBootstrap {
         // los avisos de SOMA, así que se carga aparte. No es candidato (no tiene cargos acá).
         const outsideHeads = [...new Set([...memberInfo.values()].map(m => m.familyHeadId).filter((id): id is string => !!id && !memberInfo.has(id)))];
         if (outsideHeads.length > 0) {
-            const headsRes = await runner.query(`SELECT id, first_name, telefono FROM users WHERE id = ANY($1::uuid[])`, [outsideHeads]);
+            const headsRes = await runner.query(`SELECT id, ${greetingNameSql('users')} AS first_name, telefono FROM users WHERE id = ANY($1::uuid[])`, [outsideHeads]);
             for (const row of headsRes.rows as Array<{ id: string; first_name: string | null; telefono: string | null }>) {
                 memberInfo.set(row.id, { firstName: (row.first_name || '').trim() || 'Socio', phone: row.telefono || '', familyHeadId: null, mode: 'own' });
             }

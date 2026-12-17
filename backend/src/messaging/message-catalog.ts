@@ -103,7 +103,8 @@ export function payToLine(payTo: PayTo | null | undefined): string | null {
 export const readByOther = (reader: NoticeReader): boolean => !!reader.isSoma || !!reader.recipientName;
 
 export type AccessMessageType =
-  'success' | 'verified' | 'notfound' | 'approval' | 'recovery' | 'activation' | 'phone_mismatch' | 'device_link';
+  | 'success' | 'verified' | 'notfound' | 'approval' | 'recovery' | 'activation' | 'phone_mismatch' | 'device_link'
+  | 'phone_change' | 'phone_changed';
 
 export function buildAccessMessage(
   type: AccessMessageType,
@@ -168,6 +169,28 @@ export function buildAccessMessage(
         `Tu código para vincular la app de SOMA es *${input.otp}*.`,
         'Escríbelo en la app. Vence en *10 minutos*.',
         'No lo compartas con nadie: nadie de SOMA te lo pedirá. Si no estás vinculando tu celular, ignora este mensaje y avisa a la administración.',
+      ].join('\n\n');
+    case 'phone_change':
+      // Perfil → cambiar de WhatsApp (docs/perfil.md): el código llega al número NUEVO, que así
+      // demuestra ser del socio. El anterior sigue registrado hasta que lo escriba.
+      if (!input.otp || !/^\d{6}$/.test(input.otp))
+        throw new Error('El código para cambiar de número debe tener 6 dígitos');
+      return [
+        title('Tu nuevo número'),
+        greeting,
+        `Tu código para usar este WhatsApp en SOMA es *${input.otp}*.`,
+        'Escríbelo en tu perfil. Vence en *10 minutos*.',
+        'No lo compartas con nadie: nadie de SOMA te lo pedirá. Si no estás cambiando tu número, ignora este mensaje.',
+      ].join('\n\n');
+    case 'phone_changed':
+      // Aviso al número ANTERIOR: si no fue el socio, sabe que debe avisar.
+      return [
+        title('Cambiaste de número'),
+        greeting,
+        input.phoneHint && /^\d{2}$/.test(input.phoneHint)
+          ? `Desde ahora SOMA te escribe al número que termina en *${input.phoneHint}*. A este ya no llegarán tus avisos.`
+          : 'Desde ahora SOMA te escribe a tu nuevo número. A este ya no llegarán tus avisos.',
+        'Si no fuiste tú, avisa enseguida a la administración.',
       ].join('\n\n');
     case 'phone_mismatch':
       // La cédula existe, pero el mensaje no llegó desde el número registrado: no se verifica.

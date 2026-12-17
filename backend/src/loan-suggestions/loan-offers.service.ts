@@ -1,7 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { fromCents } from '../common/money';
-import { formatFullName } from '../common/member-name';
+import { formatFullName, greetingNameSql } from '../common/member-name';
 import { rowsOf } from '../capital/group-cash';
 import { LoanRequestsService } from '../loans/loan-requests.service';
 import { NotificationQueueService } from '../notifications/notification-queue.service';
@@ -206,7 +206,7 @@ export class LoanOffersService {
         let res;
         try {
             res = await this.db.query(
-                `SELECT o.*, g.name AS group_name, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
+                `SELECT o.*, g.name AS group_name, ${greetingNameSql('u')} AS greeting_name, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name
                    FROM loan_suggestion_offers o
                    JOIN savings_groups g ON g.id = o.group_id
                    JOIN users u ON u.id = o.user_id
@@ -218,13 +218,13 @@ export class LoanOffersService {
             if ((error as { code?: string })?.code === UNDEFINED_TABLE) return false;
             throw error;
         }
-        const offer = rowsOf<OfferRow & { group_name: string; first_name: string | null; middle_name: string | null; last_name: string | null; second_last_name: string | null }>(res)[0];
+        const offer = rowsOf<OfferRow & { group_name: string; greeting_name?: string | null; first_name: string | null; middle_name: string | null; last_name: string | null; second_last_name: string | null }>(res)[0];
         if (!offer) return false;
         const answer = parseOfferAnswer(text, offer.options.length);
         if (!answer) return false;
         const replyTo = chatJid && offer.reply_keys.includes(chatJid) ? chatJid : rawPhone;
         const memberName = formatFullName(offer);
-        const firstName = (offer.first_name || '').trim() || 'socio';
+        const firstName = (offer.greeting_name || offer.first_name || '').trim() || 'socio';
         const reply = (body: string, suffix: string) => this.send(offer.group_id, offer.mode === 'live' ? offer.user_id : null, firstName, replyTo, body,
             `loan-offer:${offer.id}:${suffix}`, 'loan_offer_reply');
 

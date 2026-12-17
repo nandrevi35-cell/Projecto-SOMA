@@ -26,3 +26,12 @@ export function formatFullName(p: NameParts): string {
     const names = clean([p.first_name, p.middle_name]);
     return [surnames, names].filter(Boolean).join(' - ');
 }
+
+/**
+ * Cómo SOMA saluda a la persona (docs/perfil.md): su apodo si lo escribió en el perfil, si no
+ * su primer nombre. Solo para saludos y para el nombre con que la página la recibe; las listas
+ * siguen con el nombre completo (`fullNameSql`). Lee el apodo con `to_jsonb` para no romper los
+ * recordatorios si el código llega antes que la migración `1789330000000_member-profile`.
+ */
+export const greetingNameSql = (alias: string): string =>
+    `COALESCE(NULLIF(BTRIM(to_jsonb(${alias}) ->> 'nickname'), ''), ${alias}.first_name)`;

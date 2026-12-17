@@ -6,6 +6,8 @@ import { ecuadorToday } from '@/components/admin/personal/format';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
 import { bodyErrorResponse, readJsonLimited } from './requestBody';
+import { backendProfilePath } from './profileProxy';
+import { withMobileProfileView } from './profile';
 
 class UpstreamError extends Error {
   constructor(public status: number, public data: unknown) { super('Mobile upstream failed'); }
@@ -51,7 +53,9 @@ export function personalWriteRoute(method: string, parts: string[]): string | nu
  * código de vinculación o huella/PIN: las tres responden igual). */
 function appSession(data: { token: string; role: string; user?: Record<string, unknown> }) {
   const claims = JSON.parse(Buffer.from(data.token.split('.')[1], 'base64url').toString());
-  const user = data.user as (MemberNameParts & { first_name?: unknown; second_name?: string | null }) | undefined;
+  const user = data.user as (MemberNameParts & { first_name?: unknown; second_name?: string | null; nickname?: unknown; avatar?: unknown }) | undefined;
+  // Perfil (docs/perfil.md): el saludo usa el apodo si lo hay; el nombre completo, el real.
+  const nickname = typeof user?.nickname === 'string' && user.nickname.trim() ? user.nickname.trim() : null;
   return {
     token: data.token,
     role: data.role,
@@ -60,7 +64,9 @@ function appSession(data: { token: string; role: string; user?: Record<string, u
     user: {
       id: claims.sub,
       name: user ? formatMemberName({ ...user, last_name: user.second_name }) : 'Administración SOMA',
-      firstName: typeof user?.first_name === 'string' ? user.first_name : '',
+      firstName: nickname ?? (typeof user?.first_name === 'string' ? user.first_name : ''),
+      nickname,
+      avatar: typeof user?.avatar === 'string' && user.avatar ? user.avatar : null,
     },
   };
 }
@@ -188,6 +194,24 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
       }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ message: 'Datos no válidos.' }, 400);
       return json(await upstream(route, { method: request.method, body: JSON.stringify(body) }));
+    }
+    // Perfil del socio (docs/perfil.md): las mismas rutas que /api/user/profile, solo las de la
+    // lista y siempre sobre el propio socio (`me`, que el backend resuelve con la sesión).
+    if (parts[0] === 'profile') {
+      const route = backendProfilePath(parts.slice(1), request.method);
+      if (!route) return json({ message: 'Operación no disponible.' }, 404);
+      if (claims.role !== 'user') return json({ message: 'Solo para socios.' }, 403);
+      if (request.method === 'GET' || request.method === 'DELETE') return json(withMobileProfileView(await upstream(route, { method: request.method })));
+      let body: unknown;
+      try {
+        body = (await readJsonLimited(request)) ?? {};
+      } catch (error) {
+        const response = bodyErrorResponse(error);
+        if (response) return json(await response.json(), response.status);
+        throw error;
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ message: 'Datos no válidos.' }, 400);
+      return json(withMobileProfileView(await upstream(route, { method: request.method, body: JSON.stringify(body) })));
     }
     if (request.method !== 'GET') return json({ message: 'Operación no disponible.' }, 405);
     if (path === 'personal') {

@@ -3,7 +3,8 @@ export type Session = {
   role: "admin" | "user";
   sessionId: string;
   expiresAt: number;
-  user: { id: string; name: string; firstName?: string };
+  /** firstName = cómo saludarlo: su apodo si lo puso en el perfil (docs/perfil.md). */
+  user: { id: string; name: string; firstName?: string; nickname?: string | null; avatar?: string | null };
   /** Entró sin internet (docs/app-sin-internet.md): no hay token y solo se ve lo guardado. */
   offline?: boolean;
 };
@@ -88,7 +89,7 @@ export async function api<T>(
   path: string,
   session: Session | null,
   body?: unknown,
-  method?: "POST" | "PUT",
+  method?: "POST" | "PUT" | "DELETE",
 ): Promise<T> {
   // Sin internet no se llama al servidor (no hay token): se usa la copia guardada.
   if (session?.offline) throw new ApiError("Estás sin internet: esto se puede hacer cuando vuelvas a tener conexión.", 0, "OFFLINE");

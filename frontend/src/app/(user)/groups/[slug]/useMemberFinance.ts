@@ -5,6 +5,7 @@ import { useTime } from '@/context/TimeContext';
 import { RawCharge, enrichAll, computeKpis, savingsSeriesStacked, buildLoanViews } from '@/lib/memberFinance';
 import { useMemberAccount } from '@/lib/memberAccount';
 import { buildDueSummary, buildPaidHistory, buildYearMonths, ecuadorDay, savingsGoal, fineGrowthPerDay } from '@/lib/memberPanel';
+import { greetingOf } from '@/lib/loginResponse';
 
 // Hook único del panel del socio dentro de un grupo (Inicio, Pagos, Préstamo). Reúne cargos +
 // préstamos + config en una sola llamada (/api/user/groups/details/[slug]/summary) y expone
@@ -20,8 +21,7 @@ function readUser(): { id: string | null; firstName: string } {
     if (typeof window === 'undefined') return { id: null, firstName: '' };
     try {
         const u = JSON.parse(localStorage.getItem('soma_user') || 'null');
-        const first = String(u?.first_name || '').trim().split(/\s+/)[0] || '';
-        return { id: u?.id ?? null, firstName: first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : '' };
+        return { id: u?.id ?? null, firstName: greetingOf(u) };
     } catch { return { id: null, firstName: '' }; }
 }
 

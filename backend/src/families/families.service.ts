@@ -16,7 +16,7 @@ import {
     type Relationship,
 } from './family-relations';
 import { buildGuarantorAssignedMessage, buildGuarantorChargedMessage } from './guarantor-message-builder';
-import { fullNameSql } from '../common/member-name';
+import { fullNameSql, greetingNameSql } from '../common/member-name';
 
 interface RelationshipRow { id: string; user_a: string; user_b: string; kind: Relationship['kind']; a_role: string; b_role: string; created_at: Date }
 
@@ -31,6 +31,7 @@ type RelationshipInput = { personId: string; relativeId: string; role: string; i
 interface MemberRow {
     id: string;
     first_name: string;
+    greeting_name?: string | null;
     middle_name: string | null;
     last_name: string;
     second_last_name: string | null;
@@ -148,7 +149,7 @@ export class FamiliesService {
 
     private async loadMembers(group: GroupRow): Promise<MemberRow[]> {
         const res = await this.db.query(
-            `SELECT gm.user_id AS id, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name,
+            `SELECT gm.user_id AS id, u.first_name, ${greetingNameSql('u')} AS greeting_name, u.middle_name, u.second_name AS last_name, u.second_last_name,
                     u.is_soma, (to_jsonb(u) ->> 'account_owner_id') IS NOT NULL AS is_extra_account,
                     u.fecha_nacimiento, u.telefono, gm.status, gm.family_head_id,
                     ${fullNameSql('h')} AS family_head_name,
@@ -262,7 +263,7 @@ export class FamiliesService {
         const group = await this.findGroup(slugOrId);
         const res = await this.db.query(
             `SELECT gm.guarantor_id, u.first_name, u.second_name AS last_name,
-                    g.first_name AS guarantor_first_name, g.second_name AS guarantor_last_name,
+                    ${greetingNameSql('g')} AS guarantor_first_name, g.second_name AS guarantor_last_name,
                     ${fullNameSql('u')} AS member_full_name, ${fullNameSql('g')} AS guarantor_full_name
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              LEFT JOIN users g ON g.id = gm.guarantor_id
@@ -331,7 +332,7 @@ export class FamiliesService {
             userId: guarantor.id,
             memberName: fullName(guarantor),
             subtype: 'guarantor_assigned',
-            text: buildGuarantorAssignedMessage({ firstName: guarantor.first_name, memberName: fullName(member), groupName: group.name }),
+            text: buildGuarantorAssignedMessage({ firstName: guarantor.greeting_name || guarantor.first_name, memberName: fullName(member), groupName: group.name }),
         });
     }
 

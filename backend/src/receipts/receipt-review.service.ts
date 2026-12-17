@@ -18,7 +18,7 @@ import { roundCents } from '../charges/charges.service';
 import { looksLikeOwnDestination } from './payment-direction';
 import { diagnoseReceipt } from './receipt-diagnosis';
 import { resolveOwnTypeHint } from './single-user-intent';
-import { fullNameSql } from '../common/member-name';
+import { fullNameSql, greetingNameSql } from '../common/member-name';
 
 export interface PendingReceiptSummary {
     userId: string;
@@ -404,7 +404,7 @@ export class ReceiptReviewService {
     private async notifyDismissal(intakeId: string, reason: string): Promise<void> {
         if (!this.notificationQueue) return;
         const promised = await this.db.query(
-            `SELECT n.group_id, n.user_id, n.phone, u.first_name, g.name AS group_name, d.parsed_amount
+            `SELECT n.group_id, n.user_id, n.phone, ${greetingNameSql('u')} AS first_name, g.name AS group_name, d.parsed_amount
              FROM notification_logs n
              LEFT JOIN users u ON u.id = n.user_id
              LEFT JOIN savings_groups g ON g.id = n.group_id

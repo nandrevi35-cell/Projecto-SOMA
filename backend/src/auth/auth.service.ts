@@ -44,6 +44,26 @@ export function withoutSecrets<T extends Record<string, unknown> | undefined>(ro
     return copy as T;
 }
 
+/**
+ * El nombre con que la página y la app saludan (docs/perfil.md): el apodo si el socio lo
+ * escribió en su perfil, si no su primer nombre.
+ */
+export function greetingName(row: Record<string, unknown> | { nickname?: unknown; first_name?: unknown } | null | undefined): string {
+    const r = row as { nickname?: unknown; first_name?: unknown } | null | undefined;
+    const nickname = typeof r?.nickname === 'string' ? r.nickname.trim() : '';
+    return nickname || (typeof r?.first_name === 'string' ? r.first_name : '');
+}
+
+/**
+ * La cuenta que recibe quien abre sesión: sin secretos, con su nombre real y, aparte, el apodo
+ * y el avatar del perfil (docs/perfil.md). Quien saluda elige: apodo si hay, si no el nombre.
+ */
+export function signedInUser<T extends Record<string, unknown>>(row: T): T {
+    const nickname = typeof row.nickname === 'string' && row.nickname.trim() ? row.nickname.trim() : null;
+    const avatar = typeof row.avatar === 'string' && row.avatar ? row.avatar : null;
+    return { ...withoutSecrets(row), nickname, avatar };
+}
+
 export interface LoginUser extends Record<string, unknown> {
     id: string;
     password: string;
@@ -58,6 +78,7 @@ interface RecoveryUser {
     id: string;
     telefono: string | null;
     first_name: string | null;
+    nickname?: string | null;
     second_name: string | null;
     recovery_token: string | null;
     recovery_expires_at: string | Date | null;
@@ -96,14 +117,14 @@ export class AuthService {
      */
     async verifyWhatsappNumber(input: { cedula: string; phone?: string | null; via?: 'whatsapp' | 'respaldo' }) {
         const result = await this.db.query(
-            'SELECT id, first_name, second_name, telefono, whatsapp_verified FROM users WHERE cedula = $1',
+            `SELECT id, first_name, to_jsonb(users) ->> 'nickname' AS nickname, second_name, telefono, whatsapp_verified FROM users WHERE cedula = $1`,
             [input.cedula],
         );
         const user = result.rows[0] as
-            { id: string; first_name: string; second_name: string; telefono: string | null; whatsapp_verified: boolean } | undefined;
+            { id: string; first_name: string; nickname?: string | null; second_name: string; telefono: string | null; whatsapp_verified: boolean } | undefined;
         const sender = normalizeEcuadorMobile(input.phone);
         const reply = (type: 'success' | 'verified' | 'notfound' | 'phone_mismatch', phoneHint?: string) => ({
-            ...this.humanization.getResponse(type, { firstName: user?.first_name || 'socio', lastName: user?.second_name, phoneHint }),
+            ...this.humanization.getResponse(type, { firstName: greetingName(user) || 'socio', lastName: user?.second_name, phoneHint }),
             status: type,
         });
 
@@ -252,7 +273,7 @@ export class AuthService {
             return { success: true, role: 'admin', token };
         }
         const token = await this.sessions.issue(checked.user.id, 'user');
-        return { success: true, role: 'user', token, user: withoutSecrets(checked.user) };
+        return { success: true, role: 'user', token, user: signedInUser(checked.user) };
     }
 
     /**
@@ -389,7 +410,7 @@ export class AuthService {
         // 3. Queue Humanized Notification (sequential delivery with random delays)
         if (user.telefono && !DISABLE_WHATSAPP_MESSAGES) {
             const humanResponse = this.humanization.getResponse('approval', {
-                firstName: user.first_name,
+                firstName: greetingName(user as Record<string, unknown>),
                 lastName: user.second_name
             });
 
@@ -502,7 +523,7 @@ export class AuthService {
         if (!DISABLE_WHATSAPP_MESSAGES) {
             // Solo recuperación: una cuenta sin contraseña propia entra con su cédula (arriba).
             const humanResponse = this.humanization.getResponse('recovery', {
-                firstName: user.first_name || '',
+                firstName: greetingName(user),
                 lastName: user.second_name || undefined,
                 otp: otp
             });

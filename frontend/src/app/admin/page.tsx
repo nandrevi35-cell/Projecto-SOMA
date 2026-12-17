@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from '@/components/ui/motion';
 import { useRouter } from 'next/navigation';
 import UserTable from '@/components/admin/UserTable';
 import FamiliesPanel from '@/components/admin/families/FamiliesPanel';
+import ProfileRequestsPanel from '@/components/admin/ProfileRequestsPanel';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import Toast, { ToastType } from '@/components/ui/Toast';
 import { useTime } from '@/context/TimeContext';
@@ -480,6 +481,8 @@ function AdminPageContent() {
                             </div>
                         </div>
                     </div>
+
+                    <ProfileRequestsPanel onApplied={fetchUsers} />
 
                     <FamiliesPanel people={users} />
 

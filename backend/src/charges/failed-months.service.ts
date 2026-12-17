@@ -16,13 +16,14 @@ import {
 } from './failed-months';
 import { buildFailedMonthMessage, buildFailedMonthsAdminMessage, buildFailedMonthsFamilyMessage, type FailedMonthEntry } from './failed-months-message';
 import { greetingFields, groupByPhone, loadNoticeRecipients, type NoticeRecipient } from '../messaging/recipients';
-import { formatFullName } from '../common/member-name';
+import { formatFullName, greetingNameSql } from '../common/member-name';
 import { openGroupSql } from '../groups/group-closed';
 
 interface GroupRow { id: string; name: string; cycle_year: number; failed_months_limit: number }
 interface MemberRow {
   user_id: string;
   first_name: string | null;
+  greeting_name?: string | null;
   middle_name: string | null;
   last_name: string | null;
   second_last_name: string | null;
@@ -70,7 +71,7 @@ export class FailedMonthsService {
 
   private async members(groupId: string, userId?: string): Promise<MemberRow[]> {
     const res = await this.db.query(
-      `SELECT gm.user_id, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name, soma_contact_phone(gm.group_id, gm.user_id) AS telefono,
+      `SELECT gm.user_id, ${greetingNameSql('u')} AS greeting_name, u.first_name, u.middle_name, u.second_name AS last_name, u.second_last_name, soma_contact_phone(gm.group_id, gm.user_id) AS telefono,
               gm.status, gm.family_head_id, gm.notification_mode
        FROM group_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.group_id = $1 ${userId ? 'AND gm.user_id = $2' : ''}`,
@@ -101,7 +102,7 @@ export class FailedMonthsService {
     const status = member.status || 'active';
     return {
       userId: member.user_id,
-      firstName: member.first_name || '',
+      firstName: member.greeting_name || member.first_name || '',
       lastName: [member.last_name, member.second_last_name].filter(Boolean).join(' '),
       fullName: formatFullName(member),
       status,

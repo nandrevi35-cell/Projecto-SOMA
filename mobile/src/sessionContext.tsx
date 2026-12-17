@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { api, ApiError, type Session } from "./api";
-import { loadAccounts, readSecret } from "./access/links";
+import { loadAccounts, readSecret, renameAccount } from "./access/links";
 import { sendQueued } from "./offline/store";
 import { readSession, saveSession } from "./session";
 
@@ -33,6 +33,8 @@ type SessionContextValue = {
   signInOffline: (session: Session, unlock: OfflineUnlock) => void;
   signOut: (message?: string) => Promise<void>;
   clearMessage: () => void;
+  /** El perfil cambió el apodo o el avatar: la sesión y la cuenta vinculada lo recuerdan. */
+  updateUser: (patch: { firstName: string; nickname: string | null; avatar: string | null }) => Promise<void>;
   /** Manda lo que quedó pendiente (si hay sesión real). */
   syncNow: () => Promise<void>;
 };
@@ -95,6 +97,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await saveSession(null);
   }, []);
   const clearMessage = useCallback(() => setMessage(""), []);
+
+  const updateUser = useCallback(async (patch: { firstName: string; nickname: string | null; avatar: string | null }) => {
+    const active = current.current;
+    if (!active) return;
+    const next = { ...active, user: { ...active.user, ...patch } };
+    setSession(next);
+    if (!next.offline) await saveSession(next);
+    await renameAccount(next.user.id, patch.firstName);
+  }, []);
 
   const syncNow = useCallback(async () => {
     const active = current.current;
@@ -166,8 +177,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [session?.offline, signIn, signOut]);
 
   const value = useMemo(
-    () => ({ session, boot, message, lockedSubject, syncVersion, signIn, signInOffline, signOut, clearMessage, syncNow }),
-    [session, boot, message, lockedSubject, syncVersion, signIn, signInOffline, signOut, clearMessage, syncNow],
+    () => ({ session, boot, message, lockedSubject, syncVersion, signIn, signInOffline, signOut, clearMessage, syncNow, updateUser }),
+    [session, boot, message, lockedSubject, syncVersion, signIn, signInOffline, signOut, clearMessage, syncNow, updateUser],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

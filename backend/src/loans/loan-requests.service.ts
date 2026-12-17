@@ -11,7 +11,7 @@ import {
     buildLoanRequestAdminAlertMessage,
     buildLoanRequestRejectedMessage,
 } from './loan-request-message-builder';
-import { fullNameSql } from '../common/member-name';
+import { fullNameSql, greetingNameSql } from '../common/member-name';
 
 export type LoanRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
@@ -465,7 +465,7 @@ export class LoanRequestsService {
 
     private async member(userId: string, groupId: string) {
         const res = await this.db.query(
-            `SELECT u.first_name, soma_contact_phone(g.id, u.id) AS telefono, g.name AS group_name
+            `SELECT ${greetingNameSql('u')} AS first_name, soma_contact_phone(g.id, u.id) AS telefono, g.name AS group_name
              FROM users u, savings_groups g WHERE u.id = $1 AND g.id = $2`,
             [userId, groupId],
         );

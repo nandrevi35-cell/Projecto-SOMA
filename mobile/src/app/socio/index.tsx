@@ -4,7 +4,7 @@ import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, ApiError, type Group } from "../../api";
+import { ApiError, type Group } from "../../api";
 import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
 import { type PersonalData } from "../../components/PersonalView";
@@ -14,7 +14,7 @@ import { loadWithCopy } from "../../offline/store";
 import { money, weekdayLong } from "../../member/format";
 import { Card, Hero, Screen, s as ui } from "../../member/ui";
 import { setPersonalCache } from "../../member/personalCache";
-import SomaDialog, { type SomaDialogSpec } from "../../components/SomaDialog";
+import { Avatar } from "../../member/Avatar";
 
 function todayEcuador() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -59,30 +59,16 @@ export default function MemberHome() {
   useFocusEffect(useCallback(() => void load(), [load]));
   const first = session?.user.firstName?.trim().split(/\s+/)[0] || "";
   const name = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "";
-  const [dialog, setDialog] = useState<SomaDialogSpec | null>(null);
-  function logout() {
-    const leave = () => {
-      if (session && !session.offline) void api("auth/logout", session, {}).catch(() => undefined);
-      void signOut("");
-    };
-    setDialog({
-      icon: "log-out-outline",
-      title: "¿Salir de SOMA?",
-      message: "Tu cuenta sigue vinculada a este celular: vuelves a entrar como la vinculaste.",
-      actions: [
-        { label: "Salir", tone: "primary", onPress: leave },
-        { label: "Quedarme", tone: "cancel" },
-      ],
-    });
-  }
+  const initials = (session?.user.name ?? "").split(" - ").reverse().map((part) => part.trim()[0] ?? "").join("").slice(0, 2).toUpperCase();
   return (
     <View style={{ flex: 1, backgroundColor: brand.paper }}>
       <StatusBar style="light" />
       <View style={[st.top, { paddingTop: insets.top + 8 }]}>
         <Text style={st.brandText}>SOMA</Text>
-        <Pressable accessibilityRole="button" onPress={logout} style={st.logout} hitSlop={8}>
-          <Ionicons name="log-out-outline" size={20} color="#FFFFFF" />
-          <Text style={st.logoutText}>Salir</Text>
+        {/* El avatar abre el perfil (docs/perfil.md); «Salir» está ahí. */}
+        <Pressable accessibilityRole="button" accessibilityLabel="Mi perfil" onPress={() => router.push("/socio/perfil")} style={st.logout} hitSlop={8}>
+          <Text style={st.logoutText}>Mi perfil</Text>
+          <View style={st.avatar}><Avatar avatar={session?.user.avatar} initials={initials} size={36} /></View>
         </Pressable>
       </View>
       <Screen refreshing={refreshing} onRefresh={() => void load(true)}>
@@ -130,7 +116,6 @@ export default function MemberHome() {
         ))}
         {groups && groups.length === 0 ? <Text style={ui.text}>Todavía no estás en ningún grupo.</Text> : null}
       </Screen>
-      <SomaDialog spec={dialog} onClose={() => setDialog(null)} />
     </View>
   );
 }
@@ -138,7 +123,8 @@ export default function MemberHome() {
 const st = StyleSheet.create({
   top: { backgroundColor: brand.forest, paddingHorizontal: 18, paddingBottom: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   brandText: { fontFamily: display, fontSize: 22, color: "#FFFFFF", letterSpacing: 1 },
-  logout: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 6 },
+  logout: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 4 },
+  avatar: { borderRadius: 20, borderWidth: 2, borderColor: "rgba(201,162,74,0.6)" },
   logoutText: { color: "#FFFFFF", fontSize: 16, fontWeight: "600" },
   hello: { fontFamily: display, fontSize: 34, color: "#FFFFFF" },
   finance: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: brand.goldWash, borderRadius: 26, padding: 18 },

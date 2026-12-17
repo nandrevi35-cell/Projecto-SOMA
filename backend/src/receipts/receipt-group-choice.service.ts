@@ -8,6 +8,7 @@ import { chooseGroup, GroupChoiceSource, GroupOption, groupOptionLabel, parseGro
 import { PhoneMatch, toLocalEcuadorPhone } from './phone-resolution.service';
 import { openGroupSql } from '../groups/group-closed';
 import { AllocationService } from '../charges/allocation.service';
+import { greetingNameSql } from '../common/member-name';
 
 /** Lo que hace falta de un comprobante para decidir su grupo. */
 export interface GroupChoiceIntake {
@@ -140,7 +141,7 @@ export class ReceiptGroupChoiceService {
 
         // Se saluda a la persona dueña del teléfono, nunca a «SOMA».
         const personRes = await this.db.query(
-            'SELECT first_name FROM users WHERE telefono = $1 AND NOT is_soma ORDER BY created_at LIMIT 1', [phone]);
+            `SELECT ${greetingNameSql('users')} AS first_name FROM users WHERE telefono = $1 AND NOT is_soma ORDER BY created_at LIMIT 1`, [phone]);
         const firstName = (personRes.rows[0] as { first_name?: string } | undefined)?.first_name || 'socio';
         const message = buildReceiptGroupQuestionMessage({
             firstName, amount: parsed.amount, reference: parsed.transactionId || null, options: options.map(groupOptionLabel),
