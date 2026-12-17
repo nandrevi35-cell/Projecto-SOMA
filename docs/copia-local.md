@@ -72,6 +72,27 @@ JavaScript se ven al instante sin recompilar; para reabrir la app contra Metro:
 El WebView de una compilación debug se puede inspeccionar: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`
 y Chrome DevTools Protocol en `localhost:9333/json`.
 
+## Copia real (datos de producción)
+
+Decisión del usuario (2026-12-17): para probar bien, la copia local puede tener los datos reales de
+producción **tal cual**, nombres, cédulas y teléfonos incluidos (se le ofreció la versión anonimizada
+de `scripts/staging-refresh.sh` y eligió esta). `scripts/copia-local.sh real`:
+
+- Lee producción con `pg_dump` por SSH (solo lectura) y lo guarda en un archivo temporal `600`
+  fuera del repo que se borra al terminar. Postgres de producción es 15, igual que el local.
+- `backend/scripts/load-prod-copy.cjs` lo carga, marca como no enviables las entregas de WhatsApp
+  pendientes y las confirmaciones de comprobantes, y pone la contraseña `prueba2026` a **todas** las
+  cuentas (nunca se usan contraseñas reales de socios en la PC). Producción no cambia.
+- Se entra como administrador con `admin.prueba`, o como cualquier socio con su cédula real y
+  `prueba2026`. Para vincular, el código queda en `notification_deliveries` (los teléfonos son
+  reales, por eso WhatsApp apunta a un puerto muerto: **nunca** le pongas un `EVOLUTION_API_URL` real
+  a `copia-backend`).
+- Los datos personales de todos los socios quedan en `~/.local/opt/soma-local/data` de esta PC: no
+  se copian a otro lado ni al repo. `reset` vuelve a los datos de prueba inventados.
+
+La primera carga (17/12/2026): 38 usuarios, 2 grupos, 1652 cargos, 253 comprobantes, 91 migraciones;
+el control del libro dio `ok: true` y la app mostró los grupos reales.
+
 ## Datos de prueba
 
 `backend/scripts/seed-local-app.ts` (lo corre `copia-local.sh reset`): usa los servicios reales de
