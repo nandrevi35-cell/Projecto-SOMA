@@ -1,6 +1,7 @@
 import { accrualMonths, balanceHistory, expensesByCategory, recentWithoutInterest, statementDays } from '@/components/admin/personal/statement';
 import { somaFineConcept, somaFundMonths, somaFundSeries, somaFundTotals } from '@/components/admin/personal/somaFund';
-import type { Dashboard, Transaction } from '@/components/admin/personal/types';
+import { accountDays, accountFlows, accountItems, accountSomaFines, recentAccountItems, type AccountItem } from '@/components/admin/personal/account';
+import type { Dashboard, GroupCashKind, Transaction } from '@/components/admin/personal/types';
 import { fromCents, toCents } from '@/utils/money';
 
 export type MobileStatementRow = { id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; notes: string | null };
@@ -26,6 +27,102 @@ export function buildMobilePersonalStatement(transactions: Transaction[]): Mobil
   return { days, interest: recentWithoutInterest(transactions, 0).interest };
 }
 
+/** Un movimiento listo para dibujar: propio, o de la caja de un grupo con su multa al Fondo SOMA debajo. */
+export type MobileMovementItem =
+  | { type: 'personal'; id: string; kind: 'income' | 'expense'; amount: number; description: string; category: string | null; balanceAfter: number | null }
+  | {
+      type: 'group';
+      id: string;
+      kind: GroupCashKind;
+      title: string;
+      detail: string | null;
+      group: string;
+      /** Con signo: positivo entró a la cuenta, negativo salió. */
+      amount: number;
+      /** Multa que pasó de la caja al Fondo SOMA sola (pagada con ahorro): no mueve el saldo. */
+      transfer: boolean;
+      balanceAfter: number;
+      /** Las multas de este pago que pasaron al Fondo SOMA (no mueven el saldo). */
+      fines: { id: string; amount: number; detail: string | null; balanceAfter: number }[];
+    };
+
+function personalItem(t: Transaction, balanceAfter: string | number | null | undefined): MobileMovementItem {
+  const balance = balanceAfter === null || balanceAfter === undefined || balanceAfter === '' ? null : Number(balanceAfter);
+  return { type: 'personal', id: t.id, kind: t.kind, amount: Number(t.amount), description: t.description, category: t.category_name ?? null, balanceAfter: balance };
+}
+
+function movementItem(item: AccountItem): MobileMovementItem {
+  if (item.type === 'personal') return personalItem(item.transaction, item.transaction.balance_after);
+  const row = item.row;
+  return {
+    type: 'group',
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    detail: row.detail,
+    group: row.groupName,
+    amount: row.amount,
+    transfer: row.transfer,
+    balanceAfter: row.balanceAfter,
+    fines: item.attached.map((fine) => ({ id: fine.id, amount: Math.abs(fine.amount), detail: fine.detail, balanceAfter: fine.balanceAfter })),
+  };
+}
+
+const isInterestItem = (item: AccountItem) => item.type === 'personal' && Boolean(item.transaction.interest_accrual_id);
+
+/** Como el Resumen de la web: los últimos 6 sin el interés diario, que va en una sola línea. */
+function recentMovements(data: Dashboard): MobilePersonalOverview['recent'] {
+  const transactions = data.transactions ?? [];
+  if (data.account_statement) {
+    const recent = recentAccountItems(accountItems(data.account_statement.rows, transactions));
+    return { wholeAccount: true, items: recent.items.map(movementItem), interest: recent.interest };
+  }
+  const recent = recentWithoutInterest(transactions);
+  return { wholeAccount: false, items: recent.rows.map((t) => personalItem(t, t.balance_after)), interest: recent.interest };
+}
+
+export type MobileAccountStatement = {
+  monthStart: number;
+  monthEnd: number;
+  /** Lo que entró y salió de la cuenta en el mes (los traspasos al Fondo SOMA no cuentan). */
+  income: number;
+  expense: number;
+  groupsIncome: number;
+  groupsExpense: number;
+  /** Multas que pasaron de la caja de los grupos al Fondo SOMA en el mes. */
+  somaFines: number;
+  /** Del día más reciente al más antiguo, con el saldo de la cuenta con que cerró cada uno. */
+  days: { day: string; closing: number; items: MobileMovementItem[] }[];
+  interest: { total: number; count: number } | null;
+};
+
+/**
+ * «Movimientos» con grupos vinculados: el estado de cuenta de TODA la cuenta del banco
+ * (MovementsPanel.tsx → AccountMovementsPanel en la web, con las funciones de `account.ts`). El
+ * interés diario va en una sola cifra, como en el estado de cuenta propio de la app. `null` sin
+ * grupos vinculados: entonces `statement_view` ya es el de la cuenta.
+ */
+export function buildMobileAccountStatement(data: Dashboard): MobileAccountStatement | null {
+  const statement = data.account_statement;
+  if (!statement) return null;
+  const items = accountItems(statement.rows, data.transactions ?? []);
+  const flows = accountFlows(statement.rows);
+  const days = accountDays(items)
+    .map((day) => ({ day: day.day, closing: day.closing, items: day.items.filter((item) => !isInterestItem(item)).map(movementItem) }))
+    .filter((day) => day.items.length > 0);
+  return {
+    monthStart: statement.month_start,
+    monthEnd: statement.month_end,
+    income: flows.income,
+    expense: flows.expense,
+    groupsIncome: flows.groupsIncome,
+    groupsExpense: flows.groupsExpense,
+    somaFines: accountSomaFines(statement.rows),
+    days,
+    interest: recentAccountItems(items, 0).interest,
+  };
+}
+
 function historyBars(points: { date: string; balance: number }[]) {
   const values = points.map((p) => p.balance);
   const low = Math.min(...values, 0);
@@ -45,9 +142,13 @@ export type MobilePersonalOverview = {
     /** Saldo personal de los últimos meses (cierre de cada día con movimientos, a lo más 40);
      *  `height` 0–1 entre el mínimo y el máximo, para dibujar columnas sin hacer cuentas. */
     history: { date: string; balance: number; height: number }[];
+    /** Qué saldo dibujan las columnas: el de toda la cuenta (con grupos vinculados) o el propio. */
+    historyLabel: string;
     change: number;
     since: string | null;
   };
+  /** «Últimos movimientos» del Resumen: con grupos vinculados, los de toda la cuenta. */
+  recent: { wholeAccount: boolean; items: MobileMovementItem[]; interest: { total: number; count: number } | null };
   groups: { id: string; name: string; capital: number; somaFund: number }[];
   month: {
     income: number;
@@ -93,7 +194,11 @@ export function buildMobilePersonalOverview(data: Dashboard, today: string): Mob
     { key: 'soma' as const, label: 'Fondos de SOMA', value: somaFund },
   ];
   const positive = rawParts.reduce((total, part) => total + Math.max(part.value, 0), 0);
-  const history = balanceHistory(data.balance_history);
+  // Con grupos vinculados la gráfica es la de TODA la cuenta (Overview.tsx de la web), no solo lo propio.
+  const accountHistory = data.account_statement?.history ?? [];
+  const wholeAccount = accountHistory.length > 0;
+  const history = wholeAccount ? accountHistory : balanceHistory(data.balance_history);
+  const current = wholeAccount ? Number(data.summary.balance) || 0 : personal;
 
   const transactions = data.transactions ?? [];
   const interestMonth = data.interest?.summary.monthTotal ?? 0;
@@ -151,9 +256,11 @@ export function buildMobilePersonalOverview(data: Dashboard, today: string): Mob
         share: positive > 0 ? Math.max(part.value, 0) / positive : part.key === 'own' ? 1 : 0,
       })),
       history: historyBars(history.slice(-40)),
-      change: history[0] ? fromCents(toCents(personal) - toCents(history[0].balance)) : 0,
+      historyLabel: wholeAccount ? 'Saldo de la cuenta' : withGroups ? 'Tu dinero personal' : 'Tu saldo',
+      change: history[0] ? fromCents(toCents(current) - toCents(history[0].balance)) : 0,
       since: history[0]?.date ?? null,
     },
+    recent: recentMovements(data),
     groups: (data.linked_groups ?? []).map((g) => ({ id: g.id, name: g.name, capital: Number(g.capital_available) || 0, somaFund: Number(g.soma_fund ?? 0) || 0 })),
     month: {
       income,

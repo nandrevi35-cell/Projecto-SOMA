@@ -89,6 +89,13 @@ El socio gestiona su dinero personal desde la app, lo mismo que en `/dashboard/p
   que queda y en qué se fue), Por pagar / Por cobrar, «Requiere atención» con «Ya pagué» y
   «Me devolvió», sus metas, el interés del banco y **«Grupos que administras»**, donde suma
   o quita grupos (`POST groups`, `POST groups/:id/unlink`).
+- **Movimientos con grupos vinculados** (desde el 2026-12-16, como la web tras el PR #167): el
+  estado de cuenta de **toda la cuenta del banco**. Muestra el saldo al empezar y hoy, lo que
+  entró y salió, y cada pago, préstamo o salida de la caja de los grupos con la etiqueta del grupo
+  y el saldo de la cuenta que dejó. Debajo de cada pago va su multa al Fondo SOMA, que no mueve el
+  saldo. Filtros Todos / Míos / Grupos. Sin grupos vinculados sigue el estado de cuenta propio.
+  El Resumen también lista «Últimos movimientos» (de toda la cuenta si hay grupos), y la gráfica
+  del encabezado es la del saldo de toda la cuenta.
 - **Interés:** el próximo interés, este mes, este año y desde el inicio, los últimos 14 días
   en barras y cada día acreditado. Solo si el backend devuelve el bloque de interés.
 - **Fondos de SOMA:** las multas de sus grupos que pasaron al Fondo SOMA
@@ -109,7 +116,9 @@ Cómo funciona:
   `/personal-management/me` más `statement_view`, `overview_view` y `soma_fund_view`
   (`frontend/src/lib/mobilePersonalView.ts`). `overview_view` usa las mismas cuentas que
   `Overview.tsx` (también los anchos y altos de las barras) y `soma_fund_view` las de
-  `somaFund.ts`. `GET /api/mobile/personal/groups` lista los grupos que puede sumar. `statement_view` se arma con las mismas
+  `somaFund.ts`. `GET /api/mobile/personal/groups` lista los grupos que puede sumar.
+  `account_view` (`buildMobileAccountStatement`) es el estado de cuenta de toda la cuenta, con
+  las funciones de `account.ts` de la web; `null` sin grupos vinculados. `statement_view` se arma con las mismas
   funciones de la web (`statementDays`, `recentWithoutInterest`): los días con su saldo de
   cierre (calculado en el backend) y el interés diario resumido. El teléfono no suma dinero.
 - **Escrituras:** `POST`/`PUT /api/mobile/personal/...` pasan a

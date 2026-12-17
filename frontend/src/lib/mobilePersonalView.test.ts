@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
+import { buildMobileAccountStatement, buildMobilePersonalOverview, buildMobilePersonalStatement, buildMobileSomaFund } from './mobilePersonalView';
 import type { Transaction } from '@/components/admin/personal/types';
 
 const tx = (id: string, day: string, kind: 'income' | 'expense', amount: string, balance: string, extra: Partial<Transaction> = {}): Transaction =>
@@ -60,6 +60,12 @@ describe('Resumen y Fondos de SOMA de Mis finanzas en la app', () => {
     expect(view.receivables).toEqual({ total: 40, count: 1 });
     expect(view.attention.map((a) => [a.kind, a.title])).toEqual([['payment', 'Luz'], ['loan', 'Luis']]);
     expect(view.interest).toBeNull();
+    expect(view.hero.historyLabel).toBe('Tu dinero personal');
+    expect(view.recent.wholeAccount).toBe(false);
+  });
+
+  it('sin grupos vinculados no hay estado de cuenta de toda la cuenta', () => {
+    expect(buildMobileAccountStatement(dashboard)).toBeNull();
   });
 
   it('los Fondos de SOMA llevan total, concepto y meses del más reciente al más antiguo', () => {
@@ -68,5 +74,56 @@ describe('Resumen y Fondos de SOMA de Mis finanzas en la app', () => {
     expect(fund.byConcept.map((c) => [c.label, c.amount])).toEqual([['Multa de préstamo', 10], ['Multa de cuota', 2.5]]);
     expect(fund.months.map((m) => [m.month, m.total])).toEqual([['2026-12', 10], ['2026-11', 2.5]]);
     expect(fund.months[0].rows[0]).toMatchObject({ concept: 'Multa de préstamo', viaSavings: true, balanceAfter: 12.5 });
+  });
+});
+
+describe('estado de cuenta de toda la cuenta (con grupos vinculados)', () => {
+  const tx = (id: string, kind: 'income' | 'expense', amount: string, day: string, extra: Partial<Transaction> = {}) =>
+    ({ id, kind, amount, description: id, occurred_on: day, category_name: null, balance_after: '1', ...extra }) as Transaction;
+  const group = (id: string, day: string, amount: number, balanceAfter: number, extra: Record<string, unknown> = {}) =>
+    ({ id, source: 'group', groupId: 'g', groupName: 'Grupo 2026', kind: 'payment', day, title: id, detail: null, amount, balanceAfter, transfer: false, parentId: null, ...extra });
+  const dashboard = {
+    month: '2026-12',
+    transactions: [tx('mercado', 'expense', '40.00', '2026-12-05'), tx('int', 'income', '0.62', '2026-12-06', { interest_accrual_id: 'a1' })],
+    linked_groups: [{ id: 'g', name: 'Grupo 2026', capital_available: 800 }],
+    obligations: [],
+    loans: [],
+    plans: [],
+    summary: { income: '0.62', expense: '40', loan_recovered: '0', balance: 1085.62, personal_balance: 285.62, linked_capital: 800, soma_fund: 5 },
+    account_statement: {
+      month_start: 1200,
+      month_end: 1085.62,
+      rows: [
+        { id: 'p:int', source: 'personal', transactionId: 'int', day: '2026-12-06', amount: 0.62, balanceAfter: 1085.62 },
+        { id: 'p:mercado', source: 'personal', transactionId: 'mercado', day: '2026-12-05', amount: -40, balanceAfter: 1085 },
+        group('g:v:2', '2026-12-04', 25, 1125, { title: 'Pago de Pérez - Ana' }),
+        group('g:sf:v:2', '2026-12-04', -3, 1125, { kind: 'soma_fines', transfer: true, parentId: 'g:v:2', detail: 'Multa de Pérez - Ana' }),
+        group('g:l:1', '2026-12-02', -100, 1100, { kind: 'loan' }),
+      ],
+      history: [{ date: '2026-11-30', balance: 1000 }, { date: '2026-12-06', balance: 1085.62 }],
+    },
+  } as unknown as import('@/components/admin/personal/types').Dashboard;
+
+  it('lleva cada pago del grupo con su multa debajo y el saldo de la cuenta', () => {
+    const view = buildMobileAccountStatement(dashboard)!;
+    expect(view).toMatchObject({ monthStart: 1200, monthEnd: 1085.62, income: 25.62, expense: 140, groupsIncome: 25, groupsExpense: 100, somaFines: 3 });
+    expect(view.interest).toEqual({ total: 0.62, count: 1 });
+    // El día que solo tuvo interés no aparece: el interés va en una sola cifra.
+    expect(view.days.map((d) => [d.day, d.closing, d.items.map((i) => i.id)])).toEqual([
+      ['2026-12-05', 1085, ['mercado']],
+      ['2026-12-04', 1125, ['g:v:2']],
+      ['2026-12-02', 1100, ['g:l:1']],
+    ]);
+    expect(view.days[0].items[0]).toMatchObject({ type: 'personal', balanceAfter: 1085 });
+    expect(view.days[1].items[0]).toMatchObject({ type: 'group', group: 'Grupo 2026', amount: 25, fines: [{ id: 'g:sf:v:2', amount: 3, detail: 'Multa de Pérez - Ana', balanceAfter: 1125 }] });
+  });
+
+  it('el Resumen dibuja el saldo de toda la cuenta y sus últimos movimientos', () => {
+    const view = buildMobilePersonalOverview(dashboard, '2026-12-16');
+    expect(view.hero.historyLabel).toBe('Saldo de la cuenta');
+    expect(view.hero.change).toBe(85.62);
+    expect(view.recent.wholeAccount).toBe(true);
+    expect(view.recent.items.map((i) => i.id)).toEqual(['mercado', 'g:v:2', 'g:l:1']);
+    expect(view.recent.interest).toEqual({ total: 0.62, count: 1 });
   });
 });
