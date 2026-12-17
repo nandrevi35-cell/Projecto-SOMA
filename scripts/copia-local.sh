@@ -4,7 +4,7 @@
 #   scripts/copia-local.sh db       arranca Postgres
 #   scripts/copia-local.sh reset    borra la base, aplica todas las migraciones y carga los datos de prueba
 #   scripts/copia-local.sh real     borra la base y carga una copia de PRODUCCIÓN tal cual (solo lectura allá;
-#                                   datos personales reales en esta PC, nada se envía, contraseñas = prueba2026)
+#                                   idéntica: mismas cuentas y contraseñas; nada se envía)
 #   scripts/copia-local.sh stop     detiene Postgres
 # El backend, la web y Metro se arrancan aparte (ver el documento).
 set -euo pipefail
@@ -41,8 +41,7 @@ case "${1:-}" in
     DUMP="$HOME_DIR/prod.sql"; trap 'rm -f "$DUMP"' EXIT
     (umask 077; ssh -o BatchMode=yes root@45.81.4.48 \
       "docker exec soma-postgres pg_dump -U nixjosue -d SOMAdb --no-owner --no-acl --inserts --rows-per-insert=500" > "$DUMP")
-    HASH=$(cd "$ROOT/backend" && node -e "console.log(require('bcrypt').hashSync('prueba2026',10))")
-    (cd "$ROOT/backend" && node scripts/load-prod-copy.cjs "$DUMP" "$HASH")
+    (cd "$ROOT/backend" && node scripts/load-prod-copy.cjs "$DUMP")
     ;;
   *) sed -n 2,9p "$0"; exit 1 ;;
 esac

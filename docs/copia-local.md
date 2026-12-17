@@ -27,9 +27,11 @@ reemplazarla ni borrar sus cuentas vinculadas. La APK de producción se niega a 
 
 ## Cuentas de prueba
 
-Contraseña de todas: `prueba2026` (solo existe en esta base local).
+Con los datos inventados (`reset`): contraseña de todas `prueba2026`. Con la copia real (`real`)
+las cuentas y contraseñas son las de producción (ver «Copia real»).
 
-- Administrador: usuario `admin.prueba`.
+- Administrador: usuario `admin.prueba` si `copia-backend` tiene el administrador de prueba; hoy
+  tiene el de producción, así que con `reset` se entra con ese.
 - Socios (cédula): `1700000001` Pérez Mora - Ana Lucía (al día, con finanzas personales),
   `1700000002` Alberto (préstamo de $400 al día), `1700000003` Carla, `1700000004` Diego
   (atrasado desde septiembre), `1700000005` Elena (préstamo de $150 sin pagar),
@@ -80,13 +82,16 @@ de `scripts/staging-refresh.sh` y eligió esta). `scripts/copia-local.sh real`:
 
 - Lee producción con `pg_dump` por SSH (solo lectura) y lo guarda en un archivo temporal `600`
   fuera del repo que se borra al terminar. Postgres de producción es 15, igual que el local.
-- `backend/scripts/load-prod-copy.cjs` lo carga, marca como no enviables las entregas de WhatsApp
-  pendientes y las confirmaciones de comprobantes, y pone la contraseña `prueba2026` a **todas** las
-  cuentas (nunca se usan contraseñas reales de socios en la PC). Producción no cambia.
-- Se entra como administrador con `admin.prueba`, o como cualquier socio con su cédula real y
-  `prueba2026`. Para vincular, el código queda en `notification_deliveries` (los teléfonos son
-  reales, por eso WhatsApp apunta a un puerto muerto: **nunca** le pongas un `EVOLUTION_API_URL` real
-  a `copia-backend`).
+- `backend/scripts/load-prod-copy.cjs` lo carga **idéntico**: mismas cuentas, mismas contraseñas
+  (aclaración del usuario: «exactamente los mismos datos»). Solo marca como no enviables las
+  entregas de WhatsApp pendientes y las confirmaciones de comprobantes. Producción no cambia.
+- Se entra exactamente como en producción: el administrador con su usuario y contraseña de siempre
+  (`copia-backend` usa el `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH` de producción, guardados solo en
+  `.claude/launch.json`, que git ignora; se leen del contenedor del backend con
+  `ssh root@45.81.4.48 'docker exec $(docker ps -qf name=soma-backend) printenv ADMIN_USERNAME ADMIN_PASSWORD_HASH'`),
+  y cada socio con su cédula y su contraseña. Para vincular, el código queda en
+  `notification_deliveries` (los teléfonos son reales, por eso WhatsApp apunta a un puerto muerto:
+  **nunca** le pongas un `EVOLUTION_API_URL` real a `copia-backend`).
 - Los datos personales de todos los socios quedan en `~/.local/opt/soma-local/data` de esta PC: no
   se copian a otro lado ni al repo. `reset` vuelve a los datos de prueba inventados.
 
