@@ -64,6 +64,38 @@ export type Goal = {
 
 export type GoalsBlock = { goals: Goal[]; totalSaved: number; free: number; shortfall: number };
 
+/** Tipo de entrada de la caja de un grupo (frontend `lib/cashStatement.ts`). */
+export type GroupCashKind = "payment" | "loan" | "movement_in" | "movement_out" | "movement_recovery" | "closeout_payout" | "closeout_reversal" | "admin_fee_payout" | "admin_fee_reversal" | "soma_fines";
+
+/** Un movimiento listo para dibujar (mobilePersonalView.ts `MobileMovementItem`). */
+export type MovementItem =
+  | { type: "personal"; id: string; kind: Kind; amount: number; description: string; category: string | null; balanceAfter: number | null }
+  | {
+      type: "group";
+      id: string;
+      kind: GroupCashKind;
+      title: string;
+      detail: string | null;
+      group: string;
+      amount: number;
+      transfer: boolean;
+      balanceAfter: number;
+      fines: { id: string; amount: number; detail: string | null; balanceAfter: number }[];
+    };
+
+/** «Movimientos» con grupos vinculados: toda la cuenta del banco (`buildMobileAccountStatement`). */
+export type AccountView = {
+  monthStart: number;
+  monthEnd: number;
+  income: number;
+  expense: number;
+  groupsIncome: number;
+  groupsExpense: number;
+  somaFines: number;
+  days: { day: string; closing: number; items: MovementItem[] }[];
+  interest: { total: number; count: number } | null;
+};
+
 /** Armado en el gateway con las funciones de la web (mobilePersonalView.ts). */
 export type StatementView = {
   days: { day: string; closing: number | null; rows: { id: string; kind: Kind; amount: number; description: string; category: string | null; notes: string | null }[] }[];
@@ -85,6 +117,8 @@ export type MyFinance = {
   statement_view?: StatementView;
   overview_view?: OverviewView;
   soma_fund_view?: SomaFundView;
+  /** `null` sin grupos vinculados. */
+  account_view?: AccountView | null;
 };
 
 /** Resumen (mobilePersonalView.ts `buildMobilePersonalOverview`): todo llega calculado. */
@@ -94,9 +128,11 @@ export type OverviewView = {
     withGroups: boolean;
     parts: { key: "own" | "groups" | "soma"; label: string; value: number; share: number }[];
     history: { date: string; balance: number; height: number }[];
+    historyLabel?: string;
     change: number;
     since: string | null;
   };
+  recent?: { wholeAccount: boolean; items: MovementItem[]; interest: { total: number; count: number } | null };
   groups: { id: string; name: string; capital: number; somaFund: number }[];
   month: {
     income: number;

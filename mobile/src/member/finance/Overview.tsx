@@ -5,6 +5,7 @@ import { brand, display } from "../../brand";
 import { longDay, money, monthLong, plural, shortDay } from "../format";
 import { BigMoney, Bar, Card, Empty, Eyebrow, Hero, Row, s as ui } from "../ui";
 import type { Dialog } from "./forms";
+import { MovementLine } from "./Movement";
 import type { MyFinance, OverviewView, SomaFundView } from "./types";
 
 // Resumen, Interés y Fondos de SOMA de «Mis finanzas»: lo mismo que la web (Overview.tsx,
@@ -32,10 +33,10 @@ export function BalanceHero({ data, view, onSomaFund, actions }: { data: MyFinan
       {hero && hero.history.length > 1 ? (
         <View style={{ marginTop: 8, gap: 4 }}>
           <Row style={{ justifyContent: "space-between" }}>
-            <Text style={st.heroSmall}>{withGroups ? "Tu dinero personal" : "Tu saldo"} desde {hero.since ? shortDay(hero.since) : ""}</Text>
+            <Text style={st.heroSmall}>{hero.historyLabel ?? (withGroups ? "Tu dinero personal" : "Tu saldo")} desde {hero.since ? shortDay(hero.since) : ""}</Text>
             <Text style={[st.heroSmall, { fontWeight: "800", color: hero.change >= 0 ? "#9FD3AE" : "#F4B4BE" }]}>{signed(hero.change)}</Text>
           </Row>
-          <View style={st.spark} accessibilityLabel={`Tu saldo pasó de ${money(hero.history[0].balance)} a ${money(hero.history[hero.history.length - 1].balance)}.`}>
+          <View style={st.spark} accessibilityLabel={`${hero.historyLabel ?? "Tu saldo"}: pasó de ${money(hero.history[0].balance)} a ${money(hero.history[hero.history.length - 1].balance)}.`}>
             {hero.history.map((point) => (
               <View key={point.date} style={[st.sparkBar, { height: `${Math.round(point.height * 100)}%` }]} />
             ))}
@@ -76,6 +77,35 @@ export function BalanceHero({ data, view, onSomaFund, actions }: { data: MyFinan
       ) : null}
       {actions}
     </Hero>
+  );
+}
+
+// ------------------------------------------------------------------ últimos movimientos
+/** Como el Resumen de la web: con grupos vinculados, los de toda la cuenta (pagos de los grupos incluidos). */
+function Recent({ recent, onAll }: { recent: NonNullable<OverviewView["recent"]>; onAll: () => void }) {
+  return (
+    <Card>
+      <Row style={{ justifyContent: "space-between" }}>
+        <Eyebrow>Últimos movimientos</Eyebrow>
+        <Pressable accessibilityRole="button" onPress={onAll} hitSlop={8} style={st.linkButton}>
+          <Text style={st.link}>Ver todos</Text>
+        </Pressable>
+      </Row>
+      <Text style={[ui.small, { marginTop: -6 }]}>{recent.wholeAccount ? "De toda la cuenta, con el saldo que dejó cada uno." : "Con el saldo que dejó cada uno."}</Text>
+      {recent.items.length === 0 && !recent.interest ? <Text style={ui.text}>Aún no hay movimientos este mes.</Text> : null}
+      {recent.items.map((item) => (
+        <MovementLine key={item.id} item={item} />
+      ))}
+      {recent.interest ? (
+        <Row style={{ justifyContent: "space-between", paddingVertical: 4 }}>
+          <Row style={{ flex: 1 }}>
+            <Ionicons name="trending-up" size={20} color={COLOR.interest} />
+            <Text style={[ui.text, { flex: 1 }]}>Interés del mes · {plural(recent.interest.count, "día", "días")}</Text>
+          </Row>
+          <Text style={[ui.amount, { color: COLOR.interest }]}>+{money(recent.interest.total)}</Text>
+        </Row>
+      ) : null}
+    </Card>
   );
 }
 
@@ -152,6 +182,8 @@ export function Summary({ data, today, open, onTab }: { data: MyFinance; today: 
           })
         )}
       </Card>
+
+      {view.recent ? <Recent recent={view.recent} onAll={() => onTab("movements")} /> : null}
 
       {goals && goals.goals.length ? (
         <Card>
@@ -443,6 +475,7 @@ const st = StyleSheet.create({
   tiny: { minHeight: 36, borderRadius: 12, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: brand.forest },
   tinyText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
   link: { color: brand.forest, fontWeight: "800", fontSize: 14 },
+  linkButton: { minHeight: 44, justifyContent: "center" },
   groupRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
   outline: { minHeight: 50, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1.5, borderColor: brand.forest, paddingHorizontal: 12 },
   outlineText: { fontFamily: display, fontSize: 16, color: brand.forest, textAlign: "center", flexShrink: 1 },

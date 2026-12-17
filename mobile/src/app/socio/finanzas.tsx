@@ -24,7 +24,7 @@ export default function MemberFinance() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [data, setData] = useState<MyFinance | null>(() => {
     const cached = getPersonalCache() as MyFinance | null;
-    return cached?.statement_view && cached.overview_view ? cached : null;
+    return cached?.statement_view && cached.overview_view && cached.account_view !== undefined ? cached : null;
   });
   const [tab, setTab] = useState<FinanceTab>("summary");
   const [dialog, setDialog] = useState<Dialog | null>(null);

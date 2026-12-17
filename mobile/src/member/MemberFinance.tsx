@@ -1,12 +1,13 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
 import { longDay, money, monthLong, plural } from "./format";
 import type { Dialog } from "./finance/forms";
-import type { Goal, MyFinance, Obligation, PersonalLoan, Plan } from "./finance/types";
+import type { AccountView, Goal, MyFinance, Obligation, PersonalLoan, Plan } from "./finance/types";
 import { Bar, Card, Empty, Row, s as ui } from "./ui";
 import { BalanceHero, InterestTab, SomaFundTab, Summary } from "./finance/Overview";
+import { MovementLine } from "./finance/Movement";
 
 // «Mis finanzas» del socio en la app: ver Y gestionar (como /dashboard/personal en la web).
 // Cuatro pestañas, una pregunta cada una: ¿qué pasó este mes?, ¿qué viene?, ¿para qué ahorro?,
@@ -96,35 +97,16 @@ function HeroButton({ icon, label, onPress, gold }: { icon: "add" | "remove"; la
 function Movements({ data, today, onMonth }: { data: MyFinance; today: string; onMonth: (delta: number) => void }) {
   const view = data.statement_view;
   const current = data.month >= today.slice(0, 7);
+  // Con grupos vinculados, el estado de cuenta es el de TODA la cuenta del banco (como la web).
+  if (data.account_view) return <AccountMovements data={data} view={data.account_view} today={today} onMonth={onMonth} />;
   return (
     <>
-      <View style={st.monthNav}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Mes anterior" onPress={() => onMonth(-1)} style={st.monthArrow} hitSlop={6}>
-          <Ionicons name="chevron-back" size={22} color={brand.forest} />
-        </Pressable>
-        <Text style={st.monthTitle}>{monthTitle(data.month)}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Mes siguiente" disabled={current} onPress={() => onMonth(1)} style={[st.monthArrow, current && { opacity: 0.3 }]} hitSlop={6}>
-          <Ionicons name="chevron-forward" size={22} color={brand.forest} />
-        </Pressable>
-      </View>
+      <MonthNav month={data.month} current={current} onMonth={onMonth} />
       <Row style={{ gap: 12, alignItems: "stretch" }}>
         <Metric icon="arrow-down" color={COLOR.income} label="Entró" value={Number(data.summary.income) || 0} />
         <Metric icon="arrow-up" color={COLOR.expense} label="Salió" value={Number(data.summary.expense) || 0} />
       </Row>
-      {view?.interest ? (
-        <Card style={{ paddingVertical: 14 }}>
-          <Row style={{ justifyContent: "space-between" }}>
-            <Row style={{ flex: 1 }}>
-              <Ionicons name="trending-up" size={20} color={COLOR.income} />
-              <View style={{ flex: 1 }}>
-                <Text style={ui.label}>Interés del banco</Text>
-                <Text style={ui.small}>{plural(view.interest.count, "día", "días")} este mes</Text>
-              </View>
-            </Row>
-            <Text style={[ui.amount, { color: COLOR.income }]}>+{money(view.interest.total)}</Text>
-          </Row>
-        </Card>
-      ) : null}
+      {view?.interest ? <InterestLine interest={view.interest} /> : null}
       {!view || view.days.length === 0 ? (
         <Empty title="Sin movimientos" text={current ? "Usa los botones Gasto e Ingreso para anotar lo que pasa con tu dinero." : "Este mes no tiene movimientos."} />
       ) : (
@@ -143,6 +125,110 @@ function Movements({ data, today, onMonth }: { data: MyFinance; today: string; o
                 value={`${row.kind === "income" ? "+" : "−"}${money(row.amount)}`}
                 valueColor={row.kind === "income" ? COLOR.income : COLOR.expense}
               />
+            ))}
+          </Card>
+        ))
+      )}
+    </>
+  );
+}
+
+function MonthNav({ month, current, onMonth }: { month: string; current: boolean; onMonth: (delta: number) => void }) {
+  return (
+    <View style={st.monthNav}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Mes anterior" onPress={() => onMonth(-1)} style={st.monthArrow} hitSlop={6}>
+        <Ionicons name="chevron-back" size={22} color={brand.forest} />
+      </Pressable>
+      <Text style={st.monthTitle}>{monthTitle(month)}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Mes siguiente" disabled={current} onPress={() => onMonth(1)} style={[st.monthArrow, current && { opacity: 0.3 }]} hitSlop={6}>
+        <Ionicons name="chevron-forward" size={22} color={brand.forest} />
+      </Pressable>
+    </View>
+  );
+}
+
+function InterestLine({ interest }: { interest: { total: number; count: number } }) {
+  return (
+    <Card style={{ paddingVertical: 14 }}>
+      <Row style={{ justifyContent: "space-between" }}>
+        <Row style={{ flex: 1 }}>
+          <Ionicons name="trending-up" size={20} color={COLOR.income} />
+          <View style={{ flex: 1 }}>
+            <Text style={ui.label}>Interés del banco</Text>
+            <Text style={ui.small}>{plural(interest.count, "día", "días")} este mes</Text>
+          </View>
+        </Row>
+        <Text style={[ui.amount, { color: COLOR.income }]}>+{money(interest.total)}</Text>
+      </Row>
+    </Card>
+  );
+}
+
+type AccountFilter = "all" | "own" | "groups";
+const ACCOUNT_FILTERS: { id: AccountFilter; label: string }[] = [
+  { id: "all", label: "Todos" },
+  { id: "own", label: "Míos" },
+  { id: "groups", label: "Grupos" },
+];
+
+/**
+ * Estado de cuenta de toda la cuenta del banco (AccountMovementsPanel de la web): lo propio y
+ * cada pago de los grupos vinculados, con el saldo de la cuenta y la multa al Fondo SOMA debajo.
+ */
+function AccountMovements({ data, view, today, onMonth }: { data: MyFinance; view: AccountView; today: string; onMonth: (delta: number) => void }) {
+  const [filter, setFilter] = useState<AccountFilter>("all");
+  const current = data.month >= today.slice(0, 7);
+  const days = view.days
+    .map((day) => ({ ...day, items: day.items.filter((item) => filter === "all" || (filter === "groups" ? item.type === "group" : item.type === "personal")) }))
+    .filter((day) => day.items.length > 0);
+  return (
+    <>
+      <MonthNav month={data.month} current={current} onMonth={onMonth} />
+      <Card>
+        <Text style={ui.small}>Toda la cuenta: tu dinero, la caja de los grupos y los Fondos de SOMA.</Text>
+        <Row style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
+          <View style={{ gap: 2 }}>
+            <Text style={ui.small}>Saldo al empezar</Text>
+            <Text style={[st.metricValue, { color: brand.ink, fontSize: 18 }]}>{money(view.monthStart)}</Text>
+          </View>
+          <View style={{ gap: 2, alignItems: "flex-end" }}>
+            <Text style={ui.small}>{current ? "Saldo hoy" : "Saldo al cerrar"}</Text>
+            <Text style={[st.metricValue, { color: brand.forest }]}>{money(view.monthEnd)}</Text>
+          </View>
+        </Row>
+      </Card>
+      <Row style={{ gap: 12, alignItems: "stretch" }}>
+        <Metric icon="arrow-down" color={COLOR.income} label="Entró" value={view.income} />
+        <Metric icon="arrow-up" color={COLOR.expense} label="Salió" value={view.expense} />
+      </Row>
+      {view.groupsIncome > 0 || view.groupsExpense > 0 || view.somaFines > 0 ? (
+        <Text style={[ui.small, { paddingHorizontal: 4 }]}>
+          De los grupos: +{money(view.groupsIncome)} / −{money(view.groupsExpense)}
+          {view.somaFines > 0 ? ` · ${money(view.somaFines)} de multas pasaron al Fondo SOMA (no cambian el saldo)` : ""}
+        </Text>
+      ) : null}
+      {view.interest && filter !== "groups" ? <InterestLine interest={view.interest} /> : null}
+      <Row style={{ gap: 8 }}>
+        {ACCOUNT_FILTERS.map((option) => {
+          const on = option.id === filter;
+          return (
+            <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFilter(option.id)} style={[st.tab, on && st.tabOn]}>
+              <Text style={[st.tabText, on && st.tabTextOn]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </Row>
+      {days.length === 0 ? (
+        <Empty title="Sin movimientos" text={view.days.length ? "Ningún movimiento coincide con el filtro." : "Este mes no tiene movimientos."} />
+      ) : (
+        days.map((day) => (
+          <Card key={day.day} style={{ gap: 6 }}>
+            <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+              <Text style={[ui.label, { fontWeight: "800", flexShrink: 1 }]}>{longDay(day.day, today)}</Text>
+              <Text style={[ui.small, { marginLeft: 8 }]}>Saldo {money(day.closing)}</Text>
+            </Row>
+            {day.items.map((item) => (
+              <MovementLine key={item.id} item={item} />
             ))}
           </Card>
         ))
