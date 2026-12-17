@@ -22,6 +22,12 @@ solo requiere desplegar la web, no publicar otra APK. El teléfono solo da forma
   con cédula, contraseña y un código de WhatsApp. Después, con huella, PIN o contraseña.
   Se pueden vincular varias cuentas en el mismo celular. Lo dibuja
   `mobile/src/components/access/AccessFlow.tsx`; las cuentas viven en `mobile/src/access/`.
+- **Bloqueo y sin internet** (2026-12-16, `docs/app-sin-internet.md`):
+  - Una cuenta vinculada se bloquea al abrir la app o al volver después de un minuto fuera.
+  - Sin internet se entra con la huella o el PIN y se ve la última copia guardada en el
+    celular.
+  - Los gastos e ingresos anotados sin conexión esperan en «Por enviar» y se mandan solos, con
+    `requestId` para no duplicarse.
 
 - Nuevo acceso de diciembre de 2026 (PR #158, `docs/activacion-de-cuentas.md`): la
   primera vez, o después de que la administración la restablece, la contraseña es la cédula.

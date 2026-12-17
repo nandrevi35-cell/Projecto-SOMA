@@ -12,6 +12,8 @@ export class CreateTransactionDto {
     @IsString() @IsNotEmpty() @MaxLength(255) description!: string;
     @IsOptional() @IsString() categoryId?: string;
     @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+    /** Clave de la app para no duplicar un movimiento anotado sin internet si el envío se repite. */
+    @IsOptional() @IsUUID() requestId?: string;
 }
 
 export class CreateCategoryDto {

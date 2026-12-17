@@ -29,6 +29,9 @@ La web no cambia: `/login` sigue con cédula y contraseña, sin código.
 En las siguientes aperturas:
 
 - **Una cuenta**: «Hola, Ana» con su forma de entrar. La huella se pide sola al abrir.
+- **La sesión no queda abierta**: al abrir la app, o al volver después de un minuto fuera, se
+  bloquea y se entra otra vez con la huella, el PIN o la contraseña. Sin internet se entra con
+  la huella o el PIN y se ve lo último guardado (`docs/app-sin-internet.md`).
 - **Varias cuentas**: «Hola de nuevo · ¿Con qué cuenta entras?», con el nombre completo
   y la forma de entrar de cada una.
 
@@ -75,7 +78,7 @@ se entra con huella o PIN, y guardar la contraseña en otro lado no hace falta.
 | Identidad del celular | `soma.device`: un UUID al azar | `auth_device_links.device_id` |
 | Llave del vínculo | `soma.link.<id>`: 32 bytes al azar | solo su SHA-256 (`secret_hash`) |
 | Cuentas | `soma.accounts`: nombre, cédula y forma de entrar (sin secretos) | — |
-| PIN | nada | bcrypt en `pin_hash` |
+| PIN | `soma.pin.<id>`: copia para entrar sin internet (docs/app-sin-internet.md) | bcrypt en `pin_hash` |
 
 - **El PIN se comprueba en el servidor**: 5 fallos seguidos revocan el vínculo y hay que
   vincular de nuevo con código.

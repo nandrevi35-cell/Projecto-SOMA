@@ -4,6 +4,8 @@ export type Session = {
   sessionId: string;
   expiresAt: number;
   user: { id: string; name: string; firstName?: string };
+  /** Entró sin internet (docs/app-sin-internet.md): no hay token y solo se ve lo guardado. */
+  offline?: boolean;
 };
 export type Group = {
   id: string;
@@ -88,6 +90,8 @@ export async function api<T>(
   body?: unknown,
   method?: "POST" | "PUT",
 ): Promise<T> {
+  // Sin internet no se llama al servidor (no hay token): se usa la copia guardada.
+  if (session?.offline) throw new ApiError("Estás sin internet: esto se puede hacer cuando vuelvas a tener conexión.", 0, "OFFLINE");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {

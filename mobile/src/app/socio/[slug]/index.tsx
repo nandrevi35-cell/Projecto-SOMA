@@ -23,18 +23,19 @@ import {
   Screen,
   s as ui,
 } from "../../../member/ui";
-import { ErrorBanner, Loading, STATE_COLOR } from "../../../member/parts";
+import { ErrorBanner, OfflineBanner, Loading, STATE_COLOR } from "../../../member/parts";
 import { type MemberGroupView } from "../../../member/types";
 
 // Inicio: ¿cuánto llevo ahorrado? ¿cuánto debo? (y, si ya se aprobó, su cierre del año).
 export default function MemberGroupHome() {
   const { session } = useSession();
-  const { data, error, refreshing, refresh } = useMemberGroup();
+  const { data, savedAt, error, refreshing, refresh } = useMemberGroup();
   if (!data) return <Loading error={error} onRetry={refresh} />;
   const first = session?.user.firstName?.trim().split(/\s+/)[0] || "";
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <ErrorBanner text={error} />
+      <OfflineBanner savedAt={savedAt} />
       {data.closeout ? <CloseoutCard data={data} /> : null}
       <SavingsHero data={data} name={first} />
       <DueCard data={data} />

@@ -318,6 +318,7 @@ Decisión del usuario del 2026-12-15: pantallas nativas para socio y administrac
 - La administración sigue en la WebView mientras se migra pantalla por pantalla.
 - El ingreso sigue el acceso nuevo: la primera vez con la cédula, y «Crea tu contraseña» nativa. No hay códigos.
 - Antes de publicarla hay que desplegar la web, porque usa las rutas nuevas del gateway.
+- Se bloquea al cerrar o al salir más de un minuto, y se entra con la huella o el PIN. Sin internet se ve lo último guardado. Los gastos e ingresos anotados sin conexión se envían solos después ([docs/app-sin-internet.md](docs/app-sin-internet.md)). Necesita aplicar en producción la migración `1789320000000_personal-transaction-request` con `migrate:up:prod`; hasta entonces el backend solo no evita los duplicados.
 
 ### Versión 0.4.2 (compilada, nunca publicada: la reemplaza la 0.5.0)
 

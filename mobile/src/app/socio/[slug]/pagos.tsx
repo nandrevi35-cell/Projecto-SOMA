@@ -5,18 +5,19 @@ import { brand, display } from "../../../brand";
 import { useMemberGroup } from "../../../member/useMemberGroup";
 import { longDay, money, monthLong, monthShort, periodName, plural, shortDay } from "../../../member/format";
 import { Card, Dot, Empty, Row, Screen, s as ui } from "../../../member/ui";
-import { ErrorBanner, Loading, STATE_COLOR, STATE_LABEL } from "../../../member/parts";
+import { ErrorBanner, OfflineBanner, Loading, STATE_COLOR, STATE_LABEL } from "../../../member/parts";
 import { type ChargeLine, type MemberGroupView, type MonthState } from "../../../member/types";
 
 // Pagos: su año mes a mes, lo que falta pagar (atrasado primero, cada multa explicada) y lo pagado.
 export default function MemberPayments() {
-  const { data, error, refreshing, refresh } = useMemberGroup();
+  const { data, savedAt, error, refreshing, refresh } = useMemberGroup();
   const [tab, setTab] = useState<"due" | "paid">("due");
   const [month, setMonth] = useState<number | null>(null);
   if (!data) return <Loading error={error} onRetry={refresh} />;
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <ErrorBanner text={error} />
+      <OfflineBanner savedAt={savedAt} />
       <YearCard data={data} selected={month} onSelect={(i) => setMonth(month === i ? null : i)} />
       <View style={st.segment} accessibilityRole="tablist">
         {(["due", "paid"] as const).map((key) => (

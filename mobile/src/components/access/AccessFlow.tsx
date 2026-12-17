@@ -7,7 +7,8 @@ import { useSession } from "../../sessionContext";
 import CreatePasswordScreen from "../CreatePasswordScreen";
 import SomaDialog, { type SomaDialogSpec } from "../SomaDialog";
 import { biometricSupport, confirmBiometric, type BiometricSupport } from "../../access/biometrics";
-import { addAccount, deviceId, deviceName, forgetAccount, loadAccounts, readSecret, setMethod } from "../../access/links";
+import { addAccount, checkOfflinePin, deviceId, deviceName, forgetAccount, loadAccounts, readSecret, rememberPin, setMethod } from "../../access/links";
+import { isConnectionError, loadQueue } from "../../offline/store";
 import { countdown, greetingName, initials, methodLabel, onlyDigits, pinProblem, type LinkedAccount, type UnlockMethod } from "../../access/model";
 import PinPad from "./PinPad";
 import RecoverPassword from "./RecoverPassword";
@@ -37,7 +38,7 @@ const GONE = "Esta cuenta ya no está vinculada a este celular. Vuelve a vincula
  * por WhatsApp. Luego se elige huella, PIN o nada. Un celular puede tener varias cuentas.
  */
 export default function AccessFlow({ version, onCheckUpdates }: { version: string; onCheckUpdates: () => void }) {
-  const { signIn, message: endMessage, clearMessage } = useSession();
+  const { signIn, signInOffline, lockedSubject, message: endMessage, clearMessage } = useSession();
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
   const [bio, setBio] = useState<BiometricSupport>({ available: false, label: "huella", icon: "finger-print" });
@@ -52,10 +53,13 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
     setError("");
     setNotice(message);
     setPassword("");
+    // Se bloqueó una cuenta (al cerrar o salir de la app): se abre directo en ella.
+    const locked = lockedSubject ? list.find((account) => account.subject === lockedSubject) : undefined;
     if (!list.length) setStage({ kind: "welcome" });
+    else if (locked) setStage({ kind: "unlock", account: locked, mode: locked.method, change: false });
     else if (list.length === 1) setStage({ kind: "unlock", account: list[0], mode: list[0].method, change: false });
     else setStage({ kind: "accounts" });
-  }, []);
+  }, [lockedSubject]);
 
   useEffect(() => {
     let alive = true;
@@ -186,6 +190,7 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
     setBusy(true);
     try {
       await api("auth/device-link/unlock", stage.session, { linkId: stage.account.linkId, secret: stage.secret, method: "pin", pin });
+      await rememberPin(stage.account.linkId, pin);
       setAccounts(await setMethod(stage.account.linkId, "pin"));
       await signIn(stage.session);
     } catch (e) {
@@ -212,8 +217,10 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
       const secret = await readSecret(stage.account.linkId);
       if (!secret) return await lost(stage.account);
       const session = await api<Session>("auth/device-login", null, { linkId: stage.account.linkId, secret, ...(pin ? { pin } : {}) });
+      if (pin) await rememberPin(stage.account.linkId, pin);
       await enter(stage, session);
     } catch (e) {
+      if (isConnectionError(e) && !stage.change) return await enterOffline(stage, pin);
       if (e instanceof ApiError && e.code === "LINK_REVOKED") return await lost(stage.account, e.message);
       if (e instanceof ApiError && e.code === "UNLOCK_NOT_SET") {
         setAccounts(await setMethod(stage.account.linkId, "password"));
@@ -223,6 +230,39 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
     } finally {
       setBusy(false);
     }
+  }
+
+  /**
+   * Sin internet (docs/app-sin-internet.md): un socio entra con su huella (ya confirmada) o con su
+   * PIN (comparado con la copia guardada) y ve lo último guardado. La contraseña necesita conexión.
+   */
+  async function enterOffline(stage: Extract<Stage, { kind: "unlock" }>, pin?: string) {
+    const account = stage.account;
+    if (account.role !== "user") {
+      setError("No hay conexión. La gestión necesita internet.");
+      return;
+    }
+    if (pin) {
+      const check = await checkOfflinePin(account.linkId, pin);
+      if (check === "wrong") {
+        setError("PIN incorrecto.");
+        return;
+      }
+      if (check === "unknown") {
+        setError("No hay conexión. Entra una vez con internet para poder usar tu PIN sin conexión.");
+        return;
+      }
+    }
+    signInOffline(
+      {
+        token: "",
+        role: "user",
+        sessionId: `offline:${account.linkId}`,
+        expiresAt: Date.now() + 12 * 3600_000,
+        user: { id: account.subject, name: account.name, firstName: account.firstName },
+      },
+      { linkId: account.linkId, pin },
+    );
   }
 
   async function biometricEnter(stage: Extract<Stage, { kind: "unlock" }>) {
@@ -247,6 +287,10 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
         go({ kind: "activation", cedula: stage.account.identifier, current: password });
         return;
       }
+      if (isConnectionError(e) && stage.account.role === "user") {
+        setError("No hay conexión. Sin internet se entra con tu huella o tu PIN: elígelos en «Más opciones» cuando vuelvas a tener conexión.");
+        return;
+      }
       setError(e instanceof Error ? e.message : "No pudimos entrar.");
     } finally {
       setBusy(false);
@@ -267,13 +311,18 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
             setNotice("Entra una vez y luego eliges cómo entrar la próxima vez.");
           },
         },
-        { label: "Desvincular de este celular", tone: "danger", icon: "unlink-outline", onPress: () => confirmUnlink(stage) },
+        { label: "Desvincular de este celular", tone: "danger", icon: "unlink-outline", onPress: () => void confirmUnlink(stage) },
         { label: "Cancelar", tone: "cancel" },
       ],
     });
   }
 
-  function confirmUnlink(stage: Extract<Stage, { kind: "unlock" }>) {
+  async function confirmUnlink(stage: Extract<Stage, { kind: "unlock" }>) {
+    // Lo anotado sin internet que aún no se envió se borra con la cuenta: se avisa antes.
+    const waiting = (await loadQueue(stage.account.subject).catch(() => [])).length;
+    const extra = waiting
+      ? ` Ojo: ${waiting === 1 ? "hay 1 movimiento anotado sin internet que aún no se envió y se perderá" : `hay ${waiting} movimientos anotados sin internet que aún no se enviaron y se perderán`}. Entra con internet primero para que se envíen.`
+      : "";
     // La hoja anterior se está cerrando: la siguiente se abre en el próximo cuadro.
     setTimeout(
       () =>
@@ -281,7 +330,7 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
           icon: "unlink-outline",
           tone: "danger",
           title: "¿Desvincular esta cuenta?",
-          message: "Para volver a usarla en este celular tendrás que vincularla otra vez con un código por WhatsApp.",
+          message: `Para volver a usarla en este celular tendrás que vincularla otra vez con un código por WhatsApp.${extra}`,
           actions: [
             {
               label: "Sí, desvincular",

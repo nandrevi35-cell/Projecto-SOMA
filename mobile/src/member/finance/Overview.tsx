@@ -55,11 +55,16 @@ export function BalanceHero({ data, view, onSomaFund, actions }: { data: MyFinan
               const tappable = part.key === "soma" && part.value > 0;
               const body = (
                 <>
-                  <Row style={{ gap: 6 }}>
+                  {/* La etiqueta ocupa siempre dos líneas: así los tres montos quedan en la misma fila. */}
+                  <View style={st.partLabel}>
                     <View style={[st.partDot, { backgroundColor: PART_COLOR[part.key] }]} />
-                    <Text style={st.heroSmall}>{part.label}</Text>
-                  </Row>
-                  <Text style={[st.partValue, tappable && { textDecorationLine: "underline" }]}>{money(part.value)}</Text>
+                    <Text style={[st.heroSmall, { flex: 1 }]} numberOfLines={2}>
+                      {part.label}
+                    </Text>
+                  </View>
+                  <Text style={[st.partValue, tappable && { textDecorationLine: "underline" }]} numberOfLines={1} adjustsFontSizeToFit>
+                    {money(part.value)}
+                  </Text>
                 </>
               );
               return tappable ? (
@@ -97,13 +102,16 @@ function Recent({ recent, onAll }: { recent: NonNullable<OverviewView["recent"]>
         <MovementLine key={item.id} item={item} />
       ))}
       {recent.interest ? (
-        <Row style={{ justifyContent: "space-between", paddingVertical: 4 }}>
-          <Row style={{ flex: 1 }}>
-            <Ionicons name="trending-up" size={20} color={COLOR.interest} />
-            <Text style={[ui.text, { flex: 1 }]}>Interés del mes · {plural(recent.interest.count, "día", "días")}</Text>
-          </Row>
+        <View style={st.recentInterest}>
+          <View style={[st.recentIcon, { backgroundColor: `${COLOR.interest}1A` }]}>
+            <Ionicons name="trending-up" size={18} color={COLOR.interest} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={ui.label}>Interés del mes</Text>
+            <Text style={ui.small}>{plural(recent.interest.count, "día", "días")}</Text>
+          </View>
           <Text style={[ui.amount, { color: COLOR.interest }]}>+{money(recent.interest.total)}</Text>
-        </Row>
+        </View>
       ) : null}
     </Card>
   );
@@ -306,16 +314,17 @@ function InterestSnapshot({ interest, today, onMore }: { interest: InterestView;
         <Text style={ui.text}>{interest.enabled ? "Calculando el próximo interés." : "El interés diario se activa desde la web."}</Text>
       )}
       <Row style={{ gap: 12 }}>
-        <MiniFigure label="Este mes" value={interest.monthTotal} />
-        <MiniFigure label="Este año" value={interest.yearTotal} />
+        <MiniFigure label="Este mes" value={interest.monthTotal} tinted />
+        <MiniFigure label="Este año" value={interest.yearTotal} tinted />
       </Row>
     </Card>
   );
 }
 
-function MiniFigure({ label, value }: { label: string; value: number }) {
+/** `tinted` dentro de una tarjeta blanca: la cifra se ve como un recuadro, no como un margen suelto. */
+function MiniFigure({ label, value, tinted }: { label: string; value: number; tinted?: boolean }) {
   return (
-    <View style={st.mini}>
+    <View style={[st.mini, tinted && st.miniTinted]}>
       <Text style={ui.small}>{label}</Text>
       <Text style={[st.miniValue, { color: COLOR.interest }]} numberOfLines={1} adjustsFontSizeToFit>
         +{money(value)}
@@ -463,9 +472,10 @@ const st = StyleSheet.create({
   spark: { height: 54, flexDirection: "row", alignItems: "flex-end", gap: 2 },
   sparkBar: { flex: 1, backgroundColor: "rgba(201,162,74,0.75)", borderTopLeftRadius: 2, borderTopRightRadius: 2 },
   parts: { height: 8, borderRadius: 8, overflow: "hidden", flexDirection: "row", backgroundColor: "rgba(255,255,255,0.1)" },
-  partList: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  part: { flexGrow: 1, flexBasis: "28%", minWidth: 96, gap: 2 },
-  partDot: { width: 8, height: 8, borderRadius: 4 },
+  partList: { flexDirection: "row", gap: 10 },
+  part: { flex: 1, minWidth: 0, gap: 4 },
+  partLabel: { flexDirection: "row", alignItems: "flex-start", gap: 6, minHeight: 36 },
+  partDot: { width: 8, height: 8, borderRadius: 4, marginTop: 5 },
   partValue: { fontFamily: display, fontSize: 18, color: "#FFFFFF" },
   net: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   statIcon: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center" },
@@ -476,11 +486,15 @@ const st = StyleSheet.create({
   tinyText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
   link: { color: brand.forest, fontWeight: "800", fontSize: 14 },
   linkButton: { minHeight: 44, justifyContent: "center" },
+  // Mismas medidas que una fila de MovementLine, para que los íconos queden en una columna.
+  recentInterest: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 6 },
+  recentIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   groupRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
   outline: { minHeight: 50, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1.5, borderColor: brand.forest, paddingHorizontal: 12 },
   outlineText: { fontFamily: display, fontSize: 16, color: brand.forest, textAlign: "center", flexShrink: 1 },
   mini: { flex: 1, backgroundColor: "#FFFFFF", borderRadius: 18, padding: 12, gap: 2 },
   miniValue: { fontFamily: display, fontSize: 18 },
+  miniTinted: { backgroundColor: "#F3F7F5" },
   interestBars: { height: 110, flexDirection: "row", alignItems: "stretch", gap: 3 },
   barLabel: { fontSize: 11, color: brand.muted },
   fundRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 5 },
