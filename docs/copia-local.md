@@ -101,6 +101,11 @@ base local vacía y no pone teléfonos. Tras cargar, `GET /charges/integrity-che
 
 ## Lo que ya encontró
 
+- Tras `reset` o `real` hay que **reiniciar `copia-backend`**: la base se recrea con `DROP … WITH
+  (FORCE)`, el backend pierde su conexión y se cae. La app sigue mostrando la última copia con
+  «No se pudieron cargar tus grupos»; al reiniciar, pide volver a entrar (las sesiones vivían en la
+  base anterior). No es un error de la app.
+
 - 2026-12-17, 0.6.1 sin publicar: en la gestión, tras el primer salto de pantalla las pestañas
   dejaban de responder. Android avisa `onLoadStart` en cada cambio de URL dentro de la página
   (pushState, el propio `__somaNavigate`) sin un `onLoadEnd` después, y el panel quedaba «cargando»

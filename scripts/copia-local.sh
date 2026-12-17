@@ -46,3 +46,6 @@ case "${1:-}" in
     ;;
   *) sed -n 2,9p "$0"; exit 1 ;;
 esac
+if [ "${1:-}" = reset ] || [ "${1:-}" = real ]; then
+  echo "La base se recreó: reinicia copia-backend (se cae al perder su conexión) y vuelve a entrar en la app."
+fi
