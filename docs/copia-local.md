@@ -1,0 +1,88 @@
+# Copia local para trabajar la app
+
+Decisión del usuario (2026-12-17): la app se sigue trabajando en la PC y se publica cuando haya
+una versión grande. Para probarla sin tocar producción hay una copia completa de SOMA en la PC:
+base de datos, backend y web locales con datos de prueba, y la app «SOMA local» en el emulador.
+Nada de esto sale de la PC ni manda WhatsApp.
+
+## Piezas
+
+| Pieza | Dónde | Puerto |
+|---|---|---|
+| Postgres 15 portátil (`@embedded-postgres/linux-x64`, sin root ni Docker) | `~/.local/opt/soma-local` (datos en `data/`, registro en `postgres.log`) | 5433, solo 127.0.0.1 |
+| Backend (`start:dev`, base `soma_local`, WhatsApp apuntando a un puerto muerto) | `.claude/launch.json` → `copia-backend` | 3011 |
+| Web (`next dev`, `BACKEND_URL` al backend local, cookie sin `Secure`) | `copia-web` | 3010 |
+| Metro (código de la app en vivo, `SOMA_VARIANT=local`, `EXPO_PUBLIC_API_URL=http://localhost:3010`) | `copia-metro` | 8081 |
+| App «SOMA local» (`site.bancasoma.app.local`, compilación debug) | emulador `SOMA_Pixel7` | — |
+
+Los puertos 3000/3001 quedan libres para otras sesiones que corran la web y el backend de siempre.
+El emulador llega a la web como `localhost:3010` gracias a `adb reverse tcp:3010 tcp:3010` (lo hace
+`copia-metro` al arrancar; también `tcp:8081` para Metro). No se usa `10.0.2.2`: `next dev` bloquea
+sus archivos de desarrollo pedidos desde otro origen y el panel de gestión se quedaba en esqueletos.
+
+«SOMA local» es otro paquete y otro esquema de enlaces, `soma-local://` (`mobile/app.config.ts` cambia nombre, paquete y esquema solo con
+`SOMA_VARIANT=local`), así convive con la app de producción instalada en el emulador sin
+reemplazarla ni borrar sus cuentas vinculadas. La APK de producción se niega a compilarse con
+`SOMA_VARIANT` y regenera `android/` desde cero (`prebuild --clean`).
+
+## Cuentas de prueba
+
+Contraseña de todas: `prueba2026` (solo existe en esta base local).
+
+- Administrador: usuario `admin.prueba`.
+- Socios (cédula): `1700000001` Pérez Mora - Ana Lucía (al día, con finanzas personales),
+  `1700000002` Alberto (préstamo de $400 al día), `1700000003` Carla, `1700000004` Diego
+  (atrasado desde septiembre), `1700000005` Elena (préstamo de $150 sin pagar),
+  `1700000006` Fabián (atrasado desde julio, sin agasajo).
+- Grupos: «Caja de prueba 2026» (cuota $20 el 15, gestión $0,50, agasajo $60, sin cuota en
+  diciembre) y «Caja de prueba 2027» (bolsas de capital, con los valores de enero).
+
+Los teléfonos son ficticios (`0900000001`…`6`, el administrador `0900000000` vía `ADMIN_WHATSAPP_PHONE`)
+y WhatsApp apunta a un puerto muerto: nada sale de la PC. Vincular una cuenta pide un código; queda
+en la cola local y se lee así (desde `backend/`):
+
+```bash
+node -e "const {Client}=require('pg');(async()=>{const c=new Client({host:'127.0.0.1',port:5433,user:'soma',database:'soma_local'});await c.connect();console.log((await c.query(\"select phone, substring(message from '[0-9]{6}') code from notification_deliveries order by created_at desc limit 1\")).rows);await c.end()})()"
+```
+
+## Cómo arrancarla
+
+```bash
+scripts/copia-local.sh db          # Postgres (o reset: base nueva con migraciones y datos de prueba)
+```
+
+Luego, desde Claude Code, `preview_start` de `copia-backend`, `copia-web` y `copia-metro`, y el
+emulador:
+
+```bash
+~/.local/opt/android-sdk/emulator/emulator -avd SOMA_Pixel7 -gpu host -no-boot-anim &
+```
+
+La primera vez (o tras cambiar algo nativo) se compila e instala «SOMA local» desde `mobile/`:
+
+```bash
+SOMA_VARIANT=local EXPO_PUBLIC_API_URL=http://10.0.2.2:3010 npx expo prebuild --platform android --clean --no-install
+SOMA_VARIANT=local EXPO_PUBLIC_API_URL=http://10.0.2.2:3010 npx expo run:android --no-bundler --variant debug
+```
+
+(con `JAVA_HOME=~/.local/opt/jdk21`, `ANDROID_HOME=~/.local/opt/android-sdk`). Los cambios de
+JavaScript se ven al instante sin recompilar; para reabrir la app contra Metro:
+`adb shell am start -a android.intent.action.VIEW -d "soma-local://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" site.bancasoma.app.local`.
+
+El WebView de una compilación debug se puede inspeccionar: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`
+y Chrome DevTools Protocol en `localhost:9333/json`.
+
+## Datos de prueba
+
+`backend/scripts/seed-local-app.ts` (lo corre `copia-local.sh reset`): usa los servicios reales de
+SOMA (pagos con `processBatchPayment`, préstamos con `createLoan`), se niega a correr fuera de una
+base local vacía y no pone teléfonos. Tras cargar, `GET /charges/integrity-check` da `ok: true`.
+
+## Lo que ya encontró
+
+- 2026-12-17, 0.6.1 sin publicar: en la gestión, tras el primer salto de pantalla las pestañas
+  dejaban de responder. Android avisa `onLoadStart` en cada cambio de URL dentro de la página
+  (pushState, el propio `__somaNavigate`) sin un `onLoadEnd` después, y el panel quedaba «cargando»
+  para siempre. Ahora solo una carga real (`nativeEvent.loading`) lo marca así
+  (`ManagementView.native.tsx`). Probado en la copia: Caja, Reportes, Configuración y Miembros
+  cambian sin recargar y la sesión se entrega una sola vez por apertura.

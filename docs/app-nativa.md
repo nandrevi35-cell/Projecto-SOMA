@@ -166,7 +166,7 @@ cambiar de pantalla llama a `ManagementView`'s `go(path)`, que inyecta
 historial no crece (Atrás sigue llevando a la lista). Con una web sin el puente, la página se
 carga con `location.assign` usando la cookie que ya tiene. Un toque antes de que la página termine
 de cargar queda en espera y se aplica al terminar. Escondida, la página no atiende Atrás ni decide
-qué pantalla se ve. La lista nativa de grupos también se dibuja con la última copia.
+qué pantalla se ve. La lista nativa de grupos también se dibuja con la última copia. Ojo: Android dispara `onLoadStart` también en cada pushState/replaceState (sin `onLoadEnd`), así que «la página no está lista» se decide solo con `nativeEvent.loading`; con cualquier `onLoadStart` las pestañas se quedaban esperando tras el primer salto (encontrado en la copia local, `docs/copia-local.md`).
 
 Orden propuesto: Caja (lista de socios con lo que deben y registrar un pago), Revisar Pagos,
 Préstamos y solicitudes, Resumen y, al final, Configuración.

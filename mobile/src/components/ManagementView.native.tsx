@@ -226,8 +226,11 @@ export default function ManagementView({
             else setFailed(true);
           }
         }}
-        onLoadStart={() => {
-          ready.current = false;
+        onLoadStart={(event) => {
+          // Android también avisa «inicio» en cada cambio de URL dentro de la página (pushState,
+          // y el propio __somaNavigate) sin un onLoadEnd después: solo una carga real (loading)
+          // deja la página «no lista»; si no, tras el primer salto las pestañas esperaban siempre.
+          if (event.nativeEvent.loading) ready.current = false;
           setFailed(false);
         }}
         onLoadEnd={(event) => {
