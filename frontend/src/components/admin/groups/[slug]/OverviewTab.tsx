@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, CopyPlus, PiggyBank, Calendar, Users, UserPlus, Trash2, ShieldCheck, UserCog, Edit2, Phone, Activity, Settings, UserMinus, Bell, Search } from 'lucide-react';
+import { ChevronDown, CopyPlus, PiggyBank, Calendar, Users, UserPlus, Trash2, ShieldCheck, UserCog, Edit2, Phone, Activity, Settings, UserMinus, Bell, Search, Shield, Loader2 } from 'lucide-react';
 import { GroupDetails, Member } from '@/app/admin/groups/[slug]/types';
 import { ICON_MAP } from '@/app/admin/groups/[slug]/constants';
 import AssignFamilyHeadModal from './AssignFamilyHeadModal';
@@ -13,6 +13,7 @@ import ExtraAccountNameDialog from './ExtraAccountNameDialog';
 import { useAdminAccess } from '@/context/AdminAccessContext';
 import { extraAccountOwner, extraAccountShortName, nestUnderOwner, shortNameInitials } from '@/lib/extraAccountOrder';
 import { toast } from 'sonner';
+import { somaConfirm } from '@/components/ui/SomaDialog';
 import { apiErrorMessage } from '@/lib/apiPayloads';
 
 interface OverviewTabProps {
@@ -87,6 +88,29 @@ export default function OverviewTab({
     const createExtraAccount = (member: Member) => setNameDialog({ member, rename: false });
     const renameExtraAccount = (member: Member) => setNameDialog({ member, rename: true });
     const regular = (member: Member) => !member.is_soma && !member.is_extra_account;
+    // Administrador del grupo (docs/admin-de-grupo.md): la marca se ve en la fila y el
+    // administrador de SOMA la pone o la quita desde Acciones.
+    const [savingAdminId, setSavingAdminId] = useState<string | null>(null);
+    const toggleGroupAdmin = async (member: Member) => {
+        const memberId = member.user_id || member.id;
+        const name = formatMemberName(member);
+        const ok = await somaConfirm(member.is_group_admin
+            ? { title: '¿Quitarle la administración del grupo?', message: `${name} deja de ver el panel de este grupo.`, confirmText: 'Sí, quitar', danger: true }
+            : { title: '¿Hacerlo administrador del grupo?', message: `${name} verá todo este grupo (socios, Caja, préstamos y reportes) y podrá registrar pagos y aprobar préstamos. La configuración y el reloj solo los verá.`, confirmText: 'Sí, hacerlo admin' });
+        if (!ok) return;
+        setSavingAdminId(memberId);
+        try {
+            const result = await onSetGroupAdmin(memberId, !member.is_group_admin) as { success?: boolean } | undefined;
+            if (result?.success) toast.success(member.is_group_admin ? `${name} ya no administra el grupo` : `${name} ahora administra el grupo`);
+        } finally {
+            setSavingAdminId(null);
+        }
+    };
+    const AdminChip = ({ member }: { member: Member }) => member.is_group_admin ? (
+        <span title="Administra este grupo: ve su panel desde «Mis grupos»" className="inline-flex w-fit items-center gap-1 rounded-full bg-[#1E4D2B] px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-[#F3E6C4]">
+            <Shield className="h-3 w-3 text-[#C9A24A]" aria-hidden="true" /> Admin
+        </span>
+    ) : null;
     const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const suspendedCount = group.members.filter(member => member.status === 'suspended').length;
     const filteredMembers = group.members.filter(member => (!showSuspendedOnly || member.status === 'suspended') && normalize(`${formatMemberName(member)} ${member.cedula} ${member.telefono || ''}`).includes(normalize(search.trim())));
@@ -171,7 +195,7 @@ export default function OverviewTab({
                         <article key={member.id} className={`border-l-4 px-4 py-3 sm:p-5 ${member.status === 'suspended' ? 'border-rose-500 bg-rose-50/40' : 'border-transparent'} ${ownerVisible(member) ? '!border-t-0 bg-[#FBF7EC]/50 pl-10 sm:pl-14 relative before:absolute before:left-6 before:top-0 before:h-7 before:w-3 before:rounded-bl-lg before:border-b-2 before:border-l-2 before:border-[#C9A24A]/60 sm:before:left-9' : ''}`}>
                             <div className="flex min-w-0 items-center gap-3">
                                 <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${getAvatarColor(member.first_name, member.last_name)}`}>{initials(member)}</div>
-                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{displayName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : member.is_extra_account ? 'Cuenta adicional' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /></div>{member.family_head_id && !ownerVisible(member) && <p className="mt-1 text-xs text-slate-500">{member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Familia'}: {member.family_head_name}</p>}</div>
+                                <div className="min-w-0 flex-1"><button type="button" onClick={() => onOpenMemberReport(member.id)} className="block min-h-11 w-full break-words text-left text-base font-bold leading-snug text-slate-900 hover:text-emerald-700 hover:underline">{displayName(member)}</button><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs text-slate-500">{member.is_soma ? 'Socio ahorrador' : member.is_extra_account ? 'Cuenta adicional' : `Cédula ${member.cedula}`}</p><MemberStatusBadge status={member.status} isActive={member.is_active} /><AdminChip member={member} /></div>{member.family_head_id && !ownerVisible(member) && <p className="mt-1 text-xs text-slate-500">{member.is_soma ? 'Responsable' : member.is_extra_account ? 'Dueño' : 'Familia'}: {member.family_head_name}</p>}</div>
                                 <button type="button" onClick={() => setOpenMemberId(id => id === member.id ? null : member.id)} aria-expanded={openMemberId === member.id} aria-controls={`member-tools-${member.id}`} aria-label={`Gestionar a ${formatMemberName(member)}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${openMemberId === member.id ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500'}`}>
                                     <ChevronDown className={`h-5 w-5 transition-transform ${openMemberId === member.id ? 'rotate-180' : ''}`} aria-hidden="true" />
                                 </button>
@@ -187,6 +211,7 @@ export default function OverviewTab({
                                 {canManage && regular(member) && <button onClick={() => setAssigningMember(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-slate-700 ring-1 ring-slate-200">Familia</button>}
                                 {canManage && member.is_extra_account && <button disabled={creatingExtra !== null} onClick={() => renameExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">Cambiar nombre</button>}
                                 {canManage && regular(member) && <button disabled={creatingExtra !== null} onClick={() => createExtraAccount(member)} className="col-span-2 min-h-11 rounded-xl bg-[#FBF7EC] px-3 text-sm font-bold text-[#7A5B12] ring-1 ring-[#C9A24A]/40 disabled:opacity-60">{creatingExtra === member.id ? 'Abriendo cuenta…' : 'Cuenta adicional'}</button>}
+                                {canManage && regular(member) && <button disabled={savingAdminId === (member.user_id || member.id)} onClick={() => toggleGroupAdmin(member)} className={`col-span-2 flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-bold disabled:opacity-60 ${member.is_group_admin ? 'bg-[#1E4D2B] text-[#F3E6C4]' : 'bg-white text-[#1E4D2B] ring-1 ring-[#1E4D2B]/25'}`}>{savingAdminId === (member.user_id || member.id) ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Shield className="h-4 w-4" aria-hidden="true" />}{member.is_group_admin ? 'Quitar de administrador' : 'Hacer administrador del grupo'}</button>}
                                 <button onClick={() => onManageMemberStatus(member.id)} className="col-span-2 min-h-11 rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-700">Estado y suspensión</button>
                                 {notificationsEnabled && canManage && regular(member) && <button onClick={() => setNotificationMember(member)} className="min-h-11 rounded-xl bg-violet-50 px-3 text-sm font-bold text-violet-700">Avisos</button>}
                                 {canManage && <button onClick={() => setMemberToRemove(member)} className="min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-700 ring-1 ring-rose-200">Quitar</button>}
@@ -262,6 +287,7 @@ export default function OverviewTab({
                                                         {displayName(member)}
                                                     </button>
                                                     <div className="flex flex-col gap-0.5">
+                                                        <AdminChip member={member} />
                                                         <div className="text-xs font-medium text-slate-500 mt-0.5">
                                                             Unido: {member.joined_at ? member.joined_at.slice(0, 10).split('-').reverse().join('/') : 'Sin fecha'}
                                                         </div>
@@ -332,6 +358,16 @@ export default function OverviewTab({
                                                 >
                                                     <UserCog className="w-4.5 h-4.5" />
                                                 </button></>}
+                                                {canManage && regular(member) && <button
+                                                    onClick={() => toggleGroupAdmin(member)}
+                                                    disabled={savingAdminId === (member.user_id || member.id)}
+                                                    className={`p-2.5 rounded-xl transition-all hover:scale-110 active:scale-90 disabled:opacity-50 ${member.is_group_admin ? 'text-[#C9A24A] bg-[#1E4D2B] hover:bg-[#173d22]' : 'text-slate-400 hover:text-[#1E4D2B] hover:bg-emerald-50'}`}
+                                                    title={member.is_group_admin ? 'Administra este grupo · clic para quitarle el acceso' : 'Hacer administrador del grupo (verá el panel de este grupo)'}
+                                                    aria-label={member.is_group_admin ? `Quitar a ${formatMemberName(member)} de administrador del grupo` : `Hacer a ${formatMemberName(member)} administrador del grupo`}
+                                                    aria-pressed={!!member.is_group_admin}
+                                                >
+                                                    {savingAdminId === (member.user_id || member.id) ? <Loader2 className="w-4.5 h-4.5 animate-spin" /> : <Shield className="w-4.5 h-4.5" />}
+                                                </button>}
                                                 <button
                                                     onClick={() => onManageMemberStatus(member.id)}
                                                     className="p-2.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-all hover:scale-110 active:scale-90"

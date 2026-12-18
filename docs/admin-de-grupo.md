@@ -5,6 +5,11 @@ Decisión del usuario (2026-12-17): un socio marcado como **Admin** en un grupo 
 que reciba las alertas de comprobantes de ese grupo) puede abrir el panel de administración
 **de ese grupo** y trabajar en él. Por ahora solo en la web/PWA; la APK vendrá después.
 
+La marca se ve en la tabla de Miembros (etiqueta verde «Admin» bajo el nombre) y el
+administrador de SOMA la pone o la quita con el escudo de Acciones (en el celular, «Hacer
+administrador del grupo» al desplegar al socio), con confirmación. Antes solo existía dentro de
+la ventana de Avisos (campana), que ni aparece si el grupo no usa avisos.
+
 ## Quién cuenta
 
 Un socio es administrador de un grupo cuando, en ese grupo:
