@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { X, MessageCircleOff } from 'lucide-react';
+import { DISMISS_REASON_OPTIONS } from '@/lib/receiptOutcome';
 
 interface DismissReceiptModalProps {
     isOpen: boolean;
@@ -14,7 +15,6 @@ interface DismissReceiptModalProps {
 // Reemplaza el diálogo nativo del navegador, inconsistente con el resto del
 // panel) usado antes tanto en PagosTab como en MemberPaymentPanel para descartar un
 // comprobante detectado por error.
-const DISMISS_REASON_OPTIONS = ['Comprobante duplicado', 'Comprobante ilegible', 'No corresponde a este grupo', 'Otro motivo'];
 
 export default function DismissReceiptModal({ isOpen, onClose, onConfirm, submitting }: DismissReceiptModalProps) {
     const [reasonOption, setReasonOption] = useState(DISMISS_REASON_OPTIONS[0]);

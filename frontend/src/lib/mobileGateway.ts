@@ -6,6 +6,7 @@ import { ecuadorToday } from '@/components/admin/personal/format';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
 import { buildCashView, type CashMember } from './mobileCashView';
+import { buildReceiptsView, type ReceiptRowInput } from './mobileReceiptsView';
 import { bodyErrorResponse, readJsonLimited } from './requestBody';
 import { backendProfilePath } from './profileProxy';
 import { withMobileProfileView } from './profile';
@@ -217,6 +218,40 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
       }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ message: 'Datos no válidos.' }, 400);
       return json(withMobileProfileView(await upstream(route, { method: request.method, body: JSON.stringify(body) })));
+    }
+    // Comprobantes de WhatsApp nativos (docs/app-nativa.md → «Comprobantes nativos»): solo el
+    // administrador de SOMA, como «Revisar Pagos» (el backend también lo exige).
+    if (parts[0] === 'manage' && parts[1] === 'receipts') {
+      if (claims.role !== 'admin') return json({ message: 'Solo para la administración de SOMA.' }, 403);
+      if (request.method === 'GET' && parts.length === 2) {
+        const [rows, groups] = await Promise.all([upstream('/receipt-review/pending?limit=100'), upstream('/groups')]);
+        return json(buildReceiptsView(rows as ReceiptRowInput[], groups as Group[]));
+      }
+      const intake = parts[2];
+      if (parts.length !== 4 || !intake || !UUID.test(intake)) return json({ message: 'Ruta no disponible.' }, 404);
+      if (request.method === 'GET' && parts[3] === 'image') {
+        const response = await backendFetch(`/receipt-review/${intake}/image`, { signal: AbortSignal.timeout(15000) }, token);
+        if (!response.ok) return json({ message: 'No se pudo abrir la imagen.' }, response.status);
+        const type = response.headers.get('content-type') || '';
+        if (!/^image\/(jpeg|png|webp|gif)$/.test(type.split(';')[0].trim())) return json({ message: 'El comprobante no es una imagen.' }, 415);
+        return new Response(response.body, { headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
+      }
+      if (request.method === 'POST' && parts[3] === 'retry') {
+        return json(await upstream(`/receipt-review/${intake}/retry-processing`, { method: 'POST' }));
+      }
+      if (request.method === 'POST' && parts[3] === 'dismiss') {
+        let body: { reason?: unknown };
+        try {
+          body = ((await readJsonLimited(request)) ?? {}) as typeof body;
+        } catch (error) {
+          const response = bodyErrorResponse(error);
+          if (response) return json(await response.json(), response.status);
+          throw error;
+        }
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 255) : '';
+        return json(await upstream(`/receipt-review/${intake}/dismiss`, { method: 'PATCH', body: JSON.stringify(reason ? { reason } : {}) }));
+      }
+      return json({ message: 'Operación no disponible.' }, 404);
     }
     if (request.method !== 'GET') return json({ message: 'Operación no disponible.' }, 405);
     if (path === 'personal') {

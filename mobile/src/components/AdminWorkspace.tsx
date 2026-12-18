@@ -20,6 +20,7 @@ import ManagementView, { type ManagementHandle } from "./ManagementView";
 import { appUserAgent } from "../webPanel";
 import AdminGroupsHome from "./AdminGroupsHome";
 import NativeCash from "../manage/NativeCash";
+import NativeReceipts from "../manage/NativeReceipts";
 import { useNativeCash } from "../manage/useNativeCash";
 import Tap from "./Tap";
 
@@ -60,13 +61,16 @@ export default function AdminWorkspace({
     setObserved(apiOrigin + path);
     router.setParams({ workspace: path });
     setMore(false);
-    if (path !== "/admin/groups") panel.current?.go(path);
+    // Grupos y comprobantes son nativos: la WebView no necesita cargarlos.
+    if (path !== "/admin/groups" && path !== "/admin/receipt-review") panel.current?.go(path);
   }
   const nativeGroups = location?.path === "/admin/groups";
   // La Caja del grupo es nativa (docs/app-nativa.md → «Caja nativa»); registrar un pago abre el
   // panel web de ese socio en la misma WebView y al cerrarlo se vuelve aquí.
   const cash = useNativeCash(location);
-  const native = nativeGroups || cash.visible;
+  // Los comprobantes de WhatsApp también son nativos (docs/app-nativa.md → «Comprobantes nativos»).
+  const nativeReceipts = location?.panel === "receipts";
+  const native = nativeGroups || cash.visible || nativeReceipts;
   const backPath = location?.group
     ? (new URL(apiOrigin + location.path).searchParams.has("profile") ? `/admin/groups/${location.group}?tab=overview` : "/admin/groups")
     : location?.path.startsWith("/admin/personal/") ? "/admin/personal" : null;
@@ -113,6 +117,14 @@ export default function AdminWorkspace({
           slug={location.group}
           refreshKey={cash.refreshKey}
           onPay={(memberId) => navigate(`/admin/groups/${location.group}?tab=pagos&pay=${memberId}`)}
+          onSessionEnd={onSessionEnd}
+        />
+      ) : null}
+      {nativeReceipts ? (
+        <NativeReceipts
+          session={session}
+          refreshKey={0}
+          onPay={(slug, memberId) => navigate(`/admin/groups/${slug}?tab=pagos&pay=${memberId}`)}
           onSessionEnd={onSessionEnd}
         />
       ) : null}

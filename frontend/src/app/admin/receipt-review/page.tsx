@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import SomaSelect from "@/components/ui/SomaSelect";
 import AdminSidebar from "@/components/admin/Sidebar";
 import MobileDisclosure from "@/components/ui/MobileDisclosure";
+import { outcomeOf, canRetryReceipt, RECEIPT_CAUSE_LABELS, type ReceiptOutcome } from "@/lib/receiptOutcome";
 
 interface ProposedAllocation {
   chargeId: string;
@@ -93,26 +94,7 @@ interface Calibration {
   proposalAccuracy: { eligible: number; matched: number; rate: number | null };
 }
 
-type Outcome = {
-  label: string;
-  tone: "green" | "blue" | "amber" | "rose" | "slate";
-};
-
-// Desenlace real de cada comprobante (ya no es solo "modo sombra": la autonomía aplica
-// pagos de verdad). Se deriva de las columnas del intake + el voucher asociado.
-function outcomeOf(row: ReceiptReviewRow): Outcome {
-  if (row.voucher_source === "auto_applied")
-    return { label: "Auto-aplicado", tone: "green" };
-  if (row.voucher_id) return { label: "Registrado a mano", tone: "blue" };
-  if (row.dismissed_by === "auto") return { label: "Duplicado", tone: "slate" };
-  if (row.dismissed_at) return { label: "Descartado", tone: "slate" };
-  if (row.diagnosis?.category === "not_incoming")
-    return { label: "No es un pago", tone: "slate" };
-  if (row.diagnosis?.category === "system")
-    return { label: "Fallo técnico", tone: "rose" };
-  if (row.phone_match_count === 1) return { label: "Pendiente", tone: "amber" };
-  return { label: "Sin identificar", tone: "rose" };
-}
+type Outcome = ReceiptOutcome;
 
 const TONE_CLASSES: Record<Outcome["tone"], string> = {
   green: "bg-emerald-50 text-emerald-700",
@@ -124,43 +106,43 @@ const TONE_CLASSES: Record<Outcome["tone"], string> = {
 
 const CAUSE_LABELS: Record<string, { label: string; tone: string }> = {
   none: {
-    label: "Sin anomalía detectada",
+    label: RECEIPT_CAUSE_LABELS.none,
     tone: "bg-emerald-50 text-emerald-800 border-emerald-200",
   },
   duplicate: {
-    label: "Duplicado verificado",
+    label: RECEIPT_CAUSE_LABELS.duplicate,
     tone: "bg-slate-100 text-slate-700 border-slate-200",
   },
   not_incoming: {
-    label: "No es un ingreso",
+    label: RECEIPT_CAUSE_LABELS.not_incoming,
     tone: "bg-indigo-50 text-indigo-800 border-indigo-200",
   },
   identity: {
-    label: "Identidad por resolver",
+    label: RECEIPT_CAUSE_LABELS.identity,
     tone: "bg-rose-50 text-rose-800 border-rose-200",
   },
   extraction: {
-    label: "Extracción por revisar",
+    label: RECEIPT_CAUSE_LABELS.extraction,
     tone: "bg-sky-50 text-sky-800 border-sky-200",
   },
   allocation: {
-    label: "Asignación por revisar",
+    label: RECEIPT_CAUSE_LABELS.allocation,
     tone: "bg-amber-50 text-amber-800 border-amber-200",
   },
   document_review: {
-    label: "Documento por verificar",
+    label: RECEIPT_CAUSE_LABELS.document_review,
     tone: "bg-orange-50 text-orange-800 border-orange-200",
   },
   operational: {
-    label: "Límite operativo",
+    label: RECEIPT_CAUSE_LABELS.operational,
     tone: "bg-violet-50 text-violet-800 border-violet-200",
   },
   system: {
-    label: "Fallo del sistema",
+    label: RECEIPT_CAUSE_LABELS.system,
     tone: "bg-red-50 text-red-800 border-red-200",
   },
   legacy: {
-    label: "Sin diagnóstico histórico",
+    label: RECEIPT_CAUSE_LABELS.legacy,
     tone: "bg-slate-50 text-slate-500 border-slate-200",
   },
 };
@@ -296,9 +278,7 @@ function DiagnosisDetail({
       ) : (
         <p className="mt-2 text-sm text-slate-600">Diagnóstico no disponible para este comprobante.</p>
       )}
-      {diagnosis && ["system", "extraction", "document_review"].includes(diagnosis.category) &&
-        !row.voucher_id &&
-        !row.dismissed_at && (
+      {canRetryReceipt(row) && (
           <button
             type="button"
             onClick={() => setConfirmRetry(true)}
