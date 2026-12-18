@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { backendFetch } from './backendFetch';
 import { sessionCookieOptions } from './sessionCookie';
-import { managementTarget, memberTarget } from './mobileTargets';
+import { groupAdminTarget, managementTarget, memberTarget } from './mobileTargets';
 
-export { managementTarget, memberTarget };
+export { groupAdminTarget, managementTarget, memberTarget };
 
 // Reuses a verified active native session; never issues a second login/session.
 export async function mobileSession(request: Request): Promise<Response> {
@@ -33,7 +33,7 @@ export async function mobileSession(request: Request): Promise<Response> {
     const requested = body.get('target') || '';
     if (
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) ||
-      (requested && !managementTarget(requested) && !memberTarget(requested))
+      (requested && !managementTarget(requested) && !memberTarget(requested) && !groupAdminTarget(requested))
     )
       return fail('Solicitud no válida.', 400);
     const verified = await backendFetch(
@@ -55,7 +55,10 @@ export async function mobileSession(request: Request): Promise<Response> {
     if (!admin && claims.role !== 'user')
       return fail('Acceso no autorizado.', 403);
     const target = requested || (admin ? '/admin/groups' : '/dashboard');
-    if (admin ? !managementTarget(target) : !memberTarget(target))
+    // A member reaches /admin only for a group they administer (docs/admin-de-grupo.md); the
+    // backend's group-admin guard stays the authority, this only refuses the handoff early.
+    const managedGroup = admin ? null : groupAdminTarget(target);
+    if (admin ? !managementTarget(target) : !memberTarget(target) && !managedGroup)
       return fail(admin ? 'Ruta no disponible.' : 'Acceso exclusivo de administración.', 403);
     if (
       !claims.sub ||
@@ -65,6 +68,16 @@ export async function mobileSession(request: Request): Promise<Response> {
       claims.exp * 1000 <= Date.now()
     )
       return fail('Tu sesión terminó.', 401);
+    if (managedGroup) {
+      const groups = await backendFetch(
+        `/groups/user/${encodeURIComponent(claims.sub)}`,
+        { signal: AbortSignal.timeout(15000) },
+        token,
+      );
+      const list: { slug?: string; can_manage?: boolean }[] = groups.ok ? await groups.json() : [];
+      if (!Array.isArray(list) || !list.some((group) => group.slug === managedGroup && group.can_manage === true))
+        return fail('No administras este grupo.', 403);
+    }
     const response = new NextResponse(null, {
       status: 303,
       headers: { ...headers, Location: target },

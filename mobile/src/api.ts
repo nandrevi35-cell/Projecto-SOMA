@@ -14,6 +14,8 @@ export type Group = {
   slug: string;
   cycleYear: number;
   memberCount: number;
+  /** El socio administra este grupo (docs/admin-de-grupo.md). */
+  canManage?: boolean;
 };
 export type Member = { id: string; name: string; status: string };
 export type Charge = {

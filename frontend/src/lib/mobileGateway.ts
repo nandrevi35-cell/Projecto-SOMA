@@ -14,7 +14,7 @@ class UpstreamError extends Error {
 }
 
 type Member = MemberNameParts & { id: string; status: string };
-type Group = { id: string; name: string; slug: string; cycle_year: number; member_count: number; failed_months_limit?: number; members?: Member[]; modules_config?: Record<string, unknown> };
+type Group = { id: string; name: string; slug: string; cycle_year: number; member_count: number; can_manage?: boolean; failed_months_limit?: number; members?: Member[]; modules_config?: Record<string, unknown> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERSONAL_WRITES: { method: string; shape: (string | null)[] }[] = [
@@ -98,7 +98,8 @@ export function pickFields(body: Record<string, unknown>, fields: string[]): Rec
 }
 
 function groupLabel(group: Group) {
-  return { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year, memberCount: group.member_count };
+  // canManage: el socio administra este grupo (docs/admin-de-grupo.md) y la app le muestra «Administrar grupo».
+  return { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year, memberCount: group.member_count, canManage: group.can_manage === true };
 }
 
 // Every protected call is verified by Nest's JWT and single-session guards.

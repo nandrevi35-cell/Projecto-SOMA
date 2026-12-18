@@ -109,7 +109,10 @@ export default function MemberHome() {
             <Card>
               <View style={[ui.row, { justifyContent: "space-between" }]}>
                 <View style={st.groupIcon}><Ionicons name={index % 2 ? "trending-up" : "cash-outline"} size={24} color={brand.gold} /></View>
-                <View style={st.cycle}><Text style={st.cycleText}>Ciclo {group.cycleYear}</Text></View>
+                <View style={[ui.row, { gap: 6 }]}>
+                  {group.canManage ? <View style={st.adminTag}><Ionicons name="shield-checkmark" size={13} color="#FFFFFF" /><Text style={st.adminTagText}>Admin</Text></View> : null}
+                  <View style={st.cycle}><Text style={st.cycleText}>Ciclo {group.cycleYear}</Text></View>
+                </View>
               </View>
               <Text style={ui.title}>{group.name}</Text>
               <View style={ui.row}>
@@ -121,6 +124,18 @@ export default function MemberHome() {
                 <Text style={[ui.label, { color: brand.forest, fontWeight: "800" }]}>Entrar al grupo</Text>
                 <Ionicons name="chevron-forward" size={20} color={brand.forest} />
               </View>
+              {group.canManage ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Administrar ${group.name}`}
+                  disabled={!!session?.offline}
+                  onPress={() => router.push({ pathname: "/socio/administrar/[slug]", params: { slug: group.slug, name: group.name } })}
+                  style={({ pressed }) => [st.manage, session?.offline && { opacity: 0.5 }, pressed && { opacity: 0.85 }]}
+                >
+                  <Ionicons name="settings-outline" size={19} color="#FFFFFF" />
+                  <Text style={st.manageText}>{session?.offline ? "Administrar grupo (necesita internet)" : "Administrar grupo"}</Text>
+                </Pressable>
+              ) : null}
             </Card>
           </Pressable>
         ))}
@@ -144,5 +159,9 @@ const st = StyleSheet.create({
   groupIcon: { width: 54, height: 54, borderRadius: 18, backgroundColor: brand.forest, alignItems: "center", justifyContent: "center" },
   cycle: { backgroundColor: brand.goldWash, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
   cycleText: { color: "#7A5B14", fontWeight: "700", fontSize: 13 },
+  adminTag: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: brand.forest, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  adminTagText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  manage: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 48, borderRadius: 16, backgroundColor: brand.forest, marginTop: 4 },
+  manageText: { color: "#FFFFFF", fontWeight: "800", fontSize: 16 },
   error: { color: "#B42318", fontSize: 15, fontWeight: "600" },
 });

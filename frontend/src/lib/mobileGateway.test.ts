@@ -21,8 +21,11 @@ describe('mobile gateway authorization and finance', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it('sanitizes group lists and forwards the explicit native token', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ active: true })).mockResolvedValueOnce(Response.json([{ ...group, secret: 'private' }]));
-    expect(await (await mobileGateway(request('groups'), ['groups'])).json()).toEqual([{ id: 'group-1', slug: 'group', name: 'Grupo', cycleYear: 2026, memberCount: 1 }]);
+    fetchMock.mockResolvedValueOnce(Response.json({ active: true })).mockResolvedValueOnce(Response.json([{ ...group, secret: 'private' }, { ...group, id: 'group-2', slug: 'admin', can_manage: true }]));
+    expect(await (await mobileGateway(request('groups'), ['groups'])).json()).toEqual([
+      { id: 'group-1', slug: 'group', name: 'Grupo', cycleYear: 2026, memberCount: 1, canManage: false },
+      { id: 'group-2', slug: 'admin', name: 'Grupo', cycleYear: 2026, memberCount: 1, canManage: true },
+    ]);
     expect(fetchMock.mock.calls[1][0]).toBe('/groups/user/member-1');
     expect(fetchMock.mock.calls[1][2]).toBe(token());
   });
