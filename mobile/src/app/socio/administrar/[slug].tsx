@@ -43,9 +43,9 @@ export default function GroupAdminScreen() {
     panel.current?.go(path);
   }
   return (
-    <View style={[st.fill, { paddingTop: insets.top }]}>
+    <View style={st.fill}>
       <StatusBar style="dark" />
-      <View style={st.header}>
+      <View style={[st.header, { paddingTop: insets.top, minHeight: 64 + insets.top }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Volver a mi panel" onPress={back} style={st.iconButton} hitSlop={6}>
           <Ionicons name="arrow-back" size={24} color="#008663" />
         </Pressable>
