@@ -15,6 +15,16 @@ Nada de esto sale de la PC ni manda WhatsApp.
 | Metro (código de la app en vivo, `SOMA_VARIANT=local`, `EXPO_PUBLIC_API_URL=http://localhost:3010`) | `copia-metro` | 8081 |
 | App «SOMA local» (`site.bancasoma.app.local`, compilación debug) | emulador `SOMA_Pixel7` | — |
 
+`copia-metro-rapido` es el mismo Metro con `--no-dev --minify`: el JavaScript corre como en el APK
+firmado (sin las comprobaciones de desarrollo, que hacen la app varias veces más lenta). Úsalo para
+juzgar la velocidad; `copia-metro` para programar (recarga al guardar y muestra los errores). Como
+`.claude/launch.json` no está en el repo, en otra PC se agrega copiando la entrada de `copia-metro`
+con esas dos opciones al final del comando. Solo uno de los dos a la vez (ambos usan el puerto 8081).
+
+Si los servidores dejan de responder (la app de Claude los apaga cuando lleva un rato sin usarlos),
+la app del emulador dice «sin internet» o «No se pudo conectar»: vuelve a levantar la base con
+`scripts/copia-local.sh db` y los tres `preview_start`.
+
 Los puertos 3000/3001 quedan libres para otras sesiones que corran la web y el backend de siempre.
 El emulador llega a la web como `localhost:3010` gracias a `adb reverse tcp:3010 tcp:3010` (lo hace
 `copia-metro` al arrancar; también `tcp:8081` para Metro). No se usa `10.0.2.2`: `next dev` bloquea

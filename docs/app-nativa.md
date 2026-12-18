@@ -168,8 +168,36 @@ carga con `location.assign` usando la cookie que ya tiene. Un toque antes de que
 de cargar queda en espera y se aplica al terminar. Escondida, la página no atiende Atrás ni decide
 qué pantalla se ve. La lista nativa de grupos también se dibuja con la última copia. Ojo: Android dispara `onLoadStart` también en cada pushState/replaceState (sin `onLoadEnd`), así que «la página no está lista» se decide solo con `nativeEvent.loading`; con cualquier `onLoadStart` las pestañas se quedaban esperando tras el primer salto (encontrado en la copia local, `docs/copia-local.md`).
 
-Orden propuesto: Caja (lista de socios con lo que deben y registrar un pago), Revisar Pagos,
-Préstamos y solicitudes, Resumen y, al final, Configuración.
+**Caja nativa (2026-12-18).** La pestaña Caja de un grupo (en `AdminWorkspace` y en
+`socio/administrar/[slug]` del administrador de grupo) ya no es la web: `mobile/src/manage/NativeCash.tsx`
+dibuja «Por cobrar hoy» (lo atrasado del grupo con sus multas, cuántos socios están atrasados,
+lo abierto del año y cuántos están al día), un buscador (sin acentos, por cualquier palabra del
+nombre), filtros Todos / Atrasados / Al día y la lista de socios ordenada por lo atrasado (mayor
+primero), luego por el próximo vencimiento y por nombre completo. Tocar un socio abre su detalle
+(atrasado hoy, cuánto sube la multa por día, ahorrado, préstamos y cada valor pendiente con su
+multa explicada). Todo sale de `GET /api/mobile/manage/groups/:slug/cash` y `.../members/:id`,
+calculado por `frontend/src/lib/mobileCashView.ts` con `enrichAll` + `buildDueSummary` (el detalle
+es `buildMemberGroupView`): cada número es exactamente el que ese socio ve en su propia app.
+Quién puede pedirlo lo decide el backend (`/groups/:id`, `/charges/group/:id` y `/loans/group/:id`
+con `@GroupAdmin('read')`). Se dibuja con la última copia y se refresca por detrás, como el socio.
+
+**Registrar pago** sigue en la web: el botón abre en la misma WebView
+`/admin/groups/<slug>?tab=pagos&pay=<id>` (`managementTarget`/`groupAdminTarget` lo permiten solo
+con un UUID) y `PagosTab` abre directamente el panel de pago de ese socio; al cerrarlo la web quita
+`pay` de la dirección, la app lo ve (`showsNativeCash`, `useNativeCash`) y vuelve a su Caja
+pidiendo la lista de nuevo. Atrás dentro del panel hace lo mismo.
+
+**Sensación de app, no de sitio (2026-12-18).** Todos los botones de la app usan
+`components/Tap.tsx` (el `Pressable` de React Native no da ninguna señal al tocarlo; este se
+aclara). La WebView de gestión inyecta `appFeelScript` (`mobile/src/webPanel.ts`) antes de
+cargar: sin destello gris al tocar, sin menú de copiar al mantener presionado (sí en los campos),
+sin rebote ni brillo al final, sin barras de desplazamiento; y `textZoom={100}`, sin zoom con dos
+dedos, fondo papel mientras carga. Ojo al medir: «SOMA local» con Metro en modo desarrollo es
+varias veces más lenta que el APK firmado; para medir de verdad usa `copia-metro-rapido`
+(`docs/copia-local.md`).
+
+Orden propuesto para lo que sigue: Revisar Pagos, Préstamos y solicitudes, el pago mismo
+(registrar sin la web), Resumen y, al final, Configuración.
 
 ## Probar sin teléfono
 
