@@ -253,8 +253,8 @@ function MemberSheet({
   const view = data && data.member.id === row?.id ? data.view : null;
   return (
     <Modal visible={!!row} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={[st.sheet, { paddingTop: insets.top }]}>
-        <View style={st.sheetTop}>
+      <View style={st.sheet}>
+        <View style={[st.sheetTop, { paddingTop: 6 + insets.top }]}>
           <Tap accessibilityRole="button" accessibilityLabel="Volver a la caja" onPress={onClose} style={st.iconButton} hitSlop={6}>
             <Ionicons name="arrow-back" size={24} color={brand.forest} />
           </Tap>
@@ -285,9 +285,7 @@ function MemberSheet({
               .map((loan) => (
                 <Card key={loan.id} style={{ gap: 6 }}>
                   <Text style={ui.eyebrow}>Préstamo de {money(loan.original)}</Text>
-                  <Text style={ui.label}>
-                    Le falta {money(loan.capitalLeft)} de capital y {money(loan.interestLeft)} de interés
-                  </Text>
+                  <Text style={ui.label}>{loanLeftText(loan.capitalLeft, loan.interestLeft)}</Text>
                   <Text style={ui.small}>
                     {plural(loan.installmentsLeft, "cuota pendiente", "cuotas pendientes")}
                     {loan.overdueInstallments > 0 ? ` · ${plural(loan.overdueInstallments, "atrasada", "atrasadas")}` : ""}
@@ -324,6 +322,11 @@ function MemberSheet({
       </View>
     </Modal>
   );
+}
+
+export function loanLeftText(capital: number, interest: number) {
+  const parts = [capital > 0 ? `${money(capital)} de capital` : "", interest > 0 ? `${money(interest)} de interés` : ""].filter(Boolean);
+  return parts.length ? `Le falta ${parts.join(" y ")}` : "Préstamo pagado";
 }
 
 function Line({ line }: { line: ChargeLine }) {

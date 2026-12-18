@@ -73,7 +73,8 @@ export default function GroupAdminScreen() {
           requestKey={`group-admin-${safeSlug}`}
           onNavigate={setObserved}
           onSessionEnd={() => void signOut("Vuelve a ingresar.")}
-          onRootBack={back}
+          // Atrás dentro del pago de un socio vuelve a la Caja nativa, no fuera del grupo.
+          onRootBack={location?.pay ? () => go("pagos") : back}
           isKnownLocation={ownGroup}
           userAgentSuffix={appUserAgent(updates.version)}
           panelRef={panel}

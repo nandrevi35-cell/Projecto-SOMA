@@ -123,7 +123,7 @@ export default function AdminWorkspace({
           requestKey="panel"
           onNavigate={setObserved}
           onSessionEnd={onSessionEnd}
-          onRootBack={() => navigate(backPath || "/admin/groups")}
+          onRootBack={() => navigate(location?.pay && location.group ? `/admin/groups/${location.group}?tab=pagos` : backPath || "/admin/groups")}
           userAgentSuffix={appUserAgent(updates.version)}
           active={!native}
           panelRef={panel}

@@ -139,6 +139,12 @@ export default function PagosTab({
     const pathname = usePathname();
     const navigation = useRouter();
     const payFor = searchParams.get('pay');
+    const [lastPayFor, setLastPayFor] = useState(payFor);
+    if (lastPayFor !== payFor) {
+        // Atrás en la app quita `pay` sin pasar por el botón cerrar: el panel también se cierra.
+        setLastPayFor(payFor);
+        if (lastPayFor && !payFor) setSelectedMemberId(null);
+    }
     useEffect(() => {
         if (payFor && members.some((m) => m.id === payFor)) setSelectedMemberId(payFor);
     }, [payFor, members]);
