@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -15,6 +15,7 @@ import { loadWithCopy, peekCopy, prefetch } from "../../offline/store";
 import { money, weekdayLong } from "../../member/format";
 import { Card, Hero, Screen, s as ui } from "../../member/ui";
 import { Avatar } from "../../member/Avatar";
+import Tap from "../../components/Tap";
 
 function todayEcuador() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -76,10 +77,10 @@ export default function MemberHome() {
       <View style={[st.top, { paddingTop: insets.top + 8 }]}>
         <Text style={st.brandText}>SOMA</Text>
         {/* El avatar abre el perfil (docs/perfil.md); «Salir» está ahí. */}
-        <Pressable accessibilityRole="button" accessibilityLabel="Mi perfil" onPress={() => router.push("/socio/perfil")} style={st.logout} hitSlop={8}>
+        <Tap accessibilityRole="button" accessibilityLabel="Mi perfil" onPress={() => router.push("/socio/perfil")} style={st.logout} hitSlop={8}>
           <Text style={st.logoutText}>Mi perfil</Text>
           <View style={st.avatar}><Avatar avatar={session?.user.avatar} initials={initials} size={36} /></View>
-        </Pressable>
+        </Tap>
       </View>
       <Screen refreshing={refreshing} onRefresh={() => void load(true)}>
         {savedAt !== null ? <OfflineBanner savedAt={savedAt} /> : null}
@@ -91,7 +92,7 @@ export default function MemberHome() {
           </Text>
         </Hero>
         {personal ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push("/socio/finanzas")} style={({ pressed }) => [st.finance, pressed && { opacity: 0.85 }]}>
+          <Tap accessibilityRole="button" onPress={() => router.push("/socio/finanzas")} style={({ pressed }) => [st.finance, pressed && { opacity: 0.85 }]}>
             <View style={st.financeIcon}><Ionicons name="wallet" size={26} color="#FFFFFF" /></View>
             <View style={{ flex: 1 }}>
               <Text style={st.financeEyebrow}>Mis finanzas</Text>
@@ -100,12 +101,12 @@ export default function MemberHome() {
               <Text style={ui.small}>{personal.linked_groups?.length ? "Total bajo gestión, con tus grupos" : "Anota gastos, planes y metas"}</Text>
             </View>
             <Ionicons name="chevron-forward" size={22} color={brand.forest} />
-          </Pressable>
+          </Tap>
         ) : null}
         {error ? <Text style={st.error}>{error}</Text> : null}
         <Text style={[ui.eyebrow, { marginTop: 4, marginLeft: 4 }]}>Mis grupos</Text>
         {(groups ?? []).map((group, index) => (
-          <Pressable key={group.id} accessibilityRole="button" onPress={() => router.push(`/socio/${group.slug}`)} style={({ pressed }) => [pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] }]}>
+          <Tap key={group.id} accessibilityRole="button" onPress={() => router.push(`/socio/${group.slug}`)} style={({ pressed }) => [pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] }]}>
             <Card>
               <View style={[ui.row, { justifyContent: "space-between" }]}>
                 <View style={st.groupIcon}><Ionicons name={index % 2 ? "trending-up" : "cash-outline"} size={24} color={brand.gold} /></View>
@@ -125,7 +126,7 @@ export default function MemberHome() {
                 <Ionicons name="chevron-forward" size={20} color={brand.forest} />
               </View>
               {group.canManage ? (
-                <Pressable
+                <Tap
                   accessibilityRole="button"
                   accessibilityLabel={`Administrar ${group.name}`}
                   disabled={!!session?.offline}
@@ -134,10 +135,10 @@ export default function MemberHome() {
                 >
                   <Ionicons name="settings-outline" size={19} color="#FFFFFF" />
                   <Text style={st.manageText}>{session?.offline ? "Administrar grupo (necesita internet)" : "Administrar grupo"}</Text>
-                </Pressable>
+                </Tap>
               ) : null}
             </Card>
-          </Pressable>
+          </Tap>
         ))}
         {groups && groups.length === 0 ? <Text style={ui.text}>Todavía no estás en ningún grupo.</Text> : null}
       </Screen>

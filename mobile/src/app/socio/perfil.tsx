@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -16,6 +16,7 @@ import { Avatar } from "../../member/Avatar";
 import { passwordChecks, passwordReady } from "../../passwordRules";
 import { NO_AUTOFILL } from "../../components/access/noAutofill";
 import SomaDialog, { type SomaDialogSpec } from "../../components/SomaDialog";
+import Tap from "../../components/Tap";
 
 // Perfil del socio (docs/perfil.md). La app solo dibuja: el gateway manda `view` con cada dato
 // ya en palabras (frontend/src/lib/profile.ts, buildMobileProfileView), como la web.
@@ -139,10 +140,10 @@ export default function MemberProfileScreen() {
     <View style={{ flex: 1, backgroundColor: brand.paper }}>
       <StatusBar style="light" />
       <View style={[st.top, { paddingTop: insets.top + 8 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={() => router.back()} hitSlop={10} style={st.back}>
+        <Tap accessibilityRole="button" accessibilityLabel="Volver" onPress={() => router.back()} hitSlop={10} style={st.back}>
           <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
           <Text style={st.topText}>Mi perfil</Text>
-        </Pressable>
+        </Tap>
       </View>
       {!profile ? (
         <Loading error={offline ? "Tu perfil se ve con internet." : error} onRetry={offline ? undefined : () => void load()} />
@@ -150,10 +151,10 @@ export default function MemberProfileScreen() {
         <Screen>
           <Hero>
             <View style={{ alignItems: "center", gap: 10 }}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Cambiar avatar" onPress={() => setDialog({ kind: "avatar" })} style={st.avatarRing}>
+              <Tap accessibilityRole="button" accessibilityLabel="Cambiar avatar" onPress={() => setDialog({ kind: "avatar" })} style={st.avatarRing}>
                 <Avatar avatar={profile.avatar} initials={profile.initials} size={96} />
                 <View style={st.pencil}><Ionicons name="pencil" size={16} color={brand.forestDeep} /></View>
-              </Pressable>
+              </Tap>
               <Text style={st.hello}>Hola, {profile.greeting}</Text>
               <Text style={[ui.heroText, { textAlign: "center" }]}>{profile.fullName}</Text>
               {profile.since ? <Text style={[ui.heroText, { fontSize: 14 }]}>{profile.since}</Text> : null}
@@ -162,14 +163,14 @@ export default function MemberProfileScreen() {
 
           <Card>
             <Eyebrow>¿Cómo quieres que te llamemos?</Eyebrow>
-            <Pressable accessibilityRole="button" onPress={() => setDialog({ kind: "nickname" })} style={st.rowPress}>
+            <Tap accessibilityRole="button" onPress={() => setDialog({ kind: "nickname" })} style={st.rowPress}>
               <View style={st.rowIcon}><Ionicons name="happy-outline" size={22} color={brand.forest} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={ui.label}>{profile.nickname || "Sin apodo"}</Text>
                 <Text style={ui.small}>Así te saludamos: Hola, {profile.greeting}</Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={brand.forest} />
-            </Pressable>
+            </Tap>
           </Card>
 
           <Card>
@@ -177,7 +178,7 @@ export default function MemberProfileScreen() {
             {profile.rows.map((row, index) => (
               <View key={row.key}>
                 {index ? <View style={ui.divider} /> : null}
-                <Pressable
+                <Tap
                   accessibilityRole="button"
                   accessibilityLabel={`${row.label}: ${row.value}. ${row.pending ? "En revisión" : row.action}`}
                   disabled={!!row.pending}
@@ -199,13 +200,13 @@ export default function MemberProfileScreen() {
                     {!row.pending ? <Text style={st.action}>{row.action}</Text> : null}
                   </View>
                   {!row.pending ? <Ionicons name="chevron-forward" size={20} color={brand.forest} /> : null}
-                </Pressable>
+                </Tap>
                 {row.pending ? (
                   <View style={st.pending}>
                     <Text style={st.pendingText}>{row.pending.text} La respuesta aparecerá aquí, en tu perfil.</Text>
-                    <Pressable accessibilityRole="button" onPress={() => cancelRequest(row)} hitSlop={8} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
+                    <Tap accessibilityRole="button" onPress={() => cancelRequest(row)} hitSlop={8} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
                       <Text style={st.cancel}>Cancelar solicitud</Text>
-                    </Pressable>
+                    </Tap>
                   </View>
                 ) : null}
               </View>
@@ -227,7 +228,7 @@ export default function MemberProfileScreen() {
 
           <Card>
             <Eyebrow>Seguridad</Eyebrow>
-            <Pressable accessibilityRole="button" onPress={() => setDialog({ kind: "password" })} style={st.rowPress}>
+            <Tap accessibilityRole="button" onPress={() => setDialog({ kind: "password" })} style={st.rowPress}>
               <View style={st.rowIcon}><Ionicons name="key-outline" size={21} color={brand.forest} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={ui.label}>Contraseña</Text>
@@ -235,12 +236,12 @@ export default function MemberProfileScreen() {
                 <Text style={st.action}>Cambiar</Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={brand.forest} />
-            </Pressable>
+            </Tap>
             <View style={ui.divider} />
-            <Pressable accessibilityRole="button" onPress={logout} style={st.logout}>
+            <Tap accessibilityRole="button" onPress={logout} style={st.logout}>
               <Ionicons name="log-out-outline" size={20} color="#C2412D" />
               <Text style={st.logoutText}>Salir de SOMA</Text>
-            </Pressable>
+            </Tap>
           </Card>
         </Screen>
       )}
@@ -296,10 +297,10 @@ function AvatarSheet({ profile, send, onClose }: { profile: ProfileView; send: S
         {options.map((option) => {
           const on = choice === option.id;
           return (
-            <Pressable key={option.id ?? "iniciales"} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={option.label} onPress={() => setChoice(option.id)} style={[st.option, on && st.optionOn]}>
+            <Tap key={option.id ?? "iniciales"} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={option.label} onPress={() => setChoice(option.id)} style={[st.option, on && st.optionOn]}>
               <Avatar avatar={option.id} initials={profile.initials} size={64} />
               <Text style={[st.optionText, on && { color: brand.forest }]} numberOfLines={1}>{option.label}</Text>
-            </Pressable>
+            </Tap>
           );
         })}
       </View>

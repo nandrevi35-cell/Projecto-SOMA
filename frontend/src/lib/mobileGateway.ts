@@ -5,6 +5,7 @@ import { buildMobileAccountStatement, buildMobileCash, buildMobileFlows, buildMo
 import { ecuadorToday } from '@/components/admin/personal/format';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
+import { buildCashView, type CashMember } from './mobileCashView';
 import { bodyErrorResponse, readJsonLimited } from './requestBody';
 import { backendProfilePath } from './profileProxy';
 import { withMobileProfileView } from './profile';
@@ -257,6 +258,40 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
         roster: (group.members || []).map(member => ({ id: member.id, name: formatMemberName(member), status: member.status })),
         closeout: closeout as MemberCloseout | null,
       }));
+    }
+    // Caja nativa de la gestión (docs/app-nativa.md → «Caja nativa»): el administrador de SOMA o el
+    // socio que administra ESE grupo. Quién entra lo decide el backend (@GroupAdmin en /groups/:id,
+    // /charges/group y /loans/group); aquí solo se calcula, con las funciones del panel del socio.
+    if (parts[0] === 'manage' && parts[1] === 'groups' && /^[a-zA-Z0-9-]{1,120}$/.test(parts[2] ?? '')
+        && ((parts.length === 4 && parts[3] === 'cash') || (parts.length === 5 && parts[3] === 'members' && UUID.test(parts[4])))) {
+      const group: Group & { members?: CashMember[] } = await upstream(`/groups/${encodeURIComponent(parts[2])}`);
+      if (!group?.id) return json({ message: 'Grupo no encontrado.' }, 404);
+      const [raw, loans, time] = await Promise.all([
+        upstream(`/charges/group/${encodeURIComponent(group.id)}`),
+        upstream(`/loans/group/${encodeURIComponent(group.id)}`),
+        upstream('/time'),
+      ]);
+      const now = new Date(time.systemTime);
+      const info = { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year };
+      if (parts[3] === 'cash') {
+        return json(buildCashView({ group: info, config: group.modules_config || {}, members: group.members || [], charges: raw as RawCharge[], loans, now }));
+      }
+      const member = (group.members || []).find(m => m.id === parts[4]);
+      if (!member) return json({ message: 'El socio no pertenece a este grupo.' }, 404);
+      const own = (rows: Array<{ user_id?: string }>) => rows.filter(row => row.user_id === member.id);
+      return json({
+        member: { id: member.id, name: formatMemberName(member), status: member.status || 'active' },
+        view: buildMemberGroupView({
+          group: { ...info, memberCount: group.member_count },
+          config: group.modules_config || {},
+          failedMonthsLimit: Number(group.failed_months_limit) || 0,
+          raw: own(raw) as RawCharge[],
+          loans: own(loans),
+          now,
+          roster: [],
+          closeout: null,
+        }),
+      });
     }
     if (parts.length === 2 && parts[0] === 'groups' && /^[a-zA-Z0-9-]{1,120}$/.test(parts[1])) {
       const group: Group = await upstream(`/groups/${encodeURIComponent(parts[1])}/member-view`);

@@ -12,8 +12,17 @@ describe("management navigation", () => {
       path: "/admin/groups/soma-2026?tab=overview&profile=member-1",
       group: "soma-2026",
       tab: "overview",
+      pay: null,
       panel: "groups",
     });
+  });
+  it("shows the native cash board unless a payment is open", async () => {
+    const { showsNativeCash } = await import("./management");
+    const at = (path: string) => managementLocation(origin + path, origin);
+    expect(showsNativeCash(at("/admin/groups/soma-2026?tab=pagos"))).toBe(true);
+    expect(showsNativeCash(at("/admin/groups/soma-2026?tab=pagos&pay=0f0e7c6a-1111-4222-8333-444455556666"))).toBe(false);
+    expect(showsNativeCash(at("/admin/groups/soma-2026?tab=overview"))).toBe(false);
+    expect(showsNativeCash(at("/admin/groups"))).toBe(false);
   });
   it("detects group tabs and personal account details", () => {
     expect(

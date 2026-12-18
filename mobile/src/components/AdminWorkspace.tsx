@@ -1,7 +1,6 @@
 import React, { useRef, useState } from "react";
 import {
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,6 +19,9 @@ import { useUpdates } from "./UpdateProvider";
 import ManagementView, { type ManagementHandle } from "./ManagementView";
 import { appUserAgent } from "../webPanel";
 import AdminGroupsHome from "./AdminGroupsHome";
+import NativeCash from "../manage/NativeCash";
+import { useNativeCash } from "../manage/useNativeCash";
+import Tap from "./Tap";
 
 type Props = {
   session: Session;
@@ -61,6 +63,10 @@ export default function AdminWorkspace({
     if (path !== "/admin/groups") panel.current?.go(path);
   }
   const nativeGroups = location?.path === "/admin/groups";
+  // La Caja del grupo es nativa (docs/app-nativa.md → «Caja nativa»); registrar un pago abre el
+  // panel web de ese socio en la misma WebView y al cerrarlo se vuelve aquí.
+  const cash = useNativeCash(location);
+  const native = nativeGroups || cash.visible;
   const backPath = location?.group
     ? (new URL(apiOrigin + location.path).searchParams.has("profile") ? `/admin/groups/${location.group}?tab=overview` : "/admin/groups")
     : location?.path.startsWith("/admin/personal/") ? "/admin/personal" : null;
@@ -79,19 +85,19 @@ export default function AdminWorkspace({
     <View style={s.fill}>
       <View style={s.header}>
         <View style={s.brand}>
-          {backPath ? <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigate(backPath)} style={s.iconButton}><Ionicons name="arrow-back" size={24} color="#008663" /></Pressable> : <Ionicons name="shield-checkmark" size={23} color="#008663" />}
+          {backPath ? <Tap accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigate(backPath)} style={s.iconButton}><Ionicons name="arrow-back" size={24} color="#008663" /></Tap> : <Ionicons name="shield-checkmark" size={23} color="#008663" />}
           <View style={s.brandCopy}>
             <Text style={s.brandTitle} numberOfLines={1}>{title}</Text>
           </View>
         </View>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel="Abrir menú de gestión"
           onPress={() => setMore(true)}
           style={s.iconButton}
         >
           <Ionicons name="menu-outline" size={26} color="#008663" />
-        </Pressable>
+        </Tap>
       </View>
       {!!error && (
         <View style={s.errorBox}>
@@ -101,7 +107,16 @@ export default function AdminWorkspace({
         </View>
       )}
       {nativeGroups ? <AdminGroupsHome session={session} onOpen={navigate} onSessionEnd={onSessionEnd} /> : null}
-      <View style={nativeGroups ? s.hidden : s.fill}>
+      {cash.visible && location?.group ? (
+        <NativeCash
+          session={session}
+          slug={location.group}
+          refreshKey={cash.refreshKey}
+          onPay={(memberId) => navigate(`/admin/groups/${location.group}?tab=pagos&pay=${memberId}`)}
+          onSessionEnd={onSessionEnd}
+        />
+      ) : null}
+      <View style={native ? s.hidden : s.fill}>
         <ManagementView
           session={session}
           target={webTarget}
@@ -110,13 +125,13 @@ export default function AdminWorkspace({
           onSessionEnd={onSessionEnd}
           onRootBack={() => navigate(backPath || "/admin/groups")}
           userAgentSuffix={appUserAgent(updates.version)}
-          active={!nativeGroups}
+          active={!native}
           panelRef={panel}
         />
       </View>
       <View style={s.bottom}>
         {tabs.map((item) => (
-          <Pressable
+          <Tap
             key={item.id}
             accessibilityRole="tab"
             accessibilityLabel={item.label}
@@ -138,7 +153,7 @@ export default function AdminWorkspace({
             >
               {item.label}
             </Text>
-          </Pressable>
+          </Tap>
         ))}
 
       </View>
@@ -160,7 +175,7 @@ export default function AdminWorkspace({
                   {logout ? "Cerrar sesión" : "Tus paneles de gestión"}
                 </Text>
               </View>
-              <Pressable
+              <Tap
                 accessibilityRole="button"
                 accessibilityLabel="Cerrar menú"
                 onPress={() => {
@@ -170,14 +185,14 @@ export default function AdminWorkspace({
                 style={s.iconButton}
               >
                 <Ionicons name="close" size={23} color="#62758c" />
-              </Pressable>
+              </Tap>
             </View>
             {logout ? (
               <View style={s.logoutBody}>
                 <Text style={s.subtitle}>
                   ¿Quieres cerrar tu sesión en esta aplicación?
                 </Text>
-                <Pressable
+                <Tap
                   accessibilityRole="button"
                   disabled={busy}
                   style={s.logoutConfirm}
@@ -187,14 +202,14 @@ export default function AdminWorkspace({
                   }}
                 >
                   <Text style={s.white}>Cerrar sesión</Text>
-                </Pressable>
-                <Pressable
+                </Tap>
+                <Tap
                   accessibilityRole="button"
                   onPress={() => setLogout(false)}
                   style={s.cancel}
                 >
                   <Text style={s.backText}>Continuar en SOMA</Text>
-                </Pressable>
+                </Tap>
               </View>
             ) : (
               <ScrollView>
@@ -260,7 +275,7 @@ function MenuItem({
   danger?: boolean;
 }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -275,7 +290,7 @@ function MenuItem({
       </View>
       <Text style={[s.menuText, danger && s.dangerText]}>{label}</Text>
       <Ionicons name="chevron-forward" size={17} color="#9baabd" />
-    </Pressable>
+    </Tap>
   );
 }
 const s = StyleSheet.create({

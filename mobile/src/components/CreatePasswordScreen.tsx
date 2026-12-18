@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
 import { passwordChecks, passwordReady } from "../passwordRules";
 import { NO_AUTOFILL } from "./access/noAutofill";
+import Tap from "./Tap";
 
 // Nuevo acceso (docs/activacion-de-cuentas.md, dic 2026): la primera vez —o después de que la
 // administración la restablece— la contraseña es la cédula. El login responde
@@ -49,9 +50,9 @@ export default function CreatePasswordScreen({ cedula, busy, error, onSubmit, on
                   onSubmitEditing={() => index === 1 && ready && !busy && onSubmit(password)}
                 />
                 {index === 0 ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel={show ? "Ocultar contraseña" : "Mostrar contraseña"} onPress={() => setShow(!show)} style={s.eye}>
+                  <Tap accessibilityRole="button" accessibilityLabel={show ? "Ocultar contraseña" : "Mostrar contraseña"} onPress={() => setShow(!show)} style={s.eye}>
                     <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={22} color={brand.muted} />
-                  </Pressable>
+                  </Tap>
                 ) : null}
               </View>
             </View>
@@ -65,17 +66,17 @@ export default function CreatePasswordScreen({ cedula, busy, error, onSubmit, on
             ))}
           </View>
           {error ? <Text style={s.error} accessibilityLiveRegion="polite">{error}</Text> : null}
-          <Pressable
+          <Tap
             accessibilityRole="button"
             disabled={!ready || busy}
             onPress={() => onSubmit(password)}
             style={({ pressed }) => [s.button, (!ready || busy) && { opacity: 0.55 }, pressed && { opacity: 0.85 }]}
           >
             {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={s.buttonText}>{submitLabel}</Text>}
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={onCancel} style={s.cancel}>
+          </Tap>
+          <Tap accessibilityRole="button" onPress={onCancel} style={s.cancel}>
             <Text style={s.cancelText}>{cancelLabel}</Text>
-          </Pressable>
+          </Tap>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../../../brand";
 import { useMemberGroup } from "../../../member/useMemberGroup";
@@ -7,6 +7,7 @@ import { longDay, money, monthLong, monthShort, periodName, plural, shortDay } f
 import { Card, Dot, Empty, Row, Screen, s as ui } from "../../../member/ui";
 import { ErrorBanner, OfflineBanner, Loading, STATE_COLOR, STATE_LABEL } from "../../../member/parts";
 import { type ChargeLine, type MemberGroupView, type MonthState } from "../../../member/types";
+import Tap from "../../../components/Tap";
 
 // Pagos: su año mes a mes, lo que falta pagar (atrasado primero, cada multa explicada) y lo pagado.
 export default function MemberPayments() {
@@ -21,9 +22,9 @@ export default function MemberPayments() {
       <YearCard data={data} selected={month} onSelect={(i) => setMonth(month === i ? null : i)} />
       <View style={st.segment} accessibilityRole="tablist">
         {(["due", "paid"] as const).map((key) => (
-          <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} onPress={() => setTab(key)} style={[st.segmentItem, tab === key && st.segmentActive]}>
+          <Tap key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} onPress={() => setTab(key)} style={[st.segmentItem, tab === key && st.segmentActive]}>
             <Text style={[st.segmentText, tab === key && { color: brand.ink }]}>{key === "due" ? "Por pagar" : "Pagados"}</Text>
-          </Pressable>
+          </Tap>
         ))}
       </View>
       {tab === "due" ? <DueList data={data} /> : <PaidList data={data} />}
@@ -44,7 +45,7 @@ function YearCard({ data, selected, onSelect }: { data: MemberGroupView; selecte
       </Row>
       <View style={st.grid}>
         {data.months.map((m) => (
-          <Pressable
+          <Tap
             key={m.period}
             accessibilityRole="button"
             accessibilityLabel={`${monthLong(m.index)}: ${STATE_LABEL[m.state]}`}
@@ -54,7 +55,7 @@ function YearCard({ data, selected, onSelect }: { data: MemberGroupView; selecte
           >
             <Text style={st.monthText}>{monthShort(m.index)}</Text>
             <View style={[st.monthBar, { backgroundColor: STATE_COLOR[m.state] }]} />
-          </Pressable>
+          </Tap>
         ))}
       </View>
       <View style={st.legend}>

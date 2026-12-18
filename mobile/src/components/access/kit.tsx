@@ -4,7 +4,6 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../../brand";
 import DotTexture from "../DotTexture";
+import Tap from "../Tap";
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
@@ -39,10 +39,10 @@ export function AccessShell({ icon, avatar, title, subtitle, onBack, backLabel =
         <View style={k.hero}>
           <DotTexture corners={onBack ? "right" : "both"} />
           {onBack ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={backLabel} onPress={onBack} style={k.back} hitSlop={8}>
+            <Tap accessibilityRole="button" accessibilityLabel={backLabel} onPress={onBack} style={k.back} hitSlop={8}>
               <Ionicons name="chevron-back" size={22} color={brand.paper} />
               <Text style={k.backText}>{backLabel}</Text>
-            </Pressable>
+            </Tap>
           ) : null}
           {avatar ? (
             <View style={k.avatarBig}><Text style={k.avatarBigText}>{avatar}</Text></View>
@@ -73,7 +73,7 @@ export function PrimaryButton({ label, onPress, disabled, busy, icon = "arrow-fo
 }) {
   const off = disabled || busy;
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!off, busy: !!busy }}
@@ -83,17 +83,17 @@ export function PrimaryButton({ label, onPress, disabled, busy, icon = "arrow-fo
     >
       {busy ? <ActivityIndicator color={brand.paper} /> : <Text style={k.buttonText}>{label}</Text>}
       {!busy && icon ? <Ionicons name={icon} size={20} color={brand.gold} /> : null}
-    </Pressable>
+    </Tap>
   );
 }
 
 export function LinkButton({ label, onPress, icon, tone = "forest" }: { label: string; onPress: () => void; icon?: IconName; tone?: "forest" | "muted" | "danger" }) {
   const color = tone === "danger" ? "#B4321F" : tone === "muted" ? brand.muted : brand.forest;
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [k.link, pressed && { opacity: 0.6 }]}>
+    <Tap accessibilityRole="button" onPress={onPress} style={({ pressed }) => [k.link, pressed && { opacity: 0.6 }]}>
       {icon ? <Ionicons name={icon} size={18} color={color} /> : null}
       <Text style={[k.linkText, { color }]}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -128,7 +128,7 @@ export function OptionRow({ icon, avatar, title, text, onPress, badge, style }: 
   style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={[title, text].filter(Boolean).join(". ")}
       onPress={onPress}
@@ -145,7 +145,7 @@ export function OptionRow({ icon, avatar, title, text, onPress, badge, style }: 
         {badge ? <Text style={k.badge}>{badge}</Text> : null}
       </View>
       <Ionicons name="chevron-forward" size={20} color={brand.muted} />
-    </Pressable>
+    </Tap>
   );
 }
 

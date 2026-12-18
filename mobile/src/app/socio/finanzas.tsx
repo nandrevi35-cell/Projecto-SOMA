@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -17,6 +17,7 @@ import { ErrorBanner, OfflineBanner } from "../../member/parts";
 import { enqueueMovement, isConnectionError, loadQueue, loadWithCopy, peekCopy, removeQueued } from "../../offline/store";
 import type { QueuedMovement } from "../../offline/queue";
 import { Screen } from "../../member/ui";
+import Tap from "../../components/Tap";
 
 // «Mis finanzas» (gestión personal del socio): ver y gestionar, como la web.
 export default function MemberFinance() {
@@ -129,10 +130,10 @@ export default function MemberFinance() {
     <View style={{ flex: 1, backgroundColor: brand.paper }}>
       <StatusBar style="light" />
       <View style={[st.top, { paddingTop: insets.top + 6 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver a mis grupos" onPress={() => router.back()} style={st.back} hitSlop={8}>
+        <Tap accessibilityRole="button" accessibilityLabel="Volver a mis grupos" onPress={() => router.back()} style={st.back} hitSlop={8}>
           <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
           <Text style={st.backText}>Mis grupos</Text>
-        </Pressable>
+        </Tap>
       </View>
       <Screen refreshing={refreshing} onRefresh={() => void load(true)}>
         {error ? <ErrorBanner text={error} /> : null}

@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   BackHandler,
   Linking,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -12,6 +11,9 @@ import WebView from "react-native-webview";
 import { apiOrigin, type Session } from "../api";
 import { managementSessionStatus } from "../managementSession";
 import { managementLocation } from "../management";
+import { appFeelScript } from "../webPanel";
+import { brand } from "../brand";
+import Tap from "./Tap";
 export type ManagementViewProps = {
   session: Session;
   target: string;
@@ -153,7 +155,17 @@ export default function ManagementView({
         key={`${requestKey}-${retry}`}
         ref={web}
         source={source}
-        style={s.fill}
+        style={s.web}
+        containerStyle={s.web}
+        // Como pantalla de app: sin zoom con dos dedos, sin la letra agrandada del sistema
+        // (descuadraba las tablas), sin el brillo al llegar al final y con capa de hardware.
+        textZoom={100}
+        setBuiltInZoomControls={false}
+        setDisplayZoomControls={false}
+        overScrollMode="never"
+        androidLayerType="hardware"
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         originWhitelist={[apiOrigin]}
         sharedCookiesEnabled
         thirdPartyCookiesEnabled={false}
@@ -163,10 +175,10 @@ export default function ManagementView({
         setSupportMultipleWindows
         startInLoadingState
         applicationNameForUserAgent={userAgentSuffix}
-        injectedJavaScriptBeforeContentLoaded={beforeContentScript}
+        injectedJavaScriptBeforeContentLoaded={appFeelScript(new URL(apiOrigin).origin) + (beforeContentScript ?? "")}
         renderLoading={() => (
           <View style={s.loading}>
-            <ActivityIndicator color="#1E4D2B" />
+            <ActivityIndicator color={brand.forest} />
             <Text style={s.muted}>{loadingLabel}</Text>
           </View>
         )}
@@ -246,7 +258,7 @@ export default function ManagementView({
         <View style={s.failure}>
           <Text style={s.title}>No se pudo abrir el panel</Text>
           <Text style={s.muted}>Revisa tu conexión e inténtalo de nuevo.</Text>
-          <Pressable
+          <Tap
             accessibilityRole="button"
             onPress={() => {
               setFailed(false);
@@ -255,7 +267,7 @@ export default function ManagementView({
             style={s.button}
           >
             <Text style={s.white}>Reintentar</Text>
-          </Pressable>
+          </Tap>
         </View>
       )}
     </View>
@@ -263,10 +275,11 @@ export default function ManagementView({
 }
 const s = StyleSheet.create({
   fill: { flex: 1 },
+  web: { flex: 1, backgroundColor: brand.paper },
   loading: {
     position: "absolute",
     inset: 0,
-    backgroundColor: "#f8fafc",
+    backgroundColor: brand.paper,
     justifyContent: "center",
     alignItems: "center",
     gap: 14,
@@ -276,12 +289,12 @@ const s = StyleSheet.create({
   failure: {
     position: "absolute",
     inset: 0,
-    backgroundColor: "#f8fafc",
+    backgroundColor: brand.paper,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
     gap: 18,
   },
-  button: { backgroundColor: "#008663", borderRadius: 14, padding: 16 },
+  button: { backgroundColor: brand.forest, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 22 },
   white: { color: "white", fontWeight: "700" },
 });

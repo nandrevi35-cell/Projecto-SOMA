@@ -9,7 +9,6 @@ import {
   AppState,
   BackHandler,
   Modal,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -28,6 +27,7 @@ import {
 } from "../api";
 import { useSession } from "../sessionContext";
 import PersonalView, { type PersonalData } from "./PersonalView";
+import Tap from "./Tap";
 
 const green = "#008663";
 const labels: Record<string, string> = {
@@ -88,7 +88,7 @@ function Button({
   icon?: Icon;
 }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled }}
@@ -104,7 +104,7 @@ function Button({
         <Ionicons name={icon} size={19} color={secondary ? green : "#fff"} />
       )}
       <Text style={[s.buttonText, secondary && { color: green }]}>{title}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 function Badge({ status }: { status: string }) {
@@ -383,7 +383,7 @@ function Soma() {
   return (
     <View style={s.flex}>
       <View style={s.header}>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel={selected || personalOpen ? "Volver" : "SOMA"}
           onPress={back}
@@ -394,7 +394,7 @@ function Soma() {
             size={24}
             color={green}
           />
-        </Pressable>
+        </Tap>
         <View style={s.flex}>
           <Text style={s.headerTitle}>
             SOMA{session.role === "admin" ? " Admin" : ""}
@@ -403,22 +403,22 @@ function Soma() {
             {summary?.member?.name || session.user.name}
           </Text>
         </View>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel={session.role === "admin" ? "Abrir gestión completa" : "Buscar actualizaciones"}
           onPress={session.role === "admin" ? () => router.setParams({ mode: undefined }) : updates.check}
           style={s.headerIcon}
         >
           <Ionicons name="cloud-download-outline" size={23} color="#008663" />
-        </Pressable>
-        <Pressable
+        </Tap>
+        <Tap
           accessibilityRole="button"
           accessibilityLabel="Cerrar sesión"
           onPress={() => setLogoutDialog(true)}
           style={s.headerIcon}
         >
           <Ionicons name="log-out-outline" size={23} color="#516376" />
-        </Pressable>
+        </Tap>
       </View>
       <ScrollView
         ref={scroll}
@@ -451,7 +451,7 @@ function Soma() {
               {groups.length} {groups.length === 1 ? "grupo" : "grupos"}
             </Text>
             {groups.map((group) => (
-              <Pressable
+              <Tap
                 accessibilityRole="button"
                 key={group.id}
                 onPress={() => {
@@ -470,7 +470,7 @@ function Soma() {
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={21} color="#8495a8" />
-              </Pressable>
+              </Tap>
             ))}
             {!busy && !error && !groups.length && (
               <View style={s.empty}>
@@ -487,7 +487,7 @@ function Soma() {
               <>
                 <Text style={s.section}>Socios</Text>
                 {summary.members.map((member) => (
-                  <Pressable
+                  <Tap
                     accessibilityRole="button"
                     key={member.id}
                     onPress={() => setMemberId(member.id)}
@@ -502,7 +502,7 @@ function Soma() {
                       />
                     </View>
                     <Badge status={member.status} />
-                  </Pressable>
+                  </Tap>
                 ))}
               </>
             ) : summary?.kpis ? (
@@ -661,7 +661,7 @@ function Soma() {
                   <>
                     <View style={s.filters}>
                       {["Pendientes", "Pagados", "Todos"].map((value) => (
-                        <Pressable
+                        <Tap
                           key={value}
                           accessibilityRole="button"
                           accessibilityState={{ selected: value === filter }}
@@ -676,7 +676,7 @@ function Soma() {
                           >
                             {value}
                           </Text>
-                        </Pressable>
+                        </Tap>
                       ))}
                     </View>
                     {visible.map((c) => (
@@ -713,7 +713,7 @@ function Soma() {
               { name: "Movimientos", icon: "receipt-outline" },
             ] as { name: string; icon: Icon }[]
           ).map((item) => (
-            <Pressable
+            <Tap
               accessibilityRole="tab"
               accessibilityLabel={item.name}
               accessibilityState={{ selected: tab === item.name }}
@@ -732,7 +732,7 @@ function Soma() {
               <Text style={[s.tabText, tab === item.name && { color: green }]}>
                 {item.name}
               </Text>
-            </Pressable>
+            </Tap>
           ))}
         </View>
       )}
@@ -753,14 +753,14 @@ function Soma() {
                   <Text style={[s.title, s.flex]}>
                     {labels[charge.type] || "Obligación"}
                   </Text>
-                  <Pressable
+                  <Tap
                     accessibilityRole="button"
                     accessibilityLabel="Cerrar detalle"
                     onPress={() => setCharge(null)}
                     style={s.headerIcon}
                   >
                     <Ionicons name="close" size={24} color="#516376" />
-                  </Pressable>
+                  </Tap>
                 </View>
                 <Text style={s.muted}>{period(charge.period)}</Text>
                 <Text style={s.detailAmount}>{money(charge.amountNum)}</Text>
@@ -830,7 +830,7 @@ function ChargeRow({
   onPress: () => void;
 }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={s.card}>
+    <Tap accessibilityRole="button" onPress={onPress} style={s.card}>
       <View style={s.row}>
         <View style={s.flex}>
           <Text style={s.cardTitle}>{labels[charge.type] || "Obligación"}</Text>
@@ -849,7 +849,7 @@ function ChargeRow({
         <Text style={[s.small, s.flex]}>Vence {date(charge.due_date)}</Text>
         <Badge status={charge.liveStatus} />
       </View>
-    </Pressable>
+    </Tap>
   );
 }
 type Tone = "brand" | "member" | "plain";

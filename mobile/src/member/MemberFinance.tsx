@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../brand";
 import { longDay, money, monthLong, plural } from "./format";
@@ -9,6 +9,7 @@ import { Bar, Card, Empty, Row, s as ui } from "./ui";
 import { BalanceHero, InterestTab, SomaFundTab, Summary } from "./finance/Overview";
 import { MovementLine } from "./finance/Movement";
 import type { QueuedMovement } from "../offline/queue";
+import Tap from "../components/Tap";
 
 // «Mis finanzas» del socio en la app: ver Y gestionar (como /dashboard/personal en la web).
 // Cuatro pestañas, una pregunta cada una: ¿qué pasó este mes?, ¿qué viene?, ¿para qué ahorro?,
@@ -67,15 +68,15 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open, 
             </Row>
             {/* Efectivo (docs/efectivo.md): opcional y discreto hasta que lo active. */}
             {data.cash_view ? (
-              <Pressable accessibilityRole="button" onPress={() => open({ type: "cashTransfer" })} style={st.heroLink} hitSlop={4}>
+              <Tap accessibilityRole="button" onPress={() => open({ type: "cashTransfer" })} style={st.heroLink} hitSlop={4}>
                 <Ionicons name="swap-horizontal" size={18} color="#FFFFFF" />
                 <Text style={st.heroLinkText}>Retirar o depositar</Text>
-              </Pressable>
+              </Tap>
             ) : (
-              <Pressable accessibilityRole="button" onPress={() => open({ type: "cashSetup" })} style={st.heroLink} hitSlop={4}>
+              <Tap accessibilityRole="button" onPress={() => open({ type: "cashSetup" })} style={st.heroLink} hitSlop={4}>
                 <Ionicons name="cash-outline" size={18} color="rgba(255,255,255,0.8)" />
                 <Text style={[st.heroLinkText, { fontWeight: "600", textDecorationLine: "underline", color: "rgba(255,255,255,0.8)" }]}>¿Tienes dinero en efectivo? Anótalo</Text>
-              </Pressable>
+              </Tap>
             )}
           </>
         }
@@ -84,7 +85,7 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open, 
         {tabs.map((item) => {
           const on = item.id === current;
           return (
-            <Pressable
+            <Tap
               key={item.id}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
@@ -97,7 +98,7 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open, 
               <Text style={[st.tabText, on && st.tabTextOn]} numberOfLines={1}>
                 {item.label}
               </Text>
-            </Pressable>
+            </Tap>
           );
         })}
       </ScrollView>
@@ -131,10 +132,10 @@ export default function MemberFinance({ data, today, tab, onTab, onMonth, open, 
 
 function HeroButton({ icon, label, onPress, gold }: { icon: "add" | "remove"; label: string; onPress: () => void; gold?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Registrar ${label.toLowerCase()}`} onPress={onPress} style={[st.heroButton, gold && { backgroundColor: brand.gold }]}>
+    <Tap accessibilityRole="button" accessibilityLabel={`Registrar ${label.toLowerCase()}`} onPress={onPress} style={[st.heroButton, gold && { backgroundColor: brand.gold }]}>
       <Ionicons name={icon} size={20} color={gold ? brand.forestDeep : "#FFFFFF"} />
       <Text style={[st.heroButtonText, gold && { color: brand.forestDeep }]}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -169,9 +170,9 @@ function PendingCard({ items, today, onRemove }: { items: QueuedMovement[]; toda
               {money(item.body.amount)}
             </Text>
             {item.error && onRemove ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.body.description}`} onPress={() => onRemove(item.id)} style={st.pendingRemove}>
+              <Tap accessibilityRole="button" accessibilityLabel={`Quitar ${item.body.description}`} onPress={() => onRemove(item.id)} style={st.pendingRemove}>
                 <Ionicons name="trash-outline" size={20} color="#B42318" />
-              </Pressable>
+              </Tap>
             ) : null}
           </View>
         );
@@ -205,9 +206,9 @@ function MoveChips({ moves, onMoves, groups, flows }: { moves: MoveFilter; onMov
       {options.map((option) => {
         const on = option.id === moves.filter;
         return (
-          <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onMoves({ filter: option.id, category: null })} style={[st.tab, on && st.tabOn]}>
+          <Tap key={option.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onMoves({ filter: option.id, category: null })} style={[st.tab, on && st.tabOn]}>
             <Text style={[st.tabText, on && st.tabTextOn]}>{option.label}</Text>
-          </Pressable>
+          </Tap>
         );
       })}
     </ScrollView>
@@ -246,7 +247,7 @@ function FlowCard({ breakdown, category, onCategory }: { breakdown: FlowBreakdow
           {[{ key: null, name: "Todas", color: brand.ink, amount: null as number | null }, ...breakdown.categories].map((c) => {
             const on = c.key === category;
             return (
-              <Pressable
+              <Tap
                 key={c.key ?? "all"}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
@@ -257,7 +258,7 @@ function FlowCard({ breakdown, category, onCategory }: { breakdown: FlowBreakdow
                 {c.amount !== null ? <View style={[st.chipDot, { backgroundColor: c.color }]} /> : null}
                 <Text style={[st.chipText, on && { color: "#FFFFFF" }]}>{c.name}</Text>
                 {c.amount !== null ? <Text style={[st.chipAmount, on && { color: "rgba(255,255,255,0.8)" }]}>{money(c.amount)}</Text> : null}
-              </Pressable>
+              </Tap>
             );
           })}
         </ScrollView>
@@ -313,13 +314,13 @@ function Movements(props: MovesProps) {
       ]).map((option) => {
         const on = account === option.id;
         return (
-          <Pressable key={option.id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setAccount(option.id)} style={[st.accountCard, on && st.accountCardOn]}>
+          <Tap key={option.id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setAccount(option.id)} style={[st.accountCard, on && st.accountCardOn]}>
             <Row style={{ gap: 6 }}>
               <Ionicons name={option.icon} size={15} color={on ? brand.gold : brand.muted} />
               <Text style={[ui.small, { fontWeight: "700" }, on && { color: brand.gold }]} numberOfLines={1}>{option.label}</Text>
             </Row>
             <Text style={[st.accountValue, on && { color: "#FFFFFF" }]} numberOfLines={1} adjustsFontSizeToFit>{money(option.value)}</Text>
-          </Pressable>
+          </Tap>
         );
       })}
     </View>
@@ -426,13 +427,13 @@ function BankMovements({ data, today, onMonth, moves, onMoves }: MovesProps) {
 function MonthNav({ month, current, onMonth }: { month: string; current: boolean; onMonth: (delta: number) => void }) {
   return (
     <View style={st.monthNav}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Mes anterior" onPress={() => onMonth(-1)} style={st.monthArrow} hitSlop={6}>
+      <Tap accessibilityRole="button" accessibilityLabel="Mes anterior" onPress={() => onMonth(-1)} style={st.monthArrow} hitSlop={6}>
         <Ionicons name="chevron-back" size={22} color={brand.forest} />
-      </Pressable>
+      </Tap>
       <Text style={st.monthTitle}>{monthTitle(month)}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Mes siguiente" disabled={current} onPress={() => onMonth(1)} style={[st.monthArrow, current && { opacity: 0.3 }]} hitSlop={6}>
+      <Tap accessibilityRole="button" accessibilityLabel="Mes siguiente" disabled={current} onPress={() => onMonth(1)} style={[st.monthArrow, current && { opacity: 0.3 }]} hitSlop={6}>
         <Ionicons name="chevron-forward" size={22} color={brand.forest} />
-      </Pressable>
+      </Tap>
     </View>
   );
 }
@@ -711,18 +712,18 @@ function Line({ color, title, subtitle, value, valueColor }: { color: string; ti
 
 function ActionButton({ icon, label, onPress }: { icon: React.ComponentProps<typeof Ionicons>["name"]; label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={st.action}>
+    <Tap accessibilityRole="button" onPress={onPress} style={st.action}>
       <Ionicons name={icon} size={19} color={brand.forest} />
       <Text style={st.actionText}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
 function SmallButton({ label, onPress, primary, danger }: { label: string; onPress: () => void; primary?: boolean; danger?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[st.small, primary && st.smallPrimary]}>
+    <Tap accessibilityRole="button" onPress={onPress} style={[st.small, primary && st.smallPrimary]}>
       <Text style={[st.smallText, primary && { color: "#FFFFFF" }, danger && { color: "#B42318" }]}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 

@@ -1,7 +1,8 @@
 import React from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../../brand";
+import Tap from "../Tap";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
@@ -37,14 +38,14 @@ export default function PinPad({ value, onChange, onComplete, busy, extraKey, er
           <Key key={digit} label={digit} onPress={() => press(digit)} disabled={busy} />
         ))}
         {extraKey ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={extraKey.label} onPress={extraKey.onPress} disabled={busy} style={({ pressed }) => [p.key, p.keyGhost, pressed && p.keyPressed]}>
+          <Tap accessibilityRole="button" accessibilityLabel={extraKey.label} onPress={extraKey.onPress} disabled={busy} style={({ pressed }) => [p.key, p.keyGhost, pressed && p.keyPressed]}>
             <Ionicons name={extraKey.icon} size={28} color={brand.forest} />
-          </Pressable>
+          </Tap>
         ) : (
           <View style={[p.key, p.keyGhost]} />
         )}
         <Key label="0" onPress={() => press("0")} disabled={busy} />
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel="Borrar"
           onPress={() => onChange(value.slice(0, -1))}
@@ -53,7 +54,7 @@ export default function PinPad({ value, onChange, onComplete, busy, extraKey, er
           style={({ pressed }) => [p.key, p.keyGhost, pressed && p.keyPressed]}
         >
           <Ionicons name="backspace-outline" size={26} color={value ? brand.ink : brand.line} />
-        </Pressable>
+        </Tap>
       </View>
     </View>
   );
@@ -61,7 +62,7 @@ export default function PinPad({ value, onChange, onComplete, busy, extraKey, er
 
 function Key({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -69,7 +70,7 @@ function Key({ label, onPress, disabled }: { label: string; onPress: () => void;
       style={({ pressed }) => [p.key, pressed && p.keyPressed]}
     >
       <Text style={p.keyText}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
