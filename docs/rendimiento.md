@@ -119,7 +119,11 @@ Además de las de `CLAUDE.md` → «Mobile layout» → *Motion*:
    el contenido ~300 ms (medido: con caché, Caja pasaba de 0,73 s a 0,98 s).
 4. **No precargues fuentes que la primera vista no usa** (`preload: false` en `next/font`).
 5. Las respuestas de `/api` y las páginas **nunca** se guardan en caché (ni Cloudflare ni el
-   service worker): los saldos vienen siempre del servidor.
+   service worker): los saldos vienen siempre del servidor. La única excepción, decidida por el
+   usuario el 2026-12-17 (como la APK): el panel del socio guarda en el navegador la última
+   respuesta (`lib/savedCopy.ts`, `useCachedResource(..., { persist: true })`) y la muestra al
+   abrir con «Actualizando…» mientras llega la nueva, que siempre la reemplaza. Se borra al
+   cerrar sesión o al entrar con otra cuenta, y una copia de más de 7 días no se muestra.
 6. **React Compiler está activo y vitest no pasa por él.** Lo que cambia la salida de un
    componente tiene que llegar por props, estado, contexto o un store; una variable del módulo o
    una llamada como `now()` al renderizar se memoriza y no se renueva. Después de un cambio de

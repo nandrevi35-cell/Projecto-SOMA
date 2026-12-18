@@ -110,6 +110,29 @@ export class PersonalManagementService {
         } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     }
 
+    /** Banco y efectivo hasta hoy (Ecuador): el «Dinero propio». */
+    private async ownBalances(userId: string, bankOpening: unknown, cashOpening: unknown) {
+        const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN ${bankOnlySql('x')} THEN (CASE WHEN kind = 'income' THEN amount ELSE -amount END) END), 0) AS net,
+                COALESCE(SUM(CASE WHEN NOT ${bankOnlySql('x')} THEN (CASE WHEN kind = 'income' THEN amount ELSE -amount END) END), 0) AS cash_net
+            FROM personal_transactions x WHERE user_id = $1 AND voided_at IS NULL AND occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date`, [userId]);
+        const totals = rowsOf<{ net?: string; cash_net?: string }>(total)[0] ?? {};
+        const bankBalance = roundMoney(Number(bankOpening || 0) + Number(totals.net || 0));
+        const cashBalance = roundMoney(Number(cashOpening || 0) + Number(totals.cash_net || 0));
+        return { bankBalance, cashBalance, personalBalance: roundMoney(bankBalance + cashBalance) };
+    }
+
+    /**
+     * Solo el saldo propio, para la tarjeta de «Mis grupos» y saber si tiene la gestión habilitada
+     * (404 si no): sin el panel entero (grupos, estado de cuenta, interés…), que es mucho más pesado.
+     */
+    async getBalance(userId: string) {
+        const profile = await this.db.query(`SELECT p.opening_balance, ${cashOpeningSql('p')} AS cash_opening_balance FROM personal_profiles p WHERE p.user_id = $1 AND p.is_active`, [userId]);
+        if (!profile.rowCount) throw new NotFoundException('La gestión personal no está habilitada para este usuario');
+        const row = rowsOf<{ opening_balance: string | null; cash_opening_balance: string | null }>(profile)[0];
+        const { personalBalance } = await this.ownBalances(userId, row.opening_balance, row.cash_opening_balance);
+        return { personal_balance: personalBalance };
+    }
+
     async getDashboard(userId: string, month?: string) {
         const ec = ecuadorYMD(new Date());
         const currentPeriod = `${ec.y}-${String(ec.m + 1).padStart(2, '0')}`;
@@ -176,9 +199,6 @@ export class PersonalManagementService {
                 WHERE b.user_id = $1 AND b.period = $2
                 ORDER BY lower(c.name), c.name`, [userId, period]),
         ]);
-        const total = await this.db.query(`SELECT COALESCE(SUM(CASE WHEN ${bankOnlySql('x')} THEN (CASE WHEN kind = 'income' THEN amount ELSE -amount END) END), 0) AS net,
-                COALESCE(SUM(CASE WHEN NOT ${bankOnlySql('x')} THEN (CASE WHEN kind = 'income' THEN amount ELSE -amount END) END), 0) AS cash_net
-            FROM personal_transactions x WHERE user_id = $1 AND voided_at IS NULL AND occurred_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date`, [userId]);
         const linkedGroups = await Promise.all(rowsOf<{ id: string; name: string; slug?: string }>(linked).map(async (group) => {
             const metrics = await this.reports.getMonthlyMetrics(group.id, currentPeriod);
             // El panel de Reportes etiqueta como "Capital disponible" al efectivo físico
@@ -191,10 +211,7 @@ export class PersonalManagementService {
         }));
         // «Dinero propio» = banco + efectivo (docs/efectivo.md). El interés y el estado de cuenta
         // solo ven el banco; las metas ven los dos.
-        const totals = rowsOf<{ net?: string; cash_net?: string }>(total)[0] ?? {};
-        const bankBalance = roundMoney(Number(profile.rows[0].opening_balance || 0) + Number(totals.net || 0));
-        const cashBalance = roundMoney(Number(cashOpening || 0) + Number(totals.cash_net || 0));
-        const personalBalance = roundMoney(bankBalance + cashBalance);
+        const { bankBalance, cashBalance, personalBalance } = await this.ownBalances(userId, profile.rows[0].opening_balance, cashOpening);
         const linkedCapital = linkedGroups.reduce((sum, group) => sum + Number(group.capital_available || 0), 0);
         const somaFund = linkedGroups.reduce((sum, group) => sum + Number(group.soma_fund || 0), 0);
         const [somaFundMovements, accountStatement] = await Promise.all([

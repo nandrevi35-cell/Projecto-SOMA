@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemberFinance } from '../useMemberFinance';
+import { SavedCopyNotice } from '@/components/user/panel/SavedCopyNotice';
 import { useLoanRequests } from '../useLoanRequests';
 import { useLoanSuggestion } from '../useLoanSuggestion';
 import LoanSuggestionCard from '@/components/user/panel/LoanSuggestionCard';
@@ -12,7 +13,7 @@ import AccountSwitcher from '@/components/user/panel/AccountSwitcher';
 // Préstamo del socio: avance y cuotas de cada préstamo, y pedir uno nuevo (o por qué hoy no
 // se puede: la elegibilidad la decide el backend y trae su motivo).
 export default function MemberLoanPage() {
-    const { slug, loading, error, group, groupConfig, currentTime, today, loans, loanViews, extraAccount } = useMemberFinance();
+    const { slug, loading, error, savedAt, updateFailed, group, groupConfig, currentTime, today, loans, loanViews, extraAccount } = useMemberFinance();
     const loansEnabled = Boolean(groupConfig?.loans?.enabled);
     // Pedir un préstamo es de la cuenta propia: el de una cuenta adicional lo registra el
     // administrador (docs/cuenta-adicional.md).
@@ -32,6 +33,7 @@ export default function MemberLoanPage() {
     return (
         <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
             <div className="hidden md:block"><PageTitle title="Préstamo" subtitle="Cuánto devolviste, qué cuotas faltan y cómo pedir uno." /></div>
+            <SavedCopyNotice savedAt={savedAt} failed={updateFailed} />
 
             <AccountSwitcher slug={slug} />
 

@@ -5,6 +5,7 @@ import { motion } from '@/components/ui/motion';
 import { User, Lock, ArrowRight, AlertCircle, Loader2, Shield, ChevronLeft, Eye, EyeOff } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { storedUserFrom } from '@/lib/loginResponse';
+import { claimCopies } from '@/lib/savedCopy';
 import { CreatePasswordForm } from '@/components/auth/CreatePasswordForm';
 
 const SESSION_END_MESSAGES: Record<string, string> = {
@@ -60,6 +61,8 @@ export default function LoginPage() {
             if (data.success) {
                 // Save user info for dashboard usage
                 const stored = storedUserFrom(data.user);
+                // Otra cuenta en este navegador: las copias guardadas de la anterior se borran.
+                claimCopies(stored?.id ?? null);
                 if (stored) localStorage.setItem('soma_user', JSON.stringify(stored));
                 else localStorage.removeItem('soma_user');
 

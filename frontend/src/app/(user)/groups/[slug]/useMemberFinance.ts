@@ -6,6 +6,7 @@ import { RawCharge, enrichAll, computeKpis, savingsSeriesStacked, buildLoanViews
 import { useMemberAccount } from '@/lib/memberAccount';
 import { buildDueSummary, buildPaidHistory, buildYearMonths, ecuadorDay, savingsGoal, fineGrowthPerDay } from '@/lib/memberPanel';
 import { greetingOf } from '@/lib/loginResponse';
+import { fetchMemberSummary, memberSummaryKey } from '@/lib/memberSummary';
 
 // Hook único del panel del socio dentro de un grupo (Inicio, Pagos, Préstamo). Reúne cargos +
 // préstamos + config en una sola llamada (/api/user/groups/details/[slug]/summary) y expone
@@ -42,12 +43,9 @@ export function useMemberFinance() {
 
     // Caché en memoria: al volver a esta sección (o pasar a otra) los datos aparecen al
     // instante y se refrescan por detrás. Ver lib/memoryCache.ts.
-    const key = userId && params.slug ? `summary:${params.slug}:${userId}` : null;
-    const resource = useCachedResource<MemberSummary>(key, async () => {
-        const res = await fetch(`/api/user/groups/details/${params.slug}/summary?userId=${userId}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error('No pudimos cargar tu información financiera.');
-        return res.json();
-    });
+    // Además queda una copia en el navegador: al abrir, se ve lo último mientras llega lo nuevo.
+    const key = userId && params.slug ? memberSummaryKey(params.slug as string, userId) : null;
+    const resource = useCachedResource<MemberSummary>(key, () => fetchMemberSummary<MemberSummary>(params.slug as string, userId!), { persist: true });
     const raw = useMemo(() => resource.data?.fees ?? [], [resource.data]);
     const loans = useMemo(() => resource.data?.loans ?? [], [resource.data]);
     const group = resource.data?.group ?? null;
@@ -77,6 +75,10 @@ export function useMemberFinance() {
         /** La cuenta adicional que está mirando (null = la suya). */
         extraAccount: account.selected,
         loading, error,
+        /** Cuándo se guardó la copia que se está viendo (null = datos recién traídos). */
+        savedAt: resource.savedAt,
+        /** No se pudo traer lo nuevo y se sigue viendo la copia. */
+        updateFailed: Boolean(resource.savedAt && resource.error),
         group, groupConfig, currentTime, today,
         charges, kpis, savingsStacked, due, paidHistory, year, months, goal, fineGrowth,
         loans, loanViews,
