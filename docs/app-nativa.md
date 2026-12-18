@@ -196,8 +196,23 @@ dedos, fondo papel mientras carga. Ojo al medir: «SOMA local» con Metro en mod
 varias veces más lenta que el APK firmado; para medir de verdad usa `copia-metro-rapido`
 (`docs/copia-local.md`).
 
-Orden propuesto para lo que sigue: Revisar Pagos, Préstamos y solicitudes, el pago mismo
-(registrar sin la web), Resumen y, al final, Configuración.
+**Comprobantes nativos (2026-12-18).** «Revisar Pagos» del administrador de SOMA
+(`/admin/receipt-review`, panel `receipts` de `AdminWorkspace`) es la pantalla nativa
+`mobile/src/manage/NativeReceipts.tsx`: arriba cuántos faltan por resolver (sin identificar,
+fallos técnicos), luego «Por resolver» y «Resueltos» (los 25 últimos), cada uno con su foto,
+monto, banco, socio y grupo. Al tocar uno se abre su ficha con la foto (se amplía al tocarla), lo
+que leyó SOMA, la causa y las acciones que el servidor permite: **Registrar pago** (abre el panel
+de pago web de ese socio, `?tab=pagos&pay=<id>`, como la Caja), **Reintentar lectura** y
+**Descartar** con los mismos motivos que la web, confirmados con `SomaDialog`. Un duplicado o
+algo que no es un pago nunca ofrece registrar. El gateway (`manage/receipts`, solo rol `admin`:
+un administrador de grupo nunca ve el Revisar Pagos global) arma la vista con
+`lib/mobileReceiptsView.ts`, y el desenlace y la causa de cada comprobante salen de
+`lib/receiptOutcome.ts`, que también usa la web; la foto pasa por
+`manage/receipts/:id/image` solo si es una imagen. La conclusión auditable («Causa verificada»)
+y el texto del OCR siguen en la web.
+
+Orden propuesto para lo que sigue: Préstamos y solicitudes, el pago mismo (registrar sin la
+web), Resumen y, al final, Configuración.
 
 ## Probar sin teléfono
 
