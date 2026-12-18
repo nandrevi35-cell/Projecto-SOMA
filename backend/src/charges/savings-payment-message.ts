@@ -43,11 +43,13 @@ export function buildSavingsPaymentMemberMessage(input: NoticeReader & {
     amount: number;
     items: SavingsPaidItem[];
     stillOwed: number;
+    /** El dinero salió del fondo del cierre de `payerName` (docs/fondo-del-cierre.md), no de su ahorro. */
+    fromCloseoutFund?: boolean;
 }): string {
     const other = readByOther(input);
     const whose = other ? `de los valores pendientes de ${safeInline(input.firstName, 'tu familiar')}` : 'de tus valores pendientes';
     const from = input.payerName
-        ? `con el ahorro de *${safeInline(input.payerName, 'otro socio')}*`
+        ? `con ${input.fromCloseoutFund ? 'lo que le toca en el cierre del año a' : 'el ahorro de'} *${safeInline(input.payerName, 'otro socio')}*`
         : `con ${other ? 'su' : 'tu'} propio ahorro del grupo, que en el cierre del año ${other ? 'se le devuelve' : 'se te devuelve'} con ese valor menos`;
     const lines = [
         title('Pago registrado'),
@@ -76,5 +78,34 @@ export function buildSavingsPaymentPayerMessage(input: NoticeReader & {
         `En *${safeInline(input.groupName, 'tu grupo')}* se tomaron *${money(input.amount)}* ${other ? `del ahorro de ${safeInline(input.firstName, 'tu familiar')}` : 'de tu ahorro'} para pagar valores pendientes de *${safeInline(input.memberName, 'otro socio')}*, como se acordó con la administración.`,
         `Ese valor se descuenta de lo que ${other ? 'se le devuelve' : 'se te devuelve'} en el cierre del año.`,
         'Si no estás de acuerdo, escríbele a la administración.',
+    ].join('\n\n');
+}
+
+/**
+ * Al dueño del fondo del cierre (docs/fondo-del-cierre.md) cuando la administración descuenta de
+ * él para pagar valores pendientes, suyos o de otra persona: cuánto, de qué y cuánto le queda por
+ * recibir. `forName` = de quién eran los valores (null = suyos).
+ */
+export function buildCloseoutFundDebitMessage(input: NoticeReader & {
+    firstName: string;
+    groupName: string;
+    amount: number;
+    items: SavingsPaidItem[];
+    forName: string | null;
+    remaining: number;
+}): string {
+    const other = readByOther(input);
+    const whose = input.forName
+        ? `valores pendientes de *${safeInline(input.forName, 'otro socio')}*, como se acordó con la administración`
+        : `${other ? 'sus' : 'tus'} valores pendientes`;
+    return [
+        title('Descuento de tu cierre'),
+        noticeGreeting(input),
+        `De lo que ${other ? 'le' : 'te'} corresponde en el cierre del año de *${safeInline(input.groupName, 'tu grupo')}* se pagaron *${money(input.amount)}* en ${whose}:`,
+        itemLines(input.items).join('\n'),
+        input.remaining > 0
+            ? `${other ? 'Le' : 'Te'} queda por recibir: *${money(input.remaining)}*.`
+            : `Con esto ${other ? 'se usó todo lo que le correspondía' : 'se usó todo lo que te correspondía'} en el cierre.`,
+        'Si tienes dudas, escríbele a la administración.',
     ].join('\n\n');
 }

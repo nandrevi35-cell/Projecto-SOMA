@@ -34,7 +34,15 @@ cuánto le queda en el fondo.
   toca: pagarlos después de aprobar le haría perder ese dinero al socio.
 - Tampoco se paga una gestión ya cubierta con su propio ahorro (`admin_fee_advances` con
   `fee_out`/`agasajo_out`): ese dinero ya se descontó de su cierre.
-- **No manda mensajes.** Lo descontado se cuenta en el mensaje de la transferencia final.
+- **Avisa por WhatsApp al descontar** (decisión del usuario, 18 dic 2026; antes no avisaba):
+  - al dueño del fondo, «Descuento de tu cierre»: cuánto se pagó, de quién eran los valores, cuáles y cuánto le queda por recibir;
+  - si los valores eran de otra persona, a ella, «Pago registrado»: con lo que le toca en el cierre a quién.
+
+  Detalles:
+  - Siguen la regla de `messaging/recipients.ts` y salen después del COMMIT (`notifyFundDebit`).
+  - Son idempotentes por `receipt_key = fund-debit:<entrega>:<owner|beneficiary>:<teléfono>`.
+  - En el historial de entregas, cada descuento tiene **«Enviar avisos»** (solo el administrador), para uno de antes o para reintentar.
+  - Lo descontado también se cuenta en el mensaje de la transferencia final.
 
 ### Cómo se registra
 
