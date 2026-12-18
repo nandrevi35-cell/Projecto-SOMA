@@ -5,6 +5,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { LoanSuggestionsService } from './loan-suggestions.service';
 import { LoanOffersService } from './loan-offers.service';
+import { GroupAdmin, groupParam } from '../common/group-admin/group-admin.decorator';
 
 export class SetLoanSuggestionsDto {
     @IsBoolean()
@@ -45,6 +46,7 @@ export class LoanSuggestionsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('group'))
     @Get('loan-suggestions/group/:group')
     async forGroup(@Param('group') group: string) {
         const groupRow = await this.suggestions.findGroup(group);
@@ -81,6 +83,7 @@ export class LoanSuggestionsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get('groups/:id/loan-suggestions')
     config(@Param('id') groupId: string) {
         return this.suggestions.getConfig(groupId);

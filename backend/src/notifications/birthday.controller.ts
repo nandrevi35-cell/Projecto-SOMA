@@ -4,6 +4,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { BirthdayService } from './birthday.service';
+import { GroupAdmin, groupParam } from '../common/group-admin/group-admin.decorator';
 
 export class SetBirthdaysDto {
     @IsBoolean()
@@ -16,6 +17,7 @@ export class BirthdayController {
     constructor(private readonly birthdays: BirthdayService) { }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/birthdays')
     status(@Param('id') groupId: string) {
         return this.birthdays.getStatus(groupId);

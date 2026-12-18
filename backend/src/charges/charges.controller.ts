@@ -17,6 +17,7 @@ import { VoluntarySavingsService } from './voluntary-savings.service';
 import { SomaFinesService } from './soma-fines.service';
 import { DatabaseService } from '../database.service';
 import { assertCanReadMemberAccount, memberAccountId } from '../common/member-account';
+import { GroupAdmin, entityBody, entityParam, groupBody, groupParam } from '../common/group-admin/group-admin.decorator';
 
 @Controller('charges')
 export class ChargesController {
@@ -55,6 +56,7 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityBody('charge', 'charges', { many: true, field: 'id' }), groupBody('groupId', true), entityBody('intake', 'intakeId', { optional: true }))
     @Post('batch-pay')
     async batchPay(@Body() body: BatchPayDto) {
         return await this.chargesService.processBatchPayment(body);
@@ -78,18 +80,21 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId')
     getChargesByGroup(@Param('groupId') groupId: string) {
         return this.reportsService.getChargesByGroup(groupId);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/member/:userId/report')
     getMemberReport(@Param('groupId') groupId: string, @Param('userId') userId: string) {
         return this.reportsService.getMemberReport(groupId, userId);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/collections/:month')
     getMonthlyCollections(@Param('groupId') groupId: string, @Param('month') month: string) {
         return this.reportsService.getMonthlyCollections(groupId, month);
@@ -97,6 +102,7 @@ export class ChargesController {
 
     /** Estado de cuenta de la caja del año: cada entrada y salida con el saldo que dejó. */
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/cash-statement/:year')
     getCashStatement(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.cashStatement.getYear(groupId, Number(year));
@@ -104,6 +110,7 @@ export class ChargesController {
 
     /** Multas al Fondo SOMA: estado de la opción y multas cobradas (docs/multas-al-fondo-soma.md). */
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/soma-fines')
     getSomaFines(@Param('groupId', ParseUUIDPipe) groupId: string) {
         return this.somaFines.overview(groupId);
@@ -117,6 +124,7 @@ export class ChargesController {
 
     /** Pago de la gestión al administrador: configuración y liquidaciones (docs/pago-de-gestion.md). */
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/admin-fee-payouts')
     getAdminFeePayouts(@Param('groupId') groupId: string) {
         return this.adminFeePayouts.overview(groupId);
@@ -124,6 +132,7 @@ export class ChargesController {
 
     /** Ahorro voluntario de diciembre: cubre lo que el socio debe y guarda lo que sobra (Revisar Pagos). */
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityBody('intake', 'intakeId', { optional: true }))
     @Post('group/:groupId/voluntary-savings')
     registerVoluntarySavings(@Param('groupId') groupId: string, @Body() dto: RegisterVoluntarySavingsDto) {
         return this.voluntarySavings.register(groupId, { ...dto, paidAt: new Date(dto.paidAt) });
@@ -149,12 +158,14 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/metrics/:month')
     getMonthlyMetrics(@Param('groupId') groupId: string, @Param('month') month: string) {
         return this.reportsService.getMonthlyMetrics(groupId, month);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/distribution/:year')
     getInterestDistribution(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.reportsService.getInterestDistribution(groupId, Number(year));
@@ -169,6 +180,7 @@ export class ChargesController {
 
     /** Meses fallados de todos los socios del grupo: quién llegó al límite (para suspender). */
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/failed-months')
     getGroupFailedMonths(@Param('groupId') groupId: string) {
         return this.failedMonths.getGroupFailures(groupId);
@@ -189,36 +201,42 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/closeout/:year')
     getAnnualCloseout(@Param('groupId') groupId: string, @Param('year') year: string) {
         return this.closeoutService.getPreview(groupId, Number(year));
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Patch('group/:groupId/closeout/:year/agasajo')
     setCloseoutAgasajo(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: SetCloseoutAgasajoDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.setAgasajoMode(groupId, Number(year), body.mode, body.userIds, actor.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Put('group/:groupId/closeout/:year/rewards')
     setCloseoutRewards(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: SetCloseoutRewardsDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.setRewards(groupId, Number(year), body, actor.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Put('group/:groupId/closeout/:year/coverage')
     setCloseoutCoverage(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: SetCloseoutCoverageDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.setLossCoverage(groupId, Number(year), body, actor.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Post('group/:groupId/closeout/:year/freeze')
     freezeAnnualCloseout(@Param('groupId') groupId: string, @Param('year') year: string, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.freeze(groupId, Number(year), actor.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Post('group/:groupId/closeout/:year/payouts/preview')
     previewAnnualPayoutMessage(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: RecordCloseoutPayoutDto) {
         return this.closeoutService.previewPayoutMessage(groupId, Number(year), body);
@@ -226,24 +244,28 @@ export class ChargesController {
 
     // Fondo del cierre (docs/fondo-del-cierre.md): valores que se pueden pagar con él y el descuento.
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/closeout/:year/fund/charges/:userId')
     getCloseoutFundCharges(@Param('groupId') groupId: string, @Param('year') year: string, @Param('userId', ParseUUIDPipe) userId: string) {
         return this.closeoutService.fundCharges(groupId, Number(year), userId);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Post('group/:groupId/closeout/:year/fund/debits')
     debitCloseoutFund(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: CloseoutFundDebitDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.fundDebit(groupId, Number(year), body, actor.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Post('group/:groupId/closeout/:year/payouts')
     recordAnnualPayout(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: RecordCloseoutPayoutDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.recordPayout(groupId, Number(year), body, actor.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Post('group/:groupId/closeout/:year/proofs')
     uploadAnnualPayoutProof(@Param('groupId') groupId: string, @Param('year') year: string, @Body() body: UploadCloseoutProofDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.uploadProof(groupId, Number(year), body, actor.sub);
@@ -251,6 +273,7 @@ export class ChargesController {
 
     @Roles('admin')
     @Header('Cache-Control', 'private, no-store')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/closeout/:year/payouts/:payoutId/proof')
     async getAnnualPayoutProof(@Param('groupId') groupId: string, @Param('year') year: string, @Param('payoutId') payoutId: string) {
         const proof = await this.closeoutService.getPayoutProof(groupId, Number(year), payoutId);
@@ -267,36 +290,42 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Post('group/:groupId/closeout/:year/payouts/:payoutId/reverse')
     reverseAnnualPayout(@Param('groupId') groupId: string, @Param('year') year: string, @Param('payoutId') payoutId: string, @Body() body: ReverseCloseoutPayoutDto, @CurrentUser() actor: AuthUser) {
         return this.closeoutService.reversePayout(groupId, Number(year), payoutId, body.reason, body.cashRestored, actor.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/interest-adjustments')
     getInterestSimulationAdjustments(@Param('groupId') groupId: string, @Query('year') year?: string) {
         return this.reportsService.getInterestSimulationAdjustments(groupId, year ? Number(year) : undefined);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Post('group/:groupId/interest-adjustments')
     createInterestSimulationAdjustment(@Param('groupId') groupId: string, @Body() body: CreateInterestSimulationAdjustmentDto, @CurrentUser() currentUser: AuthUser) {
         return this.reportsService.createInterestSimulationAdjustment(groupId, body, currentUser.sub);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'))
     @Delete('group/:groupId/interest-adjustments/:id')
     deleteInterestSimulationAdjustment(@Param('groupId') groupId: string, @Param('id') id: string) {
         return this.reportsService.deleteInterestSimulationAdjustment(groupId, id);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/global-collections')
     getGlobalCollections(@Param('groupId') groupId: string) {
         return this.reportsService.getGlobalCollections(groupId);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/vouchers')
     getVouchersByGroup(@Param('groupId') groupId: string, @Query('period') period?: string) {
         return this.reportsService.getVouchersByGroup(groupId, period);
@@ -324,6 +353,7 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('voucher', 'id'))
     @Delete('voucher/:id')
     deleteVoucherById(
         @Param('id') id: string,
@@ -334,6 +364,7 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('charge', 'id'))
     @Delete(':id/revert')
     revertCharge(@Param('id') id: string) {
         return this.chargesService.revertVoucherByChargeId(id);
@@ -342,6 +373,7 @@ export class ChargesController {
     // Solo admin: un socio podía leer el comprobante (cuentas, titulares, texto OCR) de
     // cualquier cargo con solo conocer su id. Solo lo usa el panel.
     @Roles('admin')
+    @GroupAdmin('read', entityParam('charge', 'id'))
     @Get(':id/vouchers')
     getVouchersByCharge(@Param('id') id: string) {
         return this.chargesService.getVouchersByCharge(id);
@@ -359,6 +391,7 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityBody('charge', 'chargeIds', { many: true, optional: true }))
     @Delete('group/:groupId/member/:userId/pending-fees')
     deletePendingFeesForMember(
         @Param('groupId') groupId: string,
@@ -373,6 +406,7 @@ export class ChargesController {
     // individual ([]/omitido -> familia por defecto) y el cruce libre entre cualquier
     // combinación de socios del grupo -- ya no hace falta un endpoint "-family-" aparte.
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityBody('charge', 'chargeIds', { many: true, optional: true }))
     @Post('group/:groupId/member/:userId/settle-savings')
     settleMemberSavings(
         @Param('groupId') groupId: string,
@@ -385,6 +419,7 @@ export class ChargesController {
 
     // «Pagar con ahorro» desde el panel de pago (docs/pagar-con-ahorro.md): solo desde diciembre.
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/pay-with-savings/status')
     async payWithSavingsStatus(@Param('groupId', ParseUUIDPipe) groupId: string) {
         const blocker = await this.suspensionService.payWithSavingsBlocker(groupId);
@@ -392,6 +427,7 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityBody('charge', 'chargeIds', { many: true, optional: true }))
     @Post('group/:groupId/member/:userId/pay-with-savings')
     payWithSavings(
         @Param('groupId', ParseUUIDPipe) groupId: string,
@@ -410,6 +446,7 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/member/:userId/actions')
     getMemberActionLog(@Param('groupId') groupId: string, @Param('userId') userId: string) {
         return this.suspensionService.getMemberActionLog(groupId, userId);
@@ -425,6 +462,7 @@ export class ChargesController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityParam('memberAction', 'actionId'))
     @Post('group/:groupId/member/:userId/actions/:actionId/undo')
     undoMemberAction(
         @Param('actionId') actionId: string,

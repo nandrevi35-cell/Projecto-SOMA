@@ -19,6 +19,7 @@ import { roundMoney } from '@/utils/money';
 import { toast } from 'sonner';
 import type { AdminLoanRequest } from '@/lib/loanRequests';
 import { extraAccountOwner, extraAccountShortName, nestUnderOwner, shortNameInitials } from '@/lib/extraAccountOrder';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 
 interface PendingReceiptSummary {
     userId: string;
@@ -119,7 +120,9 @@ export default function PagosTab({
     const [showAportesModal, setShowAportesModal] = useState(false);
     // «Crear valores del año»: cuota, gestión y agasajo en un solo panel.
     const [showCycleCharges, setShowCycleCharges] = useState(false);
-    const canCreateValues = !!slug && !!cycleYear && !!rosterMembers && !!onChargesCreated
+    // Crear o borrar los valores del año es del administrador de SOMA (docs/admin-de-grupo.md).
+    const { manageYearValues } = useAdminAccess();
+    const canCreateValues = manageYearValues && !!slug && !!cycleYear && !!rosterMembers && !!onChargesCreated
         && !!(groupConfig?.fees?.enabled || groupConfig?.adminFee?.enabled || groupConfig?.agasajo?.enabled);
     const [showGestionModal, setShowGestionModal] = useState(false);
     const [showPrestamosModal, setShowPrestamosModal] = useState(false);

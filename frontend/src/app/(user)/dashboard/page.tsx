@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck, ChevronRight, Users, type LucideIcon } from 'lucide-react';
 import { InstallBanner } from '@/components/pwa/InstallApp';
 import { Hero, PanelLoading } from '@/components/user/panel/ui';
 import { greetingOf } from '@/lib/loginResponse';
 import { MemberAvatar } from '@/components/user/profile/MemberAvatar';
+import { useCachedResource } from '@/lib/memoryCache';
+import { fetchMemberGroups, fetchPersonalBalance, memberGroupsKey, personalBalanceKey, prefetchMemberSummaries } from '@/lib/memberSummary';
+import { SavedCopyNotice } from '@/components/user/panel/SavedCopyNotice';
 
 const ICON_MAP: Record<string, LucideIcon> = {
     PiggyBank, Wallet, Vault, Banknote, Home, Car, Building2, Landmark, Briefcase, TrendingUp, PieChart, Target, Diamond, Crown, Award, ShieldCheck,
@@ -20,6 +23,8 @@ interface Group {
     created_at: string;
     member_count: number;
     cycle_year?: number | string | null;
+    /** Lo administra desde el panel (docs/admin-de-grupo.md). */
+    can_manage?: boolean;
 }
 
 const TODAY = new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', weekday: 'long', day: 'numeric', month: 'long' });
@@ -27,40 +32,28 @@ const TODAY = new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', 
 // «Mis grupos» del socio, con la marca del panel (Dic 2026): saludo en verde bosque, sus grupos
 // como tarjetas del mismo alto que llenan la fila, y su gestión personal si la tiene.
 export default function UserDashboard() {
-    const [groups, setGroups] = useState<Group[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [firstName, setFirstName] = useState('');
-    const [avatar, setAvatar] = useState<string | null>(null);
+    // El layout del socio solo dibuja esto después de confirmar `soma_user`: aquí ya existe.
+    const [user] = useState(() => {
+        try { return JSON.parse(localStorage.getItem('soma_user') || 'null'); } catch { return null; }
+    });
+    const userId: string | null = user?.id ?? null;
+    const firstName = greetingOf(user);
+    const avatar = typeof user?.avatar === 'string' ? user.avatar : null;
+    // Con copia en el navegador: al abrir se ve lo último al instante y se actualiza por detrás.
+    const groupsResource = useCachedResource<Group[]>(userId ? memberGroupsKey(userId) : null, () => fetchMemberGroups<Group>(userId!), { persist: true });
     // Saldo de su gestión personal; `null` si no la tiene habilitada.
-    const [personalBalance, setPersonalBalance] = useState<number | null>(null);
+    const personalResource = useCachedResource(userId ? personalBalanceKey(userId) : null, fetchPersonalBalance, { persist: true });
+    const groups = useMemo(() => groupsResource.data ?? [], [groupsResource.data]);
+    const personalBalance = personalResource.data?.balance ?? null;
 
+    // Mientras mira sus grupos, se adelanta el resumen de cada uno: al tocarlo ya está.
+    const slugsKey = groups.map((group) => group.slug).join(',');
     useEffect(() => {
-        const load = async () => {
-            const stored = localStorage.getItem('soma_user');
-            if (!stored) return;
-            const u = JSON.parse(stored);
-            setFirstName(greetingOf(u));
-            setAvatar(typeof u?.avatar === 'string' ? u.avatar : null);
-            try {
-                void fetch('/api/user/personal', { cache: 'no-store' })
-                    .then(async (response) => {
-                        if (!response.ok) return setPersonalBalance(null);
-                        const personal = await response.json();
-                        setPersonalBalance(Number(personal?.summary?.personal_balance ?? 0));
-                    })
-                    .catch(() => setPersonalBalance(null));
-                const res = await fetch(`/api/user/groups/user/${u.id}`);
-                if (res.ok) setGroups(await res.json());
-            } catch (e) {
-                console.error(e);
-            } finally {
-                setLoading(false);
-            }
-        };
-        load();
-    }, []);
+        if (!userId || !slugsKey) return;
+        return prefetchMemberSummaries(slugsKey.split(','), userId);
+    }, [userId, slugsKey]);
 
-    if (loading) return <PanelLoading label="Cargando tus grupos…" />;
+    if (groupsResource.loading) return <PanelLoading label="Cargando tus grupos…" />;
 
     // El ciclo más reciente primero.
     const sorted = [...groups].sort((a, b) => Number(b.cycle_year || 0) - Number(a.cycle_year || 0));
@@ -77,6 +70,9 @@ export default function UserDashboard() {
                     {groups.length === 0 ? 'Todavía no estás en ningún grupo.' : `Estás en ${groups.length} ${groups.length === 1 ? 'grupo' : 'grupos'}. Entra a uno para ver lo que debes y lo que ahorraste.`}
                 </p>
             </Hero>
+
+            <SavedCopyNotice savedAt={groupsResource.savedAt} failed={Boolean(groupsResource.savedAt && groupsResource.error)} />
+            {groupsResource.error && !groupsResource.data ? <p role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{groupsResource.error}</p> : null}
 
             {/* Si el navegador ofrece instalar SOMA como app (PWA), un aviso corto que se puede cerrar. */}
             <InstallBanner />
@@ -107,14 +103,17 @@ export default function UserDashboard() {
                         {sorted.map((group) => {
                             const Icon = ICON_MAP[group.icon || 'PiggyBank'] || PiggyBank;
                             return (
+                                <div key={group.id} className="flex flex-col overflow-hidden rounded-[26px] bg-white text-[#13251A] shadow-[0_1px_0_rgba(19,37,26,0.06),0_8px_20px_-12px_rgba(19,37,26,0.25)] transition-shadow hover:shadow-[0_1px_0_rgba(19,37,26,0.06),0_14px_28px_-12px_rgba(19,37,26,0.35)]">
                                 <Link
                                     href={`/groups/${group.slug}`}
-                                    key={group.id}
-                                    className="press group flex flex-col rounded-[26px] bg-white p-5 text-[#13251A] shadow-[0_1px_0_rgba(19,37,26,0.06),0_8px_20px_-12px_rgba(19,37,26,0.25)] transition-shadow hover:shadow-[0_1px_0_rgba(19,37,26,0.06),0_14px_28px_-12px_rgba(19,37,26,0.35)]"
+                                    className="press group flex flex-1 flex-col p-5"
                                 >
                                     <span className="flex items-center justify-between gap-3">
                                         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1E4D2B] text-[#C9A24A]"><Icon className="h-6 w-6" aria-hidden="true" /></span>
-                                        {group.cycle_year && <span className="rounded-full bg-[#F5ECD3] px-3 py-1 text-xs font-bold text-[#7A5B12]">Ciclo {group.cycle_year}</span>}
+                                        <span className="flex flex-wrap justify-end gap-1.5">
+                                            {group.can_manage && <span className="inline-flex items-center gap-1 rounded-full bg-[#1E4D2B] px-3 py-1 text-xs font-bold text-[#F6F5F0]"><ShieldCheck className="h-3.5 w-3.5 text-[#C9A24A]" aria-hidden="true" />Admin</span>}
+                                            {group.cycle_year && <span className="rounded-full bg-[#F5ECD3] px-3 py-1 text-xs font-bold text-[#7A5B12]">Ciclo {group.cycle_year}</span>}
+                                        </span>
                                     </span>
                                     <span className="mt-4 font-display text-xl font-extrabold leading-tight">{group.name}</span>
                                     <span className="mb-4 mt-1 flex items-center gap-1.5 text-sm text-[#4B5A50]"><Users className="h-4 w-4" aria-hidden="true" />{group.member_count} {group.member_count === 1 ? 'socio' : 'socios'}</span>
@@ -123,6 +122,18 @@ export default function UserDashboard() {
                                         <ChevronRight className="h-5 w-5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                                     </span>
                                 </Link>
+                                {/* Administrador del grupo: ve el panel completo de ESTE grupo (sin configurar). */}
+                                {group.can_manage && (
+                                    <Link
+                                        href={`/admin/groups/${group.slug}`}
+                                        className="press group/admin flex min-h-12 items-center gap-3 bg-[#1E4D2B] px-5 py-3 text-sm font-extrabold text-[#F6F5F0] hover:bg-[#173C21]"
+                                    >
+                                        <ShieldCheck className="h-5 w-5 shrink-0 text-[#C9A24A]" aria-hidden="true" />
+                                        <span className="min-w-0 flex-1">Administrar grupo<span className="block text-xs font-semibold text-[#CFE0D2]">Caja, préstamos, reportes y cierre</span></span>
+                                        <ChevronRight className="h-5 w-5 shrink-0 transition-transform group-hover/admin:translate-x-0.5" aria-hidden="true" />
+                                    </Link>
+                                )}
+                                </div>
                             );
                         })}
                     </div>

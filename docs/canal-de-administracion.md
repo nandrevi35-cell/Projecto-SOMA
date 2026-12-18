@@ -22,7 +22,8 @@ de pago del grupo de ahorro».
 | Monitor del servidor | `scripts/soma-monitor.sh` (`/usr/local/sbin/soma-monitor`) | canal | privado |
 | Respuesta a «pendientes» | `notifications/admin-commands.service.ts` | donde se escribió (**) | privado |
 
-(*) Los avisos de comprobantes van a los administradores del grupo de ahorro (`is_group_admin`).
+(*) Los avisos de comprobantes van a los administradores del grupo de ahorro (`is_group_admin`),
+que además pueden abrir el panel de ese grupo (ver `docs/admin-de-grupo.md`).
 Solo el número del administrador de SOMA (`ADMIN_WHATSAPP_PHONE`) se cambia por el canal; otro
 administrador de grupo, si lo hubiera, sigue recibiendo por su privado.
 

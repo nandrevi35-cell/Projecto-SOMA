@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { bodyLimitFor, declaredLengthExceeds } from './src/lib/requestBody';
+import { groupAdminApiAllowed, groupAdminPageSlug } from './src/lib/groupAdminAccess';
 
 // Routes that require authentication
 const protectedRoutes = ['/dashboard', '/groups'];
@@ -60,8 +61,10 @@ export function middleware(request: NextRequest) {
         } catch {
             role = undefined;
         }
-        if (role !== 'admin') return NextResponse.json({ message: 'No autorizado' }, { status: role ? 403 : 401 });
-        return NextResponse.next();
+        // Un socio puede ser administrador de un grupo (docs/admin-de-grupo.md): llega solo a
+        // los proxies que sirven a un grupo, y el backend comprueba que sea el suyo.
+        if (role === 'admin' || (role === 'user' && groupAdminApiAllowed(pathname))) return NextResponse.next();
+        return NextResponse.json({ message: 'No autorizado' }, { status: role ? 403 : 401 });
     }
 
     // Skip middleware for static files and API routes
@@ -113,8 +116,9 @@ export function middleware(request: NextRequest) {
         if (!sessionData) {
             return redirectToLogin(sessionInvalid ? 'expired' : 'session');
         }
-        if (sessionData.role !== 'admin') {
-            // Not an admin, redirect to user dashboard
+        // Un socio solo entra a la página de UN grupo (la que administra; lo comprueba su
+        // layout contra el backend). El resto del panel es del administrador de SOMA.
+        if (sessionData.role !== 'admin' && !(sessionData.role === 'user' && groupAdminPageSlug(pathname))) {
             return NextResponse.redirect(new URL('/dashboard', request.url));
         }
     }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { SavedCopyNotice } from '@/components/user/panel/SavedCopyNotice';
 import Link from 'next/link';
 import { HandCoins, ChevronRight, Sprout } from 'lucide-react';
 import { useMemberFinance } from './useMemberFinance';
@@ -24,7 +25,7 @@ import { ecShortDateTime } from '@/lib/loanSuggestions';
 // "¿cuánto llevo ahorrado?" y "¿cómo va mi préstamo?". El detalle de cada respuesta vive
 // en su sección (Pagos, Préstamo); aquí cada número aparece una sola vez.
 export default function MemberHomePage() {
-    const { slug, firstName, loading, error, group, groupConfig, today, kpis, due, loanViews, months, goal, fineGrowth, extraAccount } = useMemberFinance();
+    const { slug, firstName, loading, error, savedAt, updateFailed, group, groupConfig, today, kpis, due, loanViews, months, goal, fineGrowth, extraAccount } = useMemberFinance();
     // Mirando su cuenta adicional (docs/cuenta-adicional.md): mismos datos de esa cuenta, sin
     // pedir préstamos ni retiros desde aquí (los registra el administrador).
     const account = extraAccount?.id ?? null;
@@ -52,6 +53,7 @@ export default function MemberHomePage() {
     return (
         <div className="screen-enter mx-auto max-w-3xl space-y-3 p-4 md:space-y-4 md:p-8">
             <AccountSwitcher slug={slug} />
+            <SavedCopyNotice savedAt={savedAt} failed={updateFailed} />
 
             {closeout && <MemberCloseoutCard data={closeout} />}
 
