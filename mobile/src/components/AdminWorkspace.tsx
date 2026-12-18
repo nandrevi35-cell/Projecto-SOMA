@@ -57,7 +57,26 @@ export default function AdminWorkspace({
   // entregar la sesión, recargar la página, el JavaScript y todos los datos del grupo en cada toque.
   const panel = useRef<ManagementHandle | null>(null);
   const [webTarget] = useState(target);
+  // Un pago abierto desde los comprobantes vuelve a ellos (Atrás, la X o al registrarlo), no a
+  // la Caja del grupo: `payFrom` recuerda de dónde se abrió mientras el panel de pago siga abierto.
+  const [payFrom, setPayFrom] = useState<string | null>(null);
+  const [ignoreWeb, setIgnoreWeb] = useState<string | null>(null);
+  function observeWeb(url: string) {
+    if (url === ignoreWeb) return;
+    setIgnoreWeb(null);
+    // La web quitó `pay` (la X o el pago registrado): de vuelta a donde se abrió. La WebView repite
+    // el aviso de esa dirección (inicio y fin de la carga), así que se ignora hasta otra navegación.
+    if (payFrom && location?.pay && !managementLocation(url, apiOrigin)?.pay) {
+      setPayFrom(null);
+      setIgnoreWeb(url);
+      setObserved(apiOrigin + payFrom);
+      return;
+    }
+    setObserved(url);
+  }
   function navigate(path: string) {
+    setPayFrom(null);
+    setIgnoreWeb(null);
     setObserved(apiOrigin + path);
     router.setParams({ workspace: path });
     setMore(false);
@@ -124,7 +143,10 @@ export default function AdminWorkspace({
         <NativeReceipts
           session={session}
           refreshKey={0}
-          onPay={(slug, memberId) => navigate(`/admin/groups/${slug}?tab=pagos&pay=${memberId}`)}
+          onPay={(slug, memberId) => {
+            navigate(`/admin/groups/${slug}?tab=pagos&pay=${memberId}`);
+            setPayFrom("/admin/receipt-review");
+          }}
           onSessionEnd={onSessionEnd}
         />
       ) : null}
@@ -133,9 +155,9 @@ export default function AdminWorkspace({
           session={session}
           target={webTarget}
           requestKey="panel"
-          onNavigate={setObserved}
+          onNavigate={observeWeb}
           onSessionEnd={onSessionEnd}
-          onRootBack={() => navigate(location?.pay && location.group ? `/admin/groups/${location.group}?tab=pagos` : backPath || "/admin/groups")}
+          onRootBack={() => navigate(location?.pay && payFrom ? payFrom : location?.pay && location.group ? `/admin/groups/${location.group}?tab=pagos` : backPath || "/admin/groups")}
           userAgentSuffix={appUserAgent(updates.version)}
           active={!native}
           panelRef={panel}
