@@ -29,7 +29,7 @@ import {
   buildGroupMonthStartMessage,
 } from '../notifications/group-chat';
 import { buildGuarantorAssignedMessage, buildGuarantorChargedMessage } from '../families/guarantor-message-builder';
-import { buildSavingsPaymentMemberMessage, buildSavingsPaymentPayerMessage } from '../charges/savings-payment-message';
+import { buildCloseoutFundDebitMessage, buildSavingsPaymentMemberMessage, buildSavingsPaymentPayerMessage } from '../charges/savings-payment-message';
 import {
   buildLoanRequestAdjustedMessage,
   buildLoanRequestAdminAlertMessage,
@@ -299,6 +299,24 @@ export function getMessageCatalogPreviews(): MessagePreview[] {
       category: 'Pagos',
       label: 'A quien puso el ahorro',
       message: buildSavingsPaymentPayerMessage({ firstName: 'Luis', groupName, memberName: 'Pérez López - Ana María', amount: 210.5 }),
+    },
+    {
+      id: 'closeout_fund_debit',
+      category: 'Cierre del año',
+      label: 'Descuento del fondo del cierre (al dueño)',
+      message: buildCloseoutFundDebitMessage({
+        firstName, groupName, amount: 39.79, forName: 'Mora Díaz - Luis Alberto', remaining: 120,
+        items: [{ type: 'loan_interest', period: '2026-12', amount: 39.79 }],
+      }),
+    },
+    {
+      id: 'closeout_fund_debit_paid',
+      category: 'Cierre del año',
+      label: 'Pagado con el fondo del cierre de otra persona',
+      message: buildSavingsPaymentMemberMessage({
+        firstName: 'Luis', groupName, payerName: 'Pérez López - Ana María', amount: 39.79, stillOwed: 0, fromCloseoutFund: true,
+        items: [{ type: 'loan_interest', period: '2026-12', amount: 39.79 }],
+      }),
     },
     {
       id: 'receipt_group_question',

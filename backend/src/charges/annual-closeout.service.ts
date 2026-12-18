@@ -38,6 +38,7 @@ import {
   splitRewardPool,
 } from '../capital/performance-rewards';
 import { greetingFields, loadNoticeRecipients, noticeRecipientsFor, readerForPhone } from '../messaging/recipients';
+import { buildCloseoutFundDebitMessage, buildSavingsPaymentMemberMessage } from './savings-payment-message';
 
 type AgasajoMode = 'none' | 'all' | 'selected';
 export type RewardsConfig = {
@@ -1398,8 +1399,10 @@ export class AnnualCloseoutService {
    * Descontar del fondo del cierre de `userId` para pagar valores pendientes de
    * `beneficiaryUserId` (él mismo u otra persona del grupo). El dinero no sale ni entra a la
    * caja: se registra como una entrega `fund` (sale del cierre) ligada al comprobante interno que
-   * paga esos cargos (entra a la caja). No manda mensajes: el descuento se cuenta en el aviso
-   * de la transferencia final. Con `preview`, solo calcula.
+   * paga esos cargos (entra a la caja). Después del COMMIT avisa por WhatsApp al dueño del fondo y,
+   * si los valores eran de otra persona, a ella (`notifyFundDebit`; decisión del usuario 18 dic
+   * 2026: antes no avisaba). El descuento también se cuenta en el aviso de la transferencia final.
+   * Con `preview`, solo calcula.
    */
   async fundDebit(
     groupId: string,
@@ -1489,13 +1492,90 @@ export class AnnualCloseoutService {
           now, 'Pago de valores pendientes', body.idempotencyKey, actor, voucherId, beneficiaryId],
       );
       await client.query('COMMIT');
-      return { ...result, id: inserted.rows[0].id, voucherId, duplicate: false };
+      const payoutId = inserted.rows[0].id;
+      void this.notifyFundDebit(groupId, year, payoutId).catch((error: Error) =>
+        this.logger.error(`Aviso del descuento del fondo falló (${payoutId}): ${error.message}`));
+      return { ...result, id: payoutId, voucherId, duplicate: false };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Avisos de un descuento del fondo del cierre: al dueño del fondo (cuánto, de qué y cuánto le
+   * queda por recibir) y, si los valores eran de otra persona, a ella («Pago registrado»).
+   * Siguen la regla de messaging/recipients.ts. Idempotentes por `receipt_key`: se pueden
+   * volver a pedir sin duplicar. No avisa un descuento revertido. Devuelve cuántos salieron.
+   */
+  async notifyFundDebit(groupId: string, year: number, payoutId: string): Promise<{ queued: number }> {
+    if (!this.notifications) return { queued: 0 };
+    const res = await this.db.query(
+      `SELECT p.user_id, p.beneficiary_user_id, p.amount, p.voucher_id, p.reversed_at, p.method, g.name AS group_name
+         FROM annual_closeout_payouts p JOIN savings_groups g ON g.id = p.group_id
+        WHERE p.id = $1 AND p.group_id = $2 AND p.year = $3`,
+      [payoutId, groupId, year],
+    );
+    const payout = res.rows[0] as { user_id: string; beneficiary_user_id: string | null; amount: string; voucher_id: string | null; reversed_at: Date | null; method: string; group_name: string } | undefined;
+    if (!payout || payout.method !== 'fund') throw new NotFoundException('No es un descuento del fondo del cierre');
+    if (payout.reversed_at) throw new ConflictException('Ese descuento se revirtió: no se avisa');
+    const itemsRes = await this.db.query(
+      `SELECT c.type, c.period, va.amount FROM voucher_allocations va JOIN charges c ON c.id = va.charge_id
+        WHERE va.voucher_id = $1 ORDER BY c.due_date, c.period`,
+      [payout.voucher_id],
+    );
+    const items = (itemsRes.rows as Array<{ type: string; period: string; amount: string }>)
+      .map((row) => ({ type: row.type, period: row.period, amount: Number(row.amount) }));
+    const amount = Number(payout.amount);
+    const beneficiaryId = payout.beneficiary_user_id && payout.beneficiary_user_id !== payout.user_id ? payout.beneficiary_user_id : null;
+    const names = await this.db.query(`SELECT u.id, ${fullNameSql('u')} AS full_name FROM users u WHERE u.id = ANY($1::uuid[])`,
+      [[payout.user_id, ...(beneficiaryId ? [beneficiaryId] : [])]]);
+    const nameOf = new Map((names.rows as Array<{ id: string; full_name: string }>).map((row) => [row.id, row.full_name]));
+
+    // Lo que le queda en el fondo hoy (después de este y de cualquier otro descuento o entrega).
+    const closeout = await this.db.query(
+      'SELECT snapshot FROM annual_closeouts WHERE group_id = $1 AND year = $2 AND status = $3', [groupId, year, 'frozen']);
+    const snapshot = (closeout.rows[0] as { snapshot?: NonNullable<SettingRow['snapshot']> } | undefined)?.snapshot;
+    const member = snapshot ? (await this.frozenMembers(groupId, snapshot)).find((m) => m.userId === payout.user_id) : undefined;
+    const remaining = member ? money(Math.max(0, await this.fundAvailableCents(this.db as unknown as PoolClient, groupId, year, member)) / 100) : 0;
+
+    let queued = 0;
+    const send = async (userId: string, role: 'owner' | 'beneficiary', text: (reader: ReturnType<typeof greetingFields>) => string) => {
+      for (const reader of await noticeRecipientsFor(this.db, groupId, userId)) {
+        const message = text(greetingFields(reader));
+        const log = await this.db.query(
+          `INSERT INTO notification_logs (group_id, user_id, member_name, phone, category, subtype, message, status, receipt_key)
+           VALUES ($1, $2, $3, $4, 'custom', $5, $6, 'queued', $7)
+           ON CONFLICT (receipt_key) WHERE receipt_key IS NOT NULL DO NOTHING RETURNING id`,
+          [groupId, userId, nameOf.get(userId) ?? null, reader.phone,
+            role === 'owner' ? 'closeout_fund_debit' : 'closeout_fund_debit_paid', message,
+            `fund-debit:${payoutId}:${role}:${reader.phoneKey}`],
+        );
+        const logId = (log.rows[0] as { id: string } | undefined)?.id;
+        if (!logId) continue;
+        await this.notifications!.enqueue(reader.phone, message, async () => { }, { logIds: [logId] });
+        queued++;
+      }
+    };
+    await send(payout.user_id, 'owner', (reader) => buildCloseoutFundDebitMessage({
+      ...reader, groupName: payout.group_name, amount, items,
+      forName: beneficiaryId ? nameOf.get(beneficiaryId) ?? 'otro socio' : null, remaining,
+    }));
+    if (beneficiaryId) {
+      const owedRes = await this.db.query(
+        `SELECT COALESCE(SUM(GREATEST(c.amount - (COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0)), 0)), 0) AS owed
+           FROM charges c WHERE c.group_id = $1 AND c.user_id = $2 AND c.status IN ('pending', 'partial')`,
+        [groupId, beneficiaryId],
+      );
+      const stillOwed = money(Number((owedRes.rows[0] as { owed: string }).owed));
+      await send(beneficiaryId, 'beneficiary', (reader) => buildSavingsPaymentMemberMessage({
+        ...reader, groupName: payout.group_name, payerName: nameOf.get(payout.user_id) ?? 'otro socio',
+        amount, items, stillOwed, fromCloseoutFund: true,
+      }));
+    }
+    return { queued };
   }
 
   /** Los descuentos activos del fondo de un socio, para contarlos en el aviso de la transferencia. */

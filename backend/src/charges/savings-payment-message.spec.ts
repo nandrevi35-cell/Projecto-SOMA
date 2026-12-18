@@ -1,4 +1,4 @@
-import { buildSavingsPaymentMemberMessage, buildSavingsPaymentPayerMessage } from './savings-payment-message';
+import { buildCloseoutFundDebitMessage, buildSavingsPaymentMemberMessage, buildSavingsPaymentPayerMessage } from './savings-payment-message';
 
 // docs/pagar-con-ahorro.md: caso real del 15 dic 2026: una socia pagó con el ahorro de otro socio.
 describe('avisos de «Pagar con ahorro»', () => {
@@ -27,5 +27,20 @@ describe('avisos de «Pagar con ahorro»', () => {
         const text = buildSavingsPaymentPayerMessage({ firstName: 'Luis', groupName: 'Grupo 2026', memberName: 'Pérez López - Ana María', amount: 210.5 });
         expect(text).toContain('se tomaron *$210.50* de tu ahorro para pagar valores pendientes de *Pérez López - Ana María*');
         expect(text).toContain('se descuenta de lo que se te devuelve en el cierre del año');
+    });
+
+    it('descuento del fondo del cierre: al dueño, cuánto, de quién y cuánto le queda', () => {
+        const forOther = buildCloseoutFundDebitMessage({ firstName: 'Ana', groupName: 'Grupo 2026', amount: 39.79, items: items.slice(2), forName: 'Mora Díaz - Luis Alberto', remaining: 120 });
+        expect(forOther).toContain('*SOMA · Descuento de tu cierre*');
+        expect(forOther).toContain('De lo que te corresponde en el cierre del año de *Grupo 2026* se pagaron *$39.79* en valores pendientes de *Mora Díaz - Luis Alberto*');
+        expect(forOther).toContain('Te queda por recibir: *$120.00*.');
+        const own = buildCloseoutFundDebitMessage({ firstName: 'Ana', groupName: 'Grupo 2026', amount: 20, items: items.slice(2), forName: null, remaining: 0 });
+        expect(own).toContain('se pagaron *$20.00* en tus valores pendientes');
+        expect(own).toContain('Con esto se usó todo lo que te correspondía en el cierre.');
+    });
+
+    it('a quien le pagaron con el fondo de otra persona', () => {
+        const text = buildSavingsPaymentMemberMessage({ firstName: 'Luis', groupName: 'Grupo 2026', payerName: 'Pérez López - Ana María', amount: 39.79, items: items.slice(2), stillOwed: 0, fromCloseoutFund: true });
+        expect(text).toContain('con lo que le toca en el cierre del año a *Pérez López - Ana María*');
     });
 });

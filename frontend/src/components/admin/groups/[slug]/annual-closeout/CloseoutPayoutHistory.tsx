@@ -1,6 +1,8 @@
 "use client";
 
-import { History, Paperclip, RotateCcw, Send } from 'lucide-react';
+import { History, MessageCircle, Paperclip, RotateCcw, Send } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 import WhatsAppMessagePreview from '@/components/ui/WhatsAppMessagePreview';
 import type { Dispatch, SetStateAction } from 'react';
 import { money, methodLabel } from './closeoutShared';
@@ -26,6 +28,23 @@ export function CloseoutPayoutHistory({
   setReversing: Dispatch<SetStateAction<Payout | null>>;
 }) {
   const { sendWhatsApp } = useAdminAccess();
+  // Avisos de un descuento del fondo (docs/fondo-del-cierre.md): salen solos al descontar; este
+  // botón los manda para un descuento de antes o los reintenta, sin repetir uno ya enviado.
+  const [notifying, setNotifying] = useState<string | null>(null);
+  const notifyFundDebit = async (payout: Payout) => {
+    setNotifying(payout.id);
+    try {
+      const res = await fetch(`${baseUrl}/fund/debits/${encodeURIComponent(payout.id)}/notify`, { method: 'POST' });
+      const body = await res.json().catch(() => null) as { queued?: number; message?: string } | null;
+      if (!res.ok) throw new Error(body?.message || 'No se pudieron enviar los avisos');
+      if ((body?.queued ?? 0) > 0) toast.success(body?.queued === 1 ? 'Se envió 1 aviso por WhatsApp' : `Se enviaron ${body?.queued} avisos por WhatsApp`);
+      else toast.info('Los avisos de este descuento ya se habían enviado (o nadie tiene WhatsApp registrado).');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudieron enviar los avisos');
+    } finally {
+      setNotifying(null);
+    }
+  };
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-3 flex items-center gap-2">
@@ -167,6 +186,16 @@ export function CloseoutPayoutHistory({
                       <Send size={13} /> Reintentar aviso
                     </button>
                   )}
+                {sendWhatsApp && !payout.reversedAt && payout.method === "fund" && (
+                  <button
+                    type="button"
+                    disabled={notifying !== null}
+                    onClick={() => void notifyFundDebit(payout)}
+                    className="flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline disabled:opacity-50"
+                  >
+                    <MessageCircle size={13} /> {notifying === payout.id ? "Enviando…" : "Enviar avisos"}
+                  </button>
+                )}
                 {!payout.reversedAt && (
                   <button
                     type="button"

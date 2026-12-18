@@ -257,6 +257,14 @@ export class ChargesController {
         return this.closeoutService.fundDebit(groupId, Number(year), body, actor.sub);
     }
 
+    // Avisos de un descuento del fondo del cierre ya hecho (sin duplicar; docs/fondo-del-cierre.md).
+    // Solo el administrador: el de grupo no manda envíos a mano (group-admin-routes.spec).
+    @Roles('admin')
+    @Post('group/:groupId/closeout/:year/fund/debits/:payoutId/notify')
+    notifyCloseoutFundDebit(@Param('groupId') groupId: string, @Param('year') year: string, @Param('payoutId', ParseUUIDPipe) payoutId: string) {
+        return this.closeoutService.notifyFundDebit(groupId, Number(year), payoutId);
+    }
+
     @Roles('admin')
     @GroupAdmin('write', groupParam('groupId'))
     @Post('group/:groupId/closeout/:year/payouts')

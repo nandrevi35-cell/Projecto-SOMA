@@ -91,6 +91,17 @@ describeDb('Fondo del cierre (Postgres real)', () => {
         expect(await cash()).toBeCloseTo(before, 2);
         expect(await integrity()).toEqual([]);
         expect(await member(ids.Ana)).toMatchObject({ entitlement: 150, fundDebited: 52, remaining: 98 });
+        // Avisos (decisión del usuario 18 dic 2026): a Ana, cuánto se tomó de su cierre y cuánto le queda;
+        // a Beto, su pago. Salen solos después del COMMIT; pedirlos otra vez no duplica.
+        const payoutId = (done as { id: string }).id;
+        const logs = async () => rowsOf<{ receipt_key: string; message: string }>(await db.query(
+            `SELECT receipt_key, message FROM notification_logs WHERE receipt_key LIKE $1 ORDER BY receipt_key`, [`fund-debit:${payoutId}:%`]));
+        for (let i = 0; i < 50 && (await logs()).length < 2; i++) await new Promise((r) => setTimeout(r, 100));
+        const sent = await logs();
+        expect(sent).toHaveLength(2);
+        expect(sent.find((l) => l.receipt_key.includes(':owner:'))!.message).toContain('Te queda por recibir: *$98.00*');
+        expect(sent.find((l) => l.receipt_key.includes(':beneficiary:'))!.message).toContain('se pagaron *$52.00* de tus valores pendientes');
+        expect(await closeout.notifyFundDebit(groupId, year, payoutId)).toEqual({ queued: 0 });
         // El comprobante interno no se borra desde el historial: se revierte el descuento.
         await expect(charges.deleteVoucherById((done as { voucherId: string }).voucherId, 'prueba', 'admin')).rejects.toThrow('fondo del cierre');
     });
