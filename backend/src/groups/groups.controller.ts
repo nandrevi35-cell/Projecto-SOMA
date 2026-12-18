@@ -8,6 +8,7 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateGroupDto, AddMembersDto, AssignFamilyHeadDto, SetNotificationModeDto, SetGroupAdminDto, SetMemberSuspensionDto, GenerateFeesDto, GenerateConfiguredFeesDto, CreateCycleChargesDto, ReceiptAutomationDto, AddLiquidityMovementDto, PayLiquidityMovementDto, PayLiquidityMovementsDto, PayLiquidityWithSavingsDto, SetSomaMemberDto, AssignMemberChargesDto, SetGroupWelcomeDto, SetWelcomeDocumentDto, ExtraAccountNameDto } from './dto/groups.dto';
 import { GroupWelcomeService } from '../charges/group-welcome.service';
 import { LiquiditySavingsService } from './liquidity-savings.service';
+import { GroupAdmin, entityBody, entityParam, groupParam } from '../common/group-admin/group-admin.decorator';
 
 @Controller('groups')
 export class GroupsController {
@@ -39,6 +40,7 @@ export class GroupsController {
     // (member-view, charges/user/..., loans/user/...). Antes aceptaba 'user' y cualquier socio
     // con sesión podía leerlo a través de los proxies /api/admin/*.
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id')
     getGroup(@Param('id') id: string) {
         return this.groupsService.getGroup(id);
@@ -80,6 +82,7 @@ export class GroupsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/receipt-automation')
     getReceiptAutomation(@Param('id') id: string) {
         return this.groupsService.getReceiptAutomation(id);
@@ -92,6 +95,7 @@ export class GroupsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/config-history')
     getConfigHistory(@Param('id') id: string) {
         return this.groupsService.getConfigurationHistory(id);
@@ -104,6 +108,7 @@ export class GroupsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/annual-policy')
     getAnnualPolicy(@Param('id') id: string) {
         return this.groupsService.getAnnualPolicy(id);
@@ -156,6 +161,7 @@ export class GroupsController {
 
     // Bienvenida al ciclo por WhatsApp (docs/arranque-ciclo-2027.md).
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/welcome')
     getWelcome(@Param('id') groupId: string) {
         return this.groupWelcome.getStatus(groupId);
@@ -182,6 +188,7 @@ export class GroupsController {
 
     @Roles('admin')
     @Header('Cache-Control', 'private, no-store')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/welcome/document')
     async getWelcomeDocument(@Param('id') groupId: string) {
         const document = await this.groupWelcome.getDocument(groupId);
@@ -193,6 +200,7 @@ export class GroupsController {
 
     // Cuotas para un socio que entra con el ciclo en marcha: se copian de los demás socios.
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/members/:userId/charges')
     getMemberChargeTemplate(@Param('id') groupId: string, @Param('userId') userId: string) {
         return this.groupsService.getMemberChargeTemplate(groupId, userId);
@@ -209,6 +217,7 @@ export class GroupsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/whatsapp-chat')
     getWhatsappChat(@Param('id') groupId: string) {
         return this.groupsService.getWhatsappChat(groupId);
@@ -243,6 +252,7 @@ export class GroupsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('id'))
     @Post(':id/members/:userId/suspension')
     setMemberSuspension(
         @Param('id') groupId: string,
@@ -274,54 +284,63 @@ export class GroupsController {
     // (member-view, charges/user/..., loans/user/...). Antes aceptaba 'user' y cualquier socio
     // con sesión podía leerlo a través de los proxies /api/admin/*.
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/fees')
     getGroupFees(@Param('id') slugOrId: string) {
         return this.groupsService.getGroupFees(slugOrId);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/liquidity/movements')
     getLiquidityMovements(@Param('id') id: string, @Query('period') period?: string) {
         return this.groupsService.getLiquidityMovements(id, period);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('id'))
     @Post(':id/liquidity/movements')
     addLiquidityMovement(@Param('id') id: string, @Body() body: AddLiquidityMovementDto) {
         return this.groupsService.addLiquidityMovement(id, body);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('liquidityMovement', 'id'))
     @Delete('liquidity/movements/:id')
     deleteLiquidityMovement(@Param('id') id: string) {
         return this.groupsService.deleteLiquidityMovement(id);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('id'), entityBody('liquidityMovement', 'movementIds', { many: true }))
     @Post(':id/liquidity/movements/pay-many')
     payLiquidityMovements(@Param('id') id: string, @Body() body: PayLiquidityMovementsDto) {
         return this.groupsService.payLiquidityMovements(id, body.movementIds, body.amount);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('id'))
     @Get(':id/liquidity/savings-sources')
     getLiquiditySavingsSources(@Param('id') id: string) {
         return this.liquiditySavings.sources(id);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('id'), entityBody('liquidityMovement', 'movementIds', { many: true }))
     @Post(':id/liquidity/movements/pay-with-savings')
     payLiquidityWithSavings(@Param('id') id: string, @Body() body: PayLiquidityWithSavingsDto, @CurrentUser() user: AuthUser) {
         return this.liquiditySavings.pay(id, body, user?.sub ?? '');
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('liquiditySavingsPayment', 'paymentId'))
     @Delete('liquidity/savings-payments/:paymentId')
     undoLiquiditySavingsPayment(@Param('paymentId', ParseUUIDPipe) paymentId: string) {
         return this.liquiditySavings.undo(paymentId);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', entityParam('liquidityMovement', 'id'))
     @Post('liquidity/movements/:id/pay')
     payLiquidityMovement(@Param('id') id: string, @Body() body: PayLiquidityMovementDto) {
         return this.groupsService.payLiquidityMovement(id, body.amount);

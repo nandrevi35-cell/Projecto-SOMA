@@ -5,6 +5,7 @@ import ConceptModalShell from './annual/ConceptModalShell';
 import AnnualMatrix from './annual/AnnualMatrix';
 import DeleteFeesModal from '@/components/admin/DeleteFeesModal';
 import EditDueDateModal from './EditDueDateModal';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 
 interface AportesAnnualModalProps {
     cycleYear?: number;
@@ -49,6 +50,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
 
     const [showDelete, setShowDelete] = useState(false);
 
+    const { manageYearValues } = useAdminAccess();
     const actions = (
         <>
             {onCreateValues && (
@@ -59,7 +61,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
                     <CalendarPlus className="w-4 h-4 text-[#C9A24A]" /> Crear valores del año
                 </button>
             )}
-            <button
+            {manageYearValues && <><button
                 onClick={() => setShowEditDueDateModal(true)}
                 className="flex items-center gap-2 bg-white text-slate-700 border border-slate-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-slate-50 transition-all active:scale-95"
             >
@@ -70,7 +72,7 @@ export default function AportesAnnualModal(props: AportesAnnualModalProps) {
                 className="flex items-center gap-2 bg-white text-rose-600 border border-rose-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-rose-50 transition-all active:scale-95"
             >
                 <Trash2 className="w-4 h-4" /> Eliminar mes
-            </button>
+            </button></>}
             <button
                 onClick={() => setShowUnifiedConfig(true)}
                 className="flex items-center gap-2 bg-white text-slate-700 border border-slate-200 px-4 py-2 rounded-xl font-bold text-sm hover:bg-slate-50 transition-all active:scale-95"

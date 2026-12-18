@@ -7,6 +7,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Info, Lock, X } from 'lucide-react';
 import { DotTexture, heroClass, panelClass } from '@/components/capital/visuals';
+import { ConfigReadOnly } from '@/components/admin/ReadOnly';
 
 
 /** Bloque oscuro de un ajuste: ícono, título, estado y una acción a la derecha. */
@@ -103,7 +104,11 @@ export const primaryButtonClass = 'min-h-11 rounded-xl bg-[#1E4D2B] px-5 text-sm
 // otra encima, como Responsables con «Elegir aval»).
 const openDialogs: object[] = [];
 
-export function SettingDialog({ label, onClose, children, wide = false }: { label: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+/**
+ * `interactive`: el diálogo solo muestra información (historiales) y sigue usable para el
+ * administrador de un grupo; los demás quedan en solo lectura para él (`ConfigReadOnly`).
+ */
+export function SettingDialog({ label, onClose, children, wide = false, interactive = false }: { label: string; onClose: () => void; children: ReactNode; wide?: boolean; interactive?: boolean }) {
     const panel = useRef<HTMLDivElement>(null);
     const close = useRef(onClose);
     useEffect(() => { close.current = onClose; }, [onClose]);
@@ -133,7 +138,7 @@ export function SettingDialog({ label, onClose, children, wide = false }: { labe
                         <X size={20} />
                     </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 sm:px-5">{children}</div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 sm:px-5">{interactive ? children : <ConfigReadOnly>{children}</ConfigReadOnly>}</div>
             </div>
         </div>,
         document.body,

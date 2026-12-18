@@ -6,6 +6,7 @@ import { NotificationAutomationService } from './notification-automation.service
 import { Roles } from '../common/decorators/roles.decorator';
 import { SendNotificationsDto, RunAutomationDto, PreviewAutomationDto, UpdateAutomationDto } from './dto/notifications.dto';
 import { getMessageCatalogPreviews } from '../messaging/message-previews';
+import { GroupAdmin, groupParam } from '../common/group-admin/group-admin.decorator';
 
 @Controller('groups/:groupId/notifications')
 export class NotificationsController {
@@ -21,6 +22,7 @@ export class NotificationsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('logs')
     getLogs(
         @Param('groupId') groupId: string,
@@ -31,18 +33,21 @@ export class NotificationsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('queue-size')
     getQueueSize() {
         return { size: this.notificationsService.getQueueSize() };
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('catalog-preview')
     getCatalogPreview() {
         return getMessageCatalogPreviews();
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('automation')
     getAutomationConfig(@Param('groupId') groupId: string) {
         return this.automationService.getConfig(groupId);
@@ -61,6 +66,7 @@ export class NotificationsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Post('automation/preview')
     previewAutomation(@Param('groupId') groupId: string, @Body() body: PreviewAutomationDto) {
         return this.automationService.previewGroup(groupId, body.userIds, body.ignoreDedup);

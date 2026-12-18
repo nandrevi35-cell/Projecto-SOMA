@@ -11,6 +11,7 @@ import { PaySavingsModal } from './suspension/PaySavingsModal';
 import GuarantorChargeCard from './suspension/GuarantorChargeCard';
 import { FailedMonthsDetail, FailedMonthsOverview, useGroupFailures } from './suspension/FailedMonthsPanel';
 import { displayName, fmt, getFamilyMembers, useFamilySuspensionSummary, useMemberSuspensionSummary } from './suspension/suspensionModel';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 
 interface SuspensionTabProps {
     focusedMemberId?: string;
@@ -50,6 +51,7 @@ const ACTION_LABELS: Record<string, string> = {
 export default function SuspensionTab({
     focusedMemberId, groupId, members, fees, loans, groupConfig, currentTime, getAvatarColor, handleSetMemberSuspension, handleDeletePendingFees, handleWaiveLoanInterest, handleConsolidateLoanCapital, handleSettleMemberSavings, handleUndoMemberAction, handleSendClosureReport, onRefresh
 }: SuspensionTabProps) {
+    const { sendWhatsApp } = useAdminAccess();
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(focusedMemberId || null);
     // Meses con atraso (docs/meses-fallados.md): se recargan cuando cambian los cargos.
@@ -559,7 +561,7 @@ export default function SuspensionTab({
                                     <History className="w-3.5 h-3.5" />
                                     Historial Reciente {activeLinkMode ? '(familia)' : ''}
                                 </h3>
-                                <button
+                                {sendWhatsApp && <button
                                     onClick={handleSendReportClick}
                                     disabled={sendingReport}
                                     className="shrink-0 flex min-h-11 sm:min-h-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-all disabled:opacity-50"
@@ -567,7 +569,7 @@ export default function SuspensionTab({
                                 >
                                     <MessageCircle className="w-3.5 h-3.5" />
                                     {sendingReport ? 'Enviando...' : 'Enviar resumen por WhatsApp'}
-                                </button>
+                                </button>}
                             </div>
                             {loadingActions ? (
                                 <p className="text-sm text-slate-400">Cargando...</p>

@@ -24,7 +24,7 @@ export default function NotificationDeliveryHistory({groupId}:{groupId?:string})
     <ModuleCard title="Historial de mensajes" icon={MessagesSquare} enabled
       description="Lo que se envió por WhatsApp y si llegó, leyó o falló."
       statusLabel="Últimos 40" actionLabel="Ver mensajes" onClick={()=>setOpen(true)} />
-    {open&&<SettingDialog label="Historial de mensajes y entrega" onClose={()=>setOpen(false)}>
+    {open&&<SettingDialog interactive label="Historial de mensajes y entrega" onClose={()=>setOpen(false)}>
     <div className="space-y-3">
       <p className="text-[13px] leading-snug text-[#4B5A50]">«Aceptado» indica que WhatsApp recibió el envío. «Entregado» y «Leído» requieren confirmación del proveedor. Los registros anteriores pueden no tener acuses.</p>
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}

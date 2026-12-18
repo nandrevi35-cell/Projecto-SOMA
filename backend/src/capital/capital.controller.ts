@@ -15,6 +15,7 @@ import {
     RejectExtraSavingsWithdrawalDto,
     RequestExtraSavingsWithdrawalDto,
 } from './dto/capital.dto';
+import { GroupAdmin, entityBody, entityParam, groupParam } from '../common/group-admin/group-admin.decorator';
 
 // Bolsas de capital (docs/ahorro-extra.md §4.2). Las rutas de administración son @Roles('admin');
 // las del socio usan SIEMPRE el `sub` del JWT y el servicio comprueba que pertenece al grupo.
@@ -23,24 +24,28 @@ export class CapitalController {
     constructor(private readonly books: CapitalBooksService) { }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId')
     getGroupBooks(@Param('groupId', ParseUUIDPipe) groupId: string) {
         return this.books.getGroupBooks(groupId);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/funding-preview')
     preview(@Param('groupId', ParseUUIDPipe) groupId: string, @Query() query: FundingPreviewQueryDto) {
         return this.books.previewFunding(groupId, query.amount);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', entityParam('loan', 'loanId'))
     @Get('loans/:loanId/fundings')
     loanFundings(@Param('loanId', ParseUUIDPipe) loanId: string) {
         return this.books.getVentureFundings({ loanId });
     }
 
     @Roles('admin')
+    @GroupAdmin('read', entityParam('activity', 'activityId'))
     @Get('activities/:activityId/fundings')
     activityFundings(@Param('activityId', ParseUUIDPipe) activityId: string) {
         return this.books.getVentureFundings({ activityId });
@@ -73,6 +78,7 @@ export class ExtraSavingsController {
 
     // ── Administración ──
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/settings')
     settings(@Param('groupId', ParseUUIDPipe) groupId: string) {
         return this.extraSavings.getSettings(groupId);
@@ -85,24 +91,28 @@ export class ExtraSavingsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/deposits')
     deposits(@Param('groupId', ParseUUIDPipe) groupId: string) {
         return this.extraSavings.listDeposits(groupId);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityBody('intake', 'intakeId', { optional: true }))
     @Post('group/:groupId/deposits')
     deposit(@Param('groupId', ParseUUIDPipe) groupId: string, @Body() dto: RegisterExtraSavingsDepositDto) {
         return this.extraSavings.registerDeposit(groupId, dto);
     }
 
     @Roles('admin')
+    @GroupAdmin('read', groupParam('groupId'))
     @Get('group/:groupId/withdrawals')
     withdrawals(@Param('groupId', ParseUUIDPipe) groupId: string) {
         return this.extraSavings.listWithdrawals(groupId);
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityParam('withdrawal', 'id'))
     @Post('group/:groupId/withdrawals/:id/approve')
     approve(
         @Param('groupId', ParseUUIDPipe) groupId: string,
@@ -114,6 +124,7 @@ export class ExtraSavingsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityParam('withdrawal', 'id'))
     @Post('group/:groupId/withdrawals/:id/reject')
     reject(
         @Param('groupId', ParseUUIDPipe) groupId: string,
@@ -125,6 +136,7 @@ export class ExtraSavingsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityParam('withdrawal', 'id'))
     @Post('group/:groupId/withdrawals/:id/deliver')
     deliver(
         @Param('groupId', ParseUUIDPipe) groupId: string,
@@ -136,6 +148,7 @@ export class ExtraSavingsController {
     }
 
     @Roles('admin')
+    @GroupAdmin('write', groupParam('groupId'), entityParam('withdrawal', 'id'))
     @Post('group/:groupId/withdrawals/:id/cancel')
     cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
         return this.extraSavings.cancelWithdrawal(id, { admin: user.sub });

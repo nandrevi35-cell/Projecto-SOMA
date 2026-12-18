@@ -47,7 +47,7 @@ export default function ConfigurationHistory({ groupSlug, revision }: { groupSlu
     <ModuleCard title="Historial de configuración" icon={History} enabled
       description="Quién cambió cada regla del grupo y cuándo, con el antes y el después."
       statusLabel="Registro" actionLabel="Ver cambios" onClick={() => setOpen(true)} />
-    {open && <SettingDialog label="Historial de configuración" onClose={() => setOpen(false)}>
+    {open && <SettingDialog interactive label="Historial de configuración" onClose={() => setOpen(false)}>
     <div className="space-y-2">
       {error ? <p role="alert" className="text-sm text-rose-700">No se pudo cargar el historial.</p> : entries.length === 0 ? <p className="text-sm text-[#4B5A50]">Sin cambios registrados.</p> : entries.map(entry => <details key={entry.id} className="group rounded-2xl bg-[#F6F7F4] p-3.5">
         <summary className="cursor-pointer list-none text-sm text-[#13251A]">

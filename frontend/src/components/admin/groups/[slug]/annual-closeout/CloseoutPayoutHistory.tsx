@@ -6,6 +6,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { money, methodLabel } from './closeoutShared';
 import { fundChargeLabel } from '@/lib/closeoutFund';
 import type { Payout, Closeout } from './closeoutShared';
+import { useAdminAccess } from '@/context/AdminAccessContext';
 
 export function CloseoutPayoutHistory({
   baseUrl,
@@ -24,6 +25,7 @@ export function CloseoutPayoutHistory({
   setReversalReason: Dispatch<SetStateAction<string>>;
   setReversing: Dispatch<SetStateAction<Payout | null>>;
 }) {
+  const { sendWhatsApp } = useAdminAccess();
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-3 flex items-center gap-2">
@@ -154,7 +156,7 @@ export function CloseoutPayoutHistory({
                     <Paperclip size={13} /> Ver comprobante
                   </a>
                 )}
-                {!payout.reversedAt &&
+                {sendWhatsApp && !payout.reversedAt &&
                   payout.notificationStatus === "failed" && (
                     <button
                       type="button"
