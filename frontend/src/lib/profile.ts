@@ -1,3 +1,5 @@
+import { DELETION_EXPLAINER, deletionStatusView, type DeletionRequest } from './accountDeletion';
+
 // Perfil del socio (docs/perfil.md): datos que la página y la app dibujan igual. El backend
 // valida todo de nuevo (backend/src/profile/profile-rules.ts).
 
@@ -63,6 +65,8 @@ export interface MemberProfile {
     memberSince: string | null;
     pendingPhone: { changeId: string; phone: string; expiresAt: string } | null;
     requests: ProfileRequest[];
+    /** «Eliminar mi cuenta» (docs/eliminar-cuenta.md): la pendiente o la última respondida. */
+    deletionRequest?: DeletionRequest | null;
 }
 
 export const FIELD_LABEL: Record<ProfileField, string> = {
@@ -210,6 +214,11 @@ export function buildMobileProfileView(profile: MemberProfile) {
             email: profile.email ?? '',
         },
         avatars: AVATARS.map((a) => ({ id: a.id, label: a.label })),
+        deletion: {
+            requestId: profile.deletionRequest?.status === 'pending' ? profile.deletionRequest.id : null,
+            status: deletionStatusView(profile.deletionRequest),
+            explainer: DELETION_EXPLAINER,
+        },
     };
 }
 
