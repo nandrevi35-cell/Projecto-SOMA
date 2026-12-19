@@ -45,9 +45,10 @@ describeDb('Eliminar mi cuenta (Postgres real)', () => {
         const userId = await newUser('Conpagos');
         const group = await newGroup(2025);
         await db.query(`INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)`, [group, userId]);
-        const charge = rowsOf<{ id: string }>(await db.query(
-            `INSERT INTO charges (group_id, user_id, period, type, amount, paid_amount, status, due_date)
-             VALUES ($1, $2, '2025-01', 'fee', 10, 10, 'paid', NOW()) RETURNING id`,
+        // Un préstamo es historial de dinero; sin cuotas, para no dejar un cargo pagado sin comprobante
+        // que rompa la revisión de integridad que corren las demás pruebas sobre la misma base.
+        const loan = rowsOf<{ id: string }>(await db.query(
+            `INSERT INTO loans (group_id, user_id, amount, rules_config, created_at) VALUES ($1, $2, 30, '{}', '2025-02-20 15:00:00') RETURNING id`,
             [group, userId],
         ))[0].id;
         await db.query(`INSERT INTO auth_active_sessions (session_id, subject, expires_at) VALUES ($1, $2, NOW() + INTERVAL '1 hour')`, [randomUUID(), userId]);
@@ -60,7 +61,7 @@ describeDb('Eliminar mi cuenta (Postgres real)', () => {
         ))[0];
         expect(user.closed_at).not.toBeNull();
         expect(user).toMatchObject({ telefono: null, nickname: null, fecha_nacimiento: null, whatsapp_verified: false, first_name: 'Conpagos' });
-        expect((await db.query('SELECT 1 FROM charges WHERE id = $1 AND paid_amount = 10', [charge])).rowCount).toBe(1);
+        expect((await db.query('SELECT 1 FROM loans WHERE id = $1 AND user_id = $2', [loan, userId])).rowCount).toBe(1);
         expect((await db.query('SELECT 1 FROM auth_active_sessions WHERE subject = $1', [userId])).rowCount).toBe(0);
         await expect(service.request(userId, null)).rejects.toThrow(/no se puede/);
     });
