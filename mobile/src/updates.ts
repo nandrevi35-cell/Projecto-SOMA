@@ -46,3 +46,14 @@ export function updateFailureMessage(error: unknown): string {
     return "La actualización no pudo verificarse. Descárgala de nuevo.";
   return "No se pudo completar la actualización. Revisa tu conexión e inténtalo de nuevo.";
 }
+
+/** La variante de Google Play lleva `extra.store = "play"` (app.config.ts, SOMA_STORE=play). */
+export function isPlayBuild(extra: unknown): boolean {
+  return typeof extra === "object" && extra !== null && (extra as { store?: unknown }).store === "play";
+}
+
+/** Ficha de la app en Play: primero la app de Play Store, la web si no está. */
+export function playStoreUrls(packageName: string) {
+  const id = encodeURIComponent(packageName);
+  return { app: `market://details?id=${id}`, web: `https://play.google.com/store/apps/details?id=${id}` };
+}

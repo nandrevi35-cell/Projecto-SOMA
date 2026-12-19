@@ -1,15 +1,25 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-// app.json es la configuración de verdad. Con SOMA_VARIANT=local (copia local, docs/copia-local.md)
-// la app se instala aparte como «SOMA local» (otro paquete), así convive en el emulador con la
-// versión que habla con producción sin reemplazarla ni borrar sus cuentas vinculadas.
+// app.json es la configuración de verdad. Dos variantes salen de variables de entorno:
+// - SOMA_VARIANT=local (copia local, docs/copia-local.md): la app se instala aparte como «SOMA local»
+//   (otro paquete), así convive en el emulador con la versión que habla con producción.
+// - SOMA_STORE=play (Google Play, docs/google-play.md): el mismo paquete y la misma firma, sin el
+//   actualizador propio; `extra.store` le dice a la app que las actualizaciones vienen de Play.
 export default ({ config }: ConfigContext): ExpoConfig => {
-  if (process.env.SOMA_VARIANT !== "local") return config as ExpoConfig;
+  let result = config as ExpoConfig;
+  if (process.env.SOMA_STORE === "play") {
+    result = {
+      ...result,
+      extra: { ...result.extra, store: "play" },
+      plugins: [...(result.plugins ?? []), "./plugins/with-play-store.cjs"],
+    };
+  }
+  if (process.env.SOMA_VARIANT !== "local") return result;
   return {
-    ...config,
+    ...result,
     name: "SOMA local",
     // Su propio esquema de enlaces: con «soma» Android preguntaba con cuál de las dos abrir.
     scheme: "soma-local",
-    android: { ...config.android, package: "site.bancasoma.app.local" },
-  } as ExpoConfig;
+    android: { ...result.android, package: "site.bancasoma.app.local" },
+  };
 };

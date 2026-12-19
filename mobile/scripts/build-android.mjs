@@ -34,6 +34,26 @@ function run(command, args, cwd = root) {
 // «SOMA local» (docs/copia-local.md) nunca sale en una APK de producción.
 if (process.env.SOMA_VARIANT) throw new Error("La APK de producción no se compila con SOMA_VARIANT");
 run("npx", ["expo", "prebuild", "--platform", "android", "--clean", "--no-install"]);
+// SOMA_STORE=play (docs/google-play.md): el mismo paquete y la misma firma, sin el actualizador propio,
+// empaquetado como AAB para subirlo a Play Console. No toca release/android.json (eso es /descargar).
+if (process.env.SOMA_STORE === "play") {
+  run(
+    "./gradlew",
+    [":app:bundleRelease", "--no-daemon", "--max-workers=2", "-Pandroid.builder.sdkDownload=false"],
+    resolve(root, "android"),
+  );
+  const aab = resolve(root, "android/app/build/outputs/bundle/release/app-release.aab");
+  run(resolve(process.env.JAVA_HOME, "bin", "jarsigner"), ["-verify", aab]);
+  run(resolve(process.env.JAVA_HOME, "bin", "keytool"), ["-printcert", "-jarfile", aab]);
+  const app = JSON.parse(readFileSync(resolve(root, "app.json"), "utf8")).expo;
+  const playOutput = resolve(root, "release/play");
+  mkdirSync(playOutput, { recursive: true });
+  const name = `soma-${app.version}-${app.android.versionCode}.aab`;
+  copyFileSync(aab, resolve(playOutput, name));
+  const digest = createHash("sha256").update(readFileSync(aab)).digest("hex");
+  console.log(`Signed Play bundle ready: ${resolve(playOutput, name)} (SHA-256 ${digest})`);
+  process.exit(0);
+}
 run(
   "./gradlew",
   [

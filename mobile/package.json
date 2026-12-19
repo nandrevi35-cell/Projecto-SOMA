@@ -43,6 +43,7 @@
     "test": "vitest run",
     "export:web": "expo export --platform web",
     "build:android": "node scripts/build-android.mjs",
+    "build:play": "SOMA_STORE=play node scripts/build-android.mjs",
     "lint": "expo lint"
   },
   "private": true
