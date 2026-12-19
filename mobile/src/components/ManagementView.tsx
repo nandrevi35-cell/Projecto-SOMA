@@ -1,6 +1,7 @@
 import React from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { apiOrigin, type Session } from "../api";
+import Tap from "./Tap";
 export type ManagementViewProps = {
   session: Session;
   target: string;
@@ -12,7 +13,12 @@ export type ManagementViewProps = {
   loadingLabel?: string;
   beforeContentScript?: string;
   userAgentSuffix?: string;
+  /** false mientras está escondida detrás de otra pantalla: no atiende Atrás. */
+  active?: boolean;
+  /** Para cambiar de pantalla sin recargar la página (ver `go`). */
+  panelRef?: React.MutableRefObject<ManagementHandle | null>;
 };
+export type ManagementHandle = { go: (path: string) => void };
 // Native builds resolve ManagementView.native.tsx. Web preview never transfers a token to an iframe.
 export default function ManagementView({ target }: ManagementViewProps) {
   return (
@@ -32,13 +38,13 @@ export default function ManagementView({ target }: ManagementViewProps) {
         Este panel se integra en la APK Android. En el navegador puedes abrirlo
         en la web.
       </Text>
-      <Pressable
+      <Tap
         accessibilityRole="link"
         onPress={() => void Linking.openURL(apiOrigin + target)}
         style={{ padding: 16, backgroundColor: "#008663", borderRadius: 14 }}
       >
         <Text style={{ color: "white", fontWeight: "700" }}>Abrir SOMA</Text>
-      </Pressable>
+      </Tap>
     </View>
   );
 }

@@ -1,7 +1,6 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,9 +16,13 @@ import {
   validManagementPath,
 } from "../management";
 import { useUpdates } from "./UpdateProvider";
-import ManagementView from "./ManagementView";
+import ManagementView, { type ManagementHandle } from "./ManagementView";
 import { appUserAgent } from "../webPanel";
 import AdminGroupsHome from "./AdminGroupsHome";
+import NativeCash from "../manage/NativeCash";
+import NativeReceipts from "../manage/NativeReceipts";
+import { useNativeCash } from "../manage/useNativeCash";
+import Tap from "./Tap";
 
 type Props = {
   session: Session;
@@ -35,7 +38,7 @@ export default function AdminWorkspace({
   error,
   busy,
 }: Props) {
-  const params = useLocalSearchParams<{ workspace?: string; visit?: string }>();
+  const params = useLocalSearchParams<{ workspace?: string }>();
   const target =
     params.workspace && validManagementPath(params.workspace)
       ? params.workspace
@@ -48,12 +51,45 @@ export default function AdminWorkspace({
   const [more, setMore] = useState(false);
   const [logout, setLogout] = useState(false);
   const updates = useUpdates();
+  // Una sola WebView para toda la gestión: se crea al entrar (escondida detrás de la lista nativa
+  // de grupos, así la sesión y el JavaScript ya están listos al tocar el primero) y queda viva.
+  // Cambiar de pestaña o de grupo navega dentro de esa página en vez de recrearla, que costaba
+  // entregar la sesión, recargar la página, el JavaScript y todos los datos del grupo en cada toque.
+  const panel = useRef<ManagementHandle | null>(null);
+  const [webTarget] = useState(target);
+  // Un pago abierto desde los comprobantes vuelve a ellos (Atrás, la X o al registrarlo), no a
+  // la Caja del grupo: `payFrom` recuerda de dónde se abrió mientras el panel de pago siga abierto.
+  const [payFrom, setPayFrom] = useState<string | null>(null);
+  const [ignoreWeb, setIgnoreWeb] = useState<string | null>(null);
+  function observeWeb(url: string) {
+    if (url === ignoreWeb) return;
+    setIgnoreWeb(null);
+    // La web quitó `pay` (la X o el pago registrado): de vuelta a donde se abrió. La WebView repite
+    // el aviso de esa dirección (inicio y fin de la carga), así que se ignora hasta otra navegación.
+    if (payFrom && location?.pay && !managementLocation(url, apiOrigin)?.pay) {
+      setPayFrom(null);
+      setIgnoreWeb(url);
+      setObserved(apiOrigin + payFrom);
+      return;
+    }
+    setObserved(url);
+  }
   function navigate(path: string) {
+    setPayFrom(null);
+    setIgnoreWeb(null);
     setObserved(apiOrigin + path);
-    router.setParams({ workspace: path, visit: String(Date.now()) });
+    router.setParams({ workspace: path });
     setMore(false);
+    // Grupos y comprobantes son nativos: la WebView no necesita cargarlos.
+    if (path !== "/admin/groups" && path !== "/admin/receipt-review") panel.current?.go(path);
   }
   const nativeGroups = location?.path === "/admin/groups";
+  // La Caja del grupo es nativa (docs/app-nativa.md → «Caja nativa»); registrar un pago abre el
+  // panel web de ese socio en la misma WebView y al cerrarlo se vuelve aquí.
+  const cash = useNativeCash(location);
+  // Los comprobantes de WhatsApp también son nativos (docs/app-nativa.md → «Comprobantes nativos»).
+  const nativeReceipts = location?.panel === "receipts";
+  const native = nativeGroups || cash.visible || nativeReceipts;
   const backPath = location?.group
     ? (new URL(apiOrigin + location.path).searchParams.has("profile") ? `/admin/groups/${location.group}?tab=overview` : "/admin/groups")
     : location?.path.startsWith("/admin/personal/") ? "/admin/personal" : null;
@@ -72,19 +108,19 @@ export default function AdminWorkspace({
     <View style={s.fill}>
       <View style={s.header}>
         <View style={s.brand}>
-          {backPath ? <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigate(backPath)} style={s.iconButton}><Ionicons name="arrow-back" size={24} color="#008663" /></Pressable> : <Ionicons name="shield-checkmark" size={23} color="#008663" />}
+          {backPath ? <Tap accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigate(backPath)} style={s.iconButton}><Ionicons name="arrow-back" size={24} color="#008663" /></Tap> : <Ionicons name="shield-checkmark" size={23} color="#008663" />}
           <View style={s.brandCopy}>
             <Text style={s.brandTitle} numberOfLines={1}>{title}</Text>
           </View>
         </View>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel="Abrir menú de gestión"
           onPress={() => setMore(true)}
           style={s.iconButton}
         >
           <Ionicons name="menu-outline" size={26} color="#008663" />
-        </Pressable>
+        </Tap>
       </View>
       {!!error && (
         <View style={s.errorBox}>
@@ -93,18 +129,43 @@ export default function AdminWorkspace({
           </Text>
         </View>
       )}
-      {nativeGroups ? <AdminGroupsHome session={session} onOpen={navigate} onSessionEnd={onSessionEnd} /> : <ManagementView
-        session={session}
-        target={target}
-        requestKey={params.visit || "initial"}
-        onNavigate={setObserved}
-        onSessionEnd={onSessionEnd}
-        onRootBack={() => navigate(backPath || "/admin/groups")}
-        userAgentSuffix={appUserAgent(updates.version)}
-      />}
+      {nativeGroups ? <AdminGroupsHome session={session} onOpen={navigate} onSessionEnd={onSessionEnd} /> : null}
+      {cash.visible && location?.group ? (
+        <NativeCash
+          session={session}
+          slug={location.group}
+          refreshKey={cash.refreshKey}
+          onPay={(memberId) => navigate(`/admin/groups/${location.group}?tab=pagos&pay=${memberId}`)}
+          onSessionEnd={onSessionEnd}
+        />
+      ) : null}
+      {nativeReceipts ? (
+        <NativeReceipts
+          session={session}
+          refreshKey={0}
+          onPay={(slug, memberId) => {
+            navigate(`/admin/groups/${slug}?tab=pagos&pay=${memberId}`);
+            setPayFrom("/admin/receipt-review");
+          }}
+          onSessionEnd={onSessionEnd}
+        />
+      ) : null}
+      <View style={native ? s.hidden : s.fill}>
+        <ManagementView
+          session={session}
+          target={webTarget}
+          requestKey="panel"
+          onNavigate={observeWeb}
+          onSessionEnd={onSessionEnd}
+          onRootBack={() => navigate(location?.pay && payFrom ? payFrom : location?.pay && location.group ? `/admin/groups/${location.group}?tab=pagos` : backPath || "/admin/groups")}
+          userAgentSuffix={appUserAgent(updates.version)}
+          active={!native}
+          panelRef={panel}
+        />
+      </View>
       <View style={s.bottom}>
         {tabs.map((item) => (
-          <Pressable
+          <Tap
             key={item.id}
             accessibilityRole="tab"
             accessibilityLabel={item.label}
@@ -126,7 +187,7 @@ export default function AdminWorkspace({
             >
               {item.label}
             </Text>
-          </Pressable>
+          </Tap>
         ))}
 
       </View>
@@ -148,7 +209,7 @@ export default function AdminWorkspace({
                   {logout ? "Cerrar sesión" : "Tus paneles de gestión"}
                 </Text>
               </View>
-              <Pressable
+              <Tap
                 accessibilityRole="button"
                 accessibilityLabel="Cerrar menú"
                 onPress={() => {
@@ -158,14 +219,14 @@ export default function AdminWorkspace({
                 style={s.iconButton}
               >
                 <Ionicons name="close" size={23} color="#62758c" />
-              </Pressable>
+              </Tap>
             </View>
             {logout ? (
               <View style={s.logoutBody}>
                 <Text style={s.subtitle}>
                   ¿Quieres cerrar tu sesión en esta aplicación?
                 </Text>
-                <Pressable
+                <Tap
                   accessibilityRole="button"
                   disabled={busy}
                   style={s.logoutConfirm}
@@ -175,14 +236,14 @@ export default function AdminWorkspace({
                   }}
                 >
                   <Text style={s.white}>Cerrar sesión</Text>
-                </Pressable>
-                <Pressable
+                </Tap>
+                <Tap
                   accessibilityRole="button"
                   onPress={() => setLogout(false)}
                   style={s.cancel}
                 >
                   <Text style={s.backText}>Continuar en SOMA</Text>
-                </Pressable>
+                </Tap>
               </View>
             ) : (
               <ScrollView>
@@ -248,7 +309,7 @@ function MenuItem({
   danger?: boolean;
 }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -263,12 +324,13 @@ function MenuItem({
       </View>
       <Text style={[s.menuText, danger && s.dangerText]}>{label}</Text>
       <Ionicons name="chevron-forward" size={17} color="#9baabd" />
-    </Pressable>
+    </Tap>
   );
 }
 const s = StyleSheet.create({
   errorBox: { padding: 14, backgroundColor: "#fff0f2" },
   fill: { flex: 1, backgroundColor: "#f8fafc" },
+  hidden: { display: "none" },
   header: {
     flexDirection: "row",
     alignItems: "center",

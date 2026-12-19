@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Linking, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Application from "expo-application";
 import * as SecureStore from "expo-secure-store";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,6 +7,7 @@ import { downloadUpdate, cancelDownload, canInstall, allowInstall, installUpdate
 import config from "../../app.json";
 import { apiOrigin } from "../api";
 import { CHECK_INTERVAL, DEFER_INTERVAL, type Deferral, type Release, downloadUrl, fetchRelease, shouldRecommend, updateFailureMessage } from "../updates";
+import Tap from "./Tap";
 
 const version = Application.nativeApplicationVersion || config.expo.version;
 const installed = Platform.OS === "web" ? config.expo.android.versionCode : Number(Application.nativeBuildVersion);
@@ -137,9 +138,9 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           {!!error && <Text style={s.error}>{error}</Text>}
         </ScrollView>
         <View style={s.actions}>
-          {dialog === "available" && <Pressable accessibilityRole="button" style={s.primary} disabled={opening} onPress={() => void update()}><Text style={s.primaryText}>{opening ? (cancelling ? "Cancelando…" : ready ? "Abriendo instalador…" : "Descargando…") : ready ? "Instalar actualización" : "Descargar actualización"}</Text></Pressable>}
-          {dialog === "error" && <Pressable accessibilityRole="button" style={s.primary} onPress={() => void check(true)}><Text style={s.primaryText}>Reintentar</Text></Pressable>}
-          <Pressable accessibilityRole="button" style={s.secondary} onPress={() => void close()}><Text style={s.secondaryText}>{opening ? "Cancelar descarga" : dialog === "available" ? "Más tarde" : "Cerrar"}</Text></Pressable>
+          {dialog === "available" && <Tap accessibilityRole="button" style={s.primary} disabled={opening} onPress={() => void update()}><Text style={s.primaryText}>{opening ? (cancelling ? "Cancelando…" : ready ? "Abriendo instalador…" : "Descargando…") : ready ? "Instalar actualización" : "Descargar actualización"}</Text></Tap>}
+          {dialog === "error" && <Tap accessibilityRole="button" style={s.primary} onPress={() => void check(true)}><Text style={s.primaryText}>Reintentar</Text></Tap>}
+          <Tap accessibilityRole="button" style={s.secondary} onPress={() => void close()}><Text style={s.secondaryText}>{opening ? "Cancelar descarga" : dialog === "available" ? "Más tarde" : "Cerrar"}</Text></Tap>
         </View>
       </View></View>
     </Modal>

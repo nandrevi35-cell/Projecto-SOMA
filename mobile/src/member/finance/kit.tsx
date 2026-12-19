@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { brand, display } from "../../brand";
 import { longDay, monthLong } from "../format";
 import { monthGrid, shiftMonth } from "./input";
+import Tap from "../../components/Tap";
 
 // Piezas de los formularios de «Mis finanzas»: hoja que sube desde abajo, campos grandes
 // (≥ 48 dp, letra 17) y un calendario propio para no sumar dependencias nativas.
@@ -17,7 +18,7 @@ export function Sheet({ visible, title, subtitle, busy, onClose, children }: { v
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
       <KeyboardAvoidingView style={k.fill} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <Pressable style={k.backdrop} onPress={close} accessibilityLabel="Cerrar" accessibilityRole="button" />
+        <Tap style={k.backdrop} onPress={close} accessibilityLabel="Cerrar" accessibilityRole="button" />
         <View style={[k.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={k.handle} />
           <View style={k.head}>
@@ -25,9 +26,9 @@ export function Sheet({ visible, title, subtitle, busy, onClose, children }: { v
               <Text style={k.title}>{title}</Text>
               {subtitle ? <Text style={k.subtitle}>{subtitle}</Text> : null}
             </View>
-            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Cerrar" hitSlop={10} style={k.close}>
+            <Tap onPress={close} accessibilityRole="button" accessibilityLabel="Cerrar" hitSlop={10} style={k.close}>
               <Ionicons name="close" size={22} color={brand.muted} />
-            </Pressable>
+            </Tap>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={k.body}>
             {children}
@@ -76,9 +77,9 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
       {options.map((option) => {
         const on = option.value === value;
         return (
-          <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(option.value)} style={[k.segmentItem, on && k.segmentOn]}>
+          <Tap key={option.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(option.value)} style={[k.segmentItem, on && k.segmentOn]}>
             <Text style={[k.segmentText, on && k.segmentTextOn]}>{option.label}</Text>
-          </Pressable>
+          </Tap>
         );
       })}
     </View>
@@ -93,9 +94,9 @@ export function Chips({ items, selected, onPick }: { items: { key: string; label
       {items.map((item) => {
         const on = item.key === selected;
         return (
-          <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onPick(item.key)} style={[k.chip, on && k.chipOn]}>
+          <Tap key={item.key} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onPick(item.key)} style={[k.chip, on && k.chipOn]}>
             <Text style={[k.chipText, on && k.chipTextOn]}>{item.label}</Text>
-          </Pressable>
+          </Tap>
         );
       })}
     </View>
@@ -112,21 +113,21 @@ export function DateField({ value, onChange, today, min, max, optional }: { valu
   const allowed = (day: string) => (!min || day >= min) && (!max || day <= max);
   return (
     <View style={{ gap: 8 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={value ? `Fecha: ${longDay(value)}. Cambiar` : "Elegir fecha"} onPress={() => setOpen(!open)} style={[k.input, k.dateButton]}>
+      <Tap accessibilityRole="button" accessibilityLabel={value ? `Fecha: ${longDay(value)}. Cambiar` : "Elegir fecha"} onPress={() => setOpen(!open)} style={[k.input, k.dateButton]}>
         <Ionicons name="calendar-outline" size={20} color={brand.forest} />
         <Text style={[k.dateText, !value && { color: "#8A958D" }]}>{value ? longDay(value, today.slice(0, 4) === value.slice(0, 4) ? today : undefined) : "Sin fecha"}</Text>
         <Ionicons name={open ? "chevron-up" : "chevron-down"} size={18} color={brand.muted} />
-      </Pressable>
+      </Tap>
       {open ? (
         <View style={k.calendar}>
           <View style={k.calHead}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Mes anterior" hitSlop={8} onPress={() => setView(shiftMonth(view.year, view.month, -1))} style={k.calArrow}>
+            <Tap accessibilityRole="button" accessibilityLabel="Mes anterior" hitSlop={8} onPress={() => setView(shiftMonth(view.year, view.month, -1))} style={k.calArrow}>
               <Ionicons name="chevron-back" size={20} color={brand.forest} />
-            </Pressable>
+            </Tap>
             <Text style={k.calTitle}>{`${monthLong(view.month - 1)} ${view.year}`}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Mes siguiente" hitSlop={8} onPress={() => setView(shiftMonth(view.year, view.month, 1))} style={k.calArrow}>
+            <Tap accessibilityRole="button" accessibilityLabel="Mes siguiente" hitSlop={8} onPress={() => setView(shiftMonth(view.year, view.month, 1))} style={k.calArrow}>
               <Ionicons name="chevron-forward" size={20} color={brand.forest} />
-            </Pressable>
+            </Tap>
           </View>
           <View style={k.calRow}>
             {WEEK.map((d, i) => (
@@ -140,7 +141,7 @@ export function DateField({ value, onChange, today, min, max, optional }: { valu
                 const on = day === value;
                 const ok = allowed(day);
                 return (
-                  <Pressable
+                  <Tap
                     key={day}
                     disabled={!ok}
                     accessibilityRole="button"
@@ -155,21 +156,21 @@ export function DateField({ value, onChange, today, min, max, optional }: { valu
                     <View style={[k.calDay, day === today && k.calToday, on && k.calOn]}>
                       <Text style={[k.calDayText, !ok && { color: "#C5C9C2" }, on && { color: "#FFFFFF" }]}>{Number(day.slice(8))}</Text>
                     </View>
-                  </Pressable>
+                  </Tap>
                 );
               })}
             </View>
           ))}
           <View style={[k.calRow, { justifyContent: "space-between", marginTop: 4 }]}>
             {allowed(today) ? (
-              <Pressable accessibilityRole="button" onPress={() => { onChange(today); setOpen(false); }} style={k.calLink}>
+              <Tap accessibilityRole="button" onPress={() => { onChange(today); setOpen(false); }} style={k.calLink}>
                 <Text style={k.linkText}>Hoy</Text>
-              </Pressable>
+              </Tap>
             ) : <View />}
             {optional && value ? (
-              <Pressable accessibilityRole="button" onPress={() => { onChange(""); setOpen(false); }} style={k.calLink}>
+              <Tap accessibilityRole="button" onPress={() => { onChange(""); setOpen(false); }} style={k.calLink}>
                 <Text style={[k.linkText, { color: brand.muted }]}>Quitar fecha</Text>
-              </Pressable>
+              </Tap>
             ) : null}
           </View>
         </View>
@@ -181,17 +182,17 @@ export function DateField({ value, onChange, today, min, max, optional }: { valu
 export function PrimaryButton({ label, onPress, busy, disabled, tone = "forest" }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean; tone?: "forest" | "danger" }) {
   const off = busy || disabled;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: off, busy }} disabled={off} onPress={onPress} style={[k.primary, tone === "danger" && { backgroundColor: "#B42318" }, off && { opacity: 0.55 }]}>
+    <Tap accessibilityRole="button" accessibilityState={{ disabled: off, busy }} disabled={off} onPress={onPress} style={[k.primary, tone === "danger" && { backgroundColor: "#B42318" }, off && { opacity: 0.55 }]}>
       {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={k.primaryText}>{label}</Text>}
-    </Pressable>
+    </Tap>
   );
 }
 
 export function GhostButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={k.ghost}>
+    <Tap accessibilityRole="button" disabled={disabled} onPress={onPress} style={k.ghost}>
       <Text style={k.ghostText}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 

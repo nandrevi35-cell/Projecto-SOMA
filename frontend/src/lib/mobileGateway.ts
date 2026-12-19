@@ -5,6 +5,8 @@ import { buildMobileAccountStatement, buildMobileCash, buildMobileFlows, buildMo
 import { ecuadorToday } from '@/components/admin/personal/format';
 import type { MemberCloseout } from './memberCloseout';
 import { formatMemberName, type MemberNameParts } from './memberName';
+import { buildCashView, type CashMember } from './mobileCashView';
+import { buildReceiptsView, type ReceiptRowInput } from './mobileReceiptsView';
 import { bodyErrorResponse, readJsonLimited } from './requestBody';
 import { backendProfilePath } from './profileProxy';
 import { withMobileProfileView } from './profile';
@@ -14,7 +16,7 @@ class UpstreamError extends Error {
 }
 
 type Member = MemberNameParts & { id: string; status: string };
-type Group = { id: string; name: string; slug: string; cycle_year: number; member_count: number; failed_months_limit?: number; members?: Member[]; modules_config?: Record<string, unknown> };
+type Group = { id: string; name: string; slug: string; cycle_year: number; member_count: number; can_manage?: boolean; failed_months_limit?: number; members?: Member[]; modules_config?: Record<string, unknown> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERSONAL_WRITES: { method: string; shape: (string | null)[] }[] = [
@@ -98,7 +100,8 @@ export function pickFields(body: Record<string, unknown>, fields: string[]): Rec
 }
 
 function groupLabel(group: Group) {
-  return { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year, memberCount: group.member_count };
+  // canManage: el socio administra este grupo (docs/admin-de-grupo.md) y la app le muestra «Administrar grupo».
+  return { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year, memberCount: group.member_count, canManage: group.can_manage === true };
 }
 
 // Every protected call is verified by Nest's JWT and single-session guards.
@@ -216,6 +219,40 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ message: 'Datos no válidos.' }, 400);
       return json(withMobileProfileView(await upstream(route, { method: request.method, body: JSON.stringify(body) })));
     }
+    // Comprobantes de WhatsApp nativos (docs/app-nativa.md → «Comprobantes nativos»): solo el
+    // administrador de SOMA, como «Revisar Pagos» (el backend también lo exige).
+    if (parts[0] === 'manage' && parts[1] === 'receipts') {
+      if (claims.role !== 'admin') return json({ message: 'Solo para la administración de SOMA.' }, 403);
+      if (request.method === 'GET' && parts.length === 2) {
+        const [rows, groups] = await Promise.all([upstream('/receipt-review/pending?limit=100'), upstream('/groups')]);
+        return json(buildReceiptsView(rows as ReceiptRowInput[], groups as Group[]));
+      }
+      const intake = parts[2];
+      if (parts.length !== 4 || !intake || !UUID.test(intake)) return json({ message: 'Ruta no disponible.' }, 404);
+      if (request.method === 'GET' && parts[3] === 'image') {
+        const response = await backendFetch(`/receipt-review/${intake}/image`, { signal: AbortSignal.timeout(15000) }, token);
+        if (!response.ok) return json({ message: 'No se pudo abrir la imagen.' }, response.status);
+        const type = response.headers.get('content-type') || '';
+        if (!/^image\/(jpeg|png|webp|gif)$/.test(type.split(';')[0].trim())) return json({ message: 'El comprobante no es una imagen.' }, 415);
+        return new Response(response.body, { headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
+      }
+      if (request.method === 'POST' && parts[3] === 'retry') {
+        return json(await upstream(`/receipt-review/${intake}/retry-processing`, { method: 'POST' }));
+      }
+      if (request.method === 'POST' && parts[3] === 'dismiss') {
+        let body: { reason?: unknown };
+        try {
+          body = ((await readJsonLimited(request)) ?? {}) as typeof body;
+        } catch (error) {
+          const response = bodyErrorResponse(error);
+          if (response) return json(await response.json(), response.status);
+          throw error;
+        }
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 255) : '';
+        return json(await upstream(`/receipt-review/${intake}/dismiss`, { method: 'PATCH', body: JSON.stringify(reason ? { reason } : {}) }));
+      }
+      return json({ message: 'Operación no disponible.' }, 404);
+    }
     if (request.method !== 'GET') return json({ message: 'Operación no disponible.' }, 405);
     if (path === 'personal') {
       const month = new URL(request.url).searchParams.get('month');
@@ -256,6 +293,40 @@ export async function mobileGateway(request: Request, parts: string[]): Promise<
         roster: (group.members || []).map(member => ({ id: member.id, name: formatMemberName(member), status: member.status })),
         closeout: closeout as MemberCloseout | null,
       }));
+    }
+    // Caja nativa de la gestión (docs/app-nativa.md → «Caja nativa»): el administrador de SOMA o el
+    // socio que administra ESE grupo. Quién entra lo decide el backend (@GroupAdmin en /groups/:id,
+    // /charges/group y /loans/group); aquí solo se calcula, con las funciones del panel del socio.
+    if (parts[0] === 'manage' && parts[1] === 'groups' && /^[a-zA-Z0-9-]{1,120}$/.test(parts[2] ?? '')
+        && ((parts.length === 4 && parts[3] === 'cash') || (parts.length === 5 && parts[3] === 'members' && UUID.test(parts[4])))) {
+      const group: Group & { members?: CashMember[] } = await upstream(`/groups/${encodeURIComponent(parts[2])}`);
+      if (!group?.id) return json({ message: 'Grupo no encontrado.' }, 404);
+      const [raw, loans, time] = await Promise.all([
+        upstream(`/charges/group/${encodeURIComponent(group.id)}`),
+        upstream(`/loans/group/${encodeURIComponent(group.id)}`),
+        upstream('/time'),
+      ]);
+      const now = new Date(time.systemTime);
+      const info = { id: group.id, name: group.name, slug: group.slug, cycleYear: group.cycle_year };
+      if (parts[3] === 'cash') {
+        return json(buildCashView({ group: info, config: group.modules_config || {}, members: group.members || [], charges: raw as RawCharge[], loans, now }));
+      }
+      const member = (group.members || []).find(m => m.id === parts[4]);
+      if (!member) return json({ message: 'El socio no pertenece a este grupo.' }, 404);
+      const own = (rows: Array<{ user_id?: string }>) => rows.filter(row => row.user_id === member.id);
+      return json({
+        member: { id: member.id, name: formatMemberName(member), status: member.status || 'active' },
+        view: buildMemberGroupView({
+          group: { ...info, memberCount: group.member_count },
+          config: group.modules_config || {},
+          failedMonthsLimit: Number(group.failed_months_limit) || 0,
+          raw: own(raw) as RawCharge[],
+          loans: own(loans),
+          now,
+          roster: [],
+          closeout: null,
+        }),
+      });
     }
     if (parts.length === 2 && parts[0] === 'groups' && /^[a-zA-Z0-9-]{1,120}$/.test(parts[1])) {
       const group: Group = await upstream(`/groups/${encodeURIComponent(parts[1])}/member-view`);

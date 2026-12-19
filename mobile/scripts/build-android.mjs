@@ -30,7 +30,10 @@ function run(command, args, cwd = root) {
   if (result.status !== 0)
     throw new Error(`${command} failed (${result.status})`);
 }
-run("npx", ["expo", "prebuild", "--platform", "android", "--no-install"]);
+// --clean: android/ se regenera entero desde app.json, así una carpeta que quedó con la variante
+// «SOMA local» (docs/copia-local.md) nunca sale en una APK de producción.
+if (process.env.SOMA_VARIANT) throw new Error("La APK de producción no se compila con SOMA_VARIANT");
+run("npx", ["expo", "prebuild", "--platform", "android", "--clean", "--no-install"]);
 run(
   "./gradlew",
   [

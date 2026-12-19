@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { api, ApiError, type Group, type Session } from "../api";
+import { ApiError, type Group, type Session } from "../api";
+import { loadWithCopy, peekCopy } from "../offline/store";
+import Tap from "./Tap";
 
 export default function AdminGroupsHome({ session, onOpen, onSessionEnd }: {
   session: Session; onOpen: (path: string) => void; onSessionEnd: () => void;
 }) {
-  const [groups, setGroups] = useState<Group[]>([]);
+  // La última lista vista aparece al instante y se refresca por detrás (offline/store.ts).
+  const [groups, setGroups] = useState<Group[]>(() => peekCopy<Group[]>(session.user.id, "admin-groups")?.data ?? []);
   const [search, setSearch] = useState("");
-  const [busy, setBusy] = useState(true);
+  // Sin copia se ve el indicador de carga (y no «Todavía no tienes grupos») hasta que llegue.
+  const [busy, setBusy] = useState(() => !peekCopy<Group[]>(session.user.id, "admin-groups"));
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
-    api<Group[]>("groups", session).then(data => { if (active) setGroups(data); }).catch(error => {
+    loadWithCopy<Group[]>("groups", session, "admin-groups", copy => { if (active) setGroups(current => current.length ? current : copy.data); }).then(result => { if (active) setGroups(result.data); }).catch(error => {
       if (!active) return;
       if (error instanceof ApiError && error.status === 401) onSessionEnd();
       else setError("No se pudieron cargar tus grupos. Inténtalo de nuevo.");
@@ -36,23 +40,23 @@ export default function AdminGroupsHome({ session, onOpen, onSessionEnd }: {
           <Text style={s.sectionTitle}>Tus grupos</Text>
           <Text style={s.muted}>{groups.length} {groups.length === 1 ? "grupo disponible" : "grupos disponibles"}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Administrar grupos" onPress={() => onOpen("/admin/groups?view=manage")} style={s.manage}>
+        <Tap accessibilityRole="button" accessibilityLabel="Administrar grupos" onPress={() => onOpen("/admin/groups?view=manage")} style={s.manage}>
           <Ionicons name="settings-outline" size={17} color="#007a5d" />
           <Text style={s.manageText}>Administrar</Text>
-        </Pressable>
+        </Tap>
       </View>
       <View style={s.search}><Ionicons name="search-outline" size={20} color="#62758c" /><TextInput accessibilityLabel="Buscar grupo" placeholder="Buscar por nombre" placeholderTextColor="#62758c" value={search} onChangeText={setSearch} style={s.input} autoCorrect={false} returnKeyType="search" /></View>
-      {!!error && <View accessibilityRole="alert" style={s.error}><Text style={s.errorText}>{error}</Text><Pressable accessibilityRole="button" onPress={refresh} style={s.manage}><Text style={s.manageText}>Reintentar</Text></Pressable></View>}
+      {!!error && <View accessibilityRole="alert" style={s.error}><Text style={s.errorText}>{error}</Text><Tap accessibilityRole="button" onPress={refresh} style={s.manage}><Text style={s.manageText}>Reintentar</Text></Tap></View>}
     </View>}
     ListEmptyComponent={busy ? <ActivityIndicator color="#008663" style={s.loading} /> : !error ? <View style={s.empty}><Ionicons name="wallet-outline" size={34} color="#008663" /><Text style={s.sectionTitle}>{search ? "Sin coincidencias" : "Todavía no tienes grupos"}</Text><Text style={s.muted}>{search ? "Prueba con otro nombre." : "Crea tu primer grupo desde Administrar."}</Text></View> : null}
-    renderItem={({item}) => <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} onPress={() => onOpen(`/admin/groups/${item.slug}?tab=overview`)} style={({pressed}) => [s.card, pressed && s.pressed]}>
+    renderItem={({item}) => <Tap accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} onPress={() => onOpen(`/admin/groups/${item.slug}?tab=overview`)} style={({pressed}) => [s.card, pressed && s.pressed]}>
       <View style={s.symbol}><Ionicons name="wallet-outline" size={22} color="#008663" /></View>
       <View style={s.cardCopy}>
         <Text style={s.groupTitle}>{item.name}</Text>
         <Text style={s.muted}>Ciclo {item.cycleYear} · {item.memberCount} {item.memberCount === 1 ? "miembro" : "miembros"}</Text>
       </View>
       <Ionicons name="chevron-forward" size={20} color="#8799a8" />
-    </Pressable>}
+    </Tap>}
   />;
 }
 const s = StyleSheet.create({

@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { StatusBar } from "expo-status-bar";
@@ -7,6 +7,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { brand, display } from "../../../brand";
 import { MemberGroupSlug } from "../../../member/useMemberGroup";
+import Tap from "../../../components/Tap";
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const tabs: { name: string; title: string; icon: IconName; active: IconName }[] = [
@@ -26,7 +27,7 @@ export default function GroupLayout() {
     <View style={{ flex: 1, backgroundColor: brand.paper }}>
       <StatusBar style="light" />
       <View style={[st.top, { paddingTop: insets.top + 6 }]}>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel="Volver a mis grupos"
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/socio"))}
@@ -35,7 +36,7 @@ export default function GroupLayout() {
         >
           <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
           <Text style={st.backText}>Mis grupos</Text>
-        </Pressable>
+        </Tap>
       </View>
       <Tabs
         backBehavior="history"

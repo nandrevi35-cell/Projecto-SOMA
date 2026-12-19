@@ -1,8 +1,9 @@
 import React from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { brand, display } from "../brand";
+import Tap from "./Tap";
 
 // Diálogo con el formato de SOMA, en lugar del aviso gris del sistema (Alert.alert): hoja que
 // sube desde abajo, título en Bricolage, botones grandes. El último botón «cancel» cierra.
@@ -23,7 +24,7 @@ export default function SomaDialog({ spec, onClose }: { spec: SomaDialogSpec | n
   return (
     <Modal visible={!!spec} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={st.overlay}>
-        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Cerrar" onPress={onClose} />
+        <Tap style={StyleSheet.absoluteFill} accessibilityLabel="Cerrar" onPress={onClose} />
         {spec ? (
           <View style={[st.sheet, { paddingBottom: 20 + insets.bottom }]} accessibilityViewIsModal>
             <View style={st.handle} />
@@ -40,7 +41,7 @@ export default function SomaDialog({ spec, onClose }: { spec: SomaDialogSpec | n
               {spec.actions.map((action) => {
                 const tone = action.tone ?? "primary";
                 return (
-                  <Pressable
+                  <Tap
                     key={action.label}
                     accessibilityRole="button"
                     onPress={() => {
@@ -51,7 +52,7 @@ export default function SomaDialog({ spec, onClose }: { spec: SomaDialogSpec | n
                   >
                     {action.icon ? <Ionicons name={action.icon} size={20} color={tone === "cancel" ? brand.forest : tone === "danger" ? "#FFFFFF" : brand.gold} /> : null}
                     <Text style={[st.buttonText, tone === "cancel" && { color: brand.forest }]}>{action.label}</Text>
-                  </Pressable>
+                  </Tap>
                 );
               })}
             </View>

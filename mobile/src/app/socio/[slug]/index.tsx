@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../../../brand";
@@ -25,6 +25,7 @@ import {
 } from "../../../member/ui";
 import { ErrorBanner, OfflineBanner, Loading, STATE_COLOR } from "../../../member/parts";
 import { type MemberGroupView } from "../../../member/types";
+import Tap from "../../../components/Tap";
 
 // Inicio: ¿cuánto llevo ahorrado? ¿cuánto debo? (y, si ya se aprobó, su cierre del año).
 export default function MemberGroupHome() {
@@ -169,7 +170,7 @@ function DueCard({ data }: { data: MemberGroupView }) {
     const list = due.groups.find((g) => g.overdue)?.composition ?? [];
     return (
       <>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           onPress={() => router.navigate(`/socio/${data.group.slug}/pagos`)}
         >
@@ -215,7 +216,7 @@ function DueCard({ data }: { data: MemberGroupView }) {
               Ver qué debo →
             </Text>
           </Card>
-        </Pressable>
+        </Tap>
         <NextPayment data={data} />
       </>
     );
@@ -241,7 +242,7 @@ function NextPayment({ data }: { data: MemberGroupView }) {
   const [, m, d] = due.next.dueDay.split("-").map(Number);
   const days = daysBetween(today, due.next.dueDay);
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       onPress={() => router.navigate(`/socio/${data.group.slug}/pagos`)}
     >
@@ -268,7 +269,7 @@ function NextPayment({ data }: { data: MemberGroupView }) {
           </View>
         </Row>
       </Card>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -276,7 +277,7 @@ function LoanBrief({ data }: { data: MemberGroupView }) {
   const loan = data.loans.find((l) => l.remaining > 0);
   if (!loan) return null;
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       onPress={() => router.navigate(`/socio/${data.group.slug}/prestamo`)}
     >
@@ -299,7 +300,7 @@ function LoanBrief({ data }: { data: MemberGroupView }) {
           </Row>
         ) : null}
       </Card>
-    </Pressable>
+    </Tap>
   );
 }
 

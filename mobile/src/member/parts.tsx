@@ -1,8 +1,9 @@
 import React from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { brand } from "../brand";
 import { type MonthState } from "./types";
 import { s as ui } from "./ui";
+import Tap from "../components/Tap";
 
 export const STATE_COLOR: Record<MonthState, string> = {
   paid: "#2E7D4F",
@@ -26,9 +27,9 @@ export function Loading({ error, onRetry }: { error?: string; onRetry?: () => vo
         <>
           <Text style={[ui.text, { textAlign: "center" }]}>{error}</Text>
           {onRetry ? (
-            <Pressable accessibilityRole="button" onPress={onRetry} style={st.retry}>
+            <Tap accessibilityRole="button" onPress={onRetry} style={st.retry}>
               <Text style={st.retryText}>Reintentar</Text>
-            </Pressable>
+            </Tap>
           ) : null}
         </>
       ) : (

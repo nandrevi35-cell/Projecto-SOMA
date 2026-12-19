@@ -107,6 +107,27 @@ describe('native management session handoff', () => {
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe('/dashboard');
   });
+  it('opens a managed group panel for a member who administers it', async () => {
+    upstream
+      .mockResolvedValueOnce(Response.json({ active: true, sessionId: 'session-1' }))
+      .mockResolvedValueOnce(Response.json([{ slug: 'soma-2027', can_manage: true }]));
+    const response = await mobileSession(request('/admin/groups/soma-2027?tab=pagos', token('user')));
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe('/admin/groups/soma-2027?tab=pagos');
+    expect(decodeURIComponent(response.headers.get('set-cookie')!)).toContain('"role":"user"');
+  });
+  it('refuses a group panel to a member who does not administer it', async () => {
+    upstream
+      .mockResolvedValueOnce(Response.json({ active: true, sessionId: 'session-1' }))
+      .mockResolvedValueOnce(Response.json([{ slug: 'soma-2027', can_manage: false }, { slug: 'otro', can_manage: true }]));
+    const response = await mobileSession(request('/admin/groups/soma-2027', token('user')));
+    expect(response.status).toBe(403);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
+  it('never opens other admin screens to a group admin', async () => {
+    for (const target of ['/admin/groups', '/admin', '/admin/personal', '/admin/receipt-review', '/admin/groups/soma-2027?tab=suspension'])
+      expect((await mobileSession(request(target, token('user')))).status, target).not.toBe(303);
+  });
   it('keeps administrators out of the member panel', async () => {
     expect((await mobileSession(request('/dashboard'))).status).toBe(403);
   });

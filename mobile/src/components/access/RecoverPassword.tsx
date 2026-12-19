@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { api } from "../../api";
 import { brand, display } from "../../brand";
@@ -7,6 +7,7 @@ import { countdown, onlyDigits } from "../../access/model";
 import { passwordChecks, passwordReady } from "../../passwordRules";
 import { AccessShell, ErrorText, k, LinkButton, Notice, PrimaryButton } from "./kit";
 import { NO_AUTOFILL } from "./noAutofill";
+import Tap from "../Tap";
 
 // «¿Olvidaste tu contraseña?» en la app: lo mismo que /recuperar en la web
 // (docs/activacion-de-cuentas.md). La cédula pide un código de 6 números por WhatsApp
@@ -109,13 +110,13 @@ function ResetStep({ sent, cedula, busy, error, notice, onResend, onReset, onBac
     >
       <Notice text={notice} />
       <Text style={st.label}>Código</Text>
-      <Pressable accessibilityRole="none" onPress={() => codeInput.current?.focus()} style={st.boxes}>
+      <Tap accessibilityRole="none" onPress={() => codeInput.current?.focus()} style={st.boxes}>
         {Array.from({ length: 6 }, (_, i) => (
           <View key={i} style={[st.box, i === code.length && st.boxActive]}>
             <Text style={st.boxText}>{code[i] || ""}</Text>
           </View>
         ))}
-      </Pressable>
+      </Tap>
       <TextInput
         {...NO_AUTOFILL}
         ref={codeInput}
@@ -146,9 +147,9 @@ function ResetStep({ sent, cedula, busy, error, notice, onResend, onReset, onBac
               onSubmitEditing={() => index === 1 && ready && onReset(code, password)}
             />
             {index === 0 ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={show ? "Ocultar contraseña" : "Mostrar contraseña"} onPress={() => setShow(!show)} style={st.eye}>
+              <Tap accessibilityRole="button" accessibilityLabel={show ? "Ocultar contraseña" : "Mostrar contraseña"} onPress={() => setShow(!show)} style={st.eye}>
                 <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={22} color={brand.muted} />
-              </Pressable>
+              </Tap>
             ) : null}
           </View>
         </View>

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -8,13 +8,14 @@ import { ApiError, type Group } from "../../api";
 import { brand, display } from "../../brand";
 import { useSession } from "../../sessionContext";
 import { type PersonalData } from "../../components/PersonalView";
-import { sessionEndMessage } from "../../member/useMemberGroup";
+import { groupRequest, sessionEndMessage } from "../../member/useMemberGroup";
+import { personalRequest } from "../../member/personalRequest";
 import { OfflineBanner } from "../../member/parts";
-import { loadWithCopy } from "../../offline/store";
+import { loadWithCopy, peekCopy, prefetch } from "../../offline/store";
 import { money, weekdayLong } from "../../member/format";
 import { Card, Hero, Screen, s as ui } from "../../member/ui";
-import { setPersonalCache } from "../../member/personalCache";
 import { Avatar } from "../../member/Avatar";
+import Tap from "../../components/Tap";
 
 function todayEcuador() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -24,9 +25,11 @@ function todayEcuador() {
 export default function MemberHome() {
   const insets = useSafeAreaInsets();
   const { session, signOut, syncVersion } = useSession();
-  const [groups, setGroups] = useState<Group[] | null>(null);
+  const month = todayEcuador().slice(0, 7);
+  // Lo último que se vio aparece al instante; la respuesta nueva lo reemplaza (offline/store.ts).
+  const [groups, setGroups] = useState<Group[] | null>(() => peekCopy<Group[]>(session?.user.id, "groups")?.data ?? null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [personal, setPersonal] = useState<PersonalData | null>(null);
+  const [personal, setPersonal] = useState<PersonalData | null>(() => peekCopy<PersonalData>(session?.user.id, personalRequest(month).key)?.data ?? null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async (manual = false) => {
@@ -34,18 +37,26 @@ export default function MemberHome() {
     if (manual) setRefreshing(true);
     try {
       // Sin internet se usa la última copia guardada en el celular (docs/app-sin-internet.md).
-      const [list, own] = await Promise.all([
-        loadWithCopy<Group[]>("groups", session, "groups"),
-        loadWithCopy<PersonalData | null>("personal", session, "personal-home").catch((err) => {
+      const own = personalRequest(month);
+      const [list, mine] = await Promise.all([
+        loadWithCopy<Group[]>("groups", session, "groups", (copy) => setGroups((current) => current ?? copy.data)),
+        loadWithCopy<PersonalData | null>(own.path, session, own.key, (copy) => setPersonal((current) => current ?? copy.data)).catch((err) => {
           if (err instanceof ApiError && err.status === 404) return { data: null, savedAt: null };
           throw err;
         }),
       ]);
       setGroups(list.data);
-      setPersonal(own.data);
-      setPersonalCache(own.data);
-      setSavedAt(list.savedAt ?? own.savedAt);
+      setPersonal(mine.data);
+      setSavedAt(list.savedAt ?? mine.savedAt);
       setError("");
+      // Cada grupo se trae por detrás: al tocarlo ya está (useMemberGroup usa la misma copia).
+      if (list.savedAt === null) {
+        for (const group of list.data) {
+          const next = groupRequest(group.slug);
+          prefetch(next.path, session, next.key);
+        }
+        prefetch("profile", session, "profile");
+      }
     } catch (err) {
       const ended = sessionEndMessage(err);
       if (ended) void signOut(ended);
@@ -55,7 +66,7 @@ export default function MemberHome() {
     }
     // syncVersion: al mandarse lo anotado sin internet, se vuelve a pedir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, signOut, syncVersion]);
+  }, [session, signOut, syncVersion, month]);
   useFocusEffect(useCallback(() => void load(), [load]));
   const first = session?.user.firstName?.trim().split(/\s+/)[0] || "";
   const name = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "";
@@ -66,10 +77,10 @@ export default function MemberHome() {
       <View style={[st.top, { paddingTop: insets.top + 8 }]}>
         <Text style={st.brandText}>SOMA</Text>
         {/* El avatar abre el perfil (docs/perfil.md); «Salir» está ahí. */}
-        <Pressable accessibilityRole="button" accessibilityLabel="Mi perfil" onPress={() => router.push("/socio/perfil")} style={st.logout} hitSlop={8}>
+        <Tap accessibilityRole="button" accessibilityLabel="Mi perfil" onPress={() => router.push("/socio/perfil")} style={st.logout} hitSlop={8}>
           <Text style={st.logoutText}>Mi perfil</Text>
           <View style={st.avatar}><Avatar avatar={session?.user.avatar} initials={initials} size={36} /></View>
-        </Pressable>
+        </Tap>
       </View>
       <Screen refreshing={refreshing} onRefresh={() => void load(true)}>
         {savedAt !== null ? <OfflineBanner savedAt={savedAt} /> : null}
@@ -81,7 +92,7 @@ export default function MemberHome() {
           </Text>
         </Hero>
         {personal ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push("/socio/finanzas")} style={({ pressed }) => [st.finance, pressed && { opacity: 0.85 }]}>
+          <Tap accessibilityRole="button" onPress={() => router.push("/socio/finanzas")} style={({ pressed }) => [st.finance, pressed && { opacity: 0.85 }]}>
             <View style={st.financeIcon}><Ionicons name="wallet" size={26} color="#FFFFFF" /></View>
             <View style={{ flex: 1 }}>
               <Text style={st.financeEyebrow}>Mis finanzas</Text>
@@ -90,16 +101,19 @@ export default function MemberHome() {
               <Text style={ui.small}>{personal.linked_groups?.length ? "Total bajo gestión, con tus grupos" : "Anota gastos, planes y metas"}</Text>
             </View>
             <Ionicons name="chevron-forward" size={22} color={brand.forest} />
-          </Pressable>
+          </Tap>
         ) : null}
         {error ? <Text style={st.error}>{error}</Text> : null}
         <Text style={[ui.eyebrow, { marginTop: 4, marginLeft: 4 }]}>Mis grupos</Text>
         {(groups ?? []).map((group, index) => (
-          <Pressable key={group.id} accessibilityRole="button" onPress={() => router.push(`/socio/${group.slug}`)} style={({ pressed }) => [pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] }]}>
+          <Tap key={group.id} accessibilityRole="button" onPress={() => router.push(`/socio/${group.slug}`)} style={({ pressed }) => [pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] }]}>
             <Card>
               <View style={[ui.row, { justifyContent: "space-between" }]}>
                 <View style={st.groupIcon}><Ionicons name={index % 2 ? "trending-up" : "cash-outline"} size={24} color={brand.gold} /></View>
-                <View style={st.cycle}><Text style={st.cycleText}>Ciclo {group.cycleYear}</Text></View>
+                <View style={[ui.row, { gap: 6 }]}>
+                  {group.canManage ? <View style={st.adminTag}><Ionicons name="shield-checkmark" size={13} color="#FFFFFF" /><Text style={st.adminTagText}>Admin</Text></View> : null}
+                  <View style={st.cycle}><Text style={st.cycleText}>Ciclo {group.cycleYear}</Text></View>
+                </View>
               </View>
               <Text style={ui.title}>{group.name}</Text>
               <View style={ui.row}>
@@ -111,8 +125,20 @@ export default function MemberHome() {
                 <Text style={[ui.label, { color: brand.forest, fontWeight: "800" }]}>Entrar al grupo</Text>
                 <Ionicons name="chevron-forward" size={20} color={brand.forest} />
               </View>
+              {group.canManage ? (
+                <Tap
+                  accessibilityRole="button"
+                  accessibilityLabel={`Administrar ${group.name}`}
+                  disabled={!!session?.offline}
+                  onPress={() => router.push({ pathname: "/socio/administrar/[slug]", params: { slug: group.slug, name: group.name } })}
+                  style={({ pressed }) => [st.manage, session?.offline && { opacity: 0.5 }, pressed && { opacity: 0.85 }]}
+                >
+                  <Ionicons name="settings-outline" size={19} color="#FFFFFF" />
+                  <Text style={st.manageText}>{session?.offline ? "Administrar grupo (necesita internet)" : "Administrar grupo"}</Text>
+                </Tap>
+              ) : null}
             </Card>
-          </Pressable>
+          </Tap>
         ))}
         {groups && groups.length === 0 ? <Text style={ui.text}>Todavía no estás en ningún grupo.</Text> : null}
       </Screen>
@@ -134,5 +160,9 @@ const st = StyleSheet.create({
   groupIcon: { width: 54, height: 54, borderRadius: 18, backgroundColor: brand.forest, alignItems: "center", justifyContent: "center" },
   cycle: { backgroundColor: brand.goldWash, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
   cycleText: { color: "#7A5B14", fontWeight: "700", fontSize: 13 },
+  adminTag: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: brand.forest, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  adminTagText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  manage: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 48, borderRadius: 16, backgroundColor: brand.forest, marginTop: 4 },
+  manageText: { color: "#FFFFFF", fontWeight: "800", fontSize: 16 },
   error: { color: "#B42318", fontSize: 15, fontWeight: "600" },
 });

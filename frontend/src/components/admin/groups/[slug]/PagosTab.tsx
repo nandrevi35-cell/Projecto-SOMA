@@ -1,5 +1,6 @@
 import MobileDisclosure from '@/components/ui/MobileDisclosure';
 import React, { useState, useMemo, useEffect } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fee, Member } from '@/app/admin/groups/[slug]/types';
 import { computeLoanSplit } from '@/utils/financialUtils';
 import { formatMemberName } from '@/lib/memberName';
@@ -132,6 +133,25 @@ export default function PagosTab({
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [showEventsModal, setShowEventsModal] = useState(false);
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+    // La Caja nativa de la app (docs/app-nativa.md → «Caja nativa») abre aquí el pago de un socio
+    // con `?tab=pagos&pay=<id>`; al cerrar el panel se quita `pay` y la app vuelve a su Caja.
+    const searchParams = useSearchParams();
+    const pathname = usePathname();
+    const navigation = useRouter();
+    const payFor = searchParams.get('pay');
+    const [lastPayFor, setLastPayFor] = useState(payFor);
+    if (lastPayFor !== payFor) {
+        // Atrás en la app quita `pay` sin pasar por el botón cerrar: el panel también se cierra.
+        setLastPayFor(payFor);
+        if (lastPayFor && !payFor) setSelectedMemberId(null);
+    }
+    useEffect(() => {
+        if (payFor && members.some((m) => m.id === payFor)) setSelectedMemberId(payFor);
+    }, [payFor, members]);
+    const closePaymentPanel = () => {
+        setSelectedMemberId(null);
+        if (payFor) navigation.replace(`${pathname}?tab=pagos`);
+    };
     const [pendingReceipts, setPendingReceipts] = useState<PendingReceiptSummary[]>([]);
     const [voucherRefreshTrigger, setVoucherRefreshTrigger] = useState(0);
     // Local fine explanation for this tab's own modal
@@ -202,7 +222,7 @@ export default function PagosTab({
         if (fetchFees) fetchFees();
         setVoucherRefreshTrigger(prev => prev + 1);
         setCollectionsRefresh(prev => prev + 1);
-        if (!keepOpen) setSelectedMemberId(null);
+        if (!keepOpen) closePaymentPanel();
     };
 
     // Comprobantes de WhatsApp detectados y sin resolver, para el badge "Comprobante
@@ -979,7 +999,7 @@ export default function PagosTab({
             <MemberPaymentPanel
                 isOpen={!!selectedMemberId}
                 initialMemberId={selectedMemberId || undefined}
-                onClose={() => setSelectedMemberId(null)}
+                onClose={closePaymentPanel}
                 onPaymentComplete={handlePaymentComplete}
                 fees={fees}
                 members={members}

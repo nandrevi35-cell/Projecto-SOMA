@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   BackHandler,
   Linking,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -12,6 +11,9 @@ import WebView from "react-native-webview";
 import { apiOrigin, type Session } from "../api";
 import { managementSessionStatus } from "../managementSession";
 import { managementLocation } from "../management";
+import { appFeelScript } from "../webPanel";
+import { brand } from "../brand";
+import Tap from "./Tap";
 export type ManagementViewProps = {
   session: Session;
   target: string;
@@ -26,7 +28,12 @@ export type ManagementViewProps = {
   beforeContentScript?: string;
   /** Appended to the WebView user agent so the web knows it runs inside the app. */
   userAgentSuffix?: string;
+  /** false mientras está escondida detrás de otra pantalla: no atiende Atrás. */
+  active?: boolean;
+  /** Para cambiar de pantalla sin recargar la página (ver `go`). */
+  panelRef?: React.MutableRefObject<ManagementHandle | null>;
 };
+export type ManagementHandle = { go: (path: string) => void };
 // Reports the URL of client-side navigations (pushState). Whether Atrás can go back comes only
 // from the native WebView (onNavigationStateChange, also fired on every pushState/popstate on
 // Android): history.length counts forward entries too, so after going back to the first page it
@@ -49,8 +56,38 @@ export default function ManagementView({
   loadingLabel = "Abriendo gestión…",
   beforeContentScript,
   userAgentSuffix,
+  active = true,
+  panelRef,
 }: ManagementViewProps) {
   const web = useRef<WebView>(null);
+  // Cambiar de pantalla dentro de la misma página (puente __somaNavigate de MobileAdminShell en la
+  // web): el grupo, el JavaScript y la sesión ya están cargados, así que es instantáneo. Con una
+  // web sin el puente, la página se carga con la cookie que ya tiene (sin volver a entregar sesión).
+  const ready = useRef(false);
+  // Escondida (detrás de la lista nativa) la página no decide qué pantalla se ve.
+  const visible = useRef(active);
+  useEffect(() => {
+    visible.current = active;
+  }, [active]);
+  const pending = useRef<string | null>(null);
+  const jump = (path: string) =>
+    web.current?.injectJavaScript(
+      `(function(p){if(!(window.__somaNavigate&&window.__somaNavigate(p)))window.location.assign(p);})(${JSON.stringify(path)});true;`,
+    );
+  useEffect(() => {
+    if (!panelRef) return;
+    panelRef.current = {
+      go: (path) => {
+        if (!path.startsWith("/admin")) return;
+        // Si la página aún está cargando, se va ahí en cuanto termine.
+        if (ready.current) jump(path);
+        else pending.current = path;
+      },
+    };
+    return () => {
+      panelRef.current = null;
+    };
+  }, [panelRef]);
   const canGoBack = useRef(false);
   const checking = useRef(false);
   const mounted = useRef(true);
@@ -73,6 +110,7 @@ export default function ManagementView({
     [session.token, target],
   );
   useEffect(() => {
+    if (!active) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (canGoBack.current) {
         web.current?.goBack();
@@ -82,7 +120,7 @@ export default function ManagementView({
       return false;
     });
     return () => sub.remove();
-  }, [onRootBack]);
+  }, [onRootBack, active]);
   async function verifySession() {
     setFailed(true);
     if (checking.current) return;
@@ -104,7 +142,7 @@ export default function ManagementView({
         void verifySession();
         return;
       }
-      if (isKnownLocation(url)) {
+      if (visible.current && isKnownLocation(url)) {
         onNavigate(url);
       }
     } catch {
@@ -117,7 +155,17 @@ export default function ManagementView({
         key={`${requestKey}-${retry}`}
         ref={web}
         source={source}
-        style={s.fill}
+        style={s.web}
+        containerStyle={s.web}
+        // Como pantalla de app: sin zoom con dos dedos, sin la letra agrandada del sistema
+        // (descuadraba las tablas), sin el brillo al llegar al final y con capa de hardware.
+        textZoom={100}
+        setBuiltInZoomControls={false}
+        setDisplayZoomControls={false}
+        overScrollMode="never"
+        androidLayerType="hardware"
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         originWhitelist={[apiOrigin]}
         sharedCookiesEnabled
         thirdPartyCookiesEnabled={false}
@@ -127,10 +175,10 @@ export default function ManagementView({
         setSupportMultipleWindows
         startInLoadingState
         applicationNameForUserAgent={userAgentSuffix}
-        injectedJavaScriptBeforeContentLoaded={beforeContentScript}
+        injectedJavaScriptBeforeContentLoaded={appFeelScript(new URL(apiOrigin).origin) + (beforeContentScript ?? "")}
         renderLoading={() => (
           <View style={s.loading}>
-            <ActivityIndicator color="#1E4D2B" />
+            <ActivityIndicator color={brand.forest} />
             <Text style={s.muted}>{loadingLabel}</Text>
           </View>
         )}
@@ -190,13 +238,27 @@ export default function ManagementView({
             else setFailed(true);
           }
         }}
-        onLoadStart={() => setFailed(false)}
+        onLoadStart={(event) => {
+          // Android también avisa «inicio» en cada cambio de URL dentro de la página (pushState,
+          // y el propio __somaNavigate) sin un onLoadEnd después: solo una carga real (loading)
+          // deja la página «no lista»; si no, tras el primer salto las pestañas esperaban siempre.
+          if (event.nativeEvent.loading) ready.current = false;
+          setFailed(false);
+        }}
+        onLoadEnd={(event) => {
+          // La entrega de sesión (POST) redirige a la página: solo cuenta la página ya cargada.
+          if (event.nativeEvent.url.includes("/api/mobile-session")) return;
+          ready.current = true;
+          const next = pending.current;
+          pending.current = null;
+          if (next) jump(next);
+        }}
       />
       {failed && (
         <View style={s.failure}>
           <Text style={s.title}>No se pudo abrir el panel</Text>
           <Text style={s.muted}>Revisa tu conexión e inténtalo de nuevo.</Text>
-          <Pressable
+          <Tap
             accessibilityRole="button"
             onPress={() => {
               setFailed(false);
@@ -205,7 +267,7 @@ export default function ManagementView({
             style={s.button}
           >
             <Text style={s.white}>Reintentar</Text>
-          </Pressable>
+          </Tap>
         </View>
       )}
     </View>
@@ -213,10 +275,11 @@ export default function ManagementView({
 }
 const s = StyleSheet.create({
   fill: { flex: 1 },
+  web: { flex: 1, backgroundColor: brand.paper },
   loading: {
     position: "absolute",
     inset: 0,
-    backgroundColor: "#f8fafc",
+    backgroundColor: brand.paper,
     justifyContent: "center",
     alignItems: "center",
     gap: 14,
@@ -226,12 +289,12 @@ const s = StyleSheet.create({
   failure: {
     position: "absolute",
     inset: 0,
-    backgroundColor: "#f8fafc",
+    backgroundColor: brand.paper,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
     gap: 18,
   },
-  button: { backgroundColor: "#008663", borderRadius: 14, padding: 16 },
+  button: { backgroundColor: brand.forest, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 22 },
   white: { color: "white", fontWeight: "700" },
 });

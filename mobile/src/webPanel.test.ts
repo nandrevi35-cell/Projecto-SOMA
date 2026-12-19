@@ -7,3 +7,13 @@ describe("user agent de la app", () => {
     expect(appUserAgent("dev")).toBe("SomaApp/0.0.0");
   });
 });
+
+describe("appFeelScript", () => {
+  it("only styles SOMA's own origin and keeps fields selectable", async () => {
+    const { appFeelScript } = await import("./webPanel");
+    const script = appFeelScript("https://bancasoma.online");
+    expect(script).toContain('location.origin !== "https://bancasoma.online"');
+    expect(script).toContain("tap-highlight-color:transparent");
+    expect(script).toMatch(/input,textarea[^{]*\{-webkit-user-select:text/);
+  });
+});

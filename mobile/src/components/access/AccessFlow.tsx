@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { api, ApiError, type Session } from "../../api";
 import { brand, display } from "../../brand";
@@ -14,6 +14,7 @@ import PinPad from "./PinPad";
 import RecoverPassword from "./RecoverPassword";
 import { NO_AUTOFILL } from "./noAutofill";
 import { AccessShell, ErrorText, footerStyle, k, LinkButton, Notice, OptionRow, PrimaryButton } from "./kit";
+import Tap from "../Tap";
 
 type LinkedSession = Session & { link: { id: string; secret: string } };
 type Challenge = { challengeId: string; phoneHint: string; resendAfter: number };
@@ -360,9 +361,9 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
   }, [stage, bio.available]);
 
   const footer = (
-    <Pressable accessibilityRole="button" onPress={onCheckUpdates} style={footerStyle.footer}>
+    <Tap accessibilityRole="button" onPress={onCheckUpdates} style={footerStyle.footer}>
       <Text style={footerStyle.footerText}>Versión {version} · Buscar actualizaciones</Text>
-    </Pressable>
+    </Tap>
   );
 
   return (
@@ -532,7 +533,7 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
             <Notice text={notice || endMessage} />
             {mode === "biometric" && bio.available ? (
               <View style={w.center}>
-                <Pressable
+                <Tap
                   accessibilityRole="button"
                   accessibilityLabel={`Entrar con tu ${bio.label}`}
                   disabled={busy}
@@ -540,7 +541,7 @@ export default function AccessFlow({ version, onCheckUpdates }: { version: strin
                   style={({ pressed }) => [w.bio, pressed && { backgroundColor: brand.goldWash }]}
                 >
                   <Ionicons name={bio.icon} size={54} color={brand.forest} />
-                </Pressable>
+                </Tap>
                 <Text style={w.bioText}>{busy ? "Entrando…" : `Toca para entrar con tu ${bio.label}`}</Text>
                 <ErrorText text={error} />
               </View>
@@ -616,9 +617,9 @@ function PasswordInput({ value, onChange, onSubmit }: { value: string; onChange:
         placeholderTextColor="#8A968E"
         onSubmitEditing={onSubmit}
       />
-      <Pressable accessibilityRole="button" accessibilityLabel={show ? "Ocultar contraseña" : "Mostrar contraseña"} onPress={() => setShow(!show)} style={w.eye}>
+      <Tap accessibilityRole="button" accessibilityLabel={show ? "Ocultar contraseña" : "Mostrar contraseña"} onPress={() => setShow(!show)} style={w.eye}>
         <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={22} color={brand.muted} />
-      </Pressable>
+      </Tap>
     </View>
   );
 }
@@ -702,13 +703,13 @@ function CodeStep({ stage, busy, error, notice, onVerify, onResend, onBack }: {
       onBack={onBack}
     >
       <Notice text={notice} />
-      <Pressable accessibilityRole="none" onPress={() => input.current?.focus()} style={w.boxes}>
+      <Tap accessibilityRole="none" onPress={() => input.current?.focus()} style={w.boxes}>
         {Array.from({ length: 6 }, (_, i) => (
           <View key={i} style={[w.box, i === code.length && w.boxActive, !!error && w.boxError]}>
             <Text style={w.boxText}>{code[i] || ""}</Text>
           </View>
         ))}
-      </Pressable>
+      </Tap>
       <TextInput
         ref={input}
         accessibilityLabel="Código de 6 números"

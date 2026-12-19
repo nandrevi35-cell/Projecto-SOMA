@@ -295,6 +295,12 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 ## Aplicación móvil (2026-10-01)
 
+> **Desde el 2026-12-17 la app se trabaja en la PC y se publica en una versión grande** (decisión del usuario: nada de actualizaciones pequeñas a los socios). Lo nuevo se acumula en el PR #176 sin fusionar (fusionar a `dev` despliega la web sola).
+>
+> - **Emulador:** `SOMA_Pixel7` (Android 15, x86_64, KVM), en `~/.local/opt/android-sdk`. La APK publicada solo trae ARM y en el emulador se cierra (`libreactnative.so`); para probarla ahí se compila una copia x86_64 que no se publica.
+> - **Copia local de SOMA:** Postgres 15 portátil, backend, web y la app «SOMA local» (otro paquete, convive con la de producción), con datos de prueba y sin WhatsApp. Cómo arrancarla, cuentas y puertos: [docs/copia-local.md](docs/copia-local.md); script `scripts/copia-local.sh`.
+
+
 > **Retomada el 2026-12-13.** Del 2026-11-24 al 2026-12-13 la app quedó reemplazada por la web instalable (PWA). El usuario revisó esa decisión y ahora la app **convive con la PWA**: es una opción más, y la PWA sigue siendo la vía principal. La app **envuelve la web**: el socio ve dentro de ella el mismo panel que en el navegador. Es solo para Android y el APK se publica a mano, sin Play Store.
 >
 > Orden acordado:

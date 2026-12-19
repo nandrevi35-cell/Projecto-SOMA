@@ -1,17 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ApiError } from "../api";
-import { loadWithCopy } from "../offline/store";
+import { loadWithCopy, peekCopy } from "../offline/store";
 import { useSession } from "../sessionContext";
 import { type MemberGroupView } from "./types";
 
-// Caché en memoria: al volver a una pestaña los datos aparecen al instante y se refrescan por
-// detrás (como lib/memoryCache.ts en la web).
-// Además, la última respuesta de cada grupo se guarda en el celular para verla sin internet
-// (docs/app-sin-internet.md); `savedAt` dice de cuándo es cuando se está viendo esa copia.
+// Los datos aparecen al instante con la última copia (en memoria o en el celular) y se refrescan
+// por detrás (offline/store.ts); «Mis grupos» ya los precarga. Sin internet se queda la copia
+// (docs/app-sin-internet.md) y `savedAt` dice de cuándo es.
 type Loaded = { data: MemberGroupView; savedAt: number | null };
-const cache = new Map<string, Loaded>();
-const inflight = new Map<string, Promise<Loaded>>();
+
+/** Ruta y nombre de la copia de un grupo: también los usa la precarga de «Mis grupos». */
+export const groupRequest = (slug: string) => ({ path: `member/groups/${encodeURIComponent(slug)}`, key: `group-${slug}` });
 
 export function sessionEndMessage(error: unknown) {
   if (!(error instanceof ApiError) || error.status !== 401) return null;
@@ -27,8 +27,12 @@ export const MemberGroupSlug = createContext("");
 export function useMemberGroup() {
   const slug = useContext(MemberGroupSlug);
   const { session, signOut } = useSession();
-  const key = session ? `${session.sessionId}:${slug}` : "";
-  const [loaded, setLoaded] = useState<Loaded | null>(() => cache.get(key) ?? null);
+  const userId = session?.user.id;
+  const fresh = useCallback(() => {
+    const copy = peekCopy<MemberGroupView>(userId, groupRequest(slug).key);
+    return copy ? { data: copy.data, savedAt: null } : null;
+  }, [userId, slug]);
+  const [loaded, setLoaded] = useState<Loaded | null>(fresh);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const alive = useRef(true);
@@ -43,14 +47,10 @@ export function useMemberGroup() {
       if (!session || !slug) return;
       if (manual) setRefreshing(true);
       try {
-        let request = inflight.get(key);
-        if (!request) {
-          request = loadWithCopy<MemberGroupView>(`member/groups/${encodeURIComponent(slug)}`, session, `group-${slug}`);
-          inflight.set(key, request);
-          void request.finally(() => inflight.delete(key)).catch(() => undefined);
-        }
-        const value = await request;
-        cache.set(key, value);
+        const { path, key } = groupRequest(slug);
+        const value = await loadWithCopy<MemberGroupView>(path, session, key, (copy) => {
+          if (alive.current) setLoaded((current) => current ?? { data: copy.data, savedAt: null });
+        });
         if (alive.current) {
           setLoaded(value);
           setError("");
@@ -63,15 +63,15 @@ export function useMemberGroup() {
         if (alive.current) setRefreshing(false);
       }
     },
-    [session, slug, key, signOut],
+    [session, slug, signOut],
   );
   // Cada vez que la pestaña vuelve a verse, datos frescos (los de la caché se ven mientras tanto).
   useFocusEffect(
     useCallback(() => {
-      const cached = cache.get(key);
-      if (cached) setLoaded(cached);
+      const copy = fresh();
+      if (copy) setLoaded((current) => (current?.savedAt === null ? current : copy));
       void load();
-    }, [load, key]),
+    }, [load, fresh]),
   );
   return { data: loaded?.data ?? null, savedAt: loaded?.savedAt ?? null, error, refreshing, refresh: () => load(true) };
 }

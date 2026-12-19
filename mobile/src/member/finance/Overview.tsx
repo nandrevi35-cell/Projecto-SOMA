@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { brand, display } from "../../brand";
 import { longDay, money, monthLong, plural, shortDay } from "../format";
@@ -7,6 +7,7 @@ import { BigMoney, Bar, Card, Empty, Eyebrow, Hero, Row, s as ui } from "../ui";
 import type { Dialog } from "./forms";
 import { MovementLine } from "./Movement";
 import type { MyFinance, OverviewView, SomaFundView } from "./types";
+import Tap from "../../components/Tap";
 
 // Resumen, Interés y Fondos de SOMA de «Mis finanzas»: lo mismo que la web (Overview.tsx,
 // InterestPanel.tsx, SomaFundPanel.tsx), ya calculado en el gateway (mobilePersonalView.ts).
@@ -89,9 +90,9 @@ export function BalanceHero({ data, view, onSomaFund, actions }: { data: MyFinan
                 </>
               );
               return tappable ? (
-                <Pressable key={part.key} accessibilityRole="button" accessibilityHint="Ver los Fondos de SOMA" onPress={onSomaFund} style={st.part}>
+                <Tap key={part.key} accessibilityRole="button" accessibilityHint="Ver los Fondos de SOMA" onPress={onSomaFund} style={st.part}>
                   {body}
-                </Pressable>
+                </Tap>
               ) : (
                 <View key={part.key} style={st.part}>
                   {body}
@@ -113,9 +114,9 @@ function Recent({ recent, onAll }: { recent: NonNullable<OverviewView["recent"]>
     <Card>
       <Row style={{ justifyContent: "space-between" }}>
         <Eyebrow>Últimos movimientos</Eyebrow>
-        <Pressable accessibilityRole="button" onPress={onAll} hitSlop={8} style={st.linkButton}>
+        <Tap accessibilityRole="button" onPress={onAll} hitSlop={8} style={st.linkButton}>
           <Text style={st.link}>Ver todos</Text>
-        </Pressable>
+        </Tap>
       </Row>
       <Text style={[ui.small, { marginTop: -6 }]}>{recent.wholeAccount ? "De toda la cuenta, con el saldo que dejó cada uno." : "Con el saldo que dejó cada uno."}</Text>
       {recent.items.length === 0 && !recent.interest ? <Text style={ui.text}>Aún no hay movimientos este mes.</Text> : null}
@@ -162,7 +163,7 @@ export function Summary({ data, today, open, onTab, onFlow }: { data: MyFinance;
         <Text style={[ui.label, { marginTop: 6 }]}>¿En qué se fue?</Text>
         {month.categories.length ? (
           month.categories.map((c) => (
-            <Pressable
+            <Tap
               key={c.key}
               accessibilityRole="button"
               accessibilityLabel={`${c.name}: ${money(c.amount)}. Ver estos gastos`}
@@ -178,7 +179,7 @@ export function Summary({ data, today, open, onTab, onFlow }: { data: MyFinance;
                 {onFlow ? <Ionicons name="chevron-forward" size={16} color={brand.muted} /> : null}
               </Row>
               <Bar pct={Math.max(c.width * 100, 2)} color="#E58A7A" track="#F3EFE6" height={8} />
-            </Pressable>
+            </Tap>
           ))
         ) : (
           <Text style={ui.text}>Aún no hay gastos este mes.</Text>
@@ -227,9 +228,9 @@ export function Summary({ data, today, open, onTab, onFlow }: { data: MyFinance;
         <Card>
           <Row style={{ justifyContent: "space-between" }}>
             <Eyebrow>Tus metas</Eyebrow>
-            <Pressable accessibilityRole="button" onPress={() => onTab("goals")} hitSlop={10}>
+            <Tap accessibilityRole="button" onPress={() => onTab("goals")} hitSlop={10}>
               <Text style={st.link}>Ver metas</Text>
-            </Pressable>
+            </Tap>
           </Row>
           {goals.goals.slice(0, 3).map((goal) => (
             <View key={goal.id} style={{ gap: 4 }}>
@@ -257,7 +258,7 @@ export function Summary({ data, today, open, onTab, onFlow }: { data: MyFinance;
 
 function FlowRow({ label, hint, value, share, color, onPress }: { label: string; hint?: string | null; value: number; share: number; color: string; onPress?: () => void }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={`${label} ${money(value)}: ver el detalle`}
       disabled={!onPress}
@@ -272,13 +273,13 @@ function FlowRow({ label, hint, value, share, color, onPress }: { label: string;
         {onPress ? <Ionicons name="chevron-forward" size={18} color={brand.muted} /> : null}
       </Row>
       <Bar pct={value > 0 ? Math.max(share * 100, 2) : 0} color={color} track="#F1EFE7" height={12} />
-    </Pressable>
+    </Tap>
   );
 }
 
 function Stat({ icon, color, label, value, hint, onPress }: { icon: React.ComponentProps<typeof Ionicons>["name"]; color: string; label: string; value: number; hint: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={{ flex: 1 }}>
+    <Tap accessibilityRole="button" onPress={onPress} style={{ flex: 1 }}>
       <Card style={{ flex: 1, padding: 16, gap: 6 }}>
         <View style={[st.statIcon, { backgroundColor: `${color}1A` }]}>
           <Ionicons name={icon} size={18} color={color} />
@@ -289,15 +290,15 @@ function Stat({ icon, color, label, value, hint, onPress }: { icon: React.Compon
         </Text>
         <Text style={ui.small}>{hint}</Text>
       </Card>
-    </Pressable>
+    </Tap>
   );
 }
 
 function Tiny({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={st.tiny}>
+    <Tap accessibilityRole="button" onPress={onPress} style={st.tiny}>
       <Text style={st.tinyText}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -322,10 +323,10 @@ function GroupsCard({ view, open }: { view: OverviewView; open: (dialog: Dialog)
           </View>
         ))
       )}
-      <Pressable accessibilityRole="button" onPress={() => open({ type: "groups" })} style={st.outline}>
+      <Tap accessibilityRole="button" onPress={() => open({ type: "groups" })} style={st.outline}>
         <Ionicons name="link-outline" size={19} color={brand.forest} />
         <Text style={st.outlineText}>{view.groups.length ? "Sumar o quitar grupos" : "Sumar un grupo que administro"}</Text>
-      </Pressable>
+      </Tap>
     </Card>
   );
 }
@@ -338,9 +339,9 @@ function InterestSnapshot({ interest, today, onMore }: { interest: InterestView;
     <Card>
       <Row style={{ justifyContent: "space-between" }}>
         <Eyebrow>Interés del banco</Eyebrow>
-        <Pressable accessibilityRole="button" onPress={onMore} hitSlop={10}>
+        <Tap accessibilityRole="button" onPress={onMore} hitSlop={10}>
           <Text style={st.link}>Ver detalle</Text>
-        </Pressable>
+        </Tap>
       </Row>
       {interest.enabled && interest.next ? (
         <>

@@ -3,7 +3,7 @@
 Decisión del usuario (2026-12-17): un socio marcado como **Admin** en un grupo de ahorro
 (`group_members.is_group_admin`, la misma marca que ya existía en Miembros → Avisos y que hace
 que reciba las alertas de comprobantes de ese grupo) puede abrir el panel de administración
-**de ese grupo** y trabajar en él. Por ahora solo en la web/PWA; la APK vendrá después.
+**de ese grupo** y trabajar en él, en la web/PWA y en la app Android (ver «En la app»).
 
 La marca se ve en la tabla de Miembros (etiqueta verde «Admin» bajo el nombre) y el
 administrador de SOMA la pone o la quita con el escudo de Acciones (en el celular, «Hacer
@@ -79,6 +79,17 @@ Decisión del usuario (2026-12-17): un administrador de grupo **puede** aprobar 
 solicitud de préstamo y crearse un préstamo a sí mismo, igual que el administrador principal.
 No hay un bloqueo a propósito; no lo agregues sin preguntar.
 
-## Pendiente
+## En la app
 
-- La APK: hoy el administrador de grupo entra desde la web/PWA.
+Desde la versión de la app que sigue a 0.6.1 (sin publicar todavía), en el «Mis grupos» nativo la tarjeta
+de un grupo que el socio administra lleva la marca «Admin» y el botón «Administrar grupo»
+(`canManage`, que el gateway copia de `can_manage`). Abre `mobile/src/app/socio/administrar/[slug].tsx`:
+el mismo panel web del grupo en UNA WebView viva, con las cuatro pestañas nativas (Miembros, Caja,
+Reportes, Configuración) que navegan dentro de ella por `window.__somaNavigate`, igual que la gestión
+principal. Solo cuentan como pantallas conocidas las de ESE grupo. Necesita internet (sin conexión el
+botón queda deshabilitado).
+
+La entrega de sesión (`/api/mobile-session`, `lib/mobileSession.ts`) deja a un token de socio abrir
+`/admin/groups/<slug>[?tab=…]` (`groupAdminTarget`) solo si `GET /groups/user/:id` dice
+`can_manage` para ese slug; cualquier otra pantalla de gestión sigue siendo 403. El backend sigue
+siendo la autoridad en cada ruta.
