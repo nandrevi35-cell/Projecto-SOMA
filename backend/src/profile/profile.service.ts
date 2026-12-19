@@ -6,6 +6,7 @@ import { MessageQueueService } from '../humanization/message-queue.service';
 import { buildAccessMessage } from '../messaging/message-catalog';
 import { fullNameSql, greetingNameSql } from '../common/member-name';
 import { phoneHint } from '../auth/device-link';
+import { memberDeletionRequest } from './account-deletion.service';
 import {
     PHONE_CODE_ATTEMPTS, PHONE_CODE_MINUTES, PHONE_MAX_PER_DAY, PHONE_MAX_PER_USER_PER_DAY, PHONE_RESEND_SECONDS,
     ProfileRuleError, cleanAvatar, cleanEmail, cleanMobile, cleanNickname, cleanNote, cleanRequest,
@@ -78,7 +79,7 @@ export class ProfileService {
 
     async get(userId: string) {
         const user = await this.loadUser(userId);
-        const [pendingPhone, requests] = await Promise.all([
+        const [pendingPhone, requests, deletionRequest] = await Promise.all([
             this.db.query(
                 `SELECT id, new_phone, expires_at FROM auth_phone_changes
                  WHERE user_id = $1 AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $2
@@ -92,6 +93,7 @@ export class ProfileService {
                  ORDER BY created_at DESC LIMIT 20`,
                 [userId],
             ),
+            memberDeletionRequest(this.db, userId),
         ]);
         const phone = pendingPhone.rows[0] as { id: string; new_phone: string; expires_at: Date } | undefined;
         return {
@@ -110,6 +112,7 @@ export class ProfileService {
             passwordSet: user.password_set,
             memberSince: user.created_at ? new Date(user.created_at).toISOString() : null,
             pendingPhone: phone ? { changeId: phone.id, phone: phone.new_phone, expiresAt: new Date(phone.expires_at).toISOString() } : null,
+            deletionRequest,
             requests: (requests.rows as Row[]).map((r) => ({
                 id: r.id,
                 field: r.field,

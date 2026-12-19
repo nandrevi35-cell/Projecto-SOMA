@@ -3,12 +3,13 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { ProfileService } from './profile.service';
-import { CreateProfileRequestDto, ResolveProfileRequestDto, StartPhoneChangeDto, UpdateProfileDto, VerifyPhoneChangeDto } from './profile.dto';
+import { AccountDeletionService } from './account-deletion.service';
+import { CreateProfileRequestDto, RequestAccountDeletionDto, ResolveProfileRequestDto, StartPhoneChangeDto, UpdateProfileDto, VerifyPhoneChangeDto } from './profile.dto';
 
 /** Perfil del socio (docs/perfil.md): siempre el `sub` del JWT, nunca un id de la URL. */
 @Controller('profile')
 export class ProfileController {
-    constructor(private readonly profile: ProfileService) {}
+    constructor(private readonly profile: ProfileService, private readonly deletion: AccountDeletionService) {}
 
     @Roles('user') @Get('me')
     get(@CurrentUser() user: AuthUser) {
@@ -38,6 +39,34 @@ export class ProfileController {
     @Roles('user') @Delete('me/requests/:id')
     cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
         return this.profile.cancelRequest(user.sub, id);
+    }
+
+    // «Eliminar mi cuenta» (docs/eliminar-cuenta.md): el socio la pide, la administración la atiende.
+    @Roles('user') @Post('me/deletion')
+    async requestDeletion(@CurrentUser() user: AuthUser, @Body() body: RequestAccountDeletionDto) {
+        await this.deletion.request(user.sub, body.reason);
+        return this.profile.get(user.sub);
+    }
+
+    @Roles('user') @Delete('me/deletion/:id')
+    async cancelDeletion(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+        await this.deletion.cancel(user.sub, id);
+        return this.profile.get(user.sub);
+    }
+
+    @Roles('admin') @Get('deletion-requests')
+    deletionRequests(@Query('status') status?: string) {
+        return this.deletion.list(status === 'all' ? 'all' : 'pending');
+    }
+
+    @Roles('admin') @Post('deletion-requests/:id/complete')
+    completeDeletion(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: ResolveProfileRequestDto) {
+        return this.deletion.complete(id, `admin:${user.sub}`, body.note);
+    }
+
+    @Roles('admin') @Post('deletion-requests/:id/reject')
+    rejectDeletion(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: ResolveProfileRequestDto) {
+        return this.deletion.reject(id, `admin:${user.sub}`, body.note);
     }
 
     @Roles('admin') @Get('requests')

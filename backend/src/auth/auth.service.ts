@@ -311,7 +311,8 @@ export class AuthService {
 
         // SOMA como socio y las cuentas adicionales no tienen sesión: las maneja su
         // responsable o su dueño (docs/cuenta-adicional.md).
-        if (!user || user.is_soma || user.account_owner_id) throw invalid();
+        // Una cuenta cerrada a pedido del socio (docs/eliminar-cuenta.md) no vuelve a entrar.
+        if (!user || user.is_soma || user.account_owner_id || isClosedAccount(user)) throw invalid();
 
         // Verify Password
         if (await isLoginLocked(this.db, user.id)) throw invalid();
@@ -359,7 +360,7 @@ export class AuthService {
         }
         const result = await this.db.query('SELECT * FROM users WHERE id = $1', [subject]);
         const user = result.rows[0] as LoginUser | undefined;
-        if (!user || user.is_soma || user.account_owner_id || user.password_set_at === null || !user.whatsapp_verified || !user.is_active) {
+        if (!user || user.is_soma || user.account_owner_id || isClosedAccount(user) || user.password_set_at === null || !user.whatsapp_verified || !user.is_active) {
             throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
         }
         if (!options.ignoreLock && await isLoginLocked(this.db, user.id)) throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
@@ -373,7 +374,7 @@ export class AuthService {
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
             LEFT JOIN savings_groups sg ON gm.group_id = sg.id
-            WHERE u.is_active = false AND NOT u.is_soma AND u.account_owner_id IS NULL
+            WHERE u.is_active = false AND NOT u.is_soma AND u.account_owner_id IS NULL AND to_jsonb(u)->>'closed_at' IS NULL
             GROUP BY u.id
             ORDER BY u.created_at DESC
         `);
@@ -387,7 +388,7 @@ export class AuthService {
             FROM users u
             LEFT JOIN group_members gm ON u.id = gm.user_id
             LEFT JOIN savings_groups sg ON gm.group_id = sg.id
-            WHERE NOT u.is_soma AND u.account_owner_id IS NULL
+            WHERE NOT u.is_soma AND u.account_owner_id IS NULL AND to_jsonb(u)->>'closed_at' IS NULL
             GROUP BY u.id
             ORDER BY u.second_name ASC, u.second_last_name ASC, u.first_name ASC
         `);
@@ -824,4 +825,10 @@ export class AuthService {
             client.release();
         }
     }
+}
+
+/** Cuenta cerrada a pedido del socio (`users.closed_at`, docs/eliminar-cuenta.md). */
+function isClosedAccount(user: object): boolean {
+    const closed = (user as { closed_at?: unknown }).closed_at;
+    return closed !== undefined && closed !== null;
 }

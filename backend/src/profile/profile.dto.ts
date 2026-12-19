@@ -26,3 +26,7 @@ export class CreateProfileRequestDto {
 export class ResolveProfileRequestDto {
     @IsOptional() @IsString() @MaxLength(300) note?: string;
 }
+
+export class RequestAccountDeletionDto {
+    @IsOptional() @IsString() @MaxLength(300) reason?: string;
+}

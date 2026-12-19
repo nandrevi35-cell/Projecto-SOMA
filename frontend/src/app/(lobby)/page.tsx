@@ -396,7 +396,7 @@ export default function SomaLanding() {
           <img src="/brand/soma-logo.svg" alt="SOMA" className="h-7 w-auto opacity-80" />
           <p className="text-slate-400 text-sm">© 2025 SOMA Technologies. Todos los derechos reservados.</p>
           <div className="flex gap-6">
-            <button onClick={() => openLegal('privacy')} className="text-slate-400 hover:text-emerald-600 transition-colors">Privacidad</button>
+            <a href="/privacidad" className="text-slate-400 hover:text-emerald-600 transition-colors">Privacidad</a>
             <button onClick={() => openLegal('terms')} className="text-slate-400 hover:text-emerald-600 transition-colors">Términos</button>
           </div>
         </div>

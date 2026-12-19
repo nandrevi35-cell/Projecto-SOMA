@@ -1,17 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Linking, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Application from "expo-application";
+import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { Ionicons } from "@expo/vector-icons";
 import { downloadUpdate, cancelDownload, canInstall, allowInstall, installUpdate } from "../updateDownload";
 import config from "../../app.json";
 import { apiOrigin } from "../api";
-import { CHECK_INTERVAL, DEFER_INTERVAL, type Deferral, type Release, downloadUrl, fetchRelease, shouldRecommend, updateFailureMessage } from "../updates";
+import { CHECK_INTERVAL, DEFER_INTERVAL, type Deferral, type Release, downloadUrl, fetchRelease, isPlayBuild, playStoreUrls, shouldRecommend, updateFailureMessage } from "../updates";
 import Tap from "./Tap";
 
 const version = Application.nativeApplicationVersion || config.expo.version;
 const installed = Platform.OS === "web" ? config.expo.android.versionCode : Number(Application.nativeBuildVersion);
 const supported = Platform.OS === "web" || (Platform.OS === "android" && Application.applicationId === config.expo.android.package);
+// Instalada desde Google Play (docs/google-play.md): Play la actualiza sola; aquí solo se abre su ficha.
+const fromPlay = isPlayBuild(Constants.expoConfig?.extra);
 const key = "soma.update.deferral";
 const Context = createContext({ check: () => {}, version });
 export const useUpdates = () => useContext(Context);
@@ -33,6 +36,14 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const deferral = useRef<Deferral | null>(null);
   const check = useCallback(async (manual = false) => {
     if (operation.current || running.current || (!manual && Date.now() - lastCheck.current < CHECK_INTERVAL)) return;
+    if (fromPlay) {
+      if (!manual) return;
+      const { app, web } = playStoreUrls(config.expo.android.package);
+      try { await Linking.openURL(app); } catch {
+        try { await Linking.openURL(web); } catch { setError("No pudimos abrir Google Play. Búscala allí como «SOMA»."); setDialog("error"); }
+      }
+      return;
+    }
     if (!supported) {
       if (manual) { setError("Instala la APK de SOMA para buscar actualizaciones."); setDialog("error"); }
       return;

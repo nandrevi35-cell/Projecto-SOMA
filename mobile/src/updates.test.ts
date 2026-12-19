@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { downloadUrl, fetchRelease, parseRelease, shouldRecommend, updateFailureMessage } from "./updates";
+import { downloadUrl, fetchRelease, isPlayBuild, parseRelease, playStoreUrls, shouldRecommend, updateFailureMessage } from "./updates";
 const release = { version: "0.1.2", versionCode: 3, sha256: "a".repeat(64), size: 123, publishedAt: "2026-09-30T22:00:00Z", releaseNotes: ["Mejoras de SOMA"] };
 afterEach(() => vi.unstubAllGlobals());
 describe("Android release recommendations", () => {
@@ -40,5 +40,20 @@ describe("update failure presentation", () => {
     expect(updateFailureMessage(new Error("Call to function SomaUpdater.download rejected: No hay espacio suficiente"))).toBe("No hay espacio suficiente para descargar la actualización.");
     expect(updateFailureMessage(new Error("java.net.SSLHandshakeException"))).not.toContain("java.");
     expect(updateFailureMessage(new Error("La firma de la actualización no corresponde a SOMA."))).toBe("La actualización no pudo verificarse. Descárgala de nuevo.");
+  });
+});
+
+describe("Google Play", () => {
+  it("reconoce solo la variante de Play", () => {
+    expect(isPlayBuild({ store: "play" })).toBe(true);
+    expect(isPlayBuild({ store: "apk" })).toBe(false);
+    expect(isPlayBuild(undefined)).toBe(false);
+    expect(isPlayBuild(null)).toBe(false);
+  });
+  it("abre la ficha de SOMA en Play", () => {
+    expect(playStoreUrls("site.bancasoma.app")).toEqual({
+      app: "market://details?id=site.bancasoma.app",
+      web: "https://play.google.com/store/apps/details?id=site.bancasoma.app",
+    });
   });
 });
