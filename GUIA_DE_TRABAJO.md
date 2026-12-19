@@ -315,6 +315,14 @@ sudo docker exec n8n n8n export:workflow --id=<id> --output=/tmp/backup.json
 
 > **Cambio de dominio y de firma (2026-10-23).** Hasta la 0.3.2 la app apuntaba a `bancasoma.site` (el VPS), que dejó de responder con la mudanza, así que la app instalada no podía iniciar sesión ni actualizarse. La **0.3.3** apunta a `bancasoma.online`. Además, la clave de firma original se perdió al reinstalar la PC de desarrollo sin copia, y la 0.3.3 se firmó con una clave nueva: **no se instala encima de la anterior; cada socio debe desinstalar SOMA y luego instalarla desde `https://bancasoma.online/descargar`** (la página lo indica; no se pierden datos, solo hay que volver a iniciar sesión). Las versiones siguientes sí se actualizan desde la app, siempre que se firmen con la clave nueva (ubicación y contraseña en `Vital/SECRETS_VAULT.md`).
 
+### Versión 0.6.1 (publicada el 2026-12-18)
+
+APK de 58 262 714 bytes, SHA-256 `c788fc5353529150b1cfc7e056200106e3e068850f0e27c523fb7433b507cb2b`, mismo certificado (`6bfc639f…94acb4`). La descarga pública de `/descargar` se verificó con el mismo hash. El manifiesto anterior quedó en `/tmp/android.json.0.6.0.bak` del VPS.
+
+- Datos al instante: cada pantalla dibuja la última copia mientras llega la respuesta (PR #176).
+- Gestión con una sola WebView que no se recrea; Caja y comprobantes de WhatsApp nativos para la administración (`docs/app-nativa.md`).
+- Sin migraciones. Antes de publicarla se desplegó la web (CI `50434607925`), porque la app usa el puente `__somaNavigate` y las rutas nuevas del gateway.
+
 ### Versión 0.6.0 (publicada el 2026-12-17)
 
 APK de 58 217 886 bytes, SHA-256 `a9fe492f8f2c0becd63e36b28fcb7ca58b1fea8fa7fbfe909495f1bb669839e8`, mismo certificado (`6bfc639f…94acb4`). La descarga pública de `/descargar` se verificó con el mismo hash.
