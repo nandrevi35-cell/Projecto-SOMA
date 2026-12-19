@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -56,6 +56,8 @@ type ProfileView = {
 type Profile = { view: ProfileView };
 type RequestField = "nombres" | "cedula" | "fecha_nacimiento" | "sexo";
 type Dialog = { kind: "avatar" } | { kind: "nickname" } | { kind: "email" } | { kind: "phone" } | { kind: "password" } | { kind: "delete" } | { kind: "request"; field: RequestField; label: string } | null;
+
+const PRIVACY_URL = "https://bancasoma.online/privacidad";
 
 const ICON: Record<Row["key"], React.ComponentProps<typeof Ionicons>["name"]> = {
   nombres: "person-outline",
@@ -286,6 +288,10 @@ export default function MemberProfileScreen() {
               ) : null}
             </Card>
           ) : null}
+
+          <Tap accessibilityRole="link" onPress={() => void Linking.openURL(PRIVACY_URL)} style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+            <Text style={[st.action, { textDecorationLine: "underline" }]}>Política de privacidad</Text>
+          </Tap>
         </Screen>
       )}
 

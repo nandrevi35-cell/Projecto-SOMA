@@ -10,7 +10,7 @@ app y desde una página web ([google-play.md](google-play.md)).
   (opcional, hasta 300 caracteres).
 - Mientras el pedido está pendiente, ve «Pediste eliminar tu cuenta» y puede cancelarlo.
 - Si la administración no lo atiende, lo ve en el mismo lugar con su respuesta. No se manda WhatsApp.
-- La página pública `/eliminar-cuenta` lo explica sin entrar (es el enlace que se da a Google).
+- La página pública `/eliminar-cuenta` lo explica sin entrar (es el enlace que se da a Google). La política de privacidad está en `/privacidad`.
 
 ## Para la administración
 

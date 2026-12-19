@@ -68,6 +68,9 @@ export default function DeleteAccountPage() {
                 <p className="mt-6 flex items-start gap-2 text-sm text-[#4B5A50]">
                     <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#2E7D4F]" /> ¿No puedes entrar? Usa «¿Olvidaste tu contraseña?» al iniciar sesión, o pide a la administración de tu grupo que la restablezca, y luego haz el pedido desde tu perfil.
                 </p>
+                <p className="mt-6 text-sm text-[#4B5A50]">
+                    Más detalles en nuestra <Link href="/privacidad" className="font-bold text-[#1E4D2B] underline">política de privacidad</Link>.
+                </p>
             </div>
         </main>
     );

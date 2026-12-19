@@ -132,6 +132,9 @@ export function ProfileWorkspace() {
             </Card>
 
             <DeleteAccountCard profile={profile} onAsk={() => setDialog({ kind: 'delete' })} onChanged={apply} />
+            <p className="pb-2 text-center text-sm text-[#4B5A50]">
+                <a href="/privacidad" className="font-bold text-[#1E4D2B] underline">Política de privacidad</a>
+            </p>
 
             {dialog?.kind === 'delete' && <DeleteAccountSheet onClose={close} onSaved={apply} />}
             {dialog?.kind === 'avatar' && <AvatarSheet profile={profile} initials={initials} onClose={close} onSaved={apply} />}
