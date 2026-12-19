@@ -14,6 +14,9 @@ export function backendProfilePath(path: string[] | undefined, method: string): 
     if (a === 'phone' && b === 'verify' && parts.length === 2 && method === 'POST') return '/profile/me/phone/verify';
     if (a === 'requests' && parts.length === 1 && method === 'POST') return '/profile/me/requests';
     if (a === 'requests' && b && parts.length === 2 && method === 'DELETE') return `/profile/me/requests/${b}`;
+    // «Eliminar mi cuenta» (docs/eliminar-cuenta.md).
+    if (a === 'deletion' && parts.length === 1 && method === 'POST') return '/profile/me/deletion';
+    if (a === 'deletion' && b && parts.length === 2 && method === 'DELETE') return `/profile/me/deletion/${b}`;
     void c;
     return null;
 }
@@ -21,6 +24,12 @@ export function backendProfilePath(path: string[] | undefined, method: string): 
 export function backendProfileAdminPath(path: string[] | undefined, method: string, search: string): string | null {
     const parts = path ?? [];
     if (parts.some((part) => !SAFE.test(part))) return null;
+    // Solicitudes de eliminar la cuenta: `/api/admin/profile-requests/deletion[/<id>/complete|reject]`.
+    if (parts[0] === 'deletion') {
+        if (parts.length === 1 && method === 'GET') return `/profile/deletion-requests${search === '?status=all' ? search : ''}`;
+        if (parts.length === 3 && method === 'POST' && (parts[2] === 'complete' || parts[2] === 'reject')) return `/profile/deletion-requests/${parts[1]}/${parts[2]}`;
+        return null;
+    }
     if (parts.length === 0 && method === 'GET') return `/profile/requests${search === '?status=all' ? search : ''}`;
     if (parts.length === 2 && method === 'POST' && (parts[1] === 'approve' || parts[1] === 'reject')) return `/profile/requests/${parts[0]}/${parts[1]}`;
     return null;
