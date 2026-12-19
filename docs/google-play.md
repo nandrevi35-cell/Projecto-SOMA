@@ -36,7 +36,7 @@ Esa misma clave sirve como clave de subida, o se puede crear después una clave 
 ## Pendiente antes de pedir producción
 
 - **Política de privacidad** pública en `bancasoma.online`.
-- **Borrado de cuenta:** Play exige poder pedirlo desde la app y desde una página web. En SOMA nunca se borra a alguien con pagos o préstamos, así que el diseño es una *solicitud* que la administración atiende. Se conserva lo que la ley o el grupo exigen, y se declara en el formulario. Falta decidirlo con el usuario.
+- **Borrado de cuenta:** hecho ([eliminar-cuenta.md](eliminar-cuenta.md)). Se pide desde el perfil (web y app); la página pública es `https://bancasoma.online/eliminar-cuenta`. Quien no tiene dinero en el libro se borra entero; quien lo tiene se *cierra*: se borran sus datos personales y quedan nombre y cédula junto a sus pagos. Así se declara en el formulario de seguridad de datos.
 - **Política de préstamos personales** de Play: es el riesgo de rechazo. SOMA no presta al público, es una caja de ahorro entre socios, y hay préstamos de una cuota, más cortos que los 60 días que Play pide a las apps de préstamos. Hay que explicarlo en la declaración y, si Play no lo acepta, ajustar lo que muestra la variante Play.
 
 ## Cada actualización

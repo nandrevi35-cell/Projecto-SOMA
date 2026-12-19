@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Cake, ChevronRight, IdCard, KeyRound, LogOut, Mail, Pencil, Phone, ShieldCheck, UserRound, VenusAndMars } from 'lucide-react';
+import { Cake, ChevronRight, IdCard, KeyRound, LogOut, Mail, Pencil, Phone, ShieldCheck, UserRound, UserX, VenusAndMars } from 'lucide-react';
 import { Card, Eyebrow, Hero, PanelError, PanelLoading, Sheet } from '@/components/user/panel/ui';
 import { logout } from '@/lib/logout';
 import { storedUserFrom } from '@/lib/loginResponse';
 import { passwordChecks, passwordReady } from '@/lib/accountActivation';
+import { DELETION_EXPLAINER, DELETION_REASON_MAX, deletionStatusView } from '@/lib/accountDeletion';
+import { somaConfirm } from '@/components/ui/SomaDialog';
 import {
     AVATARS, FIELD_ACTION, FIELD_LABEL, STATUS_TEXT, avatarSrc, birthDateText, initialsOf, namesText, nicknameProblem,
     pendingRequest, phoneText, requestValueText, sexoText, type MemberProfile, type ProfileField, type ProfileRequest,
@@ -34,7 +36,7 @@ async function send(path: string, method: string, body?: unknown): Promise<Membe
     return response.json();
 }
 
-type Dialog = { kind: 'avatar' } | { kind: 'email' } | { kind: 'phone' } | { kind: 'password' } | { kind: 'request'; field: ProfileField } | null;
+type Dialog = { kind: 'avatar' } | { kind: 'email' } | { kind: 'phone' } | { kind: 'password' } | { kind: 'delete' } | { kind: 'request'; field: ProfileField } | null;
 
 /**
  * Perfil del socio (docs/perfil.md): su avatar, su apodo y todos sus datos. Apodo, avatar y
@@ -129,6 +131,9 @@ export function ProfileWorkspace() {
                 </button>
             </Card>
 
+            <DeleteAccountCard profile={profile} onAsk={() => setDialog({ kind: 'delete' })} onChanged={apply} />
+
+            {dialog?.kind === 'delete' && <DeleteAccountSheet onClose={close} onSaved={apply} />}
             {dialog?.kind === 'avatar' && <AvatarSheet profile={profile} initials={initials} onClose={close} onSaved={apply} />}
             {dialog?.kind === 'email' && <EmailSheet profile={profile} onClose={close} onSaved={apply} />}
             {dialog?.kind === 'phone' && <PhoneSheet profile={profile} onClose={close} onSaved={apply} />}
@@ -436,6 +441,70 @@ function RequestSheet({ profile, field, onClose, onSaved }: { profile: MemberPro
                 {field === 'cedula' && <Field label="Cédula"><input inputMode="numeric" maxLength={10} value={value.cedula} onChange={(e) => setValue({ cedula: e.target.value.replace(/\D/g, '').slice(0, 10) })} className={inputClass} /></Field>}
                 <Field label="Comentario para la administración (opcional)"><textarea rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} className={`${inputClass} py-3`} /></Field>
                 <SubmitButton busy={busy}>Enviar solicitud</SubmitButton>
+            </form>
+        </Sheet>
+    );
+}
+
+/** «Eliminar mi cuenta» (docs/eliminar-cuenta.md): la pide el socio, la atiende la administración. */
+function DeleteAccountCard({ profile, onAsk, onChanged }: { profile: MemberProfile; onAsk: () => void; onChanged: (p: MemberProfile) => void }) {
+    const status = deletionStatusView(profile.deletionRequest);
+    const [busy, setBusy] = useState(false);
+    const cancel = async () => {
+        if (!profile.deletionRequest) return;
+        if (!(await somaConfirm({ title: '¿Cancelar el pedido?', message: 'Tu cuenta seguirá activa.', confirmText: 'Sí, cancelar' }))) return;
+        setBusy(true);
+        try { onChanged(await send(`/deletion/${profile.deletionRequest.id}`, 'DELETE')); toast.success('Cancelaste el pedido.'); }
+        catch (e) { toast.error(e instanceof Error ? e.message : 'No se pudo cancelar.'); }
+        finally { setBusy(false); }
+    };
+    return (
+        <Card>
+            <Eyebrow>Tu cuenta</Eyebrow>
+            {status && (
+                <div className={`mt-2 rounded-2xl p-3 text-sm ${status.tone === 'pending' ? 'bg-[#FDF3F1] text-[#7A2A1D]' : 'bg-[#F6F5F0] text-[#4B5A50]'}`}>
+                    <p className="font-bold">{status.title}</p>
+                    <p>{status.text}</p>
+                    {status.canCancel && (
+                        <button type="button" disabled={busy} onClick={() => { void cancel(); }} className="press mt-2 min-h-11 rounded-xl border border-[#E4E1D6] bg-white px-4 text-sm font-bold text-[#13251A] disabled:opacity-50">
+                            Cancelar el pedido
+                        </button>
+                    )}
+                </div>
+            )}
+            {!status?.canCancel && (
+                <button type="button" onClick={onAsk} className="press mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold text-[#C2412D] hover:bg-[#FDF3F1]">
+                    <UserX className="h-4 w-4" aria-hidden="true" /> Eliminar mi cuenta
+                </button>
+            )}
+        </Card>
+    );
+}
+
+function DeleteAccountSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (p: MemberProfile) => void }) {
+    const [reason, setReason] = useState('');
+    const [busy, setBusy] = useState(false);
+    const submit = async () => {
+        setBusy(true);
+        try {
+            onSaved(await send('/deletion', 'POST', reason.trim() ? { reason: reason.trim() } : {}));
+            toast.success('Recibimos tu pedido.');
+            onClose();
+        } catch (e) { toast.error(e instanceof Error ? e.message : 'No se pudo enviar.'); }
+        finally { setBusy(false); }
+    };
+    return (
+        <Sheet title="Eliminar mi cuenta" onClose={onClose}>
+            <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+                <ul className="mb-3 list-disc space-y-1 pl-5 text-sm text-[#4B5A50]">
+                    {DELETION_EXPLAINER.map((line) => <li key={line}>{line}</li>)}
+                </ul>
+                <Field label="¿Por qué te vas? (opcional)">
+                    <textarea value={reason} maxLength={DELETION_REASON_MAX} rows={3} onChange={(e) => setReason(e.target.value)} className={`${inputClass} py-3`} />
+                </Field>
+                <button type="submit" disabled={busy} className="press mt-4 min-h-12 w-full rounded-2xl bg-[#C2412D] text-sm font-extrabold text-white disabled:opacity-40">
+                    {busy ? 'Un momento…' : 'Pedir que eliminen mi cuenta'}
+                </button>
             </form>
         </Sheet>
     );

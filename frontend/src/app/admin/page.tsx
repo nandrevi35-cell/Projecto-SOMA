@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import UserTable from '@/components/admin/UserTable';
 import FamiliesPanel from '@/components/admin/families/FamiliesPanel';
 import ProfileRequestsPanel from '@/components/admin/ProfileRequestsPanel';
+import DeletionRequestsPanel from '@/components/admin/DeletionRequestsPanel';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import Toast, { ToastType } from '@/components/ui/Toast';
 import { useTime } from '@/context/TimeContext';
@@ -483,6 +484,7 @@ function AdminPageContent() {
                     </div>
 
                     <ProfileRequestsPanel onApplied={fetchUsers} />
+                    <DeletionRequestsPanel onApplied={fetchUsers} />
 
                     <FamiliesPanel people={users} />
 

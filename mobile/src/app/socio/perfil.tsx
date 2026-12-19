@@ -46,10 +46,16 @@ type ProfileView = {
   history: { id: string; status: string; statusText: string; text: string; note: string | null }[];
   editValues: Record<string, string>;
   avatars: { id: string; label: string }[];
+  /** «Eliminar mi cuenta» (docs/eliminar-cuenta.md); falta si la web todavía no lo tiene. */
+  deletion?: {
+    requestId: string | null;
+    status: { tone: "pending" | "info"; title: string; text: string; canCancel: boolean } | null;
+    explainer: string[];
+  };
 };
 type Profile = { view: ProfileView };
 type RequestField = "nombres" | "cedula" | "fecha_nacimiento" | "sexo";
-type Dialog = { kind: "avatar" } | { kind: "nickname" } | { kind: "email" } | { kind: "phone" } | { kind: "password" } | { kind: "request"; field: RequestField; label: string } | null;
+type Dialog = { kind: "avatar" } | { kind: "nickname" } | { kind: "email" } | { kind: "phone" } | { kind: "password" } | { kind: "delete" } | { kind: "request"; field: RequestField; label: string } | null;
 
 const ICON: Record<Row["key"], React.ComponentProps<typeof Ionicons>["name"]> = {
   nombres: "person-outline",
@@ -131,6 +137,20 @@ export default function MemberProfileScreen() {
       actions: [
         { label: "Cancelar solicitud", tone: "danger", onPress: () => void send(`profile/requests/${id}`, undefined, "DELETE").catch((e) => setError(e instanceof Error ? e.message : "No se pudo cancelar.")) },
         { label: "Dejarla", tone: "cancel" },
+      ],
+    });
+  }
+
+  function cancelDeletion() {
+    const id = profile?.deletion?.requestId;
+    if (!id) return;
+    setConfirm({
+      icon: "close-circle-outline",
+      title: "¿Cancelar el pedido?",
+      message: "Tu cuenta seguirá activa.",
+      actions: [
+        { label: "Sí, cancelar", tone: "primary", onPress: () => void send(`profile/deletion/${id}`, undefined, "DELETE").catch((e) => setError(e instanceof Error ? e.message : "No se pudo cancelar.")) },
+        { label: "Dejarlo", tone: "cancel" },
       ],
     });
   }
@@ -243,6 +263,29 @@ export default function MemberProfileScreen() {
               <Text style={st.logoutText}>Salir de SOMA</Text>
             </Tap>
           </Card>
+
+          {profile.deletion && !offline ? (
+            <Card>
+              <Eyebrow>Tu cuenta</Eyebrow>
+              {profile.deletion.status ? (
+                <View style={[st.pending, { marginLeft: 0 }, profile.deletion.status.tone === "info" && { backgroundColor: brand.paper }]}>
+                  <Text style={[st.pendingText, { fontWeight: "800" }]}>{profile.deletion.status.title}</Text>
+                  <Text style={st.pendingText}>{profile.deletion.status.text}</Text>
+                  {profile.deletion.status.canCancel ? (
+                    <Tap accessibilityRole="button" onPress={cancelDeletion} hitSlop={8} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
+                      <Text style={st.cancel}>Cancelar el pedido</Text>
+                    </Tap>
+                  ) : null}
+                </View>
+              ) : null}
+              {!profile.deletion.status?.canCancel ? (
+                <Tap accessibilityRole="button" onPress={() => setDialog({ kind: "delete" })} style={st.logout}>
+                  <Ionicons name="person-remove-outline" size={20} color="#C2412D" />
+                  <Text style={st.logoutText}>Eliminar mi cuenta</Text>
+                </Tap>
+              ) : null}
+            </Card>
+          ) : null}
         </Screen>
       )}
 
@@ -251,6 +294,7 @@ export default function MemberProfileScreen() {
       {profile && dialog?.kind === "email" ? <EmailSheet profile={profile} send={send} onClose={() => setDialog(null)} /> : null}
       {profile && dialog?.kind === "phone" ? <PhoneSheet profile={profile} session={session} send={send} onClose={() => setDialog(null)} /> : null}
       {profile && dialog?.kind === "request" ? <RequestSheet profile={profile} field={dialog.field} label={dialog.label} send={send} onClose={() => setDialog(null)} /> : null}
+      {profile?.deletion && dialog?.kind === "delete" ? <DeleteSheet explainer={profile.deletion.explainer} send={send} onClose={() => setDialog(null)} /> : null}
       {profile && dialog?.kind === "password" ? (
         <PasswordSheet
           profile={profile}
@@ -306,6 +350,21 @@ function AvatarSheet({ profile, send, onClose }: { profile: ProfileView; send: S
       </View>
       <FormError text={error} />
       <PrimaryButton label="Usar este avatar" busy={busy} disabled={choice === profile.avatar} onPress={() => void run(async () => { await send("profile", { avatar: choice }, "PUT"); onClose(); }, "No se pudo guardar.")} />
+    </Sheet>
+  );
+}
+
+function DeleteSheet({ explainer, send, onClose }: { explainer: string[]; send: Send; onClose: () => void }) {
+  const [reason, setReason] = useState("");
+  const { busy, error, run } = useBusy();
+  return (
+    <Sheet visible title="Eliminar mi cuenta" busy={busy} onClose={onClose}>
+      {explainer.map((line) => <Note key={line}>{`• ${line}`}</Note>)}
+      <Field label="¿Por qué te vas? (opcional)">
+        <TextBox value={reason} onChangeText={setReason} multiline maxLength={300} />
+      </Field>
+      <FormError text={error} />
+      <PrimaryButton label="Pedir que eliminen mi cuenta" tone="danger" busy={busy} onPress={() => void run(async () => { await send("profile/deletion", reason.trim() ? { reason: reason.trim() } : {}, "POST"); onClose(); }, "No se pudo enviar.")} />
     </Sheet>
   );
 }

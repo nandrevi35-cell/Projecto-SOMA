@@ -68,3 +68,5 @@ se ve en el perfil del socio. No se manda WhatsApp al resolver: la respuesta apa
 
 Migración `1789330000000_member-profile` (aplicar con `migrate:up:prod` después del despliegue).
 Pruebas con Postgres real: `backend/test/member-profile-db.e2e-spec.ts`.
+
+«Eliminar mi cuenta» (tarjeta «Tu cuenta» del perfil): ver [eliminar-cuenta.md](eliminar-cuenta.md).
