@@ -8,6 +8,8 @@ import { HumanizationService } from '../humanization/humanization.service';
 import { checkOverdue, calculateDaysOverdue, calculateFineFromDays, getFineConfig, computeFineBase, ecuadorPeriodKey, ecuadorYMD } from '../notifications/fine-utils';
 import { buildClosureReportMessage } from './closure-report';
 import { CapitalBooksService } from '../capital/capital-books.service';
+import { liquiditySavingsUsedByUser } from '../capital/liquidity-savings-used';
+import { adminFeeAdvancesByUser } from '../capital/admin-fee-advances';
 import { buildReceiptConfirmationMessage, buildVoucherReversalMessage, nextDueFrom, suspendedMonthsLeft, type NoticeReader } from '../messaging/message-catalog';
 import { greetingFields, noticeRecipientsFor, loadNoticeRecipients, groupByPhone, joinNames } from '../messaging/recipients';
 import { greetingNameSql } from '../common/member-name';
@@ -315,12 +317,29 @@ export class ChargesService implements OnApplicationBootstrap {
                     throw new ConflictException('Este pago se hizo con el fondo del cierre: revierte el descuento desde el cierre del ciclo (Entregas).');
                 }
             }
+            if (!options.fromCloseoutFund) {
+                // Las entregas del cierre salen de la foto que se tomó al aprobarlo: un pago que ya
+                // estaba ahí no se puede borrar, o se entregaría dinero que nunca entró a la caja.
+                // Un pago que llegó después de aprobar no está en la foto y se borra normal.
+                const counted = await client.query(
+                    `SELECT ac.year FROM annual_closeouts ac JOIN vouchers v ON v.group_id = ac.group_id
+                      WHERE v.id = $1 AND ac.status = 'frozen' AND ac.frozen_at IS NOT NULL AND v.created_at <= ac.frozen_at
+                      LIMIT 1`,
+                    [id],
+                );
+                if (counted.rows.length) {
+                    throw new ConflictException(
+                        `El cierre ${(counted.rows[0] as { year: number }).year} ya está aprobado y cuenta este pago: borrarlo haría entregar dinero que no entró a la caja.`,
+                    );
+                }
+            }
             const voucher = voucherRes.rows[0];
             groupId = voucher.group_id || null;
             voucherAmount = Number(voucher.amount);
 
             const allocationsRes = await client.query('SELECT * FROM voucher_allocations WHERE voucher_id = $1', [id]);
             await this.assertExtraSavingsDepositRemovable(client, allocationsRes.rows as Array<{ charge_id: string; amount: string; fine_amount: string | null }>);
+            await this.assertSavingsNotUsed(client, allocationsRes.rows as Array<{ charge_id: string; amount: string; fine_amount: string | null }>);
             const emptiedExtraSavings: string[] = [];
 
             for (const allocation of allocationsRes.rows) {
@@ -480,6 +499,70 @@ export class ChargesService implements OnApplicationBootstrap {
             if (cents > free) {
                 throw new ConflictException(
                     `No se puede borrar este depósito de ahorro extra: el socio solo tiene $${fromCents(Math.max(0, free)).toFixed(2)} libres; el resto ya está prestado. Espera a que vuelva de los préstamos.`,
+                );
+            }
+        }
+    }
+
+    /**
+     * Borrar el comprobante de una cuota de ahorro (cuota o agasajo) cuyo dinero ya se usó dejaría
+     * ese uso pagado con un ahorro que ya no existe: una deuda pagada con «Pagar con ahorro» o en
+     * Suspensión (traspaso_mayor_que_ahorro), un egreso pagado «Con su ahorro» o un anticipo del
+     * pago de gestión. Se rechaza; primero se deshace ese uso. Toma el lock de capital del grupo,
+     * el mismo que esos pagos, para que no se crucen.
+     */
+    private async assertSavingsNotUsed(
+        client: PoolClient,
+        allocations: Array<{ charge_id: string; amount: string; fine_amount: string | null }>,
+    ): Promise<void> {
+        if (!allocations.length) return;
+        const res = await client.query(
+            `SELECT c.id, c.group_id, c.user_id, c.type,
+                    EXISTS (SELECT 1 FROM internal_transfers it WHERE it.from_charge_id = c.id) AS transferred
+               FROM charges c WHERE c.id = ANY($1::uuid[]) AND c.type IN ('fee', 'agasajo')`,
+            [allocations.map((a) => a.charge_id)],
+        );
+        const rows = res.rows as Array<{ id: string; group_id: string; user_id: string; type: 'fee' | 'agasajo'; transferred: boolean }>;
+        if (!rows.length) return;
+        for (const groupId of new Set(rows.map((r) => r.group_id))) {
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`capital:${groupId}`]);
+        }
+        if (rows.some((r) => r.transferred)) {
+            throw new ConflictException(
+                'El ahorro de esta cuota ya pagó otros valores («Pagar con ahorro» o Suspensión). Deshaz primero ese pago con ahorro y después borra el comprobante.',
+            );
+        }
+        // Lo que este comprobante saca del ahorro de cada socio, por tipo (sin la multa).
+        const removed = new Map<string, { groupId: string; userId: string; type: 'fee' | 'agasajo'; cents: number }>();
+        for (const row of rows) {
+            const cents = allocations
+                .filter((a) => a.charge_id === row.id)
+                .reduce((sum, a) => sum + toCents(Number(a.amount || 0)) - toCents(Number(a.fine_amount || 0)), 0);
+            const key = `${row.group_id}:${row.user_id}:${row.type}`;
+            const current = removed.get(key) ?? { groupId: row.group_id, userId: row.user_id, type: row.type, cents: 0 };
+            removed.set(key, { ...current, cents: current.cents + cents });
+        }
+        const usedByGroup = new Map<string, { liquidity: Map<string, number>; advances: Map<string, { fee: number; agasajo: number }> }>();
+        for (const item of removed.values()) {
+            if (item.cents <= 0) continue;
+            let used = usedByGroup.get(item.groupId);
+            if (!used) {
+                used = { liquidity: await liquiditySavingsUsedByUser(client, item.groupId), advances: await adminFeeAdvancesByUser(client, item.groupId) };
+                usedByGroup.set(item.groupId, used);
+            }
+            const neededCents = toCents(item.type === 'fee' ? used.liquidity.get(item.userId) ?? 0 : 0)
+                + toCents(used.advances.get(item.userId)?.[item.type] ?? 0);
+            if (neededCents <= 0) continue;
+            const savingsRes = await client.query(
+                `SELECT COALESCE(SUM(GREATEST(COALESCE(c.paid_amount, 0) - COALESCE(c.fine_amount, 0)
+                        - COALESCE((SELECT SUM(it.amount) FROM internal_transfers it WHERE it.from_charge_id = c.id), 0), 0)), 0)::text AS savings
+                   FROM charges c WHERE c.group_id = $1 AND c.user_id = $2 AND c.type = $3`,
+                [item.groupId, item.userId, item.type],
+            );
+            const savingsCents = toCents(Number((savingsRes.rows[0] as { savings: string }).savings));
+            if (savingsCents - item.cents < neededCents) {
+                throw new ConflictException(
+                    `No se puede borrar este comprobante: $${fromCents(neededCents).toFixed(2)} del ahorro de ${item.type === 'fee' ? 'cuota' : 'agasajo'} de este socio ya pagaron egresos o la gestión. Deshaz primero ese pago con ahorro.`,
                 );
             }
         }

@@ -142,6 +142,17 @@ export class ChargesSuspensionService {
             }
 
             const groupRes = await client.query('SELECT modules_config, capital_books FROM savings_groups WHERE id = $1', [groupId]);
+            // Con el cierre aprobado, el ahorro de cada socio ya es su entrega del cierre: usarlo
+            // aquí lo entregaría dos veces. Las deudas se cobran desde «Descontar» del fondo.
+            const frozenCloseout = await client.query(
+                `SELECT year FROM annual_closeouts WHERE group_id = $1 AND status = 'frozen' LIMIT 1`,
+                [groupId],
+            );
+            if (frozenCloseout.rows.length) {
+                throw new ConflictException(
+                    `El cierre ${(frozenCloseout.rows[0] as { year: number }).year} ya está aprobado: el ahorro ya es la entrega de cada socio. Cobra las deudas con «Descontar» del fondo del cierre.`,
+                );
+            }
             const groupConfig = groupRes.rows[0]?.modules_config || {};
             const capitalBooks = usesCapitalBooks((groupRes.rows[0] as { capital_books?: boolean } | undefined)?.capital_books) && this.capital;
             const now = asOfDate ? new Date(asOfDate) : new Date();
@@ -663,6 +674,20 @@ export class ChargesSuspensionService {
             if (log.undone_at) {
                 await client.query('ROLLBACK');
                 throw new ConflictException('Esta acción ya fue deshecha anteriormente.');
+            }
+            // El cierre aprobado ya contó esta acción (ahorro usado, cuotas borradas, interés
+            // condonado): deshacerla cambiaría deudas y ahorros sin cambiar lo que se entrega.
+            const counted = await client.query(
+                `SELECT ac.year FROM annual_closeouts ac JOIN member_action_log m ON m.group_id = ac.group_id
+                  WHERE m.id = $1 AND ac.status = 'frozen' AND ac.frozen_at IS NOT NULL AND m.performed_at <= ac.frozen_at
+                  LIMIT 1`,
+                [actionLogId],
+            );
+            if (counted.rows.length) {
+                await client.query('ROLLBACK');
+                throw new ConflictException(
+                    `El cierre ${(counted.rows[0] as { year: number }).year} ya está aprobado y cuenta esta acción: ya no se puede deshacer.`,
+                );
             }
             const snapshot = log.snapshot;
 
